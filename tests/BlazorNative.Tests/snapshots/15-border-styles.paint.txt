@@ -1,0 +1,25 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+rect 16,16 102x52 #f8fafcff
+border 16,16 102x52 1 #111827ff dashed
+rect 138,16 104x54 #f8fafcff
+border 138,16 104x54 2 #2563ebff dashed
+rect 262,16 108x58 #f8fafcff
+border 262,16 108x58 4 #dc2626ff dashed
+rect 390,16 102x52 #f8fafcff
+border 390,16 102x52 1 #111827ff dotted
+rect 16,94 106x56 #f8fafcff
+border 16,94 106x56 3 #16a34aff dotted
+rect 142,94 112x62 #f8fafcff
+border 142,94 112x62 6 #9333eaff dotted
+rect 274,94 106x56 #f8fafcff
+border 274,94 106x56 3 #111827ff double
+rect 400,94 114x64 #f8fafcff
+border 400,94 114x64 7 #0891b2ff double
+rect 16,178 108x58 #f8fafcff
+border 16,178 108x58 4 #ef4444ff/#22c55eff/#3b82f6ff/#eab308ff solid/dashed/dotted/double
+rect 144,178 244x54 #f8fafcff
+border 144,178 244x54 2 #64748bff dashed
+rect 408,178 100x50 #f8fafcff
+border 403,173 110x60 2 #f97316ff dashed
+partition 0 html [0,23)

@@ -369,6 +369,7 @@ namespace BlazorNative.Vulkan
                         {
                             BorderSides b = list.Borders[command.Index];
                             quad.Kind = 2;
+                            quad.FirstStop = Pattern(b.TopStyle) | Pattern(b.RightStyle) << 8 | Pattern(b.BottomStyle) << 16 | Pattern(b.LeftStyle) << 24;
                             (quad.Top, quad.Right, quad.Bottom, quad.Left) = (b.Top, b.Right, b.Bottom, b.Left);
                             (quad.Colour0, quad.Colour1, quad.Colour2, quad.Colour3) = (b.TopColor, b.RightColor, b.BottomColor, b.LeftColor);
                         }
@@ -874,6 +875,15 @@ namespace BlazorNative.Vulkan
             _gpu.Api.vkDestroyDescriptorSetLayout(_setLayout, null);
             _gpu.Api.vkDestroyDescriptorSetLayout(_imageSetLayout, null);
         }
+
+        /// <summary>quad.frag's code for a border style: 1 dashed, 2 dotted, 3 double; 0 (solid) for the rest, which draw solid.</summary>
+        private static uint Pattern(int style) => style switch
+        {
+            Css.CssKeywords.Dashed => 1u,
+            Css.CssKeywords.Dotted => 2u,
+            Css.CssKeywords.Double => 3u,
+            _ => 0u,
+        };
 
         /// <summary>Two floats as GLSL's packHalf2x16 packs them: the first in the low half.</summary>
         private static uint Halves(float low, float high)

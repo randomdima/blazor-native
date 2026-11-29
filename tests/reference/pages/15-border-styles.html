@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Border styles</title>
+<style>
+/* Border styles other than solid (Tech-Debt E4): dashed and dotted at several widths, double, mixed styles per side, and
+   a dashed outline. */
+body { margin: 16px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.row { display: flex; gap: 20px; margin-bottom: 20px; }
+.b { width: 100px; height: 50px; border-color: #334155; background: #f8fafc; }
+.dash1 { border: 1px dashed; }
+.dash2 { border: 2px dashed #2563eb; }
+.dash4 { border: 4px dashed #dc2626; }
+.dot1 { border: 1px dotted; }
+.dot3 { border: 3px dotted #16a34a; }
+.dot6 { border: 6px dotted #9333ea; }
+.double3 { border: 3px double; }
+.double7 { border: 7px double #0891b2; }
+.mixed { border-width: 4px; border-style: solid dashed dotted double; border-color: #ef4444 #22c55e #3b82f6 #eab308; }
+.wide { width: 240px; border: 2px dashed #64748b; }
+.outline { outline: 2px dashed #f97316; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<div class="row"><div class="b dash1"></div><div class="b dash2"></div><div class="b dash4"></div><div class="b dot1"></div></div>
+<div class="row"><div class="b dot3"></div><div class="b dot6"></div><div class="b double3"></div><div class="b double7"></div></div>
+<div class="row"><div class="b mixed"></div><div class="b wide"></div><div class="b outline"></div></div>
+</body>
+</html>

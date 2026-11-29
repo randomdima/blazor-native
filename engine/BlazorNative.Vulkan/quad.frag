@@ -97,6 +97,65 @@ float shadow(Quad quad, vec2 p, bool inset, float scale)
     return inset ? (1.0 - shaped) * inside : shaped * (1.0 - inside);
 }
 
+/// The gap that fits whole dashes of length dash along a side of length side, starting and ending on a dash, nearest to
+/// gap (Chromium's StrokeData::SelectBestDashGap).
+float dashGap(float side, float dash, float gap)
+{
+    float fewer = floor((side + gap) / (dash + gap)), more = fewer + 1.0;
+    float fewerGap = fewer > 1.0 ? (side - fewer * dash) / (fewer - 1.0) : side;
+    float moreGap = (side - more * dash) / (more - 1.0);
+    return moreGap <= 0.0 || abs(fewerGap - gap) < abs(moreGap - gap) ? fewerGap : moreGap;
+}
+
+/// How much of the pixel at t along a side the dashes of length dash, every period, cover.
+float dashes(float t, float dash, float period)
+{
+    float start = floor((t + 0.5) / period) * period;
+    float near = clamp(min(t + 0.5, start + dash) - max(t - 0.5, start), 0.0, 1.0);
+    float before = clamp(min(t + 0.5, start - period + dash) - max(t - 0.5, start - period), 0.0, 1.0);
+    return max(near, before);
+}
+
+/// A border side's pattern at p: along is the distance along the side from its start, across the distance into the border
+/// from its outer edge, side its length and width its thickness, as Chromium draws them:
+/// - 1 dashed: 3 widths on and about 2 off, from 3 px 2 on and about 1 off;
+/// - 2 dotted: dots a width wide, about a width apart: round from 4 px, square on whole pixels at 3 px; thinner, at the
+///   odd multiples of the width, and the corners;
+/// - 3 double: two lines of a third, solid under 3 px; anything else solid.
+/// A side starts and ends on a dash or dot, the gap fitted to its length.
+float borderPattern(uint style, float along, float across, float side, float width)
+{
+    if (style == 2u && width < 3.0)
+    {
+        float k = floor(along / width), last = floor((side - 0.001) / width);
+        return mod(k, 2.0) == 1.0 || k == 0.0 || k == last ? 1.0 : 0.0;
+    }
+    if (style == 1u || style == 2u)
+    {
+        bool thin = width < 3.0;
+        float dash = style == 2u ? width : thin ? 3.0 * width : 2.0 * width;
+        float period = dash + dashGap(side, dash, style == 2u ? width : thin ? 2.0 * width : width);
+        if (style == 2u && width < 4.0)
+        {
+            float k = floor(along / period), start = round(k * period);
+            start = along < start ? round((k - 1.0) * period) : start;
+            return along - start < width ? 1.0 : 0.0;           // square dots on whole pixels
+        }
+        if (style == 2u)
+        {
+            float centre = floor((along + 0.5 * period) / period) * period + 0.5 * width;
+            return clamp(0.5 * width - length(vec2(along - centre, across - 0.5 * width)) + 0.5, 0.0, 1.0);
+        }
+        return dashes(along, dash, period);
+    }
+    if (style == 3u && width >= 3.0)
+    {
+        float line = floor((width + 1.0) / 3.0);
+        return across < line || across >= width - line ? 1.0 : 0.0;
+    }
+    return 1.0;
+}
+
 vec4 gradient(Quad quad, vec2 p)
 {
     vec2 axis = quad.line.zw - quad.line.xy;
@@ -156,8 +215,17 @@ void main()
         float top = w.x > 0.0 ? (p.y - box.y) / w.x : far, right = w.y > 0.0 ? (box.z - p.x) / w.y : far;
         float bottom = w.z > 0.0 ? (box.w - p.y) / w.z : far, left = w.w > 0.0 ? (p.x - box.x) / w.w : far;
         float nearest = min(min(top, right), min(bottom, left));
-        uint side = nearest == top ? quad.colours.x : nearest == right ? quad.colours.y : nearest == bottom ? quad.colours.z : quad.colours.w;
-        paint = unpackColour(side);
+        uint side = nearest == top ? 0u : nearest == right ? 1u : nearest == bottom ? 2u : 3u;
+        paint = unpackColour(quad.colours[side]);
+        uint style = (quad.mode.y >> (8u * side)) & 0xFFu;      // a byte per side: top, right, bottom, left
+        if (style != 0u)
+        {
+            vec2 size = box.zw - box.xy;
+            cover *= side == 0u ? borderPattern(style, p.x - box.x, p.y - box.y, size.x, w.x)
+                   : side == 1u ? borderPattern(style, p.y - box.y, box.z - p.x, size.y, w.y)
+                   : side == 2u ? borderPattern(style, p.x - box.x, box.w - p.y, size.x, w.z)
+                   : borderPattern(style, p.y - box.y, p.x - box.x, size.y, w.w);
+        }
     }
     colour = vec4(paint.rgb, paint.a * cover * uintBitsToFloat(quad.mode.w));
 }
