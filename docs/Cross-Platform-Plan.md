@@ -1,8 +1,8 @@
-# os.net — UI apps across platforms (Cross-Platform Plan)
+# Blazor Native — UI apps across platforms (Cross-Platform Plan)
 
 Run the UI engine's apps (Razor components or the direct DOM API, drawn by our Vulkan renderer) on os.net, Linux and Windows from one codebase. .NET talks to the UI directly, with no JavaScript, WebView or browser between them.
 
-This plan applies OS-Plan.md's principle 9 and §3.14 (D64) to the UI: everything above the platform layer is portable .NET. X0 also closes Tech-Debt.md L1–L4.
+This plan applies os.net's OS-Plan.md principle 9 and §3.14 (D64) to the UI, where it was written: everything above the platform layer is portable .NET. X0 also closed os.net's Tech-Debt L1–L4 that concerned the UI.
 
 ## 1. Problem: what exists, and what is missing
 
@@ -20,7 +20,7 @@ Here a click is one synchronous chain of C# calls on the UI thread:
 
 `Interaction` → the listener `DomRenderer` attached → `Renderer.DispatchEventAsync` → the handler → Razor's diff → `DomRenderer.Apply` → `BlazorNative.Dom` (`framework/BlazorNative.Components/DomRenderer.cs`).
 
-There is no serialization and no second process or runtime. Measured in the guest (System-UI-Plan U5.6, uidemo): input to presented has a median of about 6 ms, and the first render takes 27 ms.
+There is no serialization and no second process or runtime. Measured in the guest (os.net's System-UI-Plan U5.6, uidemo): input to presented has a median of about 6 ms, and the first render takes 27 ms.
 
 ### 1.2 The engine is already portable
 
@@ -32,7 +32,7 @@ There is no serialization and no second process or runtime. Measured in the gues
 
 Three things tie a running app to the guest:
 
-- **Presentation:** `UiScreen` → `ScreenPresenter.TryCreate` (`4-apps/common/Vulkan/Presentation.cs`) makes a `VK_KHR_display` plane surface. On a desktop the compositor or window manager owns the display.
+- **Presentation:** `UiScreen` → `ScreenPresenter.TryCreate` (`engine/BlazorNative.Vulkan/Glue/Presentation.cs`) makes a `VK_KHR_display` plane surface. On a desktop the compositor or window manager owns the display.
   - Only surface creation, and who chooses the swapchain's extent, are display-specific.
   - The swapchain, frames in flight and the present logic are generic.
 - **Input:** `UiInput` (`framework/BlazorNative.App/Hosting.cs`) reads `OsNet.Devices.IInput`. Off os.net it opens nothing (the `FileNotFoundException` path), so a window would ignore input.
@@ -99,7 +99,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
   - For:
     - no new dependency anywhere;
     - the loop, threading and input timing are ours on every OS;
-    - the stack stays .NET down to the OS's own interfaces, which fits the project's own-stack rule (UI-Plan: Vulkan only, own text stack).
+    - the stack stays .NET down to the OS's own interfaces, which fits the project's own-stack rule (Design.md: Vulkan only, own text stack).
   - Against:
     - two new platform layers to write and keep up;
     - on Wayland, client-side key repeat and decorations where the compositor draws none (GNOME).

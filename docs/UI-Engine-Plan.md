@@ -1,6 +1,6 @@
 # UI engine plan: U1, static HTML on screen
 
-This plan details U1 of os.net's UI-Plan.md: an engine that reads HTML and CSS from disk, styles and lays them out, and draws them full screen through Vulkan, with no input, script or network.
+This plan details U1, the engine's first phase, on the foundations in [Design.md](Design.md): an engine that reads HTML and CSS from disk, styles and lays them out, and draws them full screen through Vulkan, with no input, script or network.
 
 U1 also builds the engine that U3–U6 extend. So its structure is decided here for those later phases too, while its feature set is U1's alone.
 
@@ -11,17 +11,17 @@ Each section below fixes the direction and its constraints. Details that are bet
 
 ## 1. Starting point
 
-- **UI-Plan's decisions:**
+- **Design.md's decisions:**
   - Vulkan is the only renderer, and the text console is the fallback.
-  - The engine is our own, text included: no managed shaping package meets OS-Plan §5.4's licence rule.
+  - The engine is our own, text included: no managed shaping package meets Design.md §4's licence rule.
   - The CSS subset is explicit, the markup is strict, and the engine runs as one app holding the screen.
 - **The front end lacked three things the renderer needs** (Tech-Debt.md): samplers and sampled images (S38, done), cheaper small allocations (S39, measured: the renderer suballocates its own, §11), and showing a frame as soon as it is ready (S41, done).
 - **What the spike measured,** in the guest under KVM with the code cache warm:
-  - A prototype written to UI-Plan §4.2's rules (sealed classes, dense atoms, arrays, typed values) styles a page of 2,852 elements and 341 rules in **1.08 ms**, and restyles a 178-element subtree in **0.067 ms**. That is within 1.1–1.3 times stock .NET.
+  - A prototype written to Design.md §3.2's rules (sealed classes, dense atoms, arrays, typed values) styles a page of 2,852 elements and 341 rules in **1.08 ms**, and restyles a 178-element subtree in **0.067 ms**. That is within 1.1–1.3 times stock .NET.
   - AngleSharp.Css needs 52.7 ms and 7.6 MiB through its best API, and 1.05 s and 261 MiB through `GetComputedStyle`. It runs at 2.6 times stock.
   - An ancestor filter is worth 2.4 times for styling. Sibling style sharing hit 11 of 2,843 elements.
   - Parsing runs at 2.9 times stock, because interning names through `Dictionary<string, int>` pays os.net's interface-call cost.
-  - SixLabors.Fonts 3.2.1 shapes 10,000 characters in 1.76 ms with no allocations. Its own text layout allocates 5.8 MiB for the same text, and its first shaping call takes 1.8 s in the guest. Its licence is conditional, and its Release builds need a licence key, so OS-Plan §5.4 excludes it. The text layer is our own (§4.6); the spike's shaping time is a yardstick for it.
+  - SixLabors.Fonts 3.2.1 shapes 10,000 characters in 1.76 ms with no allocations. Its own text layout allocates 5.8 MiB for the same text, and its first shaping call takes 1.8 s in the guest. Its licence is conditional, and its Release builds need a licence key, so Design.md §4 excludes it. The text layer is our own (§4.6); the spike's shaping time is a yardstick for it.
 - **What references say** (each checked in its source):
   - **Ladybird (BSD-2):**
     - Style is computed in `matching`, `cascade`, `compute`, `sharing`, `bloom`, `rules` and `invalidation` stages, with a counting ancestor filter (4,096 slots) and rules bucketed by their subject's most selective key.
@@ -113,7 +113,7 @@ flowchart LR
 
 ### 4.3 Markup parser
 
-- **Strict, as UI-Plan §4.6 says:** well-formed markup only, with errors reported by file, line and column.
+- **Strict, as Design.md §3.5 says:** well-formed markup only, with errors reported by file, line and column.
 - **It covers** void elements, the raw-text content of `style`, quoted attributes, comments, the doctype, and the full named-entity table, generated at build time from WHATWG's `entities.json`.
 - **Linked stylesheets** (`<link rel="stylesheet">`) and images load through the resource port.
 - **It feeds the document through the same construction API that U6's spec parser will use,** so the two parsers are interchangeable.
@@ -131,7 +131,7 @@ flowchart LR
 - **Selectors compile into a compact form:** compounds as arrays of simple tests, combinators, specificity, and the atoms required of ancestors (§4.5).
   - New pseudo-classes (U3's `:hover`, `:focus`) are new kinds of simple tests that read element state flags.
 - **The user-agent stylesheet** is the subset of the WHATWG HTML rendering section's rules that U1's elements need. Ladybird's `Default.css` (BSD-2) is a reference that may be ported.
-- **U1's property and selector subset is UI-Plan §4.5's list.** Anything outside it produces a diagnostic naming the stylesheet location, and is otherwise ignored, as CSS ignores invalid declarations.
+- **U1's property and selector subset is Design.md §3.4's list.** Anything outside it produces a diagnostic naming the stylesheet location, and is otherwise ignored, as CSS ignores invalid declarations.
 - **Decided in U1.2:** `!important` is in U1. `@media` and `@font-face` are not: every at-rule is reported and ignored until a reference page needs one, when it arrives with that page (§8, scope creep). `@keyframes` came in U3.6 and `@media` for uidemo's adaptive layout (Interaction-Plan.md §4.11.1).
 
 ### 4.5 Style
@@ -237,7 +237,7 @@ flowchart LR
 
   Clips in U1 are a content rectangle per instance.
 - **The atlas pages and images are sampled textures,** which needs S38. Instance and uniform data live in a few persistently mapped host-visible buffers the renderer allocates once and suballocates itself (rings per frame in flight), grown by replacement when outgrown: an allocation costs a few round trips (S39), never one per frame.
-- **Frames are drawn when something changed, and shown when ready** (UI-Plan §4.3; S41). A frame re-records one command buffer with a handful of draws, which is simpler than reusing recorded buffers and costs about 0.1 ms. Instance data is rewritten only for changed partitions.
+- **Frames are drawn when something changed, and shown when ready** (Design.md §3.3; S41). A frame re-records one command buffer with a handful of draws, which is simpler than reusing recorded buffers and costs about 0.1 ms. Instance data is rewritten only for changed partitions.
 - **Presentation:** a `VK_KHR_display` swapchain on the leased screen, as the samples do. A mode change or `VK_SUBOPTIMAL_KHR` triggers a relayout at the new size. On device loss the renderer rebuilds everything from the current display list, or gives the screen back to the console when no device opens.
 - **The renderer has to run on lavapipe too** (the stock-.NET tests in `make check`), so it uses only what both lavapipe and Venus offer.
 - **Open details:**
@@ -248,7 +248,7 @@ flowchart LR
 ### 4.10 Resources
 
 - **A resource port loads bytes by URL.** In U1 it serves `file:` URLs relative to the document's directory under `/disk`; U6 adds HTTP behind the same port.
-- **Decoders are found by content type through a registry.** U1 has PNG, which needs inflate. Inflate comes either as `System.IO.Compression`'s zlib shim in `OsNet.Platform`, for every app, or privately in the engine: UI-Plan §8's open decision.
+- **Decoders are found by content type through a registry.** U1 has PNG, which needs inflate. Inflate comes either as `System.IO.Compression`'s zlib shim in `OsNet.Platform`, for every app, or privately in the engine: Design.md §7's open decision.
 - **Images are decoded off the UI thread and uploaded by the renderer.** Their intrinsic size reaches layout through the `img` behaviour (§4.2), and loading a decoded image dirties that element's layout.
 
 ### 4.11 The viewer app
@@ -260,17 +260,17 @@ flowchart LR
 ## 5. Cross-cutting rules
 
 - **Performance:**
-  - UI-Plan §4.2 applies to the core: sealed classes, structs, arrays and spans, no LINQ or interface hierarchies on hot paths, nothing allocated per frame.
+  - Design.md §3.2 applies to the core: sealed classes, structs, arrays and spans, no LINQ or interface hierarchies on hot paths, nothing allocated per frame.
   - Interfaces stay at ports, where they are called per run, per resource or per formatting context, never per glyph or per declaration.
   - The spike shows the payoff: 1.1–1.3 times stock against 2.6 times for interface-based code.
 - **Allocation:** loading and changing a document allocates; frames don't. Caches are bounded and evict.
 - **Diagnostics:** every unsupported or malformed input yields a diagnostic with its source location, collected per document and printed by the viewer.
 - **Licences:**
-  - OS-Plan §5.4 applies: only licences with no further conditions, so nothing that needs a key, a registration or a commercial tier.
+  - Design.md §4 applies: only licences with no further conditions, so nothing that needs a key, a registration or a commercial tier.
   - Code under permissive licences (MIT, BSD, Apache-2.0, zlib, Unicode) may be ported, with notices in `THIRD_PARTY_NOTICES.md`: Taffy, Ladybird, GPUI, font-rs, etagere, stb_truetype, HarfBuzz and HarfRust, the UCD's data.
   - Code under copyleft licences (MPL, LGPL) is read, never copied: Servo, WebRender, Blink's and WebKit's LGPL files.
-  - GPL is never copied, as OS-Plan §5.4 already says.
-- **Tests first on stock .NET** (OS-Plan principle 8): every layer below the renderer is tested there, and the renderer on lavapipe.
+  - GPL is never copied, as Design.md §4 says.
+- **Tests first on stock .NET** (Design.md §1): every layer below the renderer is tested there, and the renderer on lavapipe.
 
 ## 6. Milestones
 
@@ -346,7 +346,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - It writes a screenshot plus element geometry, taken by a script the harness injects (through `--dump-dom` or the DevTools protocol, whichever U1.0 finds works).
   - References are reviewed before they are committed, as the GPU harness's are.
 - **In the guest (`make venus-test`):**
-  - the viewer shows the reference pages, read back through VNC and through `--dump` (OS-Plan D53);
+  - the viewer shows the reference pages, read back through VNC and through `--dump` (os.net's OS-Plan D53);
   - a resize relays them out;
   - the budgets of §7 are recorded as baselines, judged on a quiet host only.
 

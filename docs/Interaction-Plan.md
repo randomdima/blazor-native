@@ -1,9 +1,9 @@
 # Interaction plan: U3, interactive HTML without script
 
-This plan details U3 of os.net's UI-Plan.md: everything static HTML and CSS do on their own once a person can point and type.
+This plan details U3 of the engine ([Design.md](Design.md)): everything static HTML and CSS do on their own once a person can point and type.
 
 - **What works without app code:** hover and focus styles, keyboard focus traversal, links between documents on disk, scrolling of overflowing boxes, form controls with their native behaviour, text selection and editing in inputs, and CSS transitions and animations.
-- **How it runs:** at the display's rate on Venus, with nothing allocated per frame, and with input shown without the FIFO's queued frames (UI-Plan §2).
+- **How it runs:** at the display's rate on Venus, with nothing allocated per frame, and with input shown without the FIFO's queued frames (os.net's UI-Plan §2).
 
 It builds on U1's engine ([UI-Engine-Plan.md](UI-Engine-Plan.md)) and U2's input port (os.net's Input-Plan.md). U4's C# control logic and U6's script will sit on the event model and the element behaviours chosen here, so these are shaped for them, while U3's feature set is its own.
 
@@ -59,7 +59,7 @@ What exists, as of U2's close (2026-11-29):
 - **A. Bake offsets into instances,** as today, and rebuild a partition's instances on every scroll step. Simple, and costs work in proportion to the scrolled content per frame.
 - **B. A transform per partition:** instances refer to a small table of 2D affine transforms and clips, written per frame. Scrolling, transforms and their animations change one entry. Instance data stays as built.
 - **C. Cached layers:** a scrolled or animated subtree is drawn once into an image, and motion recomposites the image. The cheapest per frame for heavy content, and it costs memory, a second pass, and quality issues under scaling.
-- **Recommendation: B, with C for the cases measurements show need it** (UI-Plan §4.3 already says "where it pays"). B is also what correct hit testing needs: the same transforms map a point back into a subtree.
+- **Recommendation: B, with C for the cases measurements show need it** (Design.md §3.3 already says "where it pays"). B is also what correct hit testing needs: the same transforms map a point back into a subtree.
 
 ### 3.3 The event model
 
@@ -77,7 +77,7 @@ What exists, as of U2's close (2026-11-29):
 
 - **The blob scanout path hangs on continuous presents in the Venus guest (S44),** and motion is continuous presentation.
 - **Options:** fix S44 before motion; run motion on the copy path (one more copy per frame, which V4 measured as acceptable at 1280×800); or both.
-- **Recommendation: investigate S44 at the start of the motion stage, with the copy path as the fallback** so U3 does not wait on it. MAILBOX is used for motion, as UI-Plan §4.3 says.
+- **Recommendation: investigate S44 at the start of the motion stage, with the copy path as the fallback** so U3 does not wait on it. MAILBOX is used for motion, as Design.md §3.3 says.
 
 ## 4. Key design decisions and constraints
 
@@ -136,7 +136,7 @@ What exists, as of U2's close (2026-11-29):
 - **Pointer selection:** a press places the caret, dragging extends the selection, and a double click selects a word, with word boundaries from UAX 29's word rules or the line breaker's (open detail).
 - **The caret blinks** on a timer that asks for frames only while the control is focused, and stops after a while, as platforms do, so an idle focused input goes idle.
 - **Clipboard:** cut, copy and paste within the engine's process (Ctrl+X/C/V). A system clipboard is OS work, not U3's.
-- **The selection in normal content** (outside inputs) is not in U3 (UI-Plan §5 lists "text selection and editing in inputs").
+- **The selection in normal content** (outside inputs) is not in U3 (os.net's UI-Plan §5 lists "text selection and editing in inputs").
 
 ### 4.8 Transitions and animations
 
@@ -157,7 +157,7 @@ What exists, as of U2's close (2026-11-29):
 ### 4.10 The cursor
 
 - **CSS `cursor`** joins the subset (`default`, `pointer`, `text`, `move`, `not-allowed`, the resize arrows, `none`). The engine maps the hovered element's cursor to images it ships and sets them through `IInputQueue.SetCursor`.
-- **A display without a hardware cursor** gets the pointer drawn by the engine as the topmost partition (UI-Plan §4.7). That is a fallback, not the path on virtio-gpu.
+- **A display without a hardware cursor** gets the pointer drawn by the engine as the topmost partition (os.net's UI-Plan §4.7). That is a fallback, not the path on virtio-gpu.
 
 ### 4.11 The supported subset grows explicitly
 

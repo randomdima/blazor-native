@@ -1,6 +1,6 @@
 # Components plan: U4, .NET control logic
 
-This plan details U4 of os.net's UI-Plan.md: an app written in C# builds and updates its UI as HTML elements and handles their events, with no script anywhere (UI-Plan §2).
+This plan details U4 of the engine ([Design.md](Design.md)): an app written in C# builds and updates its UI as HTML elements and handles their events, with no script anywhere (os.net's UI-Plan §2).
 
 It builds on U3's engine ([Interaction-Plan.md](Interaction-Plan.md)): the DOM, style, layout, paint, rendering, element state and default actions. U5's OS interface and its apps are the first real users.
 
@@ -21,14 +21,14 @@ What exists as of U3's close (2026-11-29):
 - **Razor components** (`Microsoft.AspNetCore.Components`) ship with the SDK's shared framework. The guest disk carries the ASP.NET assemblies the web app needs (`build/disk-aspnet.list`), not yet Components.
 - **Costs to keep in mind:**
   - an app's call into a host service allocates about 96 B (Tech-Debt S49);
-  - interface calls and reflection are dearer on os.net than on stock .NET (UI-Plan §4.2);
+  - interface calls and reflection are dearer on os.net than on stock .NET (Design.md §3.2);
   - the engine's frames allocate nothing.
 
 ## 2. Goal and success criteria
 
 - **An app in C# alone** builds a document from code, or from a markup file plus code, updates it in response to events, and runs full screen through a host that the engine provides, not one copied from htmlview.
 - **Events reach the app's handlers** with DOM semantics: a capture phase, the target, a bubble phase, `stopPropagation`, and `preventDefault` that cancels the engine's default action (a link not followed, a checkbox not toggled, a key not typed).
-- **Two authoring styles, layered (UI-Plan §3.6):**
+- **Two authoring styles, layered (Design.md §2.5):**
   - a direct C# API over the DOM;
   - Razor components rendered into the same DOM, if the measurements of §5's spike stage allow.
 - **Sample apps** written both ways (a settings panel, a list with filtering and editing) behave alike, and run in the Venus guest driven through QMP.
@@ -56,7 +56,7 @@ What exists as of U3's close (2026-11-29):
 ### 3.3 Razor components
 
 - **How it would work:** Razor compiles `.razor` files to C# at build time. A `Renderer` subclass (as BlazorWebView and bUnit do) receives render batches: frames and edits. It applies them to the DOM through §3.2's API, maps element references, and gives the renderer the engine's events through `DispatchEventAsync`. Its `Dispatcher` runs on the UI thread.
-- **For:** official source with a component model, diffing, lifecycles, `@bind`, keys and error boundaries; struct frames from pooled arrays on its hot path (UI-Plan §3.6).
+- **For:** official source with a component model, diffing, lifecycles, `@bind`, keys and error boundaries; struct frames from pooled arrays on its hot path (Design.md §2.5).
 - **Against:**
   - a dependency on the ASP.NET shared framework in UI apps;
   - reflection when components are created and parameters set, a cost os.net pays more for;
@@ -143,7 +143,7 @@ U4.3 can start once U4.0 is done, in parallel with U4.1 and U4.2.
 
 ## 8. Open decisions
 
-- **The authoring model (UI-Plan §8):** decided with the user from U4.3's numbers: Razor layered on the direct API (U4.3 result).
+- **The authoring model (Design.md §7):** decided with the user from U4.3's numbers: Razor layered on the direct API (U4.3 result).
 - **A first run after install without a code-cache unit** (81.5 ms for `razortasks`): building app units ahead of time, as the boot unit is built, is not planned yet.
 - **Event names and objects:** DOM names only, or Razor's names where they differ; struct or pooled class events.
 - **The host's name and assembly**, and whether htmlview keeps its own session (history, links) or the host offers it to every app.
@@ -242,7 +242,7 @@ U4.3 can start once U4.0 is done, in parallel with U4.1 and U4.2.
   - **A re-render of a changed list:** about 1 ms of handler, diff and edits, plus a 1.1 ms frame. That is well within a 60 Hz frame. Met.
   - **First render:** cold, it is 81.5 ms against UI-Engine-Plan §7's 50 ms, which is set after first-use costs. The cost is the JIT and first use of Components and the renderer. It allocates about 6 MiB, mostly at first use; the host allocated 87 KiB. Warm first render was not measured separately.
   - **Input to presented** of 45.6 ms is a single sample, so it shows when the display presented rather than the event's cost. The event's own cost is the 1.02 ms above.
-- **Decision (user, 2026-11-29): Razor is layered on the direct API, once its cold first render is within budget.** The persistent code cache (OS-Plan P8) does that already. The first run writes the app's unit (`/disk/cache/apps/razortasks.jitcache`), and later launches are measured on that disk:
+- **Decision (user, 2026-11-29): Razor is layered on the direct API, once its cold first render is within budget.** The persistent code cache (os.net's OS-Plan P8) does that already. The first run writes the app's unit (`/disk/cache/apps/razortasks.jitcache`), and later launches are measured on that disk:
 
   | | First render | First frame on the app thread |
   |---|---|---|

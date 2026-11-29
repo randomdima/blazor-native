@@ -14,7 +14,7 @@ It runs on any .NET 11 runtime with a Vulkan driver:
 
 The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.net where its kernel sets the AppContext data `OsNet.System`, else Windows, Android, Wayland (`WAYLAND_DISPLAY`) or X11 (`DISPLAY`); `BLAZOR_NATIVE_PLATFORM` names one instead. A platform is an assembly beside the app; a runtime brings its own the same way os.net does.
 
-The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own. os.net consumes it as packages.
+The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([docs/Design.md](docs/Design.md)). os.net consumes it as packages.
 
 ## Layout
 
@@ -25,7 +25,7 @@ The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was 
 | `platforms/` | `common/BlazorNative.Platform` (the seam), Wayland, Win32, X11; `android/` (the platform and the APK host) | [Cross-Platform-Plan.md](docs/Cross-Platform-Plan.md) |
 | `apps/` | Samples: `UiDemo`, `HtmlView` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `BlazorNative.Samples` (them as a package) | |
 | `tests/` | `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `tools/` (the reference harnesses), `spikes/` | |
-| `docs/` | The plans, and [Tech-Debt.md](docs/Tech-Debt.md) | |
+| `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), and [Tech-Debt.md](docs/Tech-Debt.md) | |
 
 ## Building
 
