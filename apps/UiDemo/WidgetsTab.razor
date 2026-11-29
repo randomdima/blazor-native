@@ -1,6 +1,8 @@
 @implements IDisposable
 @* Controls the engine has no element for, built from boxes: an accordion, switches, a slider dragged or keyed along its
-   steps, a colour picker, toasts that animate in and leave on their own, and a modal dialog that Escape closes. *@
+   steps, a colour picker, toasts that animate in and leave on their own, and a modal dialog that Escape closes. The dialog
+   takes the focus as it opens and gives it back to its opener as it closes. *@
+@using BlazorNative.Components
 <div class="split" @onkeydown="Escape">
     <div class="column grow">
         <div class="card">
@@ -67,7 +69,7 @@
             <h3>Notifications</h3>
             <div class="actions">
                 <button class="primary" id="toast" @onclick="Toast">Show a toast</button>
-                <button id="dialog" @onclick="() => dialog = true">Open dialog</button>
+                <button id="dialog" @ref="opener" @onclick="() => dialog = true">Open dialog</button>
             </div>
             <div class="muted">@confirmed</div>
         </div>
@@ -85,7 +87,7 @@
                 <h3>Delete the workspace?</h3>
                 <p>This removes its 12 projects. Escape or Cancel keeps it.</p>
                 <div class="actions end">
-                    <button id="cancel" @onclick="() => Close(false)">Cancel</button>
+                    <button id="cancel" @ref="cancel" @onclick="() => Close(false)">Cancel</button>
                     <button class="danger" id="confirm" @onclick="() => Close(true)">Delete</button>
                 </div>
             </div>
@@ -105,7 +107,8 @@
     private readonly List<(int, string)> toasts = new();
     private string open = "What is this?", dragging, confirmed = "";
     private int hue = 21, lightness = 10, toastCount;
-    private bool dialog, disposed;
+    private bool dialog, shown, disposed;
+    private ElementReference opener, cancel;
 
     private string Current => Colour(hue * 10, 70, lightness * 5);
 
@@ -143,6 +146,17 @@
     {
         if (toasts.RemoveAll(t => t.Item1 == id) > 0)
             StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (dialog == shown)
+            return;
+        shown = dialog;
+        if (dialog)
+            await cancel.FocusAsync();                  // Blazor's own call: answered by the engine, not by script
+        else
+            opener.Focus(preventScroll: true);          // the engine's call (UiElementReferenceExtensions)
     }
 
     private void Close(bool delete)

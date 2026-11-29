@@ -152,6 +152,13 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         return true;
     }
 
+    public override void SetTitle(string title)
+    {
+        base.SetTitle(title);
+        if (_toplevel != null)
+            RequestString(_toplevel, 2, Title);             // set_title
+    }
+
     public override void SetWindowGeometry(int x, int y, int width, int height, int grab)
     {
         if (_geometry == (x, y, width, height, grab) || width <= 0 || height <= 0)

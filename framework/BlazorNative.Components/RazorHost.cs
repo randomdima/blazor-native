@@ -28,7 +28,9 @@ public static class RazorHost
         var services = new ServiceCollection().AddUiComponents();
         configureServices?.Invoke(services);
         using ServiceProvider provider = services.BuildServiceProvider();
-        using var renderer = new DomRenderer(page.Document, provider);
+        using var renderer = new DomRenderer(page.Document, provider) { Interaction = page.Interaction };
+        renderer.Window.Page = page;
+        page.WantsFrame = () => renderer.Window.FrameRequested;
         Task rendered = renderer.AddComponentAsync<T>(page.Document.GetElementById(containerId));
         // Not waited for: a component that awaits as it initialises finishes through the pump, between frames.
         Console.WriteLine($"{app}: first render {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms, {(GC.GetAllocatedBytesForCurrentThread() - allocated) / 1024} KiB allocated");

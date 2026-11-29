@@ -41,8 +41,10 @@ What Chromium does, as matched by the engine:
 ## Code gotchas
 
 - A C# lambda that captures a parameter allocates its closure at the method's entry, whether or not the lambda runs: keep such lambdas out of hot methods.
+- Razor: `Renderer.ElementReferenceContext` is a settable property, not a virtual one: `DomRenderer` sets it in its constructor, and every `@ref` it captures carries it.
+- Razor: the BL0016 analyser ("JS interop call is not guarded") flags an `IJSRuntime` implementation's own methods; `UiJSRuntime` suppresses it for its class.
 - Razor: `@layout` is a directive, so a variable named `layout` in markup breaks the build; `@onpointer*` handlers need `PointerEventArgs` from `DomRenderer`.
-- Engine gaps met by the samples are Tech-Debt E1–E8.
+- Engine gaps met by the samples are Tech-Debt E1–E8. Programmatic focus, scrolling and measuring from Razor are the X3 calls (`UiElementReferenceExtensions`, `UiWindow`).
 - Space is recognised by its HID usage (0x2C), not its text: key releases carry no text.
 
 ## Platforms

@@ -164,6 +164,9 @@ public abstract class UiPlatform : IDisposable
     /// <summary>The window's title.</summary>
     public string Title { get; protected set; } = "";
 
+    /// <summary>Gives the window a new title; the frame the app draws (<see cref="DrawsNoFrame"/>) shows it at its next update.</summary>
+    public virtual void SetTitle(string title) => Title = title ?? "";
+
     /// <summary>
     /// The system draws no frame around the window (GNOME's Wayland): the app draws its title bar and borders, and moves,
     /// resizes and minimises the window through the calls below. Its <see cref="Size"/> is then the frame's outside, and

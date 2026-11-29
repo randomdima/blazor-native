@@ -93,6 +93,8 @@ namespace BlazorNative
 
         private Element _hovered, _active, _pressed, _focused, _focusWithin, _target;
         private bool _overText;
+        /// <summary>The last input was the pointer's, not the keyboard's: code's focus then shows no <c>:focus-visible</c>.</summary>
+        private bool _pointerModality;
 
         // A scrollbar thumb being dragged: its scroller, which way, and where the pointer and the offset were when it went down.
         private (Element Scroller, bool Vertical, int Pointer, int Offset, int Track, int Thumb)? _drag;
@@ -112,6 +114,9 @@ namespace BlazorNative
 
         /// <summary>The element with the focus; null when none has it (keys then go to the root).</summary>
         public Element Focused => _focused;
+
+        /// <summary>The view whose document this interaction drives.</summary>
+        public DocumentView View => view;
 
         /// <summary>The element a fragment link or the document's URL named (<c>:target</c>), if any.</summary>
         public Element Target => _target;
@@ -156,6 +161,7 @@ namespace BlazorNative
         public void PointerDown(int button, int x, int y)
         {
             ForgetRemoved();
+            _pointerModality = true;
             HitResult hit = view.List.HitTest(x, y);
             if (button == PrimaryButton && hit.Part is HitPart.VerticalThumb or HitPart.HorizontalThumb)
             {
@@ -228,6 +234,7 @@ namespace BlazorNative
         public void KeyDown(UiKey key, UiModifiers modifiers, int text = 0)
         {
             ForgetRemoved();
+            _pointerModality = false;
             Element target = _focused ?? view.Document.DocumentElement;
             if (!Dispatch(UiEventType.KeyDown, target, button: (int)key, key: key, modifiers: modifiers, text: text))
                 return;                                                 // a listener prevented the key's default action
@@ -427,7 +434,33 @@ namespace BlazorNative
         /// Gives <paramref name="element"/> the focus (null: nobody), with <c>:focus-visible</c> when <paramref name="visible"/>
         /// (focus moved by the keyboard, HTML's heuristic); <c>:focus-within</c> follows on its ancestors.
         /// </summary>
-        public void Focus(Element element, bool visible)
+        public void Focus(Element element, bool visible) => SetFocus(element, visible, scroll: visible);
+
+        /// <summary>
+        /// Focus from code, as HTML's <c>focus()</c>: <paramref name="element"/> takes the focus if it is focusable and
+        /// rendered (layout brought up to date first), and is scrolled into view unless <paramref name="preventScroll"/>.
+        /// It shows <c>:focus-visible</c> as browsers decide: always for a text control, otherwise unless the pointer was
+        /// the last input. Returns whether it has the focus.
+        /// </summary>
+        public bool RequestFocus(Element element, bool preventScroll = false)
+        {
+            view.EnsureLayout();
+            ForgetRemoved();
+            if (element == null || !element.IsConnected || !IsFocusable(element))
+                return false;
+            bool visible = FormControl.Of(element) is { IsText: true } || !_pointerModality;
+            SetFocus(element, visible, scroll: !preventScroll);
+            return true;
+        }
+
+        /// <summary>Takes the focus from <paramref name="element"/>, as HTML's <c>blur()</c>; nothing when it does not have it.</summary>
+        public void Blur(Element element)
+        {
+            if (element != null && element == _focused)
+                SetFocus(null, false, scroll: false);
+        }
+
+        private void SetFocus(Element element, bool visible, bool scroll)
         {
             if (element == _focused)
             {
@@ -462,7 +495,7 @@ namespace BlazorNative
             }
             style.StateChanged(element, ElementState.Focus | ElementState.FocusVisible);
             Dispatch(UiEventType.Focus, element, 0, 0, -1);
-            if (visible)
+            if (scroll)
                 ScrollIntoView(element, start: false);
         }
 
@@ -774,23 +807,16 @@ namespace BlazorNative
         /// </summary>
         private void ForgetRemoved()
         {
-            if (_focused != null && !Connected(_focused))
+            if (_focused != null && !_focused.IsConnected)
                 (_focused, _focusWithin) = (null, null);
-            if (_hovered != null && !Connected(_hovered))
+            if (_hovered != null && !_hovered.IsConnected)
                 _hovered = null;
-            if (_active != null && !Connected(_active))
+            if (_active != null && !_active.IsConnected)
                 _active = null;
-            if (_pressed != null && !Connected(_pressed))
+            if (_pressed != null && !_pressed.IsConnected)
                 _pressed = null;
-
-            static bool Connected(Element element)
-            {
-                ParentNode node = element;
-                while (node.Parent != null)
-                    node = node.Parent;
-                return node is Document;
-            }
         }
+
 
         /// <summary>
         /// The system took the pointer (a touch that became a scroll): what it pressed is released without a click, and a

@@ -109,6 +109,9 @@ public static class UiHost
             : !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? "Wayland"
             : !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) ? "X11" : null;
 
+    /// <summary>How long a frame callback waits for its frame when nothing else asks for one: a 60 Hz display's interval.</summary>
+    private const int DisplayIntervalMilliseconds = 16;
+
     /// <summary>The size a window opens at: the page's bn-viewport, else 1280×800.</summary>
     public static (int Width, int Height) WindowSize(UiPage page) => page.Viewport ?? (1280, 800);
 
@@ -202,6 +205,8 @@ public static class UiHost
                 int blink = pointer.Tick();
                 // While something animates, frames follow one another, paced by presentation; otherwise wait for input or the caret.
                 int wait = page.View.NeedsFrames && screen.Width > 0 ? 0 : blink >= 0 ? Math.Min(250, blink) : 250;
+                if (page.WantsFrame?.Invoke() == true)
+                    wait = Math.Min(wait, DisplayIntervalMilliseconds);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();
@@ -245,6 +250,7 @@ public static class UiHost
         }
         finally
         {
+            pointer.Detach();
             Report(app, clock, frames, loopAllocated, warmFrames, timings);
         }
     }

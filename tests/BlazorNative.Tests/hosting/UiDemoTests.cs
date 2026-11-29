@@ -23,10 +23,10 @@ public class UiDemoTests
         {
             (Width, Height) = (width, height);
             (Document, View) = HitTestTests.Page(UiDemo.DemoShell.Html, view => view.Animations.Clock = () => _now);
-            Razor = new DomRenderer(Document);
+            Interaction = new Interaction(View, View.Style);
+            Razor = new DomRenderer(Document) { Interaction = Interaction };
             Razor.AddComponentAsync<UiDemo.DemoRoot>(Document.GetElementById("app")).GetAwaiter().GetResult();
             View.Update(Width, Height);
-            Interaction = new Interaction(View, View.Style);
         }
 
         public Element Id(string id) => Document.GetElementById(id) ?? throw new InvalidOperationException($"no #{id}");
@@ -105,6 +105,7 @@ public class UiDemoTests
         Assert.NotNull(demo.Document.GetElementById("page-form"));
         Assert.Null(demo.Document.GetElementById("page-dashboard"));
         Assert.Equal("Form", demo.Text("current"));
+        Assert.Equal("UI demo: Form", demo.Razor.Window.Title);
         Assert.True(demo.Id("tab-form").HasClass("active"));
 
         demo.Interaction.Focus(demo.Id("tabs"), visible: true);
@@ -221,9 +222,10 @@ public class UiDemoTests
 
         demo.Click(demo.Id("dialog"));
         Assert.NotNull(demo.Document.GetElementById("modal"));
-        demo.Interaction.Focus(demo.Id("cancel"), visible: true);
+        Assert.Equal(demo.Id("cancel"), demo.Interaction.Focused);                     // the dialog took the focus as it opened
         demo.Press(UiKey.Escape);
         Assert.Null(demo.Document.GetElementById("modal"));
+        Assert.Equal(demo.Id("dialog"), demo.Interaction.Focused);                     // and gave it back as it closed
 
         demo.Click(demo.Id("toast"));
         Assert.Single(demo.Class("toastitem"));

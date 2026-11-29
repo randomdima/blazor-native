@@ -22,18 +22,44 @@ namespace BlazorNative.Components;
 /// <c>@on…:preventDefault</c> and <c>@on…:stopPropagation</c> act on the engine's event while it is dispatched.
 /// </para>
 /// <para>
-/// Not here: JS interop (there is no script), <c>NavigationManager</c>, and <c>HeadOutlet</c>. A handler that awaits is
+/// Not here: JS interop (there is no script: the engine's calls on <c>@ref</c>s, <see cref="UiElementReferenceExtensions"/>, and
+/// <see cref="UiWindow"/> stand in for it, and <see cref="UiJSRuntime"/> answers only Blazor's own <c>FocusAsync</c>),
+/// <c>NavigationManager</c>, and <c>HeadOutlet</c>. A handler that awaits is
 /// not waited for: the UI thread goes on, and its continuation runs when the host pumps (<see cref="Pump"/>).
 /// </para>
 /// </remarks>
-public sealed class DomRenderer(Document document, IServiceProvider services = null)
-    : Renderer(services ?? new ServiceCollection().AddUiComponents().BuildServiceProvider(), NullLoggerFactory.Instance)
+public sealed class DomRenderer : Renderer
 {
     private const string PreventDefaultPrefix = "__internal_preventDefault_", StopPropagationPrefix = "__internal_stopPropagation_";
 
     private readonly List<Logical> _components = new List<Logical>();               // by component id, which the renderer counts up from 0
     private readonly Dictionary<string, Element> _references = new Dictionary<string, Element>();
     private readonly UiDispatcher _dispatcher = new UiDispatcher();
+    private readonly Document _document;
+
+    /// <param name="document">What the components render into.</param>
+    /// <param name="services">What components inject; its <see cref="UiWindow"/>, if any, becomes this renderer's.</param>
+    public DomRenderer(Document document, IServiceProvider services = null)
+        : this(document, services ?? new ServiceCollection().AddUiComponents().BuildServiceProvider(), 0)
+    {
+    }
+
+    private DomRenderer(Document document, IServiceProvider services, int resolved) : base(services, NullLoggerFactory.Instance)
+    {
+        _document = document;
+        ElementReferenceContext = new UiElementContext(this);
+        Window = services.GetService<UiWindow>() ?? new UiWindow();
+        Window.Attach(this);
+    }
+
+    /// <summary>The window the components see (<c>@inject UiWindow</c>): the service container's, else one of its own.</summary>
+    public UiWindow Window { get; }
+
+    /// <summary>
+    /// What drives the document's input and focus: the element calls (<see cref="UiElementReferenceExtensions"/>) go
+    /// through it. Null until the host gives it (<c>UiPage.Interaction</c>); the calls then change nothing.
+    /// </summary>
+    public Interaction Interaction { get; set; }
 
     /// <summary>A node of the logical tree: an element or text with its DOM node; or a component or markup (no DOM node of its own).</summary>
     private sealed class Logical
@@ -59,8 +85,16 @@ public sealed class DomRenderer(Document document, IServiceProvider services = n
     public double LastEventMilliseconds { get; private set; }
     public long LastEventAllocated { get; private set; }
 
-    /// <summary>Runs work other threads queued for the components (async handlers' continuations); the host calls it before each frame.</summary>
-    public void Pump() => _dispatcher.Drain();
+    /// <summary>
+    /// Before each frame (the host calls it): runs work other threads queued for the components (async handlers'
+    /// continuations), then the window's frame callbacks.
+    /// </summary>
+    public void Pump()
+    {
+        _dispatcher.Drain();
+        using (_dispatcher.Enter())
+            Window.BeforeFrame();
+    }
 
     /// <summary>The element an <c>@ref</c> captured, or null once it is gone.</summary>
     public Element ElementOf(ElementReference reference) => reference.Id != null && _references.TryGetValue(reference.Id, out Element element) ? element : null;
@@ -164,7 +198,7 @@ public sealed class DomRenderer(Document document, IServiceProvider services = n
         {
             case RenderTreeFrameType.Element:
             {
-                var element = new Logical { Dom = document.CreateElement(frame.ElementName), Component = component };
+                var element = new Logical { Dom = _document.CreateElement(frame.ElementName), Component = component };
                 int end = frameIndex + frame.ElementSubtreeLength, child = frameIndex + 1;
                 for (; child < end && frames[child].FrameType == RenderTreeFrameType.Attribute; child++)
                     SetAttribute(element, frames[child]);
@@ -173,7 +207,7 @@ public sealed class DomRenderer(Document document, IServiceProvider services = n
                 return 1;
             }
             case RenderTreeFrameType.Text:
-                Insert(parent, index, new Logical { Dom = document.CreateText(frame.TextContent), Component = component });
+                Insert(parent, index, new Logical { Dom = _document.CreateText(frame.TextContent), Component = component });
                 return 1;
             case RenderTreeFrameType.Markup:
                 Insert(parent, index, Markup(frame.MarkupContent, component));
@@ -217,11 +251,11 @@ public sealed class DomRenderer(Document document, IServiceProvider services = n
     {
         var node = new Logical { Component = component };
         var diagnostics = new Diagnostics();
-        Element parsed = MarkupParser.ParseFragment(markup, "(razor markup)", document, diagnostics);
+        Element parsed = MarkupParser.ParseFragment(markup, "(razor markup)", _document, diagnostics);
         if (parsed == null)
         {
             Console.WriteLine($"razor: markup not parsed, shown as text: {diagnostics[diagnostics.Count - 1]}");
-            node.Children.Add(new Logical { Dom = document.CreateText(markup), Parent = node, Component = component });
+            node.Children.Add(new Logical { Dom = _document.CreateText(markup), Parent = node, Component = component });
             return node;
         }
         while (parsed.FirstChild is { } child)

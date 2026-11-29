@@ -34,6 +34,18 @@ namespace BlazorNative.Dom
         public Node NextSibling { get; internal set; }
         public NodeFlags Flags { get; internal set; }
 
+        /// <summary>Whether a document holds the node, as the DOM's <c>isConnected</c>.</summary>
+        public bool IsConnected
+        {
+            get
+            {
+                Node node = this;
+                while (node.Parent != null)
+                    node = node.Parent;
+                return node is Document;
+            }
+        }
+
         /// <summary>The nearest preceding sibling that is an element: what structural selectors (`:first-child`, `+`) look at.</summary>
         public Element PreviousElementSibling
         {

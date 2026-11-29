@@ -235,8 +235,8 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Assemblies:** one per platform (§3.3, recommended) or all in `BlazorNative.App`, and their names.
 - **Wayland protocol tables:** hand-written from the protocol texts for the few interfaces needed (xdg-shell, decoration, cursor-shape, viewporter, fractional-scale), or generated from vendored XML (needs approval).
 - **Windows testing:** a Windows machine, a VM, or Wine on this host (needs installation, so approval), and whether a Windows CI runner is wanted.
-- **The engine API's shape:** service names, which calls are methods on an injected service and which are extension methods on `ElementReference`; whether a measure takes a snapshot or reads live.
-- **The `IJSRuntime` shim** (§3.2 B): whether, and when.
+- **The engine API's shape:** decided in X3 (§9): extension methods on `ElementReference` and an injected `UiWindow`, reading live.
+- **The `IJSRuntime` shim** (§3.2 B): decided in X3 (§9): Blazor's `FocusAsync` only.
 - **Frame pacing per platform,** by measurement.
 - **Fonts:** vendored only, or system fonts as a fallback for missing glyphs (fontconfig on Linux, the system font directory on Windows).
 - **How a run is started:** a `make` target per app, a generic launcher, or `dotnet run`.
@@ -379,3 +379,18 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Not proven:** a run. There is no emulator or phone here (W22).
 
 **2026-11-29: scope narrowed to this machine.** The user put Windows, X11 and Android out of scope for now: they stay built and unit-tested, and runs happen on this machine's Wayland session only. What remains of X3–X5 is done for Wayland and the portable layers: the component API (X3), the device pixel ratio and Wayland's fractional scale and clipboard (X4), and Wayland's measurements (X5).
+
+**2026-11-30: X3, the engine API for components.**
+
+- **§7's shape, decided:** calls on the element are extension methods on `ElementReference` (`UiElementReferenceExtensions`: `Focus`, `Blur`, `ScrollIntoView`, `GetBoundingClientRect`, `GetSelection`, `SetSelectionRange`, `Select`); what belongs to the window is an injected service (`UiWindow`: `Clipboard`, `RequestAnimationFrame` and `CancelAnimationFrame`, `InnerWidth` and `InnerHeight`, `Title`, `Close`). Names follow the DOM's. Measures read live, after bringing style and layout up to date.
+  - **How a reference finds its page:** `DomRenderer` sets Blazor's `Renderer.ElementReferenceContext` (settable, not virtual) to a `UiElementContext` naming itself, so every `@ref` carries its renderer, and the renderer its page's `Interaction`. Nothing is static, so several documents in a process stay apart.
+  - **The page owns its `Interaction`** (`UiPage.Interaction`), which the host's input, the frame and the components share; before, the host's input made it, after the components were rendered.
+- **§3.2 B, the `IJSRuntime` shim, decided small:** `UiJSRuntime` answers Blazor's own `FocusAsync` and fails any other call at once with `NotSupportedException` naming it. `AddUiComponents` registers it, so components that inject `IJSRuntime` still construct.
+- **Semantics:**
+  - `Focus` follows HTML's focusing steps: only a focusable, rendered element takes it; it is scrolled into view unless `preventScroll`; `:focus-visible` shows for text controls, and otherwise unless the pointer was the last input.
+  - `GetBoundingClientRect` is viewport-relative: moved by the scrollers around the element as painting moves it, and not by the viewport's scroll for a fixed box. Transforms are not applied (Tech-Debt W23).
+  - A removed element, or a reference never captured, gives an empty result and changes nothing.
+  - A frame callback runs in `DomRenderer.Pump`, before the frame is brought up to date; while one waits, the host waits at most 16 ms (`UiPage.WantsFrame`) though nothing else changed (W23).
+  - `Title` reaches the platform at the next frame (`UiPlatform.SetTitle`; Wayland's `set_title`), and the frame the app draws shows it.
+- **uidemo uses it:** the dialog takes the focus as it opens (Blazor's `FocusAsync`) and gives it back to its opener as it closes (`Focus`); the window's title names the tab shown.
+- **Proven:** `ElementApiTests` covers each call of §8: focus and blur with their events, Blazor's `FocusAsync` and another interop call failing, scrolling into view through two nested scrollers and by the least scroll, measures after a viewport scroll, for a fixed box and after a pending change, removed elements, selection, frame callbacks once per frame and cancelled, and the window's size, title and clipboard. `UiDemoTests` checks the dialog's focus and the title; `PlatformTests` that a new title redraws the frame. uidemo runs in a Wayland window and stops at once on SIGTERM. The title in the window was not looked at: there is no screenshot tool here.

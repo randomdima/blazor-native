@@ -1,14 +1,21 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace BlazorNative.Components;
 
 /// <summary>The services Razor components in the engine expect from their renderer's container.</summary>
 public static class UiComponentServices
 {
-    /// <summary>Adds what <see cref="DomRenderer"/>'s components need: an error boundary's logger (to the console).</summary>
+    /// <summary>
+    /// Adds what <see cref="DomRenderer"/>'s components need: an error boundary's logger (to the console), the window
+    /// (<see cref="UiWindow"/>, one per container and so per renderer), and the <see cref="IJSRuntime"/> that answers
+    /// Blazor's own focus call (<see cref="UiJSRuntime"/>).
+    /// </summary>
     public static IServiceCollection AddUiComponents(this IServiceCollection services)
-        => services.AddSingleton<IErrorBoundaryLogger, ConsoleErrorBoundaryLogger>();
+        => services.AddSingleton<IErrorBoundaryLogger, ConsoleErrorBoundaryLogger>()
+            .AddSingleton<UiWindow>()
+            .AddSingleton<IJSRuntime>(UiJSRuntime.Instance);
 
     private sealed class ConsoleErrorBoundaryLogger : IErrorBoundaryLogger
     {

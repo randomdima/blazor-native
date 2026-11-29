@@ -62,12 +62,25 @@ public sealed class UiPage
         Images.LoadAsync(_document, path, new FileResources(), Diagnostics).GetAwaiter().GetResult();
         _layout = new LayoutEngine(textPort, Diagnostics) { Images = Images };
         _view = new DocumentView(_document, style, _layout);
+        Interaction = new Interaction(_view, style);
     }
 
     public string Path { get; }
 
     /// <summary>Called on the UI thread before each frame is brought up to date: work queued for the page (Razor's dispatcher).</summary>
     public Action BeforeFrame { get; set; }
+
+    /// <summary>
+    /// Asks the host for a frame though nothing changed yet: work waits for the next frame (a component's frame callback).
+    /// The host then waits no longer than a display interval.
+    /// </summary>
+    public Func<bool> WantsFrame { get; set; }
+
+    /// <summary>What drives the page: its input, focus, scrolling and editing.</summary>
+    public Interaction Interaction { get; }
+
+    /// <summary>The platform the page is shown on, once the host shows it; null before (and for a page drawn off screen).</summary>
+    public UiPlatform Platform { get; internal set; }
     public TextPort Text { get; }
 
     /// <summary>The fragment the page was loaded with (<c>page.html#id</c>), whose element becomes <c>:target</c>; null without one.</summary>
@@ -238,7 +251,7 @@ public sealed class UiPage
             target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variant[on ? 1 : 0]);
         }
         Action<UiEventArgs> handler = Toggle;
-        var interaction = new Interaction(_view, _view.Style);
+        Interaction interaction = Interaction;
         target.AddEventListener(UiEventType.Click, handler);
         double dispatch = 0, update = 0, present = 0;
         long allocated = 0;
@@ -310,14 +323,27 @@ public sealed class UiInput : IUiInputSink
     /// <summary>Input goes to <paramref name="page"/> from now on, with its fragment's element as <c>:target</c>.</summary>
     public void SetPage(UiPage page)
     {
+        Detach();
         _page = page;
-        _interaction = new Interaction(page.View, page.View.Style);
+        page.Platform = _platform;
+        _interaction = page.Interaction;
         _interaction.Dispatched += Report;
-        _interaction.Dispatched += e => _textTapped |= e.Type == UiEventType.Click && FocusedText;
-        _interaction.NavigationRequested += href => _navigation = (href, 0);
+        _interaction.NavigationRequested += Navigate;
         _pendingFragment = page.Fragment;
         _cursor = null;
     }
+
+    /// <summary>Stops listening to the page's interaction, which outlives this input (the page is shown again after a device loss).</summary>
+    public void Detach()
+    {
+        if (_interaction == null)
+            return;
+        _interaction.Dispatched -= Report;
+        _interaction.NavigationRequested -= Navigate;
+        _interaction = null;
+    }
+
+    private void Navigate(string href) => _navigation = (href, 0);
 
     /// <summary>The window's frame the app draws, which input reaches the page through; null when the system draws it.</summary>
     public UiWindowFrame Frame { get; set; }
@@ -341,6 +367,7 @@ public sealed class UiInput : IUiInputSink
 
     private void Report(UiEvent e)
     {
+        _textTapped |= e.Type == UiEventType.Click && FocusedText;
         if (e.Type == UiEventType.Click)
             Console.WriteLine($"{_app}: click {(e.Button == Interaction.PrimaryButton ? "Left" : e.Button.ToString())} at {e.X},{e.Y} on {_page.Name(e.Target)}");
         else if (e.Type == UiEventType.Change && e.Target.Control is { } control)

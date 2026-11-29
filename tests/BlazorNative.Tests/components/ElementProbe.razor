@@ -1,0 +1,57 @@
+@* What the engine's element calls are tested on (Cross-Platform-Plan.md X3): fields, a nested scroller, a fixed bar, a list the test grows, and a frame callback. *@
+@using BlazorNative.Components
+@inject UiWindow Window
+<div id="bar" @ref="Bar">Bar</div>
+<input id="first" @ref="First" @onfocus="() => Log.Add(Line.FocusFirst)" @onblur="() => Log.Add(Line.BlurFirst)">
+<input id="second" @ref="Second" value="Hello world">
+<div id="plain" @ref="Plain">Not focusable</div>
+<div id="outer">
+    <div class="spacer"></div>
+    <div id="inner">
+        <div class="spacer"></div>
+        <div id="deep" tabindex="0" @ref="Deep">Deep</div>
+    </div>
+</div>
+@foreach (int row in Enumerable.Range(0, rows))
+{
+    <div class="row">Row @row</div>
+}
+<div id="after" @ref="After">After</div>
+@if (!removed)
+{
+    <button id="gone" @ref="Gone">Gone</button>
+}
+<span id="frames">@frames</span>
+
+@code {
+    public enum Line { FocusFirst, BlurFirst }
+
+    [Parameter] public Action<ElementProbe> Ready { get; set; }
+
+    public List<Line> Log { get; } = new();
+    public ElementReference Bar, First, Second, Plain, Deep, After, Gone;
+
+    private int rows, frames;
+    private bool removed;
+
+    protected override void OnInitialized() => Ready?.Invoke(this);
+
+    public void Grow(int count) { rows += count; StateHasChanged(); }
+
+    public void Remove() { removed = true; StateHasChanged(); }
+
+    /// <summary>Counts frames until <paramref name="total"/>: each callback asks for the next.</summary>
+    public void CountFrames(int total)
+    {
+        void Tick(double time)
+        {
+            frames++;
+            StateHasChanged();
+            if (frames < total)
+                Window.RequestAnimationFrame(Tick);
+        }
+        Window.RequestAnimationFrame(Tick);
+    }
+
+    public Task FocusSecondTheBlazorWay() => Second.FocusAsync().AsTask();
+}

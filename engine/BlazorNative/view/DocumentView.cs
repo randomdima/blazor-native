@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
@@ -123,6 +124,33 @@ namespace BlazorNative
             layout.Layout(document, _width, _height);
             Scroll.Clamp();
             document.DocumentElement?.MarkDirty(NodeFlags.PaintDirty);     // the next frame paints what was laid out here
+        }
+
+        /// <summary>
+        /// <paramref name="element"/>'s border box relative to the viewport, in layout units, as the DOM's
+        /// <c>getBoundingClientRect</c>: layout brought up to date first, then moved by the scroll offsets of the scrollers
+        /// around it, as painting moves it. False, with an empty rectangle, for an element that is removed or not rendered.
+        /// </summary>
+        /// <remarks>Transforms are not applied: the rectangle is the untransformed box.</remarks>
+        public bool TryGetClientRect(Element element, out LayoutRect rect)
+        {
+            rect = default;
+            EnsureLayout();
+            LayoutBox box = element != null && element.IsConnected ? layout.BoxFor(element) : null;
+            if (box == null)
+                return false;
+            rect = layout.BoxOf(element);
+            for (LayoutBox b = box; b != null; b = b.Parent)
+            {
+                // A fixed box stays where layout put it in the viewport: nothing that scrolls around it moves it.
+                if (b.Element != null && b.Style.Position.Keyword == CssKeywords.Fixed)
+                    break;
+                if (b == box || b.Element == null || (b != layout.Root && b.Style.OverflowX.Keyword == CssKeywords.Visible))
+                    continue;
+                (int x, int y) = Scroll.Offset(b.Element);
+                rect = rect with { X = rect.X - x * LayoutUnits.PerPixel, Y = rect.Y - y * LayoutUnits.PerPixel };
+            }
+            return true;
         }
 
         private static double Milliseconds(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;

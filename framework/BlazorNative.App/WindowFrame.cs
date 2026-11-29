@@ -37,7 +37,8 @@ public sealed class UiWindowFrame : IUiInputSink
     private readonly Interaction _interaction;
     private readonly Element _window, _root;
     private readonly Element[] _shadows;
-    private readonly Element _minimize, _maximize, _close, _titleBar;
+    private readonly Element _minimize, _maximize, _close, _titleBar, _title;
+    private string _shownTitle;
     private UiWindowState _state = (UiWindowState)(-1);
     private (int X, int Y) _drawnOrigin = (-1, -1);
     private bool _inPage;
@@ -56,13 +57,15 @@ public sealed class UiWindowFrame : IUiInputSink
         _root = document.DocumentElement;
         _window = document.GetElementById("window");
         _titleBar = document.GetElementById("titlebar");
+        _title = document.GetElementById("title");
+        _shownTitle = platform.Title;
         _minimize = document.GetElementById("minimize");
         _maximize = document.GetElementById("maximize");
         _close = document.GetElementById("close");
         _shadows = new Element[s_shadows.Length];
         for (int i = 0; i < s_shadows.Length; i++)
             _shadows[i] = document.GetElementById("shadow" + i);
-        _interaction = new Interaction(_chrome.View, _chrome.View.Style);
+        _interaction = _chrome.Interaction;
         _interaction.Dispatched += OnChromeEvent;
         platform.SetMinimumSize(3 * TitleHeight + 120, TitleHeight + 40);
     }
@@ -131,6 +134,8 @@ public sealed class UiWindowFrame : IUiInputSink
                     $"background-color: {colour}; border-radius: {Radius + spread}px {Radius + spread}px {spread}px {spread}px");
             }
         }
+        if (!ReferenceEquals(_platform.Title, _shownTitle))
+            _title.TextContent = _shownTitle = _platform.Title;
         return _chrome.View.Update(Surface.Width, Surface.Height) != ViewChange.None;
     }
 

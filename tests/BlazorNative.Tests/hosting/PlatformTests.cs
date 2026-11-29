@@ -199,6 +199,17 @@ public class PlatformTests
     }
 
     [Fact]
+    public void ANewTitleRedrawsTheFrame()
+    {
+        using var platform = new FramelessPlatform();
+        (_, _, UiWindowFrame frame) = Framed(platform);
+        Assert.False(frame.Update());
+        platform.SetTitle("Renamed");
+        Assert.True(frame.Update());
+        Assert.False(frame.Update());
+    }
+
+    [Fact]
     public void ThePageGetsItsInputInItsOwnCoordinates()
     {
         using var platform = new FramelessPlatform();
