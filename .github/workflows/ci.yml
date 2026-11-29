@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # glslc compiles the renderer's shaders; lavapipe (Mesa's software Vulkan) draws the render tests.
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslc mesa-vulkan-drivers libvulkan1 python3
+
+      - name: Test
+        run: make test
+
+      - name: Pack
+        run: make pack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: build/packages/*.nupkg
