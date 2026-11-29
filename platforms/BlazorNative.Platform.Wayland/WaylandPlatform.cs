@@ -18,7 +18,6 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 {
     private static WaylandPlatform s_current;
 
-    private static readonly byte* s_shift = Wl.Utf8("Shift"), s_control = Wl.Utf8("Control"), s_alt = Wl.Utf8("Mod1"), s_meta = Wl.Utf8("Mod4");
 
     private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager;
     private void* _surface, _xdgSurface, _toplevel, _decoration, _pointer, _keyboard, _shapeDevice;
@@ -42,7 +41,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private bool _hasDiscrete;
     private double _axisX, _axisY;
 
-    private void* _xkbContext, _keymap, _xkbState;
+    private XkbKeyboard _xkb;
+    private readonly HashSet<uint> _held = new HashSet<uint>();        // keys down, released to the page when the keyboard leaves
     private int _repeatRate, _repeatDelay;
     private uint _repeatKey;
     private long _repeatNext;
@@ -219,13 +219,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             Wl.DisplayDisconnect(_display);
             _display = null;
         }
-        if (_xkbState != null)
-            Xkb.StateUnref(_xkbState);
-        if (_keymap != null)
-            Xkb.KeymapUnref(_keymap);
-        if (_xkbContext != null)
-            Xkb.ContextUnref(_xkbContext);
-        _xkbState = _keymap = _xkbContext = null;
+        _xkb?.Dispose();
+        _xkb = null;
         if (s_current == this)
             s_current = null;
         base.Dispose();                                     // first: no signal wakes the wait once its fd is closed
@@ -309,17 +304,12 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             void* text = Libc.Mmap(null, size, Libc.ProtRead, Libc.MapPrivate, fd, 0);
             if (text == (void*)-1)
                 return;
-            _xkbContext = _xkbContext != null ? _xkbContext : Xkb.ContextNew(0);
-            void* keymap = Xkb.KeymapNewFromString(_xkbContext, (byte*)text, Xkb.KeymapFormatTextV1, 0);
+            XkbKeyboard keyboard = XkbKeyboard.FromText((byte*)text);
             Libc.Munmap(text, size);
-            if (keymap == null)
+            if (keyboard == null)
                 return;
-            if (_xkbState != null)
-                Xkb.StateUnref(_xkbState);
-            if (_keymap != null)
-                Xkb.KeymapUnref(_keymap);
-            _keymap = keymap;
-            _xkbState = Xkb.StateNew(keymap);
+            _xkb?.Dispose();
+            _xkb = keyboard;
         }
         finally
         {
@@ -327,29 +317,27 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         }
     }
 
-    private UiModifiers Modifiers()
-        => (Xkb.StateModNameIsActive(_xkbState, s_shift, Xkb.StateModsEffective) > 0 ? UiModifiers.Shift : 0)
-           | (Xkb.StateModNameIsActive(_xkbState, s_control, Xkb.StateModsEffective) > 0 ? UiModifiers.Control : 0)
-           | (Xkb.StateModNameIsActive(_xkbState, s_alt, Xkb.StateModsEffective) > 0 ? UiModifiers.Alt : 0)
-           | (Xkb.StateModNameIsActive(_xkbState, s_meta, Xkb.StateModsEffective) > 0 ? UiModifiers.Meta : 0);
-
     /// <summary>A key by its XKB keycode (evdev's plus 8), as the keymap's current state reads it.</summary>
     private void DeliverKey(uint keycode, bool down)
     {
         if (_sink == null)
             return;
-        uint keysym = Xkb.StateKeyGetOneSym(_xkbState, keycode);
+        (UiKey key, UiModifiers modifiers, int text) = _xkb.Translate(keycode, down);
         _sink.Taken(Stopwatch.GetTimestamp());
-        _sink.Key(Keysyms.KeyOf(keysym), Modifiers(), Keysyms.TextOf(Xkb.KeysymToUtf32(keysym)), down);
+        _sink.Key(key, modifiers, text, down);
     }
 
     private void Key(uint key, bool pressed)
     {
-        if (_xkbState == null)
+        if (_xkb == null)
             return;
         uint keycode = key + 8;
+        if (pressed)
+            _held.Add(keycode);
+        else
+            _held.Remove(keycode);
         DeliverKey(keycode, pressed);
-        if (pressed && _repeatRate > 0 && Xkb.KeymapKeyRepeats(_keymap, keycode) != 0)
+        if (pressed && _repeatRate > 0 && _xkb.Repeats(keycode))
             (_repeatKey, _repeatNext) = (keycode, Environment.TickCount64 + _repeatDelay);
         else if (!pressed && keycode == _repeatKey)
             _repeatKey = 0;
@@ -581,8 +569,13 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     [UnmanagedCallersOnly]
     private static void OnKeyboardLeave(void* data, void* keyboard, uint serial, void* surface)
     {
-        if (s_current != null)
-            s_current._repeatKey = 0;
+        if (s_current == null)
+            return;
+        s_current._repeatKey = 0;
+        // Keys still down when the keyboard leaves are released to the page: it would not hear of them again.
+        foreach (uint keycode in s_current._held)
+            s_current.DeliverKey(keycode, down: false);
+        s_current._held.Clear();
     }
 
     [UnmanagedCallersOnly]
@@ -591,8 +584,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     [UnmanagedCallersOnly]
     private static void OnModifiers(void* data, void* keyboard, uint serial, uint depressed, uint latched, uint locked, uint group)
     {
-        if (s_current != null && s_current._xkbState != null)
-            Xkb.StateUpdateMask(s_current._xkbState, depressed, latched, locked, 0, 0, group);
+        s_current?._xkb?.UpdateMask(depressed, latched, locked, group);
     }
 
     [UnmanagedCallersOnly]

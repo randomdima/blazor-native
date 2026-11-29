@@ -243,6 +243,52 @@ internal static unsafe partial class Xkb
 
     [LibraryImport(Library, EntryPoint = "xkb_keysym_to_utf32")]
     public static partial uint KeysymToUtf32(uint keysym);
+
+    /// <summary>xkb_rule_names: the RMLVO a keymap is compiled from; null fields take the defaults.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RuleNames
+    {
+        public byte* Rules, Model, Layout, Variant, Options;
+    }
+
+    [LibraryImport(Library, EntryPoint = "xkb_keymap_new_from_names")]
+    public static partial void* KeymapNewFromNames(void* context, RuleNames* names, int flags);
+
+    public const int KeyUp = 0, KeyDown = 1;
+
+    [LibraryImport(Library, EntryPoint = "xkb_state_update_key")]
+    public static partial int StateUpdateKey(void* state, uint key, int direction);
+
+    // Compose (xkbcommon-compose.h): dead keys and Multi_key sequences, from the locale's Compose table.
+    public const int ComposeNothing = 0, ComposeComposing = 1, ComposeComposed = 2, ComposeCancelled = 3;
+    public const int ComposeFeedIgnored = 0;
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_table_new_from_locale", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial void* ComposeTableNewFromLocale(void* context, string locale, int flags);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_table_unref")]
+    public static partial void ComposeTableUnref(void* table);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_new")]
+    public static partial void* ComposeStateNew(void* table, int flags);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_unref")]
+    public static partial void ComposeStateUnref(void* state);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_feed")]
+    public static partial int ComposeStateFeed(void* state, uint keysym);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_reset")]
+    public static partial void ComposeStateReset(void* state);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_get_status")]
+    public static partial int ComposeStateGetStatus(void* state);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_get_one_sym")]
+    public static partial uint ComposeStateGetOneSym(void* state);
+
+    [LibraryImport(Library, EntryPoint = "xkb_compose_state_get_utf8")]
+    public static partial int ComposeStateGetUtf8(void* state, byte* buffer, nuint size);
 }
 
 /// <summary>The few libc calls the wait and the keymap need.</summary>
