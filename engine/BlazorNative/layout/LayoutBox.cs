@@ -104,6 +104,17 @@ namespace BlazorNative.Layout
         private List<TextFragment> _fragments;
         private List<LayoutRect> _pieces;
 
+        /// <summary>A block container's ellipses (text-overflow), one per line it cuts, relative to its border box; painted with its style.</summary>
+        internal List<TextFragment> Ellipses => _ellipses ??= new List<TextFragment>();
+        private List<TextFragment> _ellipses;
+
+        internal void ClearEllipses() => _ellipses?.Clear();
+
+        internal bool HasEllipses => _ellipses is { Count: > 0 };
+
+        /// <summary>An atomic inline text-overflow cut away: laid out, not painted.</summary>
+        internal bool HiddenByEllipsis;
+
         /// <summary>
         /// A replaced element (<c>img</c>): no children; sized by its image's intrinsic size (0 when it has none), its
         /// <c>width</c> and <c>height</c> attributes as hints under CSS, and the image's ratio (CSS 2.1 §10.3.2, §10.6.2).

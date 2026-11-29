@@ -309,7 +309,7 @@ public sealed class UiWindowFrame : IUiInputSink
             html.fullscreen #titlebar { display: none; }
             html.backdrop #titlebar { background-color: #fafafa; }
             #lead { flex: none; width: 104px; }
-            #title { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center;
+            #title { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center;
                 font-family: sans-serif; font-size: 14px; font-weight: bold; color: #2e2e2e; }
             html.backdrop #title { color: #929292; }
             #buttons { flex: none; display: flex; width: 104px; justify-content: flex-end; padding-right: 8px; box-sizing: border-box; }

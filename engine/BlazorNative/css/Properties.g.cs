@@ -31,6 +31,7 @@ namespace BlazorNative.Css
         BoxSizing,
         OverflowX,
         OverflowY,
+        TextOverflow,
         ZIndex,
         VerticalAlign,
         BorderTopWidth,
@@ -215,115 +216,116 @@ namespace BlazorNative.Css
         public const int Clip = KnownAtoms.Count + 14;
         public const int Scroll = KnownAtoms.Count + 15;
         public const int Auto = KnownAtoms.Count + 16;
-        public const int Solid = KnownAtoms.Count + 17;
-        public const int Dashed = KnownAtoms.Count + 18;
-        public const int Dotted = KnownAtoms.Count + 19;
-        public const int Double = KnownAtoms.Count + 20;
-        public const int Groove = KnownAtoms.Count + 21;
-        public const int Ridge = KnownAtoms.Count + 22;
-        public const int Inset = KnownAtoms.Count + 23;
-        public const int Outset = KnownAtoms.Count + 24;
-        public const int Default = KnownAtoms.Count + 25;
-        public const int Pointer = KnownAtoms.Count + 26;
-        public const int Text = KnownAtoms.Count + 27;
-        public const int Move = KnownAtoms.Count + 28;
-        public const int NotAllowed = KnownAtoms.Count + 29;
-        public const int Grab = KnownAtoms.Count + 30;
-        public const int Grabbing = KnownAtoms.Count + 31;
-        public const int Wait = KnownAtoms.Count + 32;
-        public const int Progress = KnownAtoms.Count + 33;
-        public const int Crosshair = KnownAtoms.Count + 34;
-        public const int Help = KnownAtoms.Count + 35;
-        public const int EwResize = KnownAtoms.Count + 36;
-        public const int NsResize = KnownAtoms.Count + 37;
-        public const int NeswResize = KnownAtoms.Count + 38;
-        public const int NwseResize = KnownAtoms.Count + 39;
-        public const int PanX = KnownAtoms.Count + 40;
-        public const int PanY = KnownAtoms.Count + 41;
-        public const int Manipulation = KnownAtoms.Count + 42;
-        public const int Start = KnownAtoms.Count + 43;
-        public const int End = KnownAtoms.Count + 44;
-        public const int Left = KnownAtoms.Count + 45;
-        public const int Right = KnownAtoms.Count + 46;
-        public const int Center = KnownAtoms.Count + 47;
-        public const int Justify = KnownAtoms.Count + 48;
-        public const int Normal = KnownAtoms.Count + 49;
-        public const int Nowrap = KnownAtoms.Count + 50;
-        public const int PreWrap = KnownAtoms.Count + 51;
-        public const int PreLine = KnownAtoms.Count + 52;
-        public const int BreakSpaces = KnownAtoms.Count + 53;
-        public const int Italic = KnownAtoms.Count + 54;
-        public const int Oblique = KnownAtoms.Count + 55;
-        public const int Row = KnownAtoms.Count + 56;
-        public const int RowReverse = KnownAtoms.Count + 57;
-        public const int Column = KnownAtoms.Count + 58;
-        public const int ColumnReverse = KnownAtoms.Count + 59;
-        public const int Wrap = KnownAtoms.Count + 60;
-        public const int WrapReverse = KnownAtoms.Count + 61;
-        public const int FlexStart = KnownAtoms.Count + 62;
-        public const int FlexEnd = KnownAtoms.Count + 63;
-        public const int SpaceBetween = KnownAtoms.Count + 64;
-        public const int SpaceAround = KnownAtoms.Count + 65;
-        public const int SpaceEvenly = KnownAtoms.Count + 66;
-        public const int Stretch = KnownAtoms.Count + 67;
-        public const int Baseline = KnownAtoms.Count + 68;
-        public const int SelfStart = KnownAtoms.Count + 69;
-        public const int SelfEnd = KnownAtoms.Count + 70;
-        public const int All = KnownAtoms.Count + 71;
-        public const int Ease = KnownAtoms.Count + 72;
-        public const int Linear = KnownAtoms.Count + 73;
-        public const int EaseIn = KnownAtoms.Count + 74;
-        public const int EaseOut = KnownAtoms.Count + 75;
-        public const int EaseInOut = KnownAtoms.Count + 76;
-        public const int StepStart = KnownAtoms.Count + 77;
-        public const int StepEnd = KnownAtoms.Count + 78;
-        public const int JumpStart = KnownAtoms.Count + 79;
-        public const int JumpEnd = KnownAtoms.Count + 80;
-        public const int JumpNone = KnownAtoms.Count + 81;
-        public const int JumpBoth = KnownAtoms.Count + 82;
-        public const int Infinite = KnownAtoms.Count + 83;
-        public const int Reverse = KnownAtoms.Count + 84;
-        public const int Alternate = KnownAtoms.Count + 85;
-        public const int AlternateReverse = KnownAtoms.Count + 86;
-        public const int Forwards = KnownAtoms.Count + 87;
-        public const int Backwards = KnownAtoms.Count + 88;
-        public const int Both = KnownAtoms.Count + 89;
-        public const int Medium = KnownAtoms.Count + 90;
-        public const int Thin = KnownAtoms.Count + 91;
-        public const int Thick = KnownAtoms.Count + 92;
-        public const int Bold = KnownAtoms.Count + 93;
-        public const int Bolder = KnownAtoms.Count + 94;
-        public const int Lighter = KnownAtoms.Count + 95;
-        public const int Smaller = KnownAtoms.Count + 96;
-        public const int Larger = KnownAtoms.Count + 97;
-        public const int Currentcolor = KnownAtoms.Count + 98;
-        public const int Transparent = KnownAtoms.Count + 99;
-        public const int XxSmall = KnownAtoms.Count + 100;
-        public const int XSmall = KnownAtoms.Count + 101;
-        public const int Large = KnownAtoms.Count + 102;
-        public const int XLarge = KnownAtoms.Count + 103;
-        public const int XxLarge = KnownAtoms.Count + 104;
-        public const int XxxLarge = KnownAtoms.Count + 105;
-        public const int Super = KnownAtoms.Count + 106;
-        public const int TextTop = KnownAtoms.Count + 107;
-        public const int TextBottom = KnownAtoms.Count + 108;
-        public const int Middle = KnownAtoms.Count + 109;
-        public const int Top = KnownAtoms.Count + 110;
-        public const int Bottom = KnownAtoms.Count + 111;
-        public const int Underline = KnownAtoms.Count + 112;
-        public const int Overline = KnownAtoms.Count + 113;
-        public const int LineThrough = KnownAtoms.Count + 114;
-        public const int Serif = KnownAtoms.Count + 115;
-        public const int SansSerif = KnownAtoms.Count + 116;
-        public const int Monospace = KnownAtoms.Count + 117;
-        public const int Cursive = KnownAtoms.Count + 118;
-        public const int Fantasy = KnownAtoms.Count + 119;
-        public const int SystemUi = KnownAtoms.Count + 120;
-        public const int Initial = KnownAtoms.Count + 121;
-        public const int Inherit = KnownAtoms.Count + 122;
-        public const int Unset = KnownAtoms.Count + 123;
-        public const int Revert = KnownAtoms.Count + 124;
-        public const int To = KnownAtoms.Count + 125;
+        public const int Ellipsis = KnownAtoms.Count + 17;
+        public const int Solid = KnownAtoms.Count + 18;
+        public const int Dashed = KnownAtoms.Count + 19;
+        public const int Dotted = KnownAtoms.Count + 20;
+        public const int Double = KnownAtoms.Count + 21;
+        public const int Groove = KnownAtoms.Count + 22;
+        public const int Ridge = KnownAtoms.Count + 23;
+        public const int Inset = KnownAtoms.Count + 24;
+        public const int Outset = KnownAtoms.Count + 25;
+        public const int Default = KnownAtoms.Count + 26;
+        public const int Pointer = KnownAtoms.Count + 27;
+        public const int Text = KnownAtoms.Count + 28;
+        public const int Move = KnownAtoms.Count + 29;
+        public const int NotAllowed = KnownAtoms.Count + 30;
+        public const int Grab = KnownAtoms.Count + 31;
+        public const int Grabbing = KnownAtoms.Count + 32;
+        public const int Wait = KnownAtoms.Count + 33;
+        public const int Progress = KnownAtoms.Count + 34;
+        public const int Crosshair = KnownAtoms.Count + 35;
+        public const int Help = KnownAtoms.Count + 36;
+        public const int EwResize = KnownAtoms.Count + 37;
+        public const int NsResize = KnownAtoms.Count + 38;
+        public const int NeswResize = KnownAtoms.Count + 39;
+        public const int NwseResize = KnownAtoms.Count + 40;
+        public const int PanX = KnownAtoms.Count + 41;
+        public const int PanY = KnownAtoms.Count + 42;
+        public const int Manipulation = KnownAtoms.Count + 43;
+        public const int Start = KnownAtoms.Count + 44;
+        public const int End = KnownAtoms.Count + 45;
+        public const int Left = KnownAtoms.Count + 46;
+        public const int Right = KnownAtoms.Count + 47;
+        public const int Center = KnownAtoms.Count + 48;
+        public const int Justify = KnownAtoms.Count + 49;
+        public const int Normal = KnownAtoms.Count + 50;
+        public const int Nowrap = KnownAtoms.Count + 51;
+        public const int PreWrap = KnownAtoms.Count + 52;
+        public const int PreLine = KnownAtoms.Count + 53;
+        public const int BreakSpaces = KnownAtoms.Count + 54;
+        public const int Italic = KnownAtoms.Count + 55;
+        public const int Oblique = KnownAtoms.Count + 56;
+        public const int Row = KnownAtoms.Count + 57;
+        public const int RowReverse = KnownAtoms.Count + 58;
+        public const int Column = KnownAtoms.Count + 59;
+        public const int ColumnReverse = KnownAtoms.Count + 60;
+        public const int Wrap = KnownAtoms.Count + 61;
+        public const int WrapReverse = KnownAtoms.Count + 62;
+        public const int FlexStart = KnownAtoms.Count + 63;
+        public const int FlexEnd = KnownAtoms.Count + 64;
+        public const int SpaceBetween = KnownAtoms.Count + 65;
+        public const int SpaceAround = KnownAtoms.Count + 66;
+        public const int SpaceEvenly = KnownAtoms.Count + 67;
+        public const int Stretch = KnownAtoms.Count + 68;
+        public const int Baseline = KnownAtoms.Count + 69;
+        public const int SelfStart = KnownAtoms.Count + 70;
+        public const int SelfEnd = KnownAtoms.Count + 71;
+        public const int All = KnownAtoms.Count + 72;
+        public const int Ease = KnownAtoms.Count + 73;
+        public const int Linear = KnownAtoms.Count + 74;
+        public const int EaseIn = KnownAtoms.Count + 75;
+        public const int EaseOut = KnownAtoms.Count + 76;
+        public const int EaseInOut = KnownAtoms.Count + 77;
+        public const int StepStart = KnownAtoms.Count + 78;
+        public const int StepEnd = KnownAtoms.Count + 79;
+        public const int JumpStart = KnownAtoms.Count + 80;
+        public const int JumpEnd = KnownAtoms.Count + 81;
+        public const int JumpNone = KnownAtoms.Count + 82;
+        public const int JumpBoth = KnownAtoms.Count + 83;
+        public const int Infinite = KnownAtoms.Count + 84;
+        public const int Reverse = KnownAtoms.Count + 85;
+        public const int Alternate = KnownAtoms.Count + 86;
+        public const int AlternateReverse = KnownAtoms.Count + 87;
+        public const int Forwards = KnownAtoms.Count + 88;
+        public const int Backwards = KnownAtoms.Count + 89;
+        public const int Both = KnownAtoms.Count + 90;
+        public const int Medium = KnownAtoms.Count + 91;
+        public const int Thin = KnownAtoms.Count + 92;
+        public const int Thick = KnownAtoms.Count + 93;
+        public const int Bold = KnownAtoms.Count + 94;
+        public const int Bolder = KnownAtoms.Count + 95;
+        public const int Lighter = KnownAtoms.Count + 96;
+        public const int Smaller = KnownAtoms.Count + 97;
+        public const int Larger = KnownAtoms.Count + 98;
+        public const int Currentcolor = KnownAtoms.Count + 99;
+        public const int Transparent = KnownAtoms.Count + 100;
+        public const int XxSmall = KnownAtoms.Count + 101;
+        public const int XSmall = KnownAtoms.Count + 102;
+        public const int Large = KnownAtoms.Count + 103;
+        public const int XLarge = KnownAtoms.Count + 104;
+        public const int XxLarge = KnownAtoms.Count + 105;
+        public const int XxxLarge = KnownAtoms.Count + 106;
+        public const int Super = KnownAtoms.Count + 107;
+        public const int TextTop = KnownAtoms.Count + 108;
+        public const int TextBottom = KnownAtoms.Count + 109;
+        public const int Middle = KnownAtoms.Count + 110;
+        public const int Top = KnownAtoms.Count + 111;
+        public const int Bottom = KnownAtoms.Count + 112;
+        public const int Underline = KnownAtoms.Count + 113;
+        public const int Overline = KnownAtoms.Count + 114;
+        public const int LineThrough = KnownAtoms.Count + 115;
+        public const int Serif = KnownAtoms.Count + 116;
+        public const int SansSerif = KnownAtoms.Count + 117;
+        public const int Monospace = KnownAtoms.Count + 118;
+        public const int Cursive = KnownAtoms.Count + 119;
+        public const int Fantasy = KnownAtoms.Count + 120;
+        public const int SystemUi = KnownAtoms.Count + 121;
+        public const int Initial = KnownAtoms.Count + 122;
+        public const int Inherit = KnownAtoms.Count + 123;
+        public const int Unset = KnownAtoms.Count + 124;
+        public const int Revert = KnownAtoms.Count + 125;
+        public const int To = KnownAtoms.Count + 126;
         public const int Pre = KnownAtoms.Pre;       // also an element or attribute name
         public const int Content = KnownAtoms.Content;       // also an element or attribute name
         public const int Small = KnownAtoms.Small;       // also an element or attribute name
@@ -349,6 +351,7 @@ namespace BlazorNative.Css
             "clip",
             "scroll",
             "auto",
+            "ellipsis",
             "solid",
             "dashed",
             "dotted",
@@ -463,7 +466,7 @@ namespace BlazorNative.Css
 
     public static partial class CssProperties
     {
-        public const int Count = 89;
+        public const int Count = 90;
         public const int ShorthandCount = 22;
 
         private static readonly string[] LonghandNames =
@@ -491,6 +494,7 @@ namespace BlazorNative.Css
             "box-sizing",
             "overflow-x",
             "overflow-y",
+            "text-overflow",
             "z-index",
             "vertical-align",
             "border-top-width",
@@ -561,6 +565,7 @@ namespace BlazorNative.Css
 
         private static readonly bool[] InheritedFlags =
         [
+            false,
             false,
             false,
             false,
@@ -679,6 +684,7 @@ namespace BlazorNative.Css
             CssGroup.Box,
             CssGroup.Box,
             CssGroup.Box,
+            CssGroup.Box,
             CssGroup.Border,
             CssGroup.Border,
             CssGroup.Border,
@@ -773,6 +779,7 @@ namespace BlazorNative.Css
             4,
             5,
             6,
+            7,
             0,
             1,
             2,
@@ -842,7 +849,7 @@ namespace BlazorNative.Css
         /// <summary>How many properties each group holds.</summary>
         private static readonly byte[] GroupSizes =
         [
-            7,
+            8,
             4,
             6,
             4,
@@ -863,7 +870,7 @@ namespace BlazorNative.Css
         /// <summary>Per group, a bit per slot whose property needs only a repaint when it changes (properties.txt's "paint").</summary>
         private static readonly ulong[] PaintOnlySlots =
         [
-            0x20UL,
+            0x40UL,
             0x0UL,
             0x0UL,
             0x0UL,
@@ -903,6 +910,7 @@ namespace BlazorNative.Css
             CssGrammar.NonNegativeLengthPercentage,
             CssGrammar.NonNegativeLengthPercentage,
             CssGrammar.NonNegativeLengthPercentage,
+            CssGrammar.Keyword,
             CssGrammar.Keyword,
             CssGrammar.Keyword,
             CssGrammar.Keyword,
@@ -999,6 +1007,7 @@ namespace BlazorNative.Css
             "content-box",
             "visible",
             "visible",
+            "clip",
             "auto",
             "baseline",
             "medium",
@@ -1093,6 +1102,7 @@ namespace BlazorNative.Css
             [CssKeywords.ContentBox, CssKeywords.BorderBox],
             [CssKeywords.Visible, CssKeywords.Hidden, CssKeywords.Clip, CssKeywords.Scroll, CssKeywords.Auto],
             [CssKeywords.Visible, CssKeywords.Hidden, CssKeywords.Clip, CssKeywords.Scroll, CssKeywords.Auto],
+            [CssKeywords.Clip, CssKeywords.Ellipsis],
             null,
             null,
             null,
@@ -1265,72 +1275,73 @@ namespace BlazorNative.Css
             "box-sizing" => 20,
             "overflow-x" => 21,
             "overflow-y" => 22,
-            "z-index" => 23,
-            "vertical-align" => 24,
-            "border-top-width" => 25,
-            "border-right-width" => 26,
-            "border-bottom-width" => 27,
-            "border-left-width" => 28,
-            "border-top-style" => 29,
-            "border-right-style" => 30,
-            "border-bottom-style" => 31,
-            "border-left-style" => 32,
-            "border-top-color" => 33,
-            "border-right-color" => 34,
-            "border-bottom-color" => 35,
-            "border-left-color" => 36,
-            "border-top-left-radius" => 37,
-            "border-top-right-radius" => 38,
-            "border-bottom-right-radius" => 39,
-            "border-bottom-left-radius" => 40,
-            "background-color" => 41,
-            "background-image" => 42,
-            "opacity" => 43,
-            "box-shadow" => 44,
-            "visibility" => 45,
-            "pointer-events" => 46,
-            "appearance" => 47,
-            "cursor" => 48,
-            "touch-action" => 49,
-            "outline-style" => 50,
-            "outline-width" => 51,
-            "outline-color" => 52,
-            "outline-offset" => 53,
-            "color" => 54,
-            "text-align" => 55,
-            "white-space" => 56,
-            "text-decoration-line" => 57,
-            "text-decoration-color" => 58,
-            "font-family" => 59,
-            "font-size" => 60,
-            "font-weight" => 61,
-            "font-style" => 62,
-            "line-height" => 63,
-            "flex-direction" => 64,
-            "flex-wrap" => 65,
-            "justify-content" => 66,
-            "align-items" => 67,
-            "align-self" => 68,
-            "align-content" => 69,
-            "flex-grow" => 70,
-            "flex-shrink" => 71,
-            "flex-basis" => 72,
-            "order" => 73,
-            "row-gap" => 74,
-            "column-gap" => 75,
-            "transform" => 76,
-            "transform-origin" => 77,
-            "transition-property" => 78,
-            "transition-duration" => 79,
-            "transition-delay" => 80,
-            "transition-timing-function" => 81,
-            "animation-name" => 82,
-            "animation-duration" => 83,
-            "animation-delay" => 84,
-            "animation-timing-function" => 85,
-            "animation-iteration-count" => 86,
-            "animation-direction" => 87,
-            "animation-fill-mode" => 88,
+            "text-overflow" => 23,
+            "z-index" => 24,
+            "vertical-align" => 25,
+            "border-top-width" => 26,
+            "border-right-width" => 27,
+            "border-bottom-width" => 28,
+            "border-left-width" => 29,
+            "border-top-style" => 30,
+            "border-right-style" => 31,
+            "border-bottom-style" => 32,
+            "border-left-style" => 33,
+            "border-top-color" => 34,
+            "border-right-color" => 35,
+            "border-bottom-color" => 36,
+            "border-left-color" => 37,
+            "border-top-left-radius" => 38,
+            "border-top-right-radius" => 39,
+            "border-bottom-right-radius" => 40,
+            "border-bottom-left-radius" => 41,
+            "background-color" => 42,
+            "background-image" => 43,
+            "opacity" => 44,
+            "box-shadow" => 45,
+            "visibility" => 46,
+            "pointer-events" => 47,
+            "appearance" => 48,
+            "cursor" => 49,
+            "touch-action" => 50,
+            "outline-style" => 51,
+            "outline-width" => 52,
+            "outline-color" => 53,
+            "outline-offset" => 54,
+            "color" => 55,
+            "text-align" => 56,
+            "white-space" => 57,
+            "text-decoration-line" => 58,
+            "text-decoration-color" => 59,
+            "font-family" => 60,
+            "font-size" => 61,
+            "font-weight" => 62,
+            "font-style" => 63,
+            "line-height" => 64,
+            "flex-direction" => 65,
+            "flex-wrap" => 66,
+            "justify-content" => 67,
+            "align-items" => 68,
+            "align-self" => 69,
+            "align-content" => 70,
+            "flex-grow" => 71,
+            "flex-shrink" => 72,
+            "flex-basis" => 73,
+            "order" => 74,
+            "row-gap" => 75,
+            "column-gap" => 76,
+            "transform" => 77,
+            "transform-origin" => 78,
+            "transition-property" => 79,
+            "transition-duration" => 80,
+            "transition-delay" => 81,
+            "transition-timing-function" => 82,
+            "animation-name" => 83,
+            "animation-duration" => 84,
+            "animation-delay" => 85,
+            "animation-timing-function" => 86,
+            "animation-iteration-count" => 87,
+            "animation-direction" => 88,
+            "animation-fill-mode" => 89,
             _ => -1,
         };
 

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Text overflow</title>
+<style>
+/* text-overflow (Tech-Debt E5): an ellipsis where a box that clips its overflow cuts a line: in plain text, inside a span,
+   before an inline-block that no longer fits, right-aligned, on a long word in wrapping text, and in a flex item as a
+   window title is; text that fits and text-overflow: clip show none. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+.cut { width: 150px; margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #f1f5f9; }
+.clip { text-overflow: clip; }
+.right { text-align: right; }
+.wrap { white-space: normal; width: 120px; }
+.chip { display: inline-block; width: 40px; height: 12px; background: #93c5fd; }
+em { color: #b91c1c; font-style: normal; }
+.bar { display: flex; width: 220px; align-items: center; background: #e5e7eb; }
+.bar .side { flex: none; width: 50px; }
+.bar .title { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="cut">A sentence far too long for its box</div>
+<div class="cut">Short text</div>
+<div class="cut">Cut inside <em>a coloured span</em> here</div>
+<div class="cut">Text then <span class="chip"></span> a chip</div>
+<div class="cut clip">Clipped without an ellipsis at all</div>
+<div class="cut right">Right aligned and too long to fit</div>
+<div class="cut wrap">Wraps here but Supercalifragilisticexpialidocious</div>
+<div class="bar"><div class="side">menu</div><div class="title">A window title much too long</div><div class="side">x</div></div>
+</body>
+</html>

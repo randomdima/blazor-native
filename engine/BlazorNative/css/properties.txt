@@ -26,6 +26,8 @@ margin-top margin-right margin-bottom margin-left | not | margin | length-percen
 padding-top padding-right padding-bottom padding-left | not | padding | non-negative-length-percentage | 0
 box-sizing | not | box | keyword: content-box border-box | content-box
 overflow-x overflow-y | not | box | keyword: visible hidden clip scroll auto | visible
+# What shows where a line of a box that clips its overflow is cut at its end (CSS Overflow 3 §4.1): changes the lines, so layout.
+text-overflow | not | box | keyword: clip ellipsis | clip
 z-index | not | box | integer-or-auto | auto | paint
 vertical-align | not | box | vertical-align | baseline
 

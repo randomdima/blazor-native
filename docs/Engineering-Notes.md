@@ -18,6 +18,7 @@ What Chromium does, as matched by the engine:
 - **Text:** font metrics are rounded to whole pixels; a run's width is rounded up to 1/64 px; half-leading is floored to a pixel; glyph x positions are quarter pixels even when subpixel positioning is off; a descent rounded down lends its pixel to the ascent (`TextPort`).
 - **Flex:** shares are rounded with `FromFloatRound`; with distribution, the start offset is truncated and the gaps are rounded per position; reversed lines are placed from the physical start, last item first; `flex-start` and `flex-end` serialize as `flow-start` and `flow-end`.
 - **Shadows:** a blur radius is a Gaussian of half its size (CSS Backgrounds 3 §7.1.1); computed `box-shadow` is written colour first, then x, y, blur and spread, then `inset`. A colour's alpha is written as given (0.35), where the engine keeps a byte (0.349): the tests write the shortest decimal for the byte.
+- **text-overflow** changes no layout (CSS Overflow 3 §4.1): Chromium keeps a cut line's fragments and inline boxes whole and paints a truncated copy, so a text node's client rects list the whole fragment, then the cut one; the ellipsis is in none. The engine does the same (`TextFragment.Hidden`, `LayoutBox.Ellipses`). A line too long to fit is start-aligned, whatever text-align says (CSS Text 3 §7.1).
 - **Other:** `outline-width` keeps its value when `outline-style` is `none`; `vertical-align: middle` uses half the x-height, rounded; an inline-block whose overflow is clipped has its baseline at its bottom margin edge.
 
 ## Oracles and generators

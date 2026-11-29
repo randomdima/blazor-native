@@ -325,6 +325,11 @@ namespace BlazorNative.Paint
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
             {
                 PaintInlineContent(box, x, y);
+                if (box.HasEllipses && Visible(box.Style))
+                {
+                    foreach (TextFragment ellipsis in box.Ellipses)
+                        PaintText(box.Style, ellipsis, x, y);
+                }
                 return;
             }
             foreach (LayoutBox child in box.Children)
@@ -364,6 +369,8 @@ namespace BlazorNative.Paint
                             for (int f = 0; f < child.Fragments.Count; f++)
                             {
                                 TextFragment fragment = child.Fragments[f];
+                                if (fragment.Hidden)
+                                    continue;
                                 if (editing is { HasSelection: true } && !child.Placeholder)
                                     Highlight(fragment, editing.SelectionStart, editing.SelectionEnd, x, y);
                                 PaintText(child.Style, fragment, x, y, child.Placeholder);
@@ -399,7 +406,7 @@ namespace BlazorNative.Paint
                         break;
                     }
                     default:
-                        if (!IsLayer(child))
+                        if (!IsLayer(child) && !child.HiddenByEllipsis)
                             PaintAtomic(child, x + child.X + child.RelativeX, y + child.Y + child.RelativeY);
                         break;
                 }

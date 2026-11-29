@@ -14,6 +14,9 @@ namespace BlazorNative.Layout
     /// </summary>
     public readonly record struct TextFragment(LayoutRect Rect, int Start, int End)
     {
+        /// <summary>Laid out but not painted: text-overflow shows a copy cut short in its place.</summary>
+        public bool Hidden { get; init; }
+
         public int Font { get; init; }
         public float Size { get; init; }
         public int Ascent { get; init; }
@@ -73,7 +76,9 @@ namespace BlazorNative.Layout
                 {
                     item.Box.Fragments.Clear();
                     item.Box.Pieces.Clear();
+                    item.Box.HiddenByEllipsis = false;
                 }
+                box.ClearEllipses();
                 return work.BreakLines(box, text, width);
             }
             finally
@@ -392,7 +397,12 @@ namespace BlazorNative.Layout
                     end = text.Length;
                 while (breakIndex < _breaks.Count && _breaks[breakIndex].Position <= end)
                     breakIndex++;
-                y += PlaceLine(box, Line(line, start, end, text), y, Offset(box, available, TrimTrailingSpaces(line, text)));
+                Line(line, start, end, text);
+                int lineWidth = TrimTrailingSpaces(line, text);
+                int height = PlaceLine(box, line, y, Offset(box, available, lineWidth));
+                if (lineWidth > available && Ellipsizes(box))
+                    Ellipsize(box, line, available);
+                y += height;
                 start = SkipSpaces(end, text);
                 if (end == text.Length)
                     break;
@@ -544,9 +554,88 @@ namespace BlazorNative.Layout
             return width;
         }
 
+        // ---- text-overflow (CSS Overflow 3 §4.1) ----
+
+        private const string EllipsisText = "\u2026";
+
+        // The ellipsis shaped once per font and size: its glyphs and width in layout units.
+        private readonly Dictionary<(int Font, float Size), (TextGlyph[] Glyphs, int Width)> _ellipses = new Dictionary<(int, float), (TextGlyph[], int)>();
+
+        /// <summary><c>text-overflow: ellipsis</c> on an element that clips its overflow.</summary>
+        private static bool Ellipsizes(LayoutBox box)
+            => box.Element != null && box.Style.TextOverflow.Keyword == CssKeywords.Ellipsis && box.Style.OverflowX.Keyword != CssKeywords.Visible;
+
+        /// <summary>
+        /// A line too wide for <paramref name="available"/>, already placed, shown cut with an ellipsis. Layout keeps the line as
+        /// it is (the property does not affect layout); what crosses the limit that leaves room for the ellipsis is hidden: a
+        /// text fragment is hidden and a copy cut at a character takes its place, as Chromium paints it; an atomic inline and
+        /// everything after goes whole. The ellipsis, in the container's font, follows what is kept.
+        /// </summary>
+        /// <remarks>Called right after the line is placed: its fragments are the last of their boxes, and the container's last baseline is its.</remarks>
+        private void Ellipsize(LayoutBox container, List<Placed> line, int available)
+        {
+            int font = FontOf(container.Style);
+            float size = container.Style.FontSize;
+            if (!_ellipses.TryGetValue((font, size), out var shaped))
+            {
+                var glyphs = new List<TextGlyph>(1);
+                engine.Text.Shape(font, size, EllipsisText, glyphs);
+                float advance = 0;
+                foreach (TextGlyph glyph in glyphs)
+                    advance += glyph.Advance;
+                _ellipses[(font, size)] = shaped = (glyphs.ToArray(), (int)MathF.Ceiling(advance * LayoutUnits.PerPixel - 0.001f));
+            }
+            int limit = available - shaped.Width, end = 0;
+            bool cut = false;
+            foreach (Placed placed in line)
+            {
+                Item item = placed.Item;
+                bool text = item.Kind == ItemKind.Text && item.Box.Kind == BoxKind.Text && placed.To > placed.From;
+                if (!cut && placed.X + placed.Width <= limit)
+                {
+                    if (text || item.Kind == ItemKind.Atomic)
+                        end = Math.Max(end, placed.X + placed.Width);
+                    continue;
+                }
+                if (item.Kind == ItemKind.Atomic)
+                    item.Box.HiddenByEllipsis = true;
+                if (text)
+                {
+                    List<TextFragment> fragments = item.Box.Fragments;
+                    TextFragment whole = fragments[^1];
+                    fragments[^1] = whole with { Hidden = true };
+                    int keep = placed.From;
+                    if (!cut)
+                    {
+                        keep = placed.To;
+                        while (keep > placed.From && placed.X + TextWidth(item, placed.From, keep) > limit)
+                            keep--;
+                        if (keep > placed.From && char.IsHighSurrogate(_text[keep - 1]))
+                            keep--;
+                    }
+                    if (keep > placed.From)
+                    {
+                        int width = TextWidth(item, placed.From, keep);
+                        fragments.Add(new TextFragment(whole.Rect with { Width = width }, whole.Start, _sourceOffsets[keep - 1] + 1)
+                        {
+                            Font = whole.Font, Size = whole.Size, Ascent = whole.Ascent, Glyphs = GlyphsOf(item, placed.From, keep),
+                        });
+                        end = Math.Max(end, placed.X + width);
+                    }
+                }
+                cut = item.Kind is ItemKind.Text or ItemKind.Atomic || cut;
+            }
+            FontMetrics metrics = engine.Text.Metrics(font, size);
+            int ascent = LayoutUnits.FromPixels(metrics.Ascent);
+            var rect = new LayoutRect(container.ContentLeft + end, container.LastBaseline - ascent, shaped.Width,
+                LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent));
+            container.Ellipses.Add(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
+        }
+
+        /// <summary>Where text-align puts a line; one too long to fit is start-aligned and overflows the end (CSS Text 3 §7.1).</summary>
         private static int Offset(LayoutBox box, int available, int lineWidth)
         {
-            int free = available - lineWidth;
+            int free = Math.Max(0, available - lineWidth);
             return box.Style.TextAlign.Keyword switch
             {
                 CssKeywords.Center => free / 2,

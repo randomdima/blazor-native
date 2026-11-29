@@ -30,8 +30,9 @@ namespace BlazorNative.Style
         public CompactValue BoxSizing => Groups[0].Values[2];
         public CompactValue OverflowX => Groups[0].Values[3];
         public CompactValue OverflowY => Groups[0].Values[4];
-        public CompactValue ZIndex => Groups[0].Values[5];
-        public CompactValue VerticalAlign => Groups[0].Values[6];
+        public CompactValue TextOverflow => Groups[0].Values[5];
+        public CompactValue ZIndex => Groups[0].Values[6];
+        public CompactValue VerticalAlign => Groups[0].Values[7];
         public CompactValue BorderTopWidth => Groups[5].Values[0];
         public CompactValue BorderRightWidth => Groups[5].Values[1];
         public CompactValue BorderBottomWidth => Groups[5].Values[2];
