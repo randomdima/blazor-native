@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- One UI app as an Android APK (`make android APP=UiDemo`): the app's project, the Android platform, the Razor packages
+       Android has no shared framework for, and the fonts as assets. NativeAOT compiles what the app uses, trimmed, into one
+       library: no runtime, JIT or IL in the APK, and nothing compiled while the app runs. The host makes the Android
+       platform itself, so the engine's search by name is trimmed away (UiHost.FindsPlatformSwitch);
+       the app is kept whole, since the host loads it by name. -->
+  <PropertyGroup>
+    <NativeBlazorApp Condition="'$(NativeBlazorApp)' == ''">UiDemo</NativeBlazorApp>
+    <!-- The Makefile passes the app's project; UiDemo's is the default. -->
+    <NativeBlazorAppProject Condition="'$(NativeBlazorAppProject)' == ''">$(MSBuildThisFileDirectory)../../apps/UiDemo/UiDemo.csproj</NativeBlazorAppProject>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationId>net.nativeblazor.$(NativeBlazorApp.ToLowerInvariant())</ApplicationId>
+    <ApplicationTitle>$(NativeBlazorApp)</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <!-- Phones; the emulator and x86 Chromebooks would need android-x64 too, at twice the size. -->
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <PublishAot>true</PublishAot>
+    <!-- Trim warnings show one by one and fail the build, but for Microsoft's Components assembly: it reads component types
+         back through GetType(), safe since every component is made through an annotated generic (OpenComponent<T>,
+         DomRenderer.AddComponentAsync<T>), so its warnings fold into one summary (IL2104), which is silenced. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
+    <!-- Release size: no culture data (formats are the invariant culture's, whatever the phone's language), and no method
+         names for stack traces (a crash in the log shows addresses). Either can be turned back on for an app that needs it. -->
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <StackTraceSupport Condition="'$(StackTraceSupport)' == ''">false</StackTraceSupport>
+    <DebugType>none</DebugType>
+    <!-- The app is a desktop Exe that uses Microsoft.AspNetCore.App; here it is a library, on the Razor packages below. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <DisableTransitiveFrameworkReferences>true</DisableTransitiveFrameworkReferences>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The app builds as on the desktop (portable, no RID): the SDK would otherwise pass an Exe reference the APK's RID. -->
+    <ProjectReference Include="$(NativeBlazorAppProject)" GlobalPropertiesToRemove="NativeBlazorApp" UndefineProperties="RuntimeIdentifier;SelfContained" />
+    <ProjectReference Include="../NativeBlazor.Platform.Android/NativeBlazor.Platform.Android.csproj" GlobalPropertiesToRemove="NativeBlazorApp" />
+    <!-- What Microsoft.AspNetCore.App gives a desktop Razor app, at the same versions. -->
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="NativeBlazor.App.FindsPlatform" Value="false" Trim="true" />
+    <IlcArg Include="--singlewarnassembly:Microsoft.AspNetCore.Components" />
+  </ItemGroup>
+  <!-- The fonts the app's project names in NativeBlazorFonts (file names without .ttf, as written there: no conditions or imports),
+       else all of them, as assets with their licence. -->
+  <Target Name="NativeBlazorAppFonts" BeforeTargets="BeforeBuild">
+    <XmlPeek XmlInputPath="$(NativeBlazorAppProject)" Query="/Project/PropertyGroup/NativeBlazorFonts/text()">
+      <Output TaskParameter="Result" PropertyName="_NativeBlazorFonts" />
+    </XmlPeek>
+    <ItemGroup>
+      <_NativeBlazorFont Include="$([MSBuild]::Unescape($(_NativeBlazorFonts)))" />
+      <_NativeBlazorFontFile Include="@(_NativeBlazorFont->'../../../engine/fonts/%(Identity).ttf')" />
+      <_NativeBlazorFontFile Include="../../../engine/fonts/*.ttf" Condition="'$(_NativeBlazorFonts)' == ''" />
+      <AndroidAsset Include="@(_NativeBlazorFontFile)" Link="Assets/fonts/%(_NativeBlazorFontFile.Filename)%(_NativeBlazorFontFile.Extension)" />
+      <AndroidAsset Include="../../../engine/fonts/LICENSE" Link="Assets/fonts/LICENSE" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_NativeBlazorFontFile.Identity)')" Text="$(NativeBlazorApp) names a font there is none of: %(_NativeBlazorFontFile.Identity)" />
+  </Target>
+  <!-- The runtime option the host loads the app by, and the assembly kept whole: its assembly's name, which need not be its
+       project's (uidemo, UiDemo). -->
+  <Target Name="NameNativeBlazorApp" DependsOnTargets="ResolveProjectReferences" BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;WriteIlcRspFileForCompilation">
+    <ItemGroup>
+      <RuntimeHostConfigurationOption Include="NativeBlazor.Android.App" Value="%(_ResolvedProjectReferencePaths.Filename)"
+          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(NativeBlazorAppProject)'" />
+      <TrimmerRootAssembly Include="%(_ResolvedProjectReferencePaths.Filename)"
+          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(NativeBlazorAppProject)'" />
+    </ItemGroup>
+    <Error Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'NativeBlazor.Android.App'))' == ''" Text="The app $(NativeBlazorApp) ($(NativeBlazorAppProject)) built no assembly." />
+  </Target>
+</Project>

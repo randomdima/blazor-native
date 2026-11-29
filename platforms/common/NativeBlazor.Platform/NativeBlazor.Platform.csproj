@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The platform seam (Cross-Platform-Plan.md §4, X0): what a platform gives the UI host - the surface to present to, the
+       window's size, a timed wait that delivers input, the cursor and the stop request. Portable: each
+       platform implements it in an assembly of its own (.Wayland, .Win32, .X11, .Android here; .OsNet in os.net). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The platform seam: the surface, window size, input wait, cursor and stop request a platform gives the UI host.</Description>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../engine/NativeBlazor/NativeBlazor.csproj" />
+    <ProjectReference Include="../../../engine/NativeBlazor.Vulkan/NativeBlazor.Vulkan.csproj" />
+  </ItemGroup>
+</Project>

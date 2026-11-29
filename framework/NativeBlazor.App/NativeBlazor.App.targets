@@ -1,0 +1,6 @@
+<Project>
+  <!-- From the package: copies the default fonts beside the app, where UiHost.DefaultFonts looks for them. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../fonts/*" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

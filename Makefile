@@ -1,0 +1,96 @@
+# Native Blazor's build: the libraries, the sample apps and the tests; window, release, sdk, android; packages; the
+# Chromium references.
+
+CONFIG ?= Release
+BUILD := build
+VERSION := $(shell sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Directory.Build.props)-$(shell sed -n 's:.*<VersionSuffix>\(.*\)</VersionSuffix>.*:\1:p' Directory.Build.props)
+
+.PHONY: all build test window release sdk android pack ui-reference ui-reference-check clean
+
+all: build
+
+build:
+	dotnet build NativeBlazor.slnx -c $(CONFIG) --nologo -v q
+
+# The engine's tests on stock .NET (UI-Engine-Plan.md §9): its layers, the vendored fonts, the reference set; the
+# renderer's frames on lavapipe.
+test:
+	python3 -I engine/tools/gen-entities.py --check
+	python3 -I engine/tools/gen-css-properties.py --check
+	dotnet test tests/NativeBlazor.Tests --nologo -v q
+
+# A UI app in a window on this machine's desktop (Cross-Platform-Plan.md X1, X2): Wayland or X11 on Linux, Win32 on
+# Windows. APP is its project's name (UiDemo, RazorSettings, RazorTasks, Settings, TaskList, HtmlView), ARGS its
+# arguments: `make window APP=HtmlView ARGS="tests/reference/pages/08-states.html"`.
+APP ?= UiDemo
+ARGS ?=
+# The folder of APP's project, wherever it is kept.
+APP_DIR = $(patsubst %/,%,$(dir $(firstword $(shell find apps platforms -name $(APP).csproj -path '*/$(APP)/*'))))
+window:
+	dotnet run --project $(APP_DIR) -c $(CONFIG) -- $(ARGS)
+
+# A UI app as customers get it (Cross-Platform-Plan.md §9): one framework-dependent build for Linux and Windows, without
+# debug symbols, with its README ($(APP_DIR)/README.md) and the fonts' licence, zipped as build/release/<app>-<date>-<commit>.zip.
+RELEASE_NAME = $(shell echo $(APP) | tr A-Z a-z)-$(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD)
+release:
+	rm -rf $(BUILD)/release/$(RELEASE_NAME) $(BUILD)/release/$(RELEASE_NAME).zip
+	dotnet publish $(APP_DIR) -c Release -o $(BUILD)/release/$(RELEASE_NAME) -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false
+	cp $(APP_DIR)/README.md $(BUILD)/release/$(RELEASE_NAME)/
+	cd $(BUILD)/release && zip -qr $(RELEASE_NAME).zip $(RELEASE_NAME)
+	@echo "release: $(BUILD)/release/$(RELEASE_NAME).zip"
+
+# The SDK as a zip for app developers without a package feed (framework/sdk/README.md): apps/UiDemo as a standalone
+# project, with the assemblies and their XML docs, Vortice.Vulkan and the fonts in its lib/ beside an MSBuild import that
+# references them; zipped as build/release/native-blazor-sdk-<date>-<commit>.zip. Doc-comment warnings stay warnings
+# here: the other builds do not generate docs, so nothing else checks them.
+SDK_NAME = native-blazor-sdk-$(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD)
+SDK_DIR = $(BUILD)/release/$(SDK_NAME)
+SDK_NOWARN = BL0006%3BCS1591%3BCS1573%3BCS1734%3BCS0419%3BCS1574%3BCS1572%3BCS1570%3BCS1571%3BCS1580%3BCS1584%3BCS1587%3BCS1658
+sdk:
+	rm -rf $(SDK_DIR) $(SDK_DIR).zip $(BUILD)/sdk-publish
+	dotnet publish apps/UiDemo -c Release -o $(BUILD)/sdk-publish --nologo -v q -p:DebugType=none -p:DebugSymbols=false \
+		-p:StaticWebAssetsEnabled=false -p:GenerateDocumentationFile=true -p:TreatWarningsAsErrors=false "-p:NoWarn=$(SDK_NOWARN)"
+	mkdir -p $(SDK_DIR)
+	cp -r framework/sdk/. $(SDK_DIR)/
+	mv $(SDK_DIR)/template/UiDemo.csproj.template $(SDK_DIR)/UiDemo.csproj
+	rmdir $(SDK_DIR)/template
+	cp $(BUILD)/sdk-publish/NativeBlazor*.dll $(BUILD)/sdk-publish/NativeBlazor*.xml $(BUILD)/sdk-publish/Vortice.Vulkan.dll $(SDK_DIR)/lib/
+	cp -r $(BUILD)/sdk-publish/fonts $(SDK_DIR)/lib/
+	cp apps/UiDemo/*.cs apps/UiDemo/*.razor $(SDK_DIR)/
+	cd $(BUILD)/release && zip -qr $(SDK_NAME).zip $(SDK_NAME)
+	@echo "sdk: $(SDK_DIR).zip"
+
+# A UI app as an Android APK (platforms/android/AndroidHost): APP's project with the Android platform, the class library
+# trimmed to what it uses, arm64, signed with this machine's debug key, as build/release/<app>-<date>-<commit>.apk. Needs
+# the android workload and SDK.
+ANDROID_HOME ?= $(HOME)/.local/share/android-sdk
+android:
+	dotnet build platforms/android/AndroidHost -c Release --nologo -v q -p:NativeBlazorApp=$(APP) -p:NativeBlazorAppProject=$(abspath $(APP_DIR))/$(APP).csproj -p:AndroidSdkDirectory=$(ANDROID_HOME)
+	mkdir -p $(BUILD)/release
+	cp $(BUILD)/bin/AndroidHost-$(APP)/Release/net11.0-android/android-arm64/net.nativeblazor.$(shell echo $(APP) | tr A-Z a-z)-Signed.apk $(BUILD)/release/$(RELEASE_NAME).apk
+	@echo "android: $(BUILD)/release/$(RELEASE_NAME).apk"
+
+# The packages, as $(BUILD)/packages/*.$(VERSION).nupkg: the libraries, and NativeBlazor.Samples (the sample apps and
+# reference pages, for runtimes that test themselves with them). A consumer adds $(BUILD)/packages as a package source.
+# Packing a version again drops that version from the NuGet cache, so consumers restore the new contents.
+NUGET_PACKAGES ?= $(HOME)/.nuget/packages
+pack:
+	rm -f $(BUILD)/packages/*.$(VERSION).nupkg
+	dotnet pack NativeBlazor.slnx -c Release --nologo -v q
+	for p in $(BUILD)/packages/*.$(VERSION).nupkg; do \
+		id=$$(basename $$p .$(VERSION).nupkg | tr A-Z a-z); rm -rf $(NUGET_PACKAGES)/$$id/$(VERSION); \
+	done
+	@ls $(BUILD)/packages/*.$(VERSION).nupkg
+
+# The engine's Chromium references (tests/reference/expected): screenshots and geometry of tests/reference/pages,
+# rendered with the vendored fonts only. Run on purpose (PAGES="02-text" for some) and look at them before committing;
+# the check renders again and reports drift, as after a Chromium update.
+PAGES ?=
+ui-reference:
+	python3 -I tests/tools/ui_reference.py references $(PAGES)
+
+ui-reference-check:
+	python3 -I tests/tools/ui_reference.py check $(PAGES)
+
+clean:
+	rm -rf $(BUILD)

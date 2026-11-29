@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- A tour of what Razor components on the UI engine can do: a tab panel of dashboards, forms, data, widgets and events. -->
+  <PropertyGroup>
+    <AssemblyName>uidemo</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <!-- The fonts it uses, where they are packed per app (the APK): no italics. -->
+    <NativeBlazorFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</NativeBlazorFonts>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../framework/NativeBlazor.Components/NativeBlazor.Components.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- The task list again, as a Razor component rendered into the engine's DOM (Components-Plan.md U4.3's spike). -->
+  <PropertyGroup>
+    <AssemblyName>razortasks</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../engine/NativeBlazor/NativeBlazor.csproj" />
+    <ProjectReference Include="../../../engine/NativeBlazor.Text/NativeBlazor.Text.csproj" />
+    <ProjectReference Include="../../../engine/NativeBlazor.Vulkan/NativeBlazor.Vulkan.csproj" />
+    <ProjectReference Include="../../../framework/NativeBlazor.App/NativeBlazor.App.csproj" />
+    <ProjectReference Include="../../../framework/NativeBlazor.Components/NativeBlazor.Components.csproj" />
+  </ItemGroup>
+</Project>

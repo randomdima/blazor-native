@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The UI host (Components-Plan.md U4.1): what an app needs to show a document and take input - the loop htmlview had,
+       as a library. Portable: the platform it shows on is chosen at startup by name (Cross-Platform-Plan.md X0), from the
+       desktop platform assemblies referenced here so that they land beside every app (os.net ships its own); the vendored
+       fonts land there too. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageLicenseExpression>MIT AND OFL-1.1</PackageLicenseExpression>
+    <Description>The UI host: shows a document in a window or full screen and takes input, on the platform found at startup; with the default fonts.</Description>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../engine/NativeBlazor/NativeBlazor.csproj" />
+    <ProjectReference Include="../../engine/NativeBlazor.Text/NativeBlazor.Text.csproj" />
+    <ProjectReference Include="../../engine/NativeBlazor.Vulkan/NativeBlazor.Vulkan.csproj" />
+    <ProjectReference Include="../../platforms/common/NativeBlazor.Platform/NativeBlazor.Platform.csproj" />
+    <ProjectReference Include="../../platforms/NativeBlazor.Platform.Wayland/NativeBlazor.Platform.Wayland.csproj" />
+    <ProjectReference Include="../../platforms/NativeBlazor.Platform.Win32/NativeBlazor.Platform.Win32.csproj" />
+    <ProjectReference Include="../../platforms/NativeBlazor.Platform.X11/NativeBlazor.Platform.X11.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../engine/fonts/*.ttf;../../engine/fonts/LICENSE" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <!-- In the package: the fonts, and the targets that copy them beside every app that uses it. -->
+    <None Include="../../engine/fonts/*.ttf;../../engine/fonts/LICENSE" Pack="true" PackagePath="fonts/" Visible="false" />
+    <None Include="NativeBlazor.App.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+</Project>
