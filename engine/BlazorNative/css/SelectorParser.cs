@@ -21,6 +21,7 @@ namespace BlazorNative.Css
         private readonly char[] _lower = new char[64];
         private int _end;
         private int _i;
+        private PseudoElement _pseudoElement;
 
         private SelectorParser(CssSyntax syntax, AtomTable atoms, Diagnostics diagnostics)
         {
@@ -72,6 +73,7 @@ namespace BlazorNative.Css
         {
             _i = start;
             _end = end;
+            _pseudoElement = PseudoElement.None;
             SkipWhitespace();
             var compounds = new List<List<SimpleSelector>>();
             var combinators = new List<Combinator>();         // left to right
@@ -87,6 +89,16 @@ namespace BlazorNative.Css
                     return null;
                 }
                 compounds.Add(compound);
+                if (_pseudoElement != PseudoElement.None)
+                {
+                    SkipWhitespace();
+                    if (_i < _end)
+                    {
+                        Fail(_i, "nothing may follow a pseudo-element");
+                        return null;
+                    }
+                    break;
+                }
                 bool spaced = At(CssTokenKind.Whitespace);
                 SkipWhitespace();
                 if (_i >= _end)
@@ -112,10 +124,10 @@ namespace BlazorNative.Css
                     return null;
                 }
             }
-            return Compile(compounds, combinators);
+            return Compile(compounds, combinators, _pseudoElement);
         }
 
-        private static Selector Compile(List<List<SimpleSelector>> compounds, List<Combinator> leftToRight)
+        private static Selector Compile(List<List<SimpleSelector>> compounds, List<Combinator> leftToRight, PseudoElement pseudoElement)
         {
             int count = compounds.Count;
             var simples = new List<SimpleSelector>();
@@ -142,7 +154,7 @@ namespace BlazorNative.Css
                 }
             }
             starts[count] = simples.Count;
-            return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray());
+            return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray(), pseudoElement);
         }
 
         /// <summary>A compound: an optional type or '*', then ids, classes, attributes and pseudo-classes with nothing between them.</summary>
@@ -184,6 +196,8 @@ namespace BlazorNative.Css
                 {
                     if (!ParsePseudoClass(compound))
                         return false;
+                    if (_pseudoElement != PseudoElement.None)
+                        break;
                 }
                 else
                     break;
@@ -261,7 +275,20 @@ namespace BlazorNative.Css
         {
             int colon = _i++;
             if (At(CssTokenKind.Colon))
-                return Fail(colon, "pseudo-elements are not supported");
+            {
+                _i++;
+                if (!At(CssTokenKind.Ident) || PseudoElementNamed(_syntax.Value(_i)) is not { } element)
+                    return Fail(colon, $"'::{(At(CssTokenKind.Ident) || At(CssTokenKind.Function) ? _syntax.Value(_i).ToString() : "")}' is not a pseudo-element the engine supports (::before, ::after)");
+                _pseudoElement = element;
+                _i++;
+                return true;
+            }
+            if (At(CssTokenKind.Ident) && PseudoElementNamed(_syntax.Value(_i)) is { } legacy)
+            {
+                _pseudoElement = legacy;                          // CSS 2's single-colon spelling
+                _i++;
+                return true;
+            }
             if (At(CssTokenKind.Function))
                 return ParseFunctional(compound);
             if (!At(CssTokenKind.Ident))
@@ -307,6 +334,10 @@ namespace BlazorNative.Css
             return true;
         }
 
+        private static PseudoElement? PseudoElementNamed(ReadOnlySpan<char> name)
+            => name.Equals("before", StringComparison.OrdinalIgnoreCase) ? PseudoElement.Before
+                : name.Equals("after", StringComparison.OrdinalIgnoreCase) ? PseudoElement.After : null;
+
         /// <summary>A functional pseudo-class at <see cref="_i"/>: its arguments up to its ')', which <see cref="_i"/> ends after.</summary>
         private bool ParseFunctional(List<SimpleSelector> compound)
         {
@@ -323,6 +354,8 @@ namespace BlazorNative.Css
                     Selector[] not = Parse(_syntax, start, close, _atoms, _diagnostics);
                     if (not == null)
                         return false;
+                    if (Array.Exists(not, s => s.PseudoElement != PseudoElement.None))
+                        return Fail(start, "a pseudo-element cannot be an argument");
                     simple = new SimpleSelector(SimpleSelectorKind.Not, Arguments: not);
                     break;
                 case "is" or "where" or "matches" or "any":
@@ -336,6 +369,8 @@ namespace BlazorNative.Css
                     Selector[] filter = null;
                     if (of >= 0 && (filter = Parse(_syntax, of + 1, close, _atoms, _diagnostics)) == null)
                         return false;
+                    if (filter != null && Array.Exists(filter, s => s.PseudoElement != PseudoElement.None))
+                        return Fail(of + 1, "a pseudo-element cannot be an argument");
                     SimpleSelectorKind kind = name switch
                     {
                         "nth-child" => SimpleSelectorKind.NthChild,
@@ -369,7 +404,7 @@ namespace BlazorNative.Css
                     continue;
                 }
                 Selector[] one = Parse(_syntax, from, i, _atoms, new Diagnostics());
-                if (one != null)
+                if (one != null && !Array.Exists(one, s => s.PseudoElement != PseudoElement.None))
                     selectors.AddRange(one);
                 else if (FirstNonBlank(from, i) is int first and >= 0)
                     _diagnostics.Warn(_syntax.Locate(first), $"an argument of ':{name}()' is not a selector the engine reads; it is ignored");

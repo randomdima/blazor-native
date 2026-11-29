@@ -28,6 +28,8 @@ namespace BlazorNative.Layout
         {
             bool flexContainer = IsFlexContainer(element);
             var children = new List<LayoutBox>();
+            if (element.BeforeStyle != null)
+                children.Add(Generated(element, element.BeforeStyle, PseudoElement.Before, flexContainer));
             for (Node node = element.FirstChild; node != null; node = node.NextSibling)
             {
                 if (node is TextNode text)
@@ -62,7 +64,17 @@ namespace BlazorNative.Layout
                     diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported in U1; laid out as if inline");
                 children.Add(childBox);
             }
+            if (element.AfterStyle != null)
+                children.Add(Generated(element, element.AfterStyle, PseudoElement.After, flexContainer));
+            Arrange(box, children, flexContainer);
+        }
 
+        /// <summary>
+        /// A box's children in place: an inline box takes them as they are, a flex container as items, and a block container
+        /// either blocks or inline content, its inline runs among blocks wrapped in anonymous blocks.
+        /// </summary>
+        private static void Arrange(LayoutBox box, List<LayoutBox> children, bool flexContainer)
+        {
             if (box.Kind == BoxKind.Inline)
             {
                 Adopt(box, children);
@@ -99,6 +111,30 @@ namespace BlazorNative.Layout
                     run.Add(child);
             }
             Flush(box, run);
+        }
+
+        /// <summary>
+        /// The box of an element's <c>::before</c> or <c>::after</c> (CSS Generated Content 3): its display's kind (blockified
+        /// in a flex container), holding its content's text; laid out as a child of the element, never the element's box.
+        /// </summary>
+        private static LayoutBox Generated(Element element, ComputedStyle style, PseudoElement which, bool flexItem)
+        {
+            int display = style.Display.Keyword;
+            BoxKind kind = display switch
+            {
+                CssKeywords.Inline when !flexItem => BoxKind.Inline,
+                CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
+                _ => BoxKind.Block,
+            };
+            var box = new LayoutBox(kind, element, style) { Generated = which };
+            var text = new System.Text.StringBuilder();
+            foreach (ContentPart part in ((ContentList)style.Content.Data).Parts)
+                text.Append(part.Attribute != AtomTable.None ? element.GetAttribute(part.Attribute) ?? "" : part.Text);
+            var children = new List<LayoutBox>(1);
+            if (text.Length > 0)
+                children.Add(new LayoutBox(BoxKind.Text, null, style, element.Document.CreateText(text.ToString())));
+            Arrange(box, children, display is CssKeywords.Flex or CssKeywords.InlineFlex);
+            return box;
         }
 
         /// <summary>An <c>img</c>: inline ones are atomic, like inline-blocks; its image's size and its size attributes, in layout units.</summary>

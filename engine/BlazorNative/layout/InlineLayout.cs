@@ -343,31 +343,71 @@ namespace BlazorNative.Layout
             => engine.Text.MatchFont(style.FontFamilies, (int)style.FontWeight.Number,
                 style.FontStyle.Keyword != CssKeywords.Normal);
 
+        /// <summary>
+        /// Shapes the text items. Consecutive ones in the same font and size are shaped as one run across the inline boxes
+        /// between them, as Chromium shapes them, so a kerning pair across an element's edge is kerned; each item then takes
+        /// its own glyphs back. An atomic inline or a forced break ends a run.
+        /// </summary>
         private void Shape(string text)
         {
             foreach (Item item in _items)
             {
-                ComputedStyle style = item.Style;
-                int font = FontOf(style);
-                float size = style.FontSize;
-                item.Metrics = engine.Text.Metrics(font, size);
-                item.Font = font;
-                if (item.Kind != ItemKind.Text)
-                    continue;
-                engine.Text.Shape(font, size, text.AsSpan(item.Start, item.End - item.Start), _glyphs);
-                item.Glyphs = _glyphs.ToArray();
-                int length = item.End - item.Start + 1;
-                if (_prefixUsed + length > _prefix.Length)
-                    _prefix = new float[Math.Max(_prefix.Length * 2, length)];     // earlier items keep the old array, which holds their sums
-                Span<float> prefix = _prefix.AsSpan(_prefixUsed, length);
-                prefix.Clear();
-                foreach (TextGlyph glyph in _glyphs)
-                    prefix[glyph.Cluster + 1] += glyph.Advance;
-                for (int i = 1; i < prefix.Length; i++)
-                    prefix[i] += prefix[i - 1];
-                (item.Prefix, item.PrefixStart) = (_prefix, _prefixUsed);
-                _prefixUsed += length;
+                item.Font = FontOf(item.Style);
+                item.Metrics = engine.Text.Metrics(item.Font, item.Style.FontSize);
             }
+            for (int first = 0; first < _items.Count; first++)
+            {
+                Item head = _items[first];
+                if (head.Kind != ItemKind.Text)
+                    continue;
+                int last = first;
+                for (int next = first + 1; next < _items.Count; next++)
+                {
+                    Item item = _items[next];
+                    if (item.Kind is ItemKind.Open or ItemKind.Close)
+                        continue;
+                    if (item.Kind != ItemKind.Text || item.Font != head.Font || item.Style.FontSize != head.Style.FontSize || item.Start != _items[last].End)
+                        break;
+                    last = next;
+                }
+                int start = head.Start, end = _items[last].End;
+                engine.Text.Shape(head.Font, head.Style.FontSize, text.AsSpan(start, end - start), _glyphs);
+                for (int i = first; i <= last; i++)
+                {
+                    if (_items[i].Kind == ItemKind.Text)
+                        TakeGlyphs(_items[i], start);
+                }
+                first = last;
+            }
+        }
+
+        /// <summary>The item's glyphs out of a run shaped from <paramref name="runStart"/>: clusters made its own, and the advance before each of its characters.</summary>
+        private void TakeGlyphs(Item item, int runStart)
+        {
+            int from = item.Start - runStart, to = item.End - runStart, count = 0;
+            foreach (TextGlyph glyph in _glyphs)
+            {
+                if (glyph.Cluster >= from && glyph.Cluster < to)
+                    count++;
+            }
+            var glyphs = new TextGlyph[count];
+            count = 0;
+            int length = item.End - item.Start + 1;
+            if (_prefixUsed + length > _prefix.Length)
+                _prefix = new float[Math.Max(_prefix.Length * 2, length)];     // earlier items keep the old array, which holds their sums
+            Span<float> prefix = _prefix.AsSpan(_prefixUsed, length);
+            prefix.Clear();
+            foreach (TextGlyph glyph in _glyphs)
+            {
+                if (glyph.Cluster < from || glyph.Cluster >= to)
+                    continue;
+                glyphs[count++] = glyph with { Cluster = glyph.Cluster - from };
+                prefix[glyph.Cluster - from + 1] += glyph.Advance;
+            }
+            for (int i = 1; i < prefix.Length; i++)
+                prefix[i] += prefix[i - 1];
+            (item.Glyphs, item.Prefix, item.PrefixStart) = (glyphs, _prefix, _prefixUsed);
+            _prefixUsed += length;
         }
 
         /// <summary>The width of characters [from, to) of a text item, rounded up to the layout unit as Chromium snaps a text fragment's width.</summary>

@@ -74,6 +74,7 @@ public class LayoutTests
     [InlineData("14-text-overflow")]
     [InlineData("15-border-styles")]
     [InlineData("16-select")]
+    [InlineData("17-generated")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = Differences(page);

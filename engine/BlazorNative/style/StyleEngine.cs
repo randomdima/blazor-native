@@ -250,6 +250,9 @@ namespace BlazorNative.Style
                     _cache.Clear();                     // rem lengths of every cached style were resolved against the old size
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
+                StyleChange generated = GeneratedStyles(element);
+                if (generated > change)
+                    change = generated;
                 if (change != StyleChange.None)
                     Restyled?.Invoke(element, before, element.Style);
                 if (change == StyleChange.Layout)
@@ -267,6 +270,38 @@ namespace BlazorNative.Style
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
                 Visit(child, element.Style, restyle);
             Leave(element);
+        }
+
+        // ---- pseudo-elements (CSS Pseudo-Elements 4 §3): ::before and ::after ----
+
+        /// <summary>
+        /// The element's <c>::before</c> and <c>::after</c> styles, cascaded from their own rules and inheriting from the
+        /// element; null where no rule matches or the content generates nothing. What changed: content coming or going is
+        /// a layout change, else as the styles compare.
+        /// </summary>
+        private StyleChange GeneratedStyles(Element element)
+        {
+            ComputedStyle before = element.BeforeStyle, after = element.AfterStyle;
+            element.BeforeStyle = _rules.Before.Length > 0 ? Generated(element, _rules.Before) : null;
+            element.AfterStyle = _rules.After.Length > 0 ? Generated(element, _rules.After) : null;
+            StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle);
+            return first > second ? first : second;
+
+            static StyleChange Change(ComputedStyle was, ComputedStyle now)
+                => was == null || now == null ? (was == now ? StyleChange.None : StyleChange.Layout) : ComputedStyle.Compare(was, now);
+        }
+
+        private ComputedStyle Generated(Element element, RuleEntry[] rules)
+        {
+            _matched.Clear();
+            Collect(rules, element);
+            if (_matched.Count == 0)
+                return null;
+            _matched.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+            Cascade([]);
+            CustomProperties custom = CascadeCustom(element.Style, []);
+            ComputedStyle style = ComputeValues(element, element.Style, custom, isRoot: false);
+            return style.Content.Kind == CssValueKind.Content && style.Display.Keyword != CssKeywords.None ? style : null;
         }
 
         // ---- the ancestor filter: counts of the atoms of the elements the walk is inside ----

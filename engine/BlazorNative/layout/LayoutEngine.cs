@@ -69,7 +69,12 @@ namespace BlazorNative.Layout
 
         private static void Refresh(LayoutBox box, Style.ComputedStyle parent)
         {
-            box.Style = box.Element?.Style ?? parent;
+            box.Style = box.Generated switch
+            {
+                Css.PseudoElement.Before => box.Element.BeforeStyle,
+                Css.PseudoElement.After => box.Element.AfterStyle,
+                _ => box.Element?.Style ?? parent,
+            };
             foreach (LayoutBox child in box.Children)
                 Refresh(child, box.Style);
         }
@@ -162,6 +167,8 @@ namespace BlazorNative.Layout
             }
             foreach (LayoutRect r in box.Pieces)
             {
+                if (box.Generated != Css.PseudoElement.None)
+                    break;                                          // a pseudo-element's box is not its element's
                 var placed = new LayoutRect(containerX + r.X, containerY + r.Y, r.Width, r.Height);
                 _boxes[box.Element] = _boxes.TryGetValue(box.Element, out LayoutRect before) ? Union(before, placed) : placed;
             }
@@ -184,7 +191,7 @@ namespace BlazorNative.Layout
         private void Place(LayoutBox box, int parentX, int parentY)
         {
             int x = parentX + box.X + box.RelativeX, y = parentY + box.Y + box.RelativeY;
-            if (box.Element != null && box.Kind != BoxKind.Inline)
+            if (box.Element != null && box.Kind != BoxKind.Inline && box.Generated == Css.PseudoElement.None)
             {
                 _boxes[box.Element] = new LayoutRect(x, y, box.Width, box.Height);
                 _principal[box.Element] = box;

@@ -41,6 +41,8 @@ border-top-left-radius border-top-right-radius border-bottom-right-radius border
 background-color | not | background | color | transparent | paint
 background-image | not | background | image | none | paint
 opacity | not | visual | alpha | 1 | paint
+# What a ::before or ::after generates (CSS Generated Content 3 §1): none or normal generate nothing, on an element too.
+content | not | visual | content | normal
 # Shadows (CSS Backgrounds 3 §7): outer ones painted under the background, inset ones over it; they take no layout space.
 box-shadow | not | visual | shadow | none | paint
 visibility | inherited | visual | keyword: visible hidden | visible | paint

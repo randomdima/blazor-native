@@ -110,6 +110,9 @@ public class SelectorTests
         Assert.Equal(2 << 10, Parse(":not(.a.b)")![0].Specificity);
         Assert.Equal(1 << 20 | 1 << 10, Parse(":nth-child(2 of #a)")![0].Specificity); // a pseudo-class and its "of"
         Assert.Equal(1 << 10, Parse(":nth-of-type(2n)")![0].Specificity);
+        Assert.Equal(1 << 10 | 2, Parse("a.b::before")![0].Specificity);                 // a pseudo-element counts as a type
+        Assert.Equal(PseudoElement.After, Parse("a:after")![0].PseudoElement);           // CSS 2's spelling
+        Assert.Empty(Parse(":is(a::before)")![0].Simples[0].Arguments!);                   // :is forgives a pseudo-element by dropping it
         Assert.True(Parse("a:nth-child(2)")![0].IsStructural);
         Assert.True(Parse(":not(a + b)")![0].IsStructural);
         Assert.False(Parse("a > b:hover")![0].IsStructural);
@@ -160,11 +163,12 @@ public class SelectorTests
 
     [Theory]
     [InlineData("a:indeterminate", "test.css:1:3: warning: ':indeterminate' is not a pseudo-class the engine knows; the rule is dropped")]
-    [InlineData("a::before", "test.css:1:2: warning: pseudo-elements are not supported; the rule is dropped")]
+    [InlineData("a::placeholder", "test.css:1:2: warning: '::placeholder' is not a pseudo-element the engine supports (::before, ::after); the rule is dropped")]
+    [InlineData("a::before .b", "test.css:1:11: warning: nothing may follow a pseudo-element; the rule is dropped")]
     [InlineData("a:nth-child(foo)", "test.css:1:13: warning: ':nth-child()' needs An+B, odd or even; the rule is dropped")]
     [InlineData("a:nth-of-type(2 of b)", "test.css:1:15: warning: ':nth-of-type()' needs An+B, odd or even; the rule is dropped")]
     [InlineData("a:not()", "test.css:1:7: warning: a selector is missing; the rule is dropped")]
-    [InlineData("a:not(::before)", "test.css:1:7: warning: pseudo-elements are not supported; the rule is dropped")]
+    [InlineData("a:not(::before)", "test.css:1:7: warning: a pseudo-element cannot be an argument; the rule is dropped")]
     [InlineData("a:has(b)", "test.css:1:3: warning: ':has()' is not a pseudo-class the engine knows; the rule is dropped")]
     [InlineData("a, , b", "test.css:1:4: warning: a selector is missing; the rule is dropped")]
     [InlineData("a $ b", "test.css:1:3: warning: a selector was expected here; the rule is dropped")]

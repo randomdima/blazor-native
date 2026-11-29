@@ -116,6 +116,12 @@ namespace BlazorNative.Layout
         internal bool HiddenByEllipsis;
 
         /// <summary>
+        /// The <c>::before</c> or <c>::after</c> this box is for: generated content of <see cref="Element"/>, styled by the
+        /// element's pseudo-element style, never its principal box. <see cref="Css.PseudoElement.None"/> for the rest.
+        /// </summary>
+        internal Css.PseudoElement Generated;
+
+        /// <summary>
         /// A replaced element (<c>img</c>): no children; sized by its image's intrinsic size (0 when it has none), its
         /// <c>width</c> and <c>height</c> attributes as hints under CSS, and the image's ratio (CSS 2.1 §10.3.2, §10.6.2).
         /// </summary>

@@ -74,6 +74,18 @@ namespace BlazorNative.Css
     public readonly record struct SimpleSelector(SimpleSelectorKind Kind, int Atom = AtomTable.None, string Value = null, bool IgnoreCase = false,
         Selector[] Arguments = null, int Step = 0, int Offset = 0);
 
+    /// <summary>The pseudo-element a selector's subject is, if any (CSS Pseudo-Elements 4): what it styles instead of the element.</summary>
+    public enum PseudoElement : byte
+    {
+        None,
+
+        /// <summary><c>::before</c> (or the old <c>:before</c>): generated content at the start of the element's content.</summary>
+        Before,
+
+        /// <summary><c>::after</c>: at its end.</summary>
+        After,
+    }
+
     /// <summary>How a compound relates to the one right of it.</summary>
     public enum Combinator : byte
     {
@@ -89,14 +101,18 @@ namespace BlazorNative.Css
     /// </summary>
     public sealed class Selector
     {
-        internal Selector(SimpleSelector[] simples, int[] compoundStarts, Combinator[] combinators, int[] ancestorAtoms)
+        internal Selector(SimpleSelector[] simples, int[] compoundStarts, Combinator[] combinators, int[] ancestorAtoms, PseudoElement pseudoElement = PseudoElement.None)
         {
             Simples = simples;
             CompoundStarts = compoundStarts;
             Combinators = combinators;
             AncestorAtoms = ancestorAtoms;
-            Specificity = ComputeSpecificity(simples);
+            PseudoElement = pseudoElement;
+            Specificity = ComputeSpecificity(simples) + (pseudoElement != PseudoElement.None ? 1 : 0);     // a pseudo-element counts as a type
         }
+
+        /// <summary>The pseudo-element the selector styles; <see cref="Matches"/> tells whether its originating element matches.</summary>
+        public PseudoElement PseudoElement { get; }
 
         /// <summary>The compounds' tests, subject first; compound <c>c</c> is <c>Simples[CompoundStarts[c]..CompoundStarts[c + 1]]</c>.</summary>
         public SimpleSelector[] Simples { get; }

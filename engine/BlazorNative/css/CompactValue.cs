@@ -53,6 +53,7 @@ namespace BlazorNative.Css
             CssValueKind.List => CssValue.List((ValueList)data),
             CssValueKind.Transform => CssValue.Transform((TransformList)data),
             CssValueKind.Shadow => CssValue.Shadows((ShadowList)data),
+            CssValueKind.Content => CssValue.Contents((ContentList)data),
             _ => default,
         };
 

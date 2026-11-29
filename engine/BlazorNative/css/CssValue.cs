@@ -35,6 +35,24 @@ namespace BlazorNative.Css
 
         /// <summary>A <c>box-shadow</c> other than none: a <see cref="ShadowList"/> in <see cref="CssValue.Data"/>.</summary>
         Shadow,
+
+        /// <summary>A <c>content</c> other than none or normal: a <see cref="ContentList"/> in <see cref="CssValue.Data"/>.</summary>
+        Content,
+    }
+
+    /// <summary>One part of <c>content</c>: a string, or <c>attr()</c> of the attribute whose atom is <see cref="Attribute"/>.</summary>
+    public readonly record struct ContentPart(string Text, int Attribute = AtomTable.None);
+
+    /// <summary>What <c>content</c> generates (CSS Generated Content 3 §1): its parts, concatenated.</summary>
+    public sealed class ContentList(ContentPart[] parts) : IEquatable<ContentList>
+    {
+        public ContentPart[] Parts { get; } = parts;
+
+        public bool Equals(ContentList other) => other != null && Parts.AsSpan().SequenceEqual(other.Parts);
+
+        public override bool Equals(object obj) => obj is ContentList other && Equals(other);
+
+        public override int GetHashCode() => Parts.Length;
     }
 
     /// <summary>
@@ -162,6 +180,7 @@ namespace BlazorNative.Css
         public static CssValue List(ValueList list) => new CssValue(CssValueKind.List, data: list);
         public static CssValue Transform(TransformList transform) => new CssValue(CssValueKind.Transform, data: transform);
         public static CssValue Shadows(ShadowList shadows) => new CssValue(CssValueKind.Shadow, data: shadows);
+        public static CssValue Contents(ContentList content) => new CssValue(CssValueKind.Content, data: content);
 
         public bool IsKeyword(int atom) => Kind == CssValueKind.Keyword && Keyword == atom;
 

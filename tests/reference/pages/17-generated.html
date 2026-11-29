@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<meta name="bn-state" content="hover-link hover #more">
+<title>Generated content</title>
+<style>
+/* ::before and ::after (Tech-Debt E3): text before and after an element's content, in their own colours and weights; a
+   required field's asterisk; attr(); a block ::after under a box; an inline-block badge; a separator between list
+   items; an icon-like square from an empty string; and generated content that changes on hover. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+p { margin: 0 0 12px 0; }
+.quote::before { content: "\201C"; color: #64748b; font-weight: bold; }
+.quote::after { content: "\201D"; color: #64748b; font-weight: bold; }
+.required::after { content: " *"; color: #dc2626; }
+.tip::after { content: " (" attr(data-tip) ")"; color: #475569; font-style: italic; }
+.card { width: 220px; padding: 8px; border: 1px solid #cbd5e1; background: #f8fafc; }
+.card::after { content: "Footer from ::after"; display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #94a3b8; color: #64748b; }
+.badge::before { content: "NEW"; display: inline-block; margin-right: 6px; padding: 0 4px; background: #16a34a; color: #ffffff; font-size: 11px; border-radius: 3px; }
+.crumbs span + span::before { content: "/"; margin: 0 6px; color: #94a3b8; }
+.dot::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: #2563eb; border-radius: 50%; }
+a { color: #2563eb; text-decoration: none; }
+a::after { content: " \2192"; }
+a:hover::after { content: " \2192\2192"; color: #dc2626; }
+</style>
+</head>
+<body>
+<p class="quote">Quoted by generated marks</p>
+<p><span class="required">Email</span> <span class="tip" data-tip="work address">Address</span></p>
+<div class="card">A card whose footer is generated</div>
+<p style="margin-top: 12px"><span class="badge">A badge before this text</span></p>
+<p class="crumbs"><span>Home</span><span>Library</span><span>Books</span></p>
+<p class="dot">A dot drawn by an empty string</p>
+<p><a href="#" id="more">Read more</a></p>
+</body>
+</html>

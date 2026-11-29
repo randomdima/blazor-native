@@ -169,6 +169,8 @@ namespace BlazorNative.Css
                 return Transform(components, out value);
             if (grammar == CssGrammar.Shadow)
                 return Shadow(components, out value);
+            if (grammar == CssGrammar.Content)
+                return Content(components, out value);
             if (grammar == CssGrammar.Origin)
                 return Origin(components, out value);
             if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.TimingList or CssGrammar.NameList
@@ -200,6 +202,30 @@ namespace BlazorNative.Css
                 CssGrammar.Length => Length(start, negative: true, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
+        }
+
+        // ---- generated content (CSS Generated Content 3 §1) ----
+
+        /// <summary>normal, none, or strings and <c>attr(name)</c> one after another.</summary>
+        private bool Content(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1 && (KeywordOr(components[0].Start, CssKeywords.Normal, out value) || KeywordOr(components[0].Start, CssKeywords.None, out value)))
+                return true;
+            var parts = new ContentPart[components.Count];
+            for (int c = 0; c < components.Count; c++)
+            {
+                (int start, int end) = components[c];
+                if (_tokens[start].Kind == CssTokenKind.String)
+                    parts[c] = new ContentPart(_syntax.Value(start).ToString());
+                else if (_tokens[start].Is(CssTokenKind.Function, _syntax.Text, "attr") && end - start >= 3 && _tokens[start + 1].Kind == CssTokenKind.Ident
+                         && _tokens[end - 1].Kind == CssTokenKind.RightParenthesis)
+                    parts[c] = new ContentPart("", _atoms.Intern(_syntax.Value(start + 1).ToString().ToLowerInvariant()));
+                else
+                    return Fail(start, "content is strings and attr(name), or normal or none (counters, quotes and images are not supported)");
+            }
+            value = CssValue.Contents(new ContentList(parts));
+            return true;
         }
 
         // ---- shadows (CSS Backgrounds 3 §7.1) ----

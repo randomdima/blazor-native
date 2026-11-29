@@ -62,6 +62,8 @@ namespace BlazorNative.Style
             var universal = new List<RuleEntry>();
             var all = new List<RuleEntry>();
             var states = new List<StateTest>();
+            var before = new List<RuleEntry>();
+            var after = new List<RuleEntry>();
             int order = 0;
             foreach (CssStyleSheet sheet in sheets)
             {
@@ -81,6 +83,11 @@ namespace BlazorNative.Style
                             ElementState tested = selector.StatesTested(compound);
                             if (tested != ElementState.None)
                                 states.Add(new StateTest(selector, compound, tested, selector.TestsStatesElsewhere(compound)));
+                        }
+                        if (selector.PseudoElement != PseudoElement.None)
+                        {
+                            (selector.PseudoElement == PseudoElement.Before ? before : after).Add(entry);
+                            continue;
                         }
                         SimpleSelector? key = selector.SubjectKey;
                         Dictionary<int, List<RuleEntry>> bucket = key?.Kind switch
@@ -108,6 +115,8 @@ namespace BlazorNative.Style
             Universal = universal.ToArray();
             Entries = all.ToArray();
             StateTests = states.ToArray();
+            Before = before.ToArray();
+            After = after.ToArray();
             foreach (RuleEntry entry in Entries)
                 StructuralSelectors |= entry.Selector.IsStructural;
         }
@@ -117,6 +126,10 @@ namespace BlazorNative.Style
 
         /// <summary>Every compound that tests an element state: the invalidation index for state changes (Interaction-Plan.md §4.2).</summary>
         public StateTest[] StateTests { get; }
+
+        /// <summary>The rules for <c>::before</c> and <c>::after</c>, in order, matched against the originating element apart from its own.</summary>
+        public RuleEntry[] Before { get; }
+        public RuleEntry[] After { get; }
 
         /// <summary>Some selector tests siblings or children (Document.StructuralSelectors).</summary>
         public bool StructuralSelectors { get; }

@@ -55,6 +55,10 @@ namespace BlazorNative.Dom
         /// <summary>The computed style, set by the style engine; null before the first style pass.</summary>
         public Style.ComputedStyle Style { get; internal set; }
 
+        /// <summary>The element's <c>::before</c> and <c>::after</c> styles: null when it generates no such content.</summary>
+        public Style.ComputedStyle BeforeStyle { get; internal set; }
+        public Style.ComputedStyle AfterStyle { get; internal set; }
+
         /// <summary>The style attribute's declarations as last parsed, and the text they came from (re-parsed when it changes).</summary>
         internal Css.CssDeclaration[] StyleAttributeDeclarations;
         internal string StyleAttributeText;

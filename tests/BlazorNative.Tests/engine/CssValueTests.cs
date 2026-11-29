@@ -28,6 +28,7 @@ public class CssValueTests
         CssValueKind.Keyword => _atoms.Name(value.Keyword),
         CssValueKind.FontFamilies => string.Join(",", ((FontFamily[])value.Data!).Select(f => f.IsGeneric ? "<" + f.Name + ">" : f.Name)),
         CssValueKind.LinearGradient => Gradient((LinearGradient)value.Data!),
+        CssValueKind.Content => string.Join("+", ((ContentList)value.Data!).Parts.Select(p => p.Attribute != AtomTable.None ? $"attr({_atoms.Name(p.Attribute)})" : $"'{p.Text}'")),
         CssValueKind.Shadow => string.Join(",", ((ShadowList)value.Data!).Shadows.Select(s =>
             $"{(s.Inset ? "inset " : "")}{Show(s.OffsetX)} {Show(s.OffsetY)} {Show(s.Blur)} {Show(s.Spread)} {Show(s.Color)}")),
         _ => value.ToString(),
@@ -73,6 +74,8 @@ public class CssValueTests
                 "background-image=lg(45deg|#ff0000ff 0px|#ff0000ff 20px|#0000ffff)")]
     [InlineData("background-image: linear-gradient(to top left, red, blue)", "background-image=lg(TopLeft|#ff0000ff|#0000ffff)")]
     [InlineData("box-shadow: 1px 2px", "box-shadow=1px 2px 0px 0px currentcolor")]
+    [InlineData("content: \"\\201C\" attr(data-tip) \")\"", "content='“'+attr(data-tip)+')'")]
+    [InlineData("content: none", "content=none")]
     [InlineData("box-shadow: red 0 -2px 4px, inset 1em 0 0 3px rgba(0, 0, 0, 0.5)", "box-shadow=0px -2px 4px 0px #ff0000ff,inset 1em 0px 0px 3px #00000080")]
     [InlineData("box-shadow: 1px 2px 3px blue inset", "box-shadow=inset 1px 2px 3px 0px #0000ffff")]
     public void LonghandsParseIntoTypedValues(string css, string expected) => Assert.Equal(expected, Values(css));
@@ -128,6 +131,7 @@ public class CssValueTests
     [InlineData("box-shadow: 1px red 2px", "style:1:21: warning: invalid value for 'box-shadow': a shadow's lengths are written together; ignored")]
     [InlineData("box-shadow: 1px", "style:1:13: warning: invalid value for 'box-shadow': a shadow needs at least its two offsets; ignored")]
     [InlineData("box-shadow: 1px 2px, , 3px 4px", "style:1:22: warning: invalid value for 'box-shadow': a shadow is missing; ignored")]
+    [InlineData("content: counter(n)", "style:1:10: warning: invalid value for 'content': content is strings and attr(name), or normal or none (counters, quotes and images are not supported); ignored")]
     [InlineData("text-shadow: none", "style:1:1: warning: 'text-shadow' is not a property the engine supports (UI-Plan.md §4.5); ignored")]
     [InlineData("color: #12345", "style:1:8: warning: invalid value for 'color': a hex colour has 3, 4, 6 or 8 digits; ignored")]
     [InlineData("margin: 1px 2px 3px 4px 5px", "style:1:25: warning: invalid value for 'margin': one to four values; ignored")]
