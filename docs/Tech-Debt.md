@@ -4,6 +4,13 @@ Open defects, cleanups and simplifications. Each item says where the problem is,
 
 Remove an item when it is fixed: git history keeps the record. IDs are stable and kept from os.net's register, where these items started (its 4-apps and 3-system layers); a reference such as `Tech-Debt S51` finds its row here.
 
+- **A fix cites its evidence:** the faulting site, a reproducer, or a test that failed before the fix and passes after it. A plausible cause without one is a lead, and the item stays open.
+- **An item whose root cause is unknown stays open.** Not recurring is not a fix.
+  - It closes when the cause is found, or by a recorded decision to stop chasing it that says what would reopen it.
+  - Until then it keeps its trap: what to record on the next occurrence.
+- **Never run.** Code written for a target it has never run on (a desktop, a phone, a GPU) has an item. The item says "never run" and what was checked instead ([CLAUDE.md](../CLAUDE.md), "Verified on target").
+- **Every bug found goes in,** however small, with where it was seen.
+
 | ID | Where | Problem | Fix | Size | Phase |
 |---|---|---|---|---|---|
 | S42 | The render layer (`engine/BlazorNative.Vulkan`; Design.md §2.4, §3.1) | The UI draws only through Vulkan, by decision: without a working Vulkan device (no supported GPU, a device that cannot be reopened after a loss; on os.net also its native AMD backend before G7), an app has no UI (os.net falls back to its text console). | A CPU backend for the display list: each primitive a C# twin of its fragment shader's coverage formula (about 1–1.5k lines), single-threaded, expensive effects (blur) dropped, checked against the same references as the Vulkan renderer. Not a software Vulkan backend under `IGpuBackend`, which is far larger. | M | Later |

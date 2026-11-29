@@ -12,9 +12,10 @@ all: build
 build:
 	dotnet build BlazorNative.slnx -c $(CONFIG) --nologo -v q
 
-# The engine's tests on stock .NET (UI-Engine-Plan.md §9): its layers, the vendored fonts, the reference set; the
-# renderer's frames on lavapipe.
+# The engine's tests on stock .NET (UI-Engine-Plan.md §9): the docs' links, its layers, the vendored fonts, the
+# reference set; the renderer's frames on lavapipe.
 test:
+	python3 -I tests/tools/check-links.py
 	python3 -I engine/tools/gen-entities.py --check
 	python3 -I engine/tools/gen-css-properties.py --check
 	dotnet test tests/BlazorNative.Tests --nologo -v q

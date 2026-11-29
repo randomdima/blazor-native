@@ -25,7 +25,7 @@ The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was 
 | `platforms/` | `common/BlazorNative.Platform` (the seam), Wayland, Win32, X11; `android/` (the platform and the APK host) | [Cross-Platform-Plan.md](docs/Cross-Platform-Plan.md) |
 | `apps/` | Samples: `UiDemo`, `HtmlView` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `BlazorNative.Samples` (them as a package) | |
 | `tests/` | `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `tools/` (the reference harnesses), `spikes/` | |
-| `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), and [Tech-Debt.md](docs/Tech-Debt.md) | |
+| `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), [Tech-Debt.md](docs/Tech-Debt.md), [Engineering-Notes.md](docs/Engineering-Notes.md) (gotchas, oracles, tools) | |
 
 ## Building
 
@@ -34,13 +34,15 @@ Needs the .NET 11 SDK, `glslc` (shaderc) and Python 3; the tests draw on lavapip
 | Command | Does |
 |---|---|
 | `make` | Builds everything but Android. |
-| `make test` | The generators' checks and `BlazorNative.Tests`. |
+| `make test` | The generators' checks, the docs' links and `BlazorNative.Tests`. |
 | `make window APP=UiDemo` | Runs a sample in a window (`ARGS=` its arguments). |
 | `make release APP=UiDemo` | A framework-dependent zip of one app for Linux and Windows. |
 | `make sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`. |
 | `make android APP=UiDemo` | An APK of one app (needs the android workload and SDK). |
 | `make pack` | The packages, in `build/packages`. |
 | `make ui-reference`, `make ui-reference-check` | Renders the reference pages in Chromium, or checks them for drift. |
+
+How to work here (stages, gates, rules, where knowledge goes): [CLAUDE.md](CLAUDE.md).
 
 ## Packages
 

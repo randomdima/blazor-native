@@ -1,0 +1,60 @@
+# Engineering notes
+
+Findings, gotchas, tools and environment facts that are not decisions (those are in [Design.md](Design.md) and the plans) and not defects (those are in [Tech-Debt.md](Tech-Debt.md)). Add to it when something costs time to find out.
+
+## Chromium references
+
+`tests/tools/ui_reference.py` renders `tests/reference/pages` in headless Chromium (`make ui-reference`, `make ui-reference-check`).
+
+- It drives Chromium's command line, not the DevTools protocol. A command line cannot force a pseudo-class, so states (`<meta name="bn-state">`) are rendered by rewriting `:hover` and `:active` into attribute selectors (`[data-bn-*]`) and setting those attributes from a script.
+- Scroll states use a relatively positioned root: a headless screenshot comes out blank after `window.scrollTo`.
+- Geometry is measured on the window's `load`, with transforms turned off, so boxes are the untransformed ones.
+- Chromium's preferences pin Liberation Sans and a 16 px monospace size; a private fontconfig file sets `hintnone`, since hinting comes from fontconfig.
+- Style dumps (`NAME.style.json`) list the registry's properties: after adding properties, run `make ui-reference`.
+
+What Chromium does, as matched by the engine:
+
+- **Text:** font metrics are rounded to whole pixels; a run's width is rounded up to 1/64 px; half-leading is floored to a pixel; glyph x positions are quarter pixels even when subpixel positioning is off; a descent rounded down lends its pixel to the ascent (`TextPort`).
+- **Flex:** shares are rounded with `FromFloatRound`; with distribution, the start offset is truncated and the gaps are rounded per position; reversed lines are placed from the physical start, last item first; `flex-start` and `flex-end` serialize as `flow-start` and `flow-end`.
+- **Other:** `outline-width` keeps its value when `outline-style` is `none`; `vertical-align: middle` uses half the x-height, rounded; an inline-block whose overflow is clipped has its baseline at its bottom margin edge.
+
+## Oracles and generators
+
+- `tests/tools/text_reference.py fonts|shaping|breaks|masks`: the host's FreeType, HarfBuzz and ICU through ctypes; the engine's font reader, shaper, line breaker and rasteriser match them exactly.
+- `engine/tools`: `gen-entities.py`, `gen-css-properties.py` (from `properties.txt`; a `| paint` flag marks a property whose change needs no layout), `gen-css-colors.py` (Chromium's values), `gen-unicode.py` (UCD data from ICU). `make test` runs their `--check`.
+
+## Tests
+
+- `BLAZOR_NATIVE_UPDATE_SNAPSHOTS=1` rewrites display-list snapshots; `BLAZOR_NATIVE_RENDER_DUMP=1` writes rendered frames to `.tmp/ui-render` (UiDemo's tabs as `uidemo.TAB.png`).
+- Layout and paint tests share one xunit collection: `TextPort` is not thread-safe.
+- Render tests compare with Chromium's PNGs on lavapipe within budgets (at most 2% of pixels off by more than 8, 0.2% by more than 32).
+- An xunit `Assert` inside a measured loop allocates: assert after the loop.
+
+## Measuring
+
+- `htmlview PAGE --frames N` (steady frames), `--changes N --target ID` (a paint-only and a layout change, each stage's cost); `razortasks --bench N [FONTDIR]`; `BLAZOR_NATIVE_METRICS=S` prints a performance line every S seconds.
+- The spike (`tests/spikes/u1-html`): `htmlspike 4 25 parse|style`, `htmlspike 4 25 layout FONTDIR`, and `htmlspike 4 1 page PATH` writes its 2,852-element page.
+- Compare A and B inside one process: host load moves timings by ±15% between runs.
+- Budgets adopted with the user: style ≤ 5 ms, restyle ≤ 0.15 ms and layout ≤ 5 ms on the spike's page (U1); a paint-only change ≤ 2 ms and a layout change ≤ 8 ms per frame (U3).
+- On os.net, interface calls, delegates and LINQ cost far more than on stock .NET (Design.md §2.2); in U1.9, layout in the guest fell from 18.8 to 5.2 ms once the profiler showed a `BinarySearch` comparer left undevirtualised, among text-port caches and pooled inline layout.
+
+## Code gotchas
+
+- A C# lambda that captures a parameter allocates its closure at the method's entry, whether or not the lambda runs: keep such lambdas out of hot methods.
+- Razor: `@layout` is a directive, so a variable named `layout` in markup breaks the build; `@onpointer*` handlers need `PointerEventArgs` from `DomRenderer`.
+- Text directly inside a `display: flex` container is not drawn (W17): wrap it in an element.
+- Engine gaps met by the samples: no float, grid, table, `select`, range inputs, `:not` or `:nth-child`; dashed borders draw solid; no programmatic focus from Razor.
+- Space is recognised by its HID usage (0x2C), not its text: key releases carry no text.
+
+## Platforms
+
+- libwayland writes a new proxy into its argument array: never pass a constant span.
+- `Private="false"` on a reference still flows its assemblies transitively: use `PrivateAssets="all"`.
+- SIGINT is ignored by background jobs: test an app's stop with SIGTERM.
+- Packaging: the fonts reach an app through `BlazorNative.App`'s `buildTransitive` targets, so `BlazorNative.Components` references the App package with `PrivateAssets="none"` (an excluded `Build` asset would drop them). The samples package publishes from under `BaseIntermediateOutputPath`.
+
+## This machine
+
+- Wayland only: the socket is `/run/grants/wayland-0`; there is no X server or Xwayland, so X11 has never run (W20).
+- No Android device or emulator (W22). The `android` workload is user-local (`~/.dotnet`), the SDK is in `~/.local/share/android-sdk`, JDK 25 and adb come from the dev-toolbox image, and the SDK installer needs `USER` set.
+- Windows runs are done by hand by the user (W1).
