@@ -10,6 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../../framework/NativeBlazor.Components/NativeBlazor.Components.csproj" />
+    <ProjectReference Include="../../../framework/BlazorNative.Components/BlazorNative.Components.csproj" />
   </ItemGroup>
 </Project>

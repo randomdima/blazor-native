@@ -8,10 +8,10 @@
     <Optimize>true</Optimize>
     <DebugType>none</DebugType>
     <!-- The fonts it uses, where they are packed per app (the APK): no italics. -->
-    <NativeBlazorFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</NativeBlazorFonts>
+    <BlazorNativeFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</BlazorNativeFonts>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../framework/NativeBlazor.Components/NativeBlazor.Components.csproj" />
+    <ProjectReference Include="../../framework/BlazorNative.Components/BlazorNative.Components.csproj" />
   </ItemGroup>
 </Project>

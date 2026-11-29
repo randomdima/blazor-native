@@ -1,6 +1,6 @@
-using NativeBlazor;
-using NativeBlazor.App;
-using NativeBlazor.Dom;
+using BlazorNative;
+using BlazorNative.App;
+using BlazorNative.Dom;
 
 // settings [SECONDS]: a settings panel in C# on the engine's DOM API (Components-Plan.md U4.1). The markup is the panel's
 // structure; the code wires its controls: a checkbox switches the dark theme, two buttons change the preview's font size,

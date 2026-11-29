@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Razor components rendered into the engine's DOM (Components-Plan.md §4.4): a Renderer that applies render batches as
+       DOM edits and dispatches the engine's events to the components' handlers, and the host loop for a Razor app. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Razor components rendered into the engine's DOM: Blazor without a browser, WebView or JavaScript.</Description>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <!-- BL0006: the RenderTree types are the renderer's to use, which this is. -->
+    <NoWarn>$(NoWarn);BL0006</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../engine/BlazorNative/BlazorNative.csproj" />
+    <!-- PrivateAssets none: the App package's buildTransitive targets (the fonts) reach apps through this one. -->
+    <ProjectReference Include="../BlazorNative.App/BlazorNative.App.csproj" PrivateAssets="none" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-using NativeBlazor.Components;
+using BlazorNative.Components;
 using RazorTasks;
 
 // razortasks [SECONDS] | --bench N [FONTDIR]: apps/tasks/TaskList's task list as a Razor component, rendered into the engine's DOM by DomRenderer

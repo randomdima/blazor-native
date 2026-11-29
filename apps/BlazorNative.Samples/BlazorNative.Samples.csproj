@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The sample apps as a package (make pack): each published framework-dependent into apps/<name>/, with the reference
+       and motion pages in pages/. For a runtime that runs them as its own tests (os.net's image and GPU harness); not for
+       building apps, which reference the library packages. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageLicenseExpression>MIT AND OFL-1.1</PackageLicenseExpression>
+    <Description>Blazor Native's sample apps, published framework-dependent, and its reference pages: for runtimes that test themselves with them.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- NU5128, NU5100: no lib/ folder, and assemblies outside it, by design: the apps are run, not referenced. -->
+    <NoWarn>$(NoWarn);NU5128;NU5100</NoWarn>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSamples</TargetsForTfmSpecificContentInPackage>
+    <SamplesPublishDir>$(BaseIntermediateOutputPath)samples/</SamplesPublishDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <SampleApp Include="../HtmlView/HtmlView.csproj" />
+    <SampleApp Include="../UiDemo/UiDemo.csproj" />
+    <SampleApp Include="../settings/Settings/Settings.csproj" />
+    <SampleApp Include="../settings/RazorSettings/RazorSettings.csproj" />
+    <SampleApp Include="../tasks/TaskList/TaskList.csproj" />
+    <SampleApp Include="../tasks/RazorTasks/RazorTasks.csproj" />
+  </ItemGroup>
+  <Target Name="AddSamples">
+    <RemoveDir Directories="$(SamplesPublishDir)" />
+    <MSBuild Projects="@(SampleApp)" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(SamplesPublishDir)'))%(SampleApp.Filename)/;StaticWebAssetsEnabled=false" />
+    <ItemGroup>
+      <_SampleFile Include="$(SamplesPublishDir)**/*" Exclude="$(SamplesPublishDir)**/*.pdb" />
+      <TfmSpecificPackageFile Include="@(_SampleFile)" PackagePath="apps/" />
+      <TfmSpecificPackageFile Include="../../tests/reference/pages/*.html;../../tests/reference/pages/*.png;../../tests/motion/*.html" PackagePath="pages/" />
+    </ItemGroup>
+  </Target>
+</Project>

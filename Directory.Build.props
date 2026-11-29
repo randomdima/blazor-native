@@ -6,17 +6,17 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- The Android host packs the app NativeBlazorApp names: each app gets outputs of its own. -->
-    <NativeBlazorOutputName>$(MSBuildProjectName)</NativeBlazorOutputName>
-    <NativeBlazorOutputName Condition="'$(NativeBlazorApp)' != ''">$(MSBuildProjectName)-$(NativeBlazorApp)</NativeBlazorOutputName>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(NativeBlazorOutputName)/</BaseOutputPath>
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(NativeBlazorOutputName)/</BaseIntermediateOutputPath>
+    <!-- The Android host packs the app BlazorNativeApp names: each app gets outputs of its own. -->
+    <BlazorNativeOutputName>$(MSBuildProjectName)</BlazorNativeOutputName>
+    <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != ''">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(BlazorNativeOutputName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(BlazorNativeOutputName)/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <!-- Packages (make pack): the libraries opt in with IsPackable and a Description. -->
   <PropertyGroup>
     <VersionPrefix>0.1.0</VersionPrefix>
     <VersionSuffix>dev</VersionSuffix>
-    <Authors>Native Blazor contributors</Authors>
+    <Authors>Blazor Native contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageOutputPath>$(MSBuildThisFileDirectory)build/packages/</PackageOutputPath>
     <IsPackable>false</IsPackable>

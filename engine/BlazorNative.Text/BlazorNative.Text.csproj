@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The UI engine's text library (UI-Engine-Plan.md §3.1, §4.6): font files, shaping, Unicode data, line breaking,
+       glyph rasterising and atlas packing, behind the core's text port. Our own code; stb_truetype
+       and HarfBuzz are references. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The engine's text: font files, shaping, line breaking, glyph rasterising and atlas packing.</Description>
+    <RootNamespace>BlazorNative.Text</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+</Project>

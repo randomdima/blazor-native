@@ -19,7 +19,7 @@ if [ -z "$KEEP" ] || [ ! -f $OUT/disk.img ]; then
 fi
 H=build/bin/HtmlSpike/Release/net11.0
 mcopy -o -i $OUT/disk.img $H/htmlspike.dll $H/htmlspike.deps.json $H/htmlspike.runtimeconfig.json $H/AngleSharp.dll \
-    $H/AngleSharp.Css.dll $H/NativeBlazor.dll $H/NativeBlazor.Text.dll ::/apps/
+    $H/AngleSharp.Css.dll $H/BlazorNative.dll $H/BlazorNative.Text.dll ::/apps/
 
 python3 -I $OSNET/common/tests/system-test.py $OSNET/build/osnet-system.iso --smp=${SMP:-4} --timeout=${TIMEOUT:-900} --disk=$OUT/disk.img \
     --log=$OUT/serial.log ${KEEP:+--keep-disk-writes} --commands="run htmlspike $SCALE $ITERATIONS $MODE;gc"

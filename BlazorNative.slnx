@@ -1,0 +1,29 @@
+<Solution>
+  <Folder Name="/engine/">
+    <Project Path="engine/BlazorNative/BlazorNative.csproj" />
+    <Project Path="engine/BlazorNative.Text/BlazorNative.Text.csproj" />
+    <Project Path="engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+  </Folder>
+  <Folder Name="/framework/">
+    <Project Path="framework/BlazorNative.App/BlazorNative.App.csproj" />
+    <Project Path="framework/BlazorNative.Components/BlazorNative.Components.csproj" />
+  </Folder>
+  <Folder Name="/platforms/">
+    <Project Path="platforms/common/BlazorNative.Platform/BlazorNative.Platform.csproj" />
+    <Project Path="platforms/BlazorNative.Platform.Wayland/BlazorNative.Platform.Wayland.csproj" />
+    <Project Path="platforms/BlazorNative.Platform.Win32/BlazorNative.Platform.Win32.csproj" />
+    <Project Path="platforms/BlazorNative.Platform.X11/BlazorNative.Platform.X11.csproj" />
+  </Folder>
+  <Folder Name="/apps/">
+    <Project Path="apps/HtmlView/HtmlView.csproj" />
+    <Project Path="apps/UiDemo/UiDemo.csproj" />
+    <Project Path="apps/settings/Settings/Settings.csproj" />
+    <Project Path="apps/settings/RazorSettings/RazorSettings.csproj" />
+    <Project Path="apps/tasks/TaskList/TaskList.csproj" />
+    <Project Path="apps/tasks/RazorTasks/RazorTasks.csproj" />
+    <Project Path="apps/BlazorNative.Samples/BlazorNative.Samples.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BlazorNative.Tests/BlazorNative.Tests.csproj" />
+  </Folder>
+</Solution>

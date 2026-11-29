@@ -1,6 +1,6 @@
-using NativeBlazor;
-using NativeBlazor.App;
-using NativeBlazor.Dom;
+using BlazorNative;
+using BlazorNative.App;
+using BlazorNative.Dom;
 
 // tasklist [SECONDS]: a task list on the engine's DOM API (Components-Plan.md U4.2). Its items are elements the code makes:
 // Enter in the new-task field (or Add) appends one, typing in the filter shows only the matching ones as you type, and

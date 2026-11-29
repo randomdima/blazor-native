@@ -76,7 +76,7 @@ flowchart LR
 - **The renderer:** implements the display-list consumer over Vortice. It holds pipelines, the atlas textures, uploads and presentation. It is the only assembly that knows Vulkan.
 - **The viewer app:** composes the three, holds the screen, and offers the harness's options (§9).
 - **Where they live:** the libraries go in `/disk/shared` like Vortice, loaded once for every app, which U5 needs.
-- **Where they live in the repo:** a top-level `ui/` next to `host/` and `apps/` holds the core (`engine/NativeBlazor`), the text library (`engine/NativeBlazor.Text`) and the renderer (`engine/NativeBlazor.Vulkan`); the viewer is `apps/HtmlView` (`htmlview`), and the tests are `tests/UiTests` (U1.0).
+- **Where they live in the repo:** a top-level `ui/` next to `host/` and `apps/` holds the core (`engine/BlazorNative`), the text library (`engine/BlazorNative.Text`) and the renderer (`engine/BlazorNative.Vulkan`); the viewer is `apps/HtmlView` (`htmlview`), and the tests are `tests/UiTests` (U1.0).
 
 ### 3.2 Threads and ownership
 
@@ -109,7 +109,7 @@ flowchart LR
 - **The document API is .NET-shaped, not the W3C IDL.** It covers creating, inserting, removing and moving nodes, and setting attributes, classes and text. Every mutation sets dirty state (§3.3).
   - U4's authoring layer and U6's script bindings are built on this API; neither changes it.
 - **Element behaviour** (what `img`, `a` or later `input` do beyond being styled) lives in per-tag behaviour objects found through a registry, not in subclasses of element. In U1 only `img` has one (its source and intrinsic size).
-- **Decided in U1.1:** text nodes keep a `string` (the source's characters, references decoded); comments are kept as nodes, so a document round-trips, and never render. The DOM's text class is `TextNode`, since `Text` would clash with the `NativeBlazor.Text` namespace.
+- **Decided in U1.1:** text nodes keep a `string` (the source's characters, references decoded); comments are kept as nodes, so a document round-trips, and never render. The DOM's text class is `TextNode`, since `Text` would clash with the `BlazorNative.Text` namespace.
 
 ### 4.3 Markup parser
 
@@ -124,7 +124,7 @@ flowchart LR
 
 - **A tokenizer and parser following CSS Syntax Level 3,** fully and not only as far as U1 needs. U6 reuses them unchanged; only the set of properties and selectors grows.
 - **A property registry is the one place a property is defined:** name, atom, inherited or not, initial value, value parser, how the computed value is derived, and which computed-style group holds it.
-  - Generated from a declarative list (`engine/NativeBlazor/css/properties.txt`), so ids, dispatch and computed-style fields cannot drift apart. U1.2 chose a Python generator with checked-in output (`engine/tools/gen-css-properties.py`, checked by `make ui-test`) over a Roslyn one, like the repo's other generators: the generated code is reviewed in diffs.
+  - Generated from a declarative list (`engine/BlazorNative/css/properties.txt`), so ids, dispatch and computed-style fields cannot drift apart. U1.2 chose a Python generator with checked-in output (`engine/tools/gen-css-properties.py`, checked by `make ui-test`) over a Roslyn one, like the repo's other generators: the generated code is reviewed in diffs.
   - Shorthands are registry entries that expand into longhands at parse time.
 - **Values are typed when parsed:** lengths with units, percentages, colours, keywords as atoms, and function values such as gradients, so the cascade does no parsing.
   - A declaration containing `var()` keeps its tokens and is parsed after substitution, at computed-value time, as the spec requires.
@@ -428,7 +428,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 - **Fonts:** Liberation Sans Regular, Bold and Italic and Liberation Mono Regular 2.1.5 (OFL-1.1, 1.5 MiB) in `engine/fonts`, with their licence, a README of their hashes and a row in `THIRD_PARTY_NOTICES.md`. All have TrueType outlines and `GPOS`, `GSUB` and `GDEF`; the Sans faces also have `kern`.
 - **Reference harness** (`tests/tools/ui_reference.py`; `make ui-reference`, `make ui-reference-check`):
-  - Headless Chromium renders each page of `tests/reference/pages` at its viewport (a `<meta name="nb-viewport">`, 640×400 otherwise), seeing only the vendored fonts through a fontconfig file of its own.
+  - Headless Chromium renders each page of `tests/reference/pages` at its viewport (a `<meta name="bn-viewport">`, 640×400 otherwise), seeing only the vendored fonts through a fontconfig file of its own.
   - It writes a screenshot from the page as it is, and geometry from a copy with an injected script, read back through `--dump-dom`. The DevTools protocol was not needed, which settles that open decision.
   - The geometry is every element's border box by path (`html:0>body:0>div:3`) and every text node's line fragments. Every value is on the 1/64 px grid, which the tool checks.
   - A manifest records Chromium's version, the flags and the fonts' hashes. Renders are reproducible byte for byte, and `check` re-renders and reports drift.
@@ -439,20 +439,20 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - `03-flex`: a toolbar and a sidebar: gaps, growth, justification, wrapping.
   - `04-panel` (800×500): custom properties, rem, em, vw and vh, attribute and structural selectors, inline-block, absolute and fixed positioning, overflow clipping, opacity.
 - **Skeleton:**
-  - `engine/NativeBlazor` holds the diagnostics every layer reports through: location, severity, message.
-  - `engine/NativeBlazor.Text` has the first piece of the font reader: the table directory, refusing CFF outlines and tables that lie outside the file or fail their checksums.
-  - `engine/NativeBlazor.Vulkan` is empty until U1.8. `apps/HtmlView` takes the viewer's command line and says the engine does not render yet; it is not on the disk until U1.9.
+  - `engine/BlazorNative` holds the diagnostics every layer reports through: location, severity, message.
+  - `engine/BlazorNative.Text` has the first piece of the font reader: the table directory, refusing CFF outlines and tables that lie outside the file or fail their checksums.
+  - `engine/BlazorNative.Vulkan` is empty until U1.8. `apps/HtmlView` takes the viewer's command line and says the engine does not render yet; it is not on the disk until U1.9.
   - `tests/UiTests` is in `make unit`. Its 9 tests cover the vendored fonts' tables, damaged files, diagnostics, and the reference set's completeness, its grid and its fonts.
 
 **U1.1 result (done, 2026-11-28).** The document layer: atoms, the DOM with its mutation API, the strict parser.
 
-- **Atom table** (`engine/NativeBlazor/markup/AtomTable.cs`): open addressing over spans with an inline FNV-1a hash, names in one char buffer, strings made only when asked for. The well-known names are constants (`KnownAtoms`).
-- **Document** (`engine/NativeBlazor/markup`):
+- **Atom table** (`engine/BlazorNative/markup/AtomTable.cs`): open addressing over spans with an inline FNV-1a hash, names in one char buffer, strings made only when asked for. The well-known names are constants (`KnownAtoms`).
+- **Document** (`engine/BlazorNative/markup`):
   - sealed `Element`, `TextNode` and `Comment` under `Node` and `ParentNode`, and `Document`;
   - `AppendChild`, `InsertBefore` (it also moves nodes), `RemoveChild`, `SetAttribute`, `RemoveAttribute`, `TextNode.Data`, each setting §3.3's dirty flags and the "child" flags up the tree;
   - the id and classes kept as atoms in step with their attributes;
   - the previous and next element sibling, found by walking the siblings.
-- **Strict parser** (`engine/NativeBlazor/markup/MarkupParser.cs`):
+- **Strict parser** (`engine/BlazorNative/markup/MarkupParser.cs`):
   - It accepts what §4.3 lists: the doctype, comments, void elements with or without `/>`, the raw text of `style` and `script`, the escapable raw text of `title` and `textarea`, quoted and boolean attributes, and references ending in `;`.
   - It folds names to lower case, turns line breaks into LF, and drops the line break after `<pre>` and `<textarea>`, as HTML does.
   - It stops at the first error, with file, line and column. Eighteen malformed cases are tested, each with its exact location.
@@ -473,7 +473,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.2 result (done, 2026-11-28).** The CSS layer, in three commits: syntax, selectors, then registry and values.
 
-- **Syntax** (`engine/NativeBlazor/css/CssTokenizer.cs`, `CssSyntax.cs`):
+- **Syntax** (`engine/BlazorNative/css/CssTokenizer.cs`, `CssSyntax.cs`):
   - all of CSS Syntax Level 3's tokenizer, including preprocessing, escapes, numbers and dimensions, strings, `url()` and comments, with token values as spans of the source;
   - the parser into rules and declaration lists, with the spec's error recovery; every drop is a warning with file, line and column.
 - **Selectors** (`Selector.cs`, `SelectorParser.cs`):
@@ -499,7 +499,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - The harness also dumps Chromium's `getComputedStyle` for every registry longhand of every element (`NAME.style.json`).
   - Chromium's profile now sets the engine's font defaults: Liberation Sans for unstyled text, and 16 px for monospace like any other text.
 - **Harness bug, found and fixed.** `--dump-dom` gave the page 143 px less height than `--screenshot` (browser chrome), so a page's geometry and screenshot came from viewports of different sizes. The harness now measures that offset, sizes the window to match, and refuses any dump whose viewport differs. Only `04-panel`'s fixed footer moved, to where its screenshot shows it.
-- **Engine** (`engine/NativeBlazor/style`):
+- **Engine** (`engine/BlazorNative/style`):
   - **Rule set:** buckets by id, class and tag, plus a universal list.
   - **Ancestor filter:** exact counts per atom.
   - **Cascade:** user-agent normal < author normal < style attribute < author important < style attribute important < user-agent important; specificity, then order.
@@ -530,7 +530,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - The spike's random page is also the cache's worst case: 58 hits in 2,853 elements. Real pages repeat components.
   - Typed groups generated from the registry are the next step. The decision is in §10 and comes before U1.9's budget review.
 
-**U1.4 result (done, 2026-11-29).** The text library (`engine/NativeBlazor.Text`) reads, shapes, breaks and rasterises Latin text as Chromium's own libraries do. The oracles are the host's HarfBuzz 15.0, ICU 78 and FreeType 2.14, called through `ctypes` by `tests/tools/text_reference.py` (nothing of them is linked into os.net).
+**U1.4 result (done, 2026-11-29).** The text library (`engine/BlazorNative.Text`) reads, shapes, breaks and rasterises Latin text as Chromium's own libraries do. The oracles are the host's HarfBuzz 15.0, ICU 78 and FreeType 2.14, called through `ctypes` by `tests/tools/text_reference.py` (nothing of them is linked into os.net).
 
 - **Font reader** (`Font.cs`):
   - The tables it reads: `head`, `hhea`, `OS/2` (with the use-typo-metrics rule), `maxp`, `hmtx`, `cmap` formats 4 and 12, and `name` (family).
@@ -565,7 +565,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.5 result (done, 2026-11-29).** Block, inline, positioned and inline-block layout produce Chromium's geometry exactly, in 1/64 px, on every page without flex.
 
-- **Box tree** (`engine/NativeBlazor/layout/BoxTreeBuilder.cs`): from display. Anonymous blocks wrap inline runs beside blocks; white space alone generates nothing; an inline-block with inline content lays out lines.
+- **Box tree** (`engine/BlazorNative/layout/BoxTreeBuilder.cs`): from display. Anonymous blocks wrap inline runs beside blocks; white space alone generates nothing; an inline-block with inline content lays out lines.
 - **Block layout** (`BlockLayout.cs`):
   - widths from the containing block, with auto margins, min and max sizes, and box-sizing;
   - heights from content;
@@ -576,7 +576,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - Breaking is greedy over positions in the container's text, at UAX #14 opportunities; trailing spaces are removed.
   - Line boxes come from each inline box's ascent, descent and half-leading. Lines are aligned by `text-align`, and inline-blocks sit on their last line's baseline.
 - **Positioning** (`PositionedLayout.cs`): absolute and fixed boxes after flow, in their containing block, from their insets or static position. Inline-blocks and absolute boxes shrink to fit from min- and max-content widths.
-- **The text port** (`ITextPort.cs`): matching, metrics, shaping and breaks, defined by layout, its consumer, and implemented by `NativeBlazor.Text.TextPort`.
+- **The text port** (`ITextPort.cs`): matching, metrics, shaping and breaks, defined by layout, its consumer, and implemented by `BlazorNative.Text.TextPort`.
 - **Chromium's rounding, found by probing it** (a page of line heights and font sizes):
   - font metrics are whole pixels;
   - a text run's width rounds up to 1/64 px;
@@ -588,7 +588,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.6 result (done, 2026-11-29).** Flex layout produces Chromium's geometry exactly on all five reference pages, including a new page of the algorithm's corner cases.
 
-- **Not a Taffy port.** Taffy and its fixtures are not available offline, so the algorithm (`engine/NativeBlazor/layout/FlexLayout.cs`) was written from CSS Flexbox 1 §9 and checked against Chromium. The fixtures remain worth adding when a download is approved. The Taffy port stays an option if later pages show gaps; the current code is about 400 lines.
+- **Not a Taffy port.** Taffy and its fixtures are not available offline, so the algorithm (`engine/BlazorNative/layout/FlexLayout.cs`) was written from CSS Flexbox 1 §9 and checked against Chromium. The fixtures remain worth adding when a download is approved. The Taffy port stays an option if later pages show gaps; the current code is about 400 lines.
 - **What it covers:**
   - rows and columns, reversed or not;
   - `nowrap` and `wrap`, with `row-gap` and `column-gap`;
@@ -623,7 +623,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.7 result (done, 2026-11-29).** Painting turns the laid-out page into a display list in CSS 2.1 Appendix E's order. The list's backgrounds land exactly on Chromium's boxes snapped to pixels.
 
-- **The display list** (`engine/NativeBlazor/paint/DisplayList.cs`):
+- **The display list** (`engine/BlazorNative/paint/DisplayList.cs`):
   - **Commands:** filled rectangles, gradients, border rings, glyph runs, clips and layers. Each command carries its rectangle and corner radii, with side arrays for borders, gradient stops and glyphs.
   - **Contents:** resource ids only. Fonts are text-port ids, and glyphs are ids with whole-pixel origins.
   - **Partitions:** one per stacking context, each a range of the list nested in its parent's.
@@ -643,7 +643,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - Text fragments now carry their glyphs, font, size and baseline.
   - Fragments and inline-box pieces are kept on their own boxes, so painting needs no lookups.
   - The text port names fonts (`FontName`), because font ids depend on the order of first match.
-- **Dump format** (`DisplayListDump.cs`): one command a line, indented in clips and layers, fonts by name, then the partitions. The snapshots are `tests/NativeBlazor.Tests/snapshots/*.paint.txt`, rewritten with `NATIVE_BLAZOR_UPDATE_SNAPSHOTS=1` and reviewed by diff.
+- **Dump format** (`DisplayListDump.cs`): one command a line, indented in clips and layers, fonts by name, then the partitions. The snapshots are `tests/BlazorNative.Tests/snapshots/*.paint.txt`, rewritten with `BLAZOR_NATIVE_UPDATE_SNAPSHOTS=1` and reviewed by diff.
 - **Against Chromium:** on all five reference pages, every block-level element with a background colour fills exactly Chromium's border box rounded to pixels. Glyph placement is checked against the screenshots in U1.8.
 - **Speed** (stock .NET on a busy host, the spike's page of 2,852 elements, `htmlspike 4 25 layout FONTDIR`):
 
@@ -663,7 +663,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.8 result (done, 2026-11-29).** The renderer draws the reference pages on lavapipe close to Chromium's screenshots: at most 0.104% of a page's pixels differ by more than 32 of 255. RADV draws the same frames within 1 level.
 
-- **The renderer** (`engine/NativeBlazor.Vulkan/UiRenderer.cs`):
+- **The renderer** (`engine/BlazorNative.Vulkan/UiRenderer.cs`):
   - **Instances and draws:** the display list becomes per-kind instance arrays in storage buffers. Batches are cut where the kind changes, and a frame is one instanced draw per batch.
   - **Two pipelines:**
     - Quads cover fills, linear gradients and border rings, with coverage from signed distances to the rounded box. Corners are elliptical, the inner radii follow the border widths, and per-side colours split at the corners.
@@ -697,7 +697,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
     - The text port now does the same.
     - A new reference page, `06-baselines`, marks baselines with empty inline-blocks.
 - **Bold italic:** Chromium synthesised bold on the italic face, which the engine cannot. Liberation Sans Bold Italic is now vendored, the same Fedora 2.1.5 file as the other faces. Synthetic bold and oblique are not done yet.
-- **Against Chromium** (`RenderTests`, lavapipe, `NATIVE_BLAZOR_RENDER_DUMP=1` writes the frames and their differences to `.tmp/ui-render`):
+- **Against Chromium** (`RenderTests`, lavapipe, `BLAZOR_NATIVE_RENDER_DUMP=1` writes the frames and their differences to `.tmp/ui-render`):
 
   | Page | Pixels off by more than 8 | Pixels off by more than 32 | Worst |
   |---|---|---|---|

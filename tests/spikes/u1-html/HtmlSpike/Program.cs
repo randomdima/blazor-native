@@ -30,8 +30,8 @@ if (args.Length > 2 && args[2] == "parse")
     Bench.Run(P, "mini.parse_html", iterations, () => Mini.HtmlParser.Parse(corpus.Html, new Mini.Atoms()).ElementCount);
     Bench.Run(P, "ui.parse_html", iterations, () =>
     {
-        var diagnostics = new NativeBlazor.Diagnostics();
-        NativeBlazor.Dom.Document parsed = NativeBlazor.Parsing.MarkupParser.Parse(corpus.Html, "corpus", new NativeBlazor.AtomTable(), diagnostics);
+        var diagnostics = new BlazorNative.Diagnostics();
+        BlazorNative.Dom.Document parsed = BlazorNative.Parsing.MarkupParser.Parse(corpus.Html, "corpus", new BlazorNative.AtomTable(), diagnostics);
         return parsed != null ? diagnostics.Count : throw new InvalidOperationException(diagnostics[0].ToString());
     });
     return 0;
@@ -42,8 +42,8 @@ if (args.Length > 2 && args[2] == "text")
     // The FontSpike's workload: 100 paragraphs of 100 characters, shaped cold (no cache), in Liberation Sans.
     string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../../third_party/fonts/liberation");
     var errors = new List<string>();
-    NativeBlazor.Text.FontSet set = NativeBlazor.Text.FontSet.Load(fonts, errors);
-    NativeBlazor.Text.Font sans = set.Match(["sans-serif"], 400, false).Font;
+    BlazorNative.Text.FontSet set = BlazorNative.Text.FontSet.Load(fonts, errors);
+    BlazorNative.Text.Font sans = set.Match(["sans-serif"], 400, false).Font;
     var random = new Random(7);
     string[] words = ["display", "settings", "network", "window", "panel", "AVA", "Typography", "office", "refresh", "light", "Wave", "To"];
     var paragraphs = new string[100];
@@ -54,29 +54,29 @@ if (args.Length > 2 && args[2] == "text")
             text.Append(words[random.Next(words.Length)]).Append(' ');
         paragraphs[p] = text.ToString(0, 100);
     }
-    var glyphs = new List<NativeBlazor.Text.ShapedGlyph>(128);
+    var glyphs = new List<BlazorNative.Text.ShapedGlyph>(128);
     Bench.Run(P, "ui.shape_10k_chars", iterations, () =>
     {
         long sum = 0;
         foreach (string paragraph in paragraphs)
         {
-            NativeBlazor.Text.Shaper.Shape(sans, paragraph, glyphs);
+            BlazorNative.Text.Shaper.Shape(sans, paragraph, glyphs);
             sum += glyphs.Count;
         }
         return sum;
     });
-    var breaks = new List<NativeBlazor.Text.BreakOpportunity>(64);
+    var breaks = new List<BlazorNative.Text.BreakOpportunity>(64);
     Bench.Run(P, "ui.break_10k_chars", iterations, () =>
     {
         long sum = 0;
         foreach (string paragraph in paragraphs)
         {
-            NativeBlazor.Text.LineBreaker.FindBreaks(paragraph, breaks);
+            BlazorNative.Text.LineBreaker.FindBreaks(paragraph, breaks);
             sum += breaks.Count;
         }
         return sum;
     });
-    var rasterizer = new NativeBlazor.Text.GlyphRasterizer();
+    var rasterizer = new BlazorNative.Text.GlyphRasterizer();
     Bench.Run(P, "ui.rasterize_94_glyphs_16px", iterations, () =>
     {
         long sum = 0;
@@ -91,23 +91,23 @@ if (args.Length > 2 && args[2] == "layout")
 {
     // Layout and paint of the styled page at 1280x800 (UI-Engine-Plan.md U1.5-U1.7); fonts as in "text".
     string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../../third_party/fonts/liberation");
-    var layoutAtoms = new NativeBlazor.AtomTable();
-    var layoutDiagnostics = new NativeBlazor.Diagnostics();
-    NativeBlazor.Dom.Document page = NativeBlazor.Parsing.MarkupParser.Parse(corpus.Html, "corpus", layoutAtoms, layoutDiagnostics);
-    var layoutSheets = new List<NativeBlazor.Css.CssStyleSheet>
+    var layoutAtoms = new BlazorNative.AtomTable();
+    var layoutDiagnostics = new BlazorNative.Diagnostics();
+    BlazorNative.Dom.Document page = BlazorNative.Parsing.MarkupParser.Parse(corpus.Html, "corpus", layoutAtoms, layoutDiagnostics);
+    var layoutSheets = new List<BlazorNative.Css.CssStyleSheet>
     {
-        NativeBlazor.Css.UserAgentStyleSheet.Parse(layoutAtoms, layoutDiagnostics),
-        NativeBlazor.Css.CssStyleSheet.Parse(corpus.Css, "corpus", NativeBlazor.Css.CssOrigin.Author, layoutAtoms, layoutDiagnostics),
+        BlazorNative.Css.UserAgentStyleSheet.Parse(layoutAtoms, layoutDiagnostics),
+        BlazorNative.Css.CssStyleSheet.Parse(corpus.Css, "corpus", BlazorNative.Css.CssOrigin.Author, layoutAtoms, layoutDiagnostics),
     };
-    new NativeBlazor.Style.StyleEngine(layoutAtoms, layoutSheets, 1280, 800, layoutDiagnostics).Style(page);
-    var pageLayout = new NativeBlazor.Layout.LayoutEngine(NativeBlazor.Text.TextPort.Load(fonts), layoutDiagnostics);
+    new BlazorNative.Style.StyleEngine(layoutAtoms, layoutSheets, 1280, 800, layoutDiagnostics).Style(page);
+    var pageLayout = new BlazorNative.Layout.LayoutEngine(BlazorNative.Text.TextPort.Load(fonts), layoutDiagnostics);
     Bench.Run(P, "ui.layout", iterations, () =>
     {
         pageLayout.Layout(page, 1280, 800);
         return pageLayout.Root.Height;
     });
-    var displayList = new NativeBlazor.Paint.DisplayList();
-    var painter = new NativeBlazor.Paint.Painter(pageLayout);
+    var displayList = new BlazorNative.Paint.DisplayList();
+    var painter = new BlazorNative.Paint.Painter(pageLayout);
     Bench.Run(P, "ui.paint", iterations, () =>
     {
         painter.Paint(displayList);
@@ -119,17 +119,17 @@ if (args.Length > 2 && args[2] == "layout")
 
 if (args.Length > 2 && args[2] == "style")
 {
-    var uiAtoms = new NativeBlazor.AtomTable();
-    var uiDiagnostics = new NativeBlazor.Diagnostics();
-    NativeBlazor.Dom.Document uiDocument = NativeBlazor.Parsing.MarkupParser.Parse(corpus.Html, "corpus", uiAtoms, uiDiagnostics);
-    NativeBlazor.Css.CssStyleSheet authored = null;
+    var uiAtoms = new BlazorNative.AtomTable();
+    var uiDiagnostics = new BlazorNative.Diagnostics();
+    BlazorNative.Dom.Document uiDocument = BlazorNative.Parsing.MarkupParser.Parse(corpus.Html, "corpus", uiAtoms, uiDiagnostics);
+    BlazorNative.Css.CssStyleSheet authored = null;
     Bench.Run(P, "ui.parse_css", iterations, () =>
     {
-        authored = NativeBlazor.Css.CssStyleSheet.Parse(corpus.Css, "corpus", NativeBlazor.Css.CssOrigin.Author, uiAtoms, new NativeBlazor.Diagnostics());
+        authored = BlazorNative.Css.CssStyleSheet.Parse(corpus.Css, "corpus", BlazorNative.Css.CssOrigin.Author, uiAtoms, new BlazorNative.Diagnostics());
         return authored.Rules.Length;
     });
-    var sheets = new List<NativeBlazor.Css.CssStyleSheet> { NativeBlazor.Css.UserAgentStyleSheet.Parse(uiAtoms, uiDiagnostics), authored };
-    var uiEngine = new NativeBlazor.Style.StyleEngine(uiAtoms, sheets, 1280, 800, uiDiagnostics);
+    var sheets = new List<BlazorNative.Css.CssStyleSheet> { BlazorNative.Css.UserAgentStyleSheet.Parse(uiAtoms, uiDiagnostics), authored };
+    var uiEngine = new BlazorNative.Style.StyleEngine(uiAtoms, sheets, 1280, 800, uiDiagnostics);
     Bench.Run(P, "ui.style_all", iterations, () =>
     {
         uiEngine.SetViewport(1280, 800, uiDocument);        // every element dirty, the cache empty: a cold pass
@@ -138,23 +138,23 @@ if (args.Length > 2 && args[2] == "style")
         return uiEngine.ElementsStyled - before;
     });
     Console.WriteLine($"{P}: ui filter rejected {uiEngine.SelectorsRejectedByFilter}, matched {uiEngine.SelectorsMatched}, cache hits {uiEngine.CacheHits}");
-    NativeBlazor.Dom.Element toggle = null;
-    var pending = new Stack<NativeBlazor.Dom.Element>();
+    BlazorNative.Dom.Element toggle = null;
+    var pending = new Stack<BlazorNative.Dom.Element>();
     pending.Push(uiDocument.DocumentElement);
     while (toggle == null && pending.Count > 0)
     {
-        NativeBlazor.Dom.Element element = pending.Pop();
+        BlazorNative.Dom.Element element = pending.Pop();
         if (element.Id == uiAtoms.Find(corpus.ToggleId))
             toggle = element;
-        for (NativeBlazor.Dom.Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
+        for (BlazorNative.Dom.Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
             pending.Push(child);
     }
-    string classes = toggle.GetAttribute(NativeBlazor.KnownAtoms.Class) ?? "";
+    string classes = toggle.GetAttribute(BlazorNative.KnownAtoms.Class) ?? "";
     bool uiToggled = false;
     Bench.Run(P, "ui.restyle_subtree", iterations, () =>
     {
         uiToggled = !uiToggled;
-        toggle.SetAttribute(NativeBlazor.KnownAtoms.Class, uiToggled ? classes + " active" : classes);
+        toggle.SetAttribute(BlazorNative.KnownAtoms.Class, uiToggled ? classes + " active" : classes);
         int before = uiEngine.ElementsStyled;
         uiEngine.Style(uiDocument);
         return uiEngine.ElementsStyled - before;

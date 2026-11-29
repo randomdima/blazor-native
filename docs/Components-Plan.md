@@ -67,7 +67,7 @@ What exists as of U3's close (2026-11-29):
 
 ### 4.1 One UI thread, one loop
 
-- **A UI host** (`NativeBlazor.App` or similar, a library beside the renderer) owns the loop htmlview has: screen, input port, document view, renderer, caret, animations, presentation.
+- **A UI host** (`BlazorNative.App` or similar, a library beside the renderer) owns the loop htmlview has: screen, input port, document view, renderer, caret, animations, presentation.
 - **Apps hand it a document and handlers.** htmlview becomes its first user.
 - **Everything that touches the document runs on the UI thread.** Other threads post work through the host's dispatcher, which Razor's `Dispatcher` wraps.
 
@@ -186,7 +186,7 @@ U4.3 can start once U4.0 is done, in parallel with U4.1 and U4.2.
 
 **U4.1 result (done, 2026-11-29).** The UI host as a library, htmlview on it, and a first app in C#.
 
-- **`NativeBlazor.App`** (`framework/NativeBlazor.App`, on the guest's disk with the engine's assemblies) holds:
+- **`BlazorNative.App`** (`framework/BlazorNative.App`, on the guest's disk with the engine's assemblies) holds:
   - htmlview's page (`UiPage`), loaded from a file or from markup an app gives as if it were a file, so linked sheets and images resolve beside it;
   - the input bridge (`UiInput`) and its cursor images;
   - the document session (`UiSession`), the frame timings and the stop token;
@@ -220,7 +220,7 @@ U4.3 can start once U4.0 is done, in parallel with U4.1 and U4.2.
 
 **U4.3 result (spike done, 2026-11-29; the authoring decision is the user's, §8).** Razor components rendered into the engine's DOM.
 
-- **`NativeBlazor.Components`** (`framework/NativeBlazor.Components`, on the guest's disk with the engine's assemblies) holds:
+- **`BlazorNative.Components`** (`framework/BlazorNative.Components`, on the guest's disk with the engine's assemblies) holds:
   - `DomRenderer`, a `Renderer` subclass that applies each render batch to the DOM. It keeps a logical tree beside the DOM, because components and regions have no element of their own. It handles inserts, removals, attribute and text updates, markup, keyed permutations, and a field's `value`.
   - Event handler attributes as engine listeners: `onclick`, `oninput`, `onchange`, `onkeydown`, `onfocus`, `onblur`, with the matching `MouseEventArgs`, `ChangeEventArgs` (with the field info `@bind` needs) or `KeyboardEventArgs`.
   - `UiDispatcher`, which runs work inline on the UI thread and queues it from others. The host drains that queue before each frame (`UiPage.BeforeFrame`).

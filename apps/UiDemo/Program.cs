@@ -1,4 +1,4 @@
-using NativeBlazor.Components;
+using BlazorNative.Components;
 using UiDemo;
 
 // uidemo [SECONDS]: a tour of Razor components on the UI engine, a tab panel of examples: a dashboard, a validated form,

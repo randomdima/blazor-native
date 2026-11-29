@@ -3,7 +3,7 @@
        (spirv-cs.py beside it): the app's IL carries its shaders, the image no GLSL. -->
   <PropertyGroup>
     <ShadersSource>$(BaseIntermediateOutputPath)shaders/Shaders.g.cs</ShadersSource>
-    <ShadersClass Condition="'$(ShadersClass)' == ''">NativeBlazor.Vulkan.Shaders</ShadersClass>
+    <ShadersClass Condition="'$(ShadersClass)' == ''">BlazorNative.Vulkan.Shaders</ShadersClass>
     <!-- The oldest Vulkan the shaders load on. -->
     <ShadersTargetEnv Condition="'$(ShadersTargetEnv)' == ''">vulkan1.2</ShadersTargetEnv>
   </PropertyGroup>

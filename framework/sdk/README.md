@@ -1,13 +1,13 @@
-# uidemo: a Native Blazor example (preview)
+# uidemo: a Blazor Native example (preview)
 
-Build desktop apps from Razor components that run on Native Blazor's own HTML and CSS engine. There is no browser, WebView or JavaScript: the engine lays out and draws everything itself through Vulkan. The same build runs on Linux (Wayland or X11) and on Windows.
+Build desktop apps from Razor components that run on Blazor Native's own HTML and CSS engine. There is no browser, WebView or JavaScript: the engine lays out and draws everything itself through Vulkan. The same build runs on Linux (Wayland or X11) and on Windows.
 
-This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events and scrolling. It does not need the Native Blazor sources.
+This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events and scrolling. It does not need the Blazor Native sources.
 
 ## What is in this folder
 
 - `UiDemo.csproj` and the `.cs` and `.razor` files: the example app.
-- `lib/`: the Native Blazor assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, and `NativeBlazor.targets`. The project file imports `NativeBlazor.targets`, and that is all it needs to use the assemblies.
+- `lib/`: the Blazor Native assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, and `BlazorNative.targets`. The project file imports `BlazorNative.targets`, and that is all it needs to use the assemblies.
 - `Directory.Build.props` and `Directory.Build.targets`: empty. They keep the build settings of any folder above this one out of this project.
 
 ## Requirements
@@ -27,7 +27,7 @@ dotnet run
 
 `dotnet run -- 10` closes the app after 10 seconds. To stop it earlier, close the window or press Ctrl+C.
 
-If something the app needs is missing, the app says what is missing and how to install it, then stops. To list everything it found, set `NATIVE_BLAZOR_CHECK=1` before starting it (`NATIVE_BLAZOR_CHECK=1 dotnet run` on Linux; `set NATIVE_BLAZOR_CHECK=1` first on Windows).
+If something the app needs is missing, the app says what is missing and how to install it, then stops. To list everything it found, set `BLAZOR_NATIVE_CHECK=1` before starting it (`BLAZOR_NATIVE_CHECK=1 dotnet run` on Linux; `set BLAZOR_NATIVE_CHECK=1` first on Windows).
 
 ## Starting your own app
 
@@ -44,7 +44,7 @@ From scratch, an app needs three files, plus the `lib/` folder from here.
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <Import Project="lib/NativeBlazor.targets" />
+  <Import Project="lib/BlazorNative.targets" />
 </Project>
 ```
 
@@ -53,7 +53,7 @@ The import references the UI assemblies and the ASP.NET Core shared framework, a
 `Program.cs`, with the page the app renders into:
 
 ```csharp
-using NativeBlazor.Components;
+using BlazorNative.Components;
 
 const string Shell = """
     <!DOCTYPE html>
@@ -111,7 +111,7 @@ dotnet publish -c Release -o out
 
 The `out` folder holds everything your app needs except the .NET 11 runtime and the ASP.NET Core 11 runtime, which your users install from Microsoft's .NET download page. Users start the app with `dotnet MyApp.dll`. Keep the `fonts` folder next to the app.
 
-The same folder, zipped, also runs on Android 11 or later in the Native Blazor runner APK, if you have it: open the zip with the runner.
+The same folder, zipped, also runs on Android 11 or later in the Blazor Native runner APK, if you have it: open the zip with the runner.
 
 ## Licences
 

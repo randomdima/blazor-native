@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
-using NativeBlazor;
-using NativeBlazor.App;
-using NativeBlazor.Components;
-using NativeBlazor.Dom;
+using BlazorNative;
+using BlazorNative.App;
+using BlazorNative.Components;
+using BlazorNative.Dom;
 
 namespace RazorTasks;
 

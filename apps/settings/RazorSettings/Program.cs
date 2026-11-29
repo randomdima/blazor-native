@@ -1,4 +1,4 @@
-using NativeBlazor.Components;
+using BlazorNative.Components;
 using RazorSettings;
 
 // razorsettings [SECONDS]: apps/settings/Settings's panel as a Razor component (Components-Plan.md U4.4): the same controls and

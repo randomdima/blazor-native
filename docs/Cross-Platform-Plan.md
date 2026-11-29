@@ -18,14 +18,14 @@ In Blazor every render batch and every event crosses a boundary into JavaScript:
 
 Here a click is one synchronous chain of C# calls on the UI thread:
 
-`Interaction` → the listener `DomRenderer` attached → `Renderer.DispatchEventAsync` → the handler → Razor's diff → `DomRenderer.Apply` → `NativeBlazor.Dom` (`framework/NativeBlazor.Components/DomRenderer.cs`).
+`Interaction` → the listener `DomRenderer` attached → `Renderer.DispatchEventAsync` → the handler → Razor's diff → `DomRenderer.Apply` → `BlazorNative.Dom` (`framework/BlazorNative.Components/DomRenderer.cs`).
 
 There is no serialization and no second process or runtime. Measured in the guest (System-UI-Plan U5.6, uidemo): input to presented has a median of about 6 ms, and the first render takes 27 ms.
 
 ### 1.2 The engine is already portable
 
-- `NativeBlazor` (DOM, CSS, style, layout, paint), `NativeBlazor.Text` (own fonts, shaping and line breaking) and `NativeBlazor.Components` have no os.net dependency.
-- UiTests run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`tests/NativeBlazor.Tests/engine/RenderTests.cs`).
+- `BlazorNative` (DOM, CSS, style, layout, paint), `BlazorNative.Text` (own fonts, shaping and line breaking) and `BlazorNative.Components` have no os.net dependency.
+- UiTests run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`tests/BlazorNative.Tests/engine/RenderTests.cs`).
 - The renderer is Vortice.Vulkan over the system loader, and its shaders are SPIR-V. Both are the same on every OS.
 
 ### 1.3 The edges are os.net's
@@ -35,7 +35,7 @@ Three things tie a running app to the guest:
 - **Presentation:** `UiScreen` → `ScreenPresenter.TryCreate` (`4-apps/common/Vulkan/Presentation.cs`) makes a `VK_KHR_display` plane surface. On a desktop the compositor or window manager owns the display.
   - Only surface creation, and who chooses the swapchain's extent, are display-specific.
   - The swapchain, frames in flight and the present logic are generic.
-- **Input:** `UiInput` (`framework/NativeBlazor.App/Hosting.cs`) reads `OsNet.Devices.IInput`. Off os.net it opens nothing (the `FileNotFoundException` path), so a window would ignore input.
+- **Input:** `UiInput` (`framework/BlazorNative.App/Hosting.cs`) reads `OsNet.Devices.IInput`. Off os.net it opens nothing (the `FileNotFoundException` path), so a window would ignore input.
 - **Stop:** `UiStop` reads `OsNet.Runtime.App.Current.Stopping`, and gets none off os.net.
 
 ### 1.4 What Blazor apps use JS interop for has no reachable replacement
@@ -136,8 +136,8 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 ### 3.3 Where the platform layers live
 
-- **Recommended:** the seam in `NativeBlazor.App`, and each desktop platform in an assembly of its own, loaded only on its OS. That way os.net's disk image (Makefile `DISK_UI_DLLS`) carries neither, and each OS's P/Invokes stay out of the others' load.
-- **Alternative:** all platforms in `NativeBlazor.App`, guarded by runtime checks. Fewer projects, but every image carries every platform.
+- **Recommended:** the seam in `BlazorNative.App`, and each desktop platform in an assembly of its own, loaded only on its OS. That way os.net's disk image (Makefile `DISK_UI_DLLS`) carries neither, and each OS's P/Invokes stay out of the others' load.
+- **Alternative:** all platforms in `BlazorNative.App`, guarded by runtime checks. Fewer projects, but every image carries every platform.
 
 ## 4. Key design decisions and constraints
 
@@ -194,7 +194,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 | Stage | Content | Proof |
 |---|---|---|
-| X0 | The platform seam in `NativeBlazor.App`; os.net's platform as today's code behind it; surface creation split from the swapchain; platform choice at startup | Venus suite and UiTests pass unchanged; on the Linux host uidemo exits with "no display" instead of failing inside Vulkan |
+| X0 | The platform seam in `BlazorNative.App`; os.net's platform as today's code behind it; surface creation split from the swapchain; platform choice at startup | Venus suite and UiTests pass unchanged; on the Linux host uidemo exits with "no display" instead of failing inside Vulkan |
 | X1 | Linux: the Wayland window and surface (registry, compositor, xdg-shell toplevel, title and app id, configure and resize, close and SIGINT/SIGTERM as the stop, pacing) and its input (pointer with high-resolution wheel, keyboard through xkbcommon with client repeat, cursor shapes) | uidemo runs in a window on this host, all tabs usable; its first frame read back equals the offscreen render at that size; UiTests for key translation from a fixed keymap; idle window presents nothing |
 | X2 | Windows: the Win32 window and surface, its message loop as the timed wait, input (mouse, wheel, keys and text), cursor, DPI awareness, resizing including during a drag | uidemo runs in a window on Windows, all tabs usable, resize live; UiTests for the key and text translation (surrogates, AltGr); close stops it cleanly |
 | X3 | The engine API for components (§3.2 A): focus, scroll into view, measure, control value and selection, clipboard, next-frame callback, window; uidemo uses it where it now has workarounds | UiTests on stock .NET: each call against known layouts, including scrolled containers and removed elements; one component runs unchanged on all three platforms |
@@ -232,7 +232,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 ## 7. Open decisions
 
-- **Assemblies:** one per platform (§3.3, recommended) or all in `NativeBlazor.App`, and their names.
+- **Assemblies:** one per platform (§3.3, recommended) or all in `BlazorNative.App`, and their names.
 - **Wayland protocol tables:** hand-written from the protocol texts for the few interfaces needed (xdg-shell, decoration, cursor-shape, viewporter, fractional-scale), or generated from vendored XML (needs approval).
 - **Windows testing:** a Windows machine, a VM, or Wine on this host (needs installation, so approval), and whether a Windows CI runner is wanted.
 - **The engine API's shape:** service names, which calls are methods on an injected service and which are extension methods on `ElementReference`; whether a measure takes a snapshot or reads live.
@@ -277,11 +277,11 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: X0, X1 and X2 built.**
 
-- **The seam:** `platforms/common/NativeBlazor.Platform`, with the platforms in `NativeBlazor.Platform.OsNet`, `.Wayland` and `.Win32`.
+- **The seam:** `platforms/common/BlazorNative.Platform`, with the platforms in `BlazorNative.Platform.OsNet`, `.Wayland` and `.Win32`.
   - `UiHost.OpenPlatform` chooses among them. os.net is recognised by the AppContext data `OsNet.System`, which its kernel sets, because its framework is linux-x64's.
   - os.net's platform is constructed directly: os.net's reflection cannot construct a type it found by name (Tech-Debt L9). The desktop platforms are loaded by name, so os.net's disk carries neither.
-  - Since the split into Native Blazor (2026-11-29), os.net fixed L9 and every platform is found by name; os.net's platform ships with os.net (`NativeBlazor.Platform.OsNet`).
-  - `UiSurface` in `NativeBlazor.Vulkan` holds what differs between the platforms: the instance extensions and the surface creation. The swapchain is shared, and takes its extent from the window when the surface leaves it open.
+  - Since the split into Blazor Native (2026-11-29), os.net fixed L9 and every platform is found by name; os.net's platform ships with os.net (`BlazorNative.Platform.OsNet`).
+  - `UiSurface` in `BlazorNative.Vulkan` holds what differs between the platforms: the instance extensions and the surface creation. The swapchain is shared, and takes its extent from the window when the surface leaves it open.
 - **The open decisions taken:**
   - one assembly per platform (§3.3);
   - the Wayland protocol tables hand-written from the published protocols (xdg-shell, cursor-shape-v1, xdg-decoration);
@@ -301,7 +301,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 **2026-11-29: X4's decorations built.**
 
 - **Who draws the frame:** the platform says whether the system draws one (`UiPlatform.DrawsNoFrame`). Wayland asks for server-side decorations through xdg-decoration and draws none only where the compositor declines or does not offer them (GNOME). Win32's frame is the system's, and os.net has none, being full screen.
-- **The frame the app draws:** `UiWindowFrame` in `NativeBlazor.App`. It is portable: a document of its own, with Adwaita's colours, laid out by the engine, and drawn under the page.
+- **The frame the app draws:** `UiWindowFrame` in `BlazorNative.App`. It is portable: a document of its own, with Adwaita's colours, laid out by the engine, and drawn under the page.
   - **Rendering:** the renderer takes the frame as a second display list, and a push-constant origin places the page inside it. The shaders work in each list's coordinates.
   - **Input:** the frame is the input sink. It keeps the title bar, buttons and edges, and passes the rest to the page, moved to the page's coordinates. A press in the page keeps the pointer for the page until it is released.
   - **Shadow and resizing:** a floating window has a 14 px shadow outside its geometry, which is where its edges are grabbed. This needs a premultiplied-alpha swapchain; where there is none, the edges are grabbed inside the window instead.
@@ -321,7 +321,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
   - the fonts;
   - Vulkan (`VulkanSupport.Probe`): the loader and its version, the surface's instance extensions, and a GPU with Vulkan 1.1 (1.3 before Android 10 support, below), a graphics queue, and a swapchain.
 
-  What is missing is printed with how to get it: the install command for the Linux distribution, read from /etc/os-release (Fedora, Debian and Ubuntu, Arch, openSUSE), or the GPU maker's driver on Windows. A software-only GPU is a warning. `NATIVE_BLAZOR_CHECK=1` prints everything found as well.
+  What is missing is printed with how to get it: the install command for the Linux distribution, read from /etc/os-release (Fedora, Debian and Ubuntu, Arch, openSUSE), or the GPU maker's driver on Windows. A software-only GPU is a warning. `BLAZOR_NATIVE_CHECK=1` prints everything found as well.
 - **macOS, a future possibility.** It is not started; these findings are kept for when it is:
   - **The window:** a Cocoa platform through the Objective-C runtime (`objc_msgSend` by P/Invoke): an `NSWindow` whose content view is backed by a `CAMetalLayer`. The system draws the frame, so `UiWindowFrame` is not needed.
   - **Vulkan:** through MoltenVK (Apache-2.0), either installed system-wide (LunarG's Vulkan SDK, or Homebrew's `molten-vk` and `vulkan-loader`, which are in `/opt/homebrew/lib` on Apple Silicon and must be searched explicitly) or bundled with the app. The plan is to use the system's if found, else the bundled one.
@@ -331,13 +331,13 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: X11.**
 
-- **The platform:** `NativeBlazor.Platform.X11`, through libxcb alone. The window manager draws the frame, and Vulkan presents through `VK_KHR_xcb_surface`.
+- **The platform:** `BlazorNative.Platform.X11`, through libxcb alone. The window manager draws the frame, and Vulkan presents through `VK_KHR_xcb_surface`.
   - **Keys:** read through the core keyboard mapping, so no XKB extension or `libxkbcommon-x11` is needed. The mapping gives two levels per group; the second layout (state bits 13-14) and AltGr's level 3 are handled. `libxkbcommon` only turns keysyms into text.
   - **Auto-repeat:** the server's repeat (a release and a press at the same time) is folded into repeated presses.
   - **Cursors:** from the core cursor font.
   - **Close:** `WM_DELETE_WINDOW`.
 - **The keysym table** (keys and text) moved into the seam assembly (`Keysyms`), where Wayland and X11 share it.
-- **The platform choice on Linux:** Wayland when `WAYLAND_DISPLAY` is set, else X11 when `DISPLAY` is set. `NATIVE_BLAZOR_PLATFORM` names one instead, so X11 can be tried under a Wayland session's XWayland.
+- **The platform choice on Linux:** Wayland when `WAYLAND_DISPLAY` is set, else X11 when `DISPLAY` is set. `BLAZOR_NATIVE_PLATFORM` names one instead, so X11 can be tried under a Wayland session's XWayland.
 - **The startup check** adds libxcb and whether the X server can be reached.
 - **Proven:**
   - libxcb loads, and the check runs;
@@ -347,16 +347,16 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: Android, minimal.**
 
-- **One APK per app:** `make android APP=UiDemo` packs the app's project into `build/release/<app>-<date>-<commit>.apk` (`net.nativeblazor.<app>`), through `platforms/android/AndroidHost`: an activity that shows the app full screen and runs its entry point on a thread of its own. The app's project is unchanged; on Android it is a library on the Razor packages, since Android has no Microsoft.AspNetCore.App.
+- **One APK per app:** `make android APP=UiDemo` packs the app's project into `build/release/<app>-<date>-<commit>.apk` (`net.blazornative.<app>`), through `platforms/android/AndroidHost`: an activity that shows the app full screen and runs its entry point on a thread of its own. The app's project is unchanged; on Android it is a library on the Razor packages, since Android has no Microsoft.AspNetCore.App.
   - **Size: 3.6 MB** (arm64), NativeAOT since 2026-11-29: one 6.7 MB library (2.9 MB compressed) of only the code the app uses, with no runtime, JIT or IL beside it, and nothing compiled while the app runs. The fonts are the other 0.6 MB.
-    - **Fonts per app:** the app's project names the faces it uses in `NativeBlazorFonts` (uidemo: no italics, −0.43 MB); without it, all are packed. A missing italic falls back to the upright face.
+    - **Fonts per app:** the app's project names the faces it uses in `BlazorNativeFonts` (uidemo: no italics, −0.43 MB); without it, all are packed. A missing italic falls back to the upright face.
     - **Release switches,** overridable per build: `InvariantGlobalization` (−0.09 MB; formats are the invariant culture's, whatever the phone's language) and `StackTraceSupport` off (−0.25 MB; a crash in the log shows addresses, not method names). `OptimizationPreference=Size` was measured at −0.03 MB for slower code, and is not used.
     - Before that, CoreCLR made it 11.2 MB: the runtime and JIT (3.5 MB), ReadyToRun code for every assembly (4.0 MB) and their IL (1.8 MB). Without ReadyToRun it was 7.2 MB, but then the app compiled as it ran, 0.6–0.8 s of JIT at first.
-    - **Trimmed whole:** the host makes the Android platform itself (`UiHost.PlatformFactory`) and turns off the feature switch `NativeBlazor.App.FindsPlatform`, so the search by name, os.net's platform and the desktop platforms are trimmed away. The app's assembly is rooted whole, as the host loads it by name.
+    - **Trimmed whole:** the host makes the Android platform itself (`UiHost.PlatformFactory`) and turns off the feature switch `BlazorNative.App.FindsPlatform`, so the search by name, os.net's platform and the desktop platforms are trimmed away. The app's assembly is rooted whole, as the host loads it by name.
     - **Trim warnings** fail the build one by one, except Microsoft.AspNetCore.Components', which reads component types back through `GetType()`. That is safe while every component is made through an annotated generic (`OpenComponent<T>`, `DomRenderer.AddComponentAsync<T>`), so its warnings are folded into one summary and silenced.
     - **Proven** on the desktop: uidemo published NativeAOT for linux-x64 the same way renders, presents (first frame 59 ms after the process started) and answers clicks, bindings, tabs and typing.
   - **A runner first:** one APK that ran any app's release zip, with nothing per app, was built and dropped the same day. It had to carry the whole class library untrimmed, 74 MB with arm64 and x86_64, and Google Play does not take an APK that runs downloaded code.
-- **The platform:** `NativeBlazor.Platform.Android`, a `SurfaceView` presented through `VK_KHR_android_surface` (`ANativeWindow` from libandroid). Its buffer is in CSS pixels, scaled up by the compositor until the engine has a device pixel ratio (W4). `TouchGestures`, in the seam, turns one finger into the mouse: a tap clicks, a drag scrolls.
+- **The platform:** `BlazorNative.Platform.Android`, a `SurfaceView` presented through `VK_KHR_android_surface` (`ANativeWindow` from libandroid). Its buffer is in CSS pixels, scaled up by the compositor until the engine has a device pixel ratio (W4). `TouchGestures`, in the seam, turns one finger into the mouse: a tap clicks, a drag scrolls.
 - **Engine changes:**
   - the renderer draws in `R8G8B8A8` on Android, which its compatibility definition requires of swapchains (`B8G8R8A8` elsewhere);
   - the swapchain falls back to `INHERIT` composite alpha;

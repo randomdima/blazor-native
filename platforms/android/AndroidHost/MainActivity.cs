@@ -4,17 +4,17 @@ using Android.OS;
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
-using NativeBlazor.App;
-using NativeBlazor.Platform.Android;
+using BlazorNative.App;
+using BlazorNative.Platform.Android;
 
-namespace NativeBlazor.AndroidHost;
+namespace BlazorNative.AndroidHost;
 
 /// <summary>
 /// The APK's one screen: the packed app full screen in a <see cref="UiSurfaceView"/>, its entry point on a thread of its
 /// own. The app stops when its surface goes (the APK leaves the screen) and starts again on return (Tech-Debt W22); one that
 /// fails shows its last console lines.
 /// </summary>
-[Activity(Name = "net.nativeblazor.android.MainActivity", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
+[Activity(Name = "net.blazornative.android.MainActivity", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
     Theme = "@android:style/Theme.Material.NoActionBar",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
         | ConfigChanges.Density | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode)]
@@ -38,7 +38,7 @@ public sealed class MainActivity : Activity
         if (s_log == null)
         {
             s_log = ConsoleLog.Install();                       // before anything prints: a field initialiser would run only at its first use
-            System.Environment.SetEnvironmentVariable("NATIVE_BLAZOR_METRICS", MetricsSeconds.ToString());
+            System.Environment.SetEnvironmentVariable("BLAZOR_NATIVE_METRICS", MetricsSeconds.ToString());
             Display display = OperatingSystem.IsAndroidVersionAtLeast(30) ? Display : WindowManager?.DefaultDisplay;
             Console.WriteLine($"{PackedApp.Name}: device: {Build.Manufacturer} {Build.Model}, Android {Build.VERSION.Release} (API {(int)Build.VERSION.SdkInt}), " +
                 $"{Resources!.DisplayMetrics!.WidthPixels}x{Resources.DisplayMetrics.HeightPixels} px at density {Resources.DisplayMetrics.Density}, " +

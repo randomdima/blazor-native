@@ -1,22 +1,22 @@
 using System.Diagnostics;
 using System.Text;
-using NativeBlazor;
-using NativeBlazor.Css;
-using NativeBlazor.Dom;
-using NativeBlazor.Images;
-using NativeBlazor.Layout;
-using NativeBlazor.Paint;
-using NativeBlazor.Parsing;
-using NativeBlazor.Platform;
-using NativeBlazor.Style;
-using NativeBlazor.Text;
-using NativeBlazor.Vulkan;
-using NativeBlazor.App;
+using BlazorNative;
+using BlazorNative.Css;
+using BlazorNative.Dom;
+using BlazorNative.Images;
+using BlazorNative.Layout;
+using BlazorNative.Paint;
+using BlazorNative.Parsing;
+using BlazorNative.Platform;
+using BlazorNative.Style;
+using BlazorNative.Text;
+using BlazorNative.Vulkan;
+using BlazorNative.App;
 
 // htmlview PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--mailbox]:
 // shows a markup file full screen (UI-Engine-Plan.md §4.11), drawing a frame only when something changed: the page, or
 // the screen's size. SECONDS (before or after PATH) 0, the default, runs until the app is stopped; --hold ignores the
-// stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's nb-viewport.
+// stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's bn-viewport.
 // --dump writes the first frame as a binary PPM. --check fails when the page has errors. --fonts defaults to the app's
 // fonts directory. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
 // steady frames: the page painted and presented N more times, with what each costs the app thread and allocates.

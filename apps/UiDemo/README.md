@@ -31,9 +31,9 @@ To stop the app, close the window or press Ctrl+C in the terminal.
 
 If something the app needs is missing, the app says what is missing and how to install it, then stops. This covers Vulkan, the GPU driver, the desktop session, and the Wayland or X11 libraries.
 
-To list everything the app found, set `NATIVE_BLAZOR_CHECK=1` before starting it:
-- on Linux: `NATIVE_BLAZOR_CHECK=1 dotnet uidemo.dll`;
-- on Windows: `set NATIVE_BLAZOR_CHECK=1` first, then start the app.
+To list everything the app found, set `BLAZOR_NATIVE_CHECK=1` before starting it:
+- on Linux: `BLAZOR_NATIVE_CHECK=1 dotnet uidemo.dll`;
+- on Windows: `set BLAZOR_NATIVE_CHECK=1` first, then start the app.
 
 ## Android (preview)
 

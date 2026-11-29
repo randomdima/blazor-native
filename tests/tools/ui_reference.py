@@ -7,8 +7,8 @@
 #   tests/tools/ui_reference.py references [NAMES]   render the references into tests/reference/expected (review before committing)
 #   tests/tools/ui_reference.py check [NAMES]        render again into build/ui-reference and report what differs
 #
-# A page sets its viewport with <meta name="nb-viewport" content="WIDTHxHEIGHT"> (640x400 otherwise). It may name
-# interaction states to render as well (Interaction-Plan.md U3.1), each <meta name="nb-state" content="NAME STATES #ID">:
+# A page sets its viewport with <meta name="bn-viewport" content="WIDTHxHEIGHT"> (640x400 otherwise). It may name
+# interaction states to render as well (Interaction-Plan.md U3.1), each <meta name="bn-state" content="NAME STATES #ID">:
 # NAME.png is the page with the pointer on the element with that id (STATES: hover, or hover,active with a button down
 # over it), or with the focus on it (focus,focus-visible: the keyboard's). "NAME scroll #ID X Y" (or "scroll viewport X Y")
 # is the page with that element, or the viewport, scrolled to that offset; "NAME check #ID" with that checkbox or radio
@@ -32,7 +32,7 @@ REFERENCES = os.path.join(ROOT, "tests/reference/expected")
 WORK = os.path.join(ROOT, "build/ui-reference")
 FONTS = os.path.join(ROOT, "engine/fonts")
 DEFAULT_VIEWPORT = (640, 400)
-GEOMETRY_ID = "__nb_geometry"
+GEOMETRY_ID = "__bn_geometry"
 
 # UI-Engine-Plan.md §8. Measured in U1.0 with Chromium 158 headless: only --disable-font-subpixel-positioning changes
 # the output (with it, text advances are fractional, unhinted, in 1/64 px, as the engine lays them out; without it they
@@ -43,7 +43,7 @@ FLAGS = ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          "--force-device-scale-factor=1", "--force-color-profile=srgb"]
 
 # The longhands of the engine's registry: Chromium's computed value of each is dumped for every element (U1.3's oracle).
-PROPERTIES = os.path.join(ROOT, "engine/NativeBlazor/css/properties.txt")
+PROPERTIES = os.path.join(ROOT, "engine/BlazorNative/css/properties.txt")
 
 
 def longhands():
@@ -152,28 +152,28 @@ def font_digests():
     return {os.path.basename(p): hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sorted(glob.glob(os.path.join(FONTS, "*.ttf")))}
 
 
-STATE_ATTRIBUTES = {"hover": "data-nb-hover", "active": "data-nb-active", "focus-visible": "data-nb-focus-visible",
-                    "focus": "data-nb-focus"}
+STATE_ATTRIBUTES = {"hover": "data-bn-hover", "active": "data-bn-active", "focus-visible": "data-bn-focus-visible",
+                    "focus": "data-bn-focus"}
 
 
 def states(html):
-    """The page's nb-state variants: [(name, [state...], id, scroll)], scroll an (x, y) for "scroll TARGET X Y"."""
+    """The page's bn-state variants: [(name, [state...], id, scroll)], scroll an (x, y) for "scroll TARGET X Y"."""
     found = []
-    for content in re.findall(r'<meta\s+name="nb-state"\s+content="([^"]+)"', html):
+    for content in re.findall(r'<meta\s+name="bn-state"\s+content="([^"]+)"', html):
         name, wanted, target, *rest = content.split()
         if wanted == "check":
             if rest or not target.startswith("#"):
-                raise ValueError(f"nb-state {content!r}: a check is 'NAME check #ID'")
+                raise ValueError(f"bn-state {content!r}: a check is 'NAME check #ID'")
             found.append((name, ["check"], target[1:], None))
             continue
         if wanted == "scroll":
             if len(rest) != 2 or not (target.startswith("#") or target == "viewport"):
-                raise ValueError(f"nb-state {content!r}: a scroll is 'NAME scroll #ID|viewport X Y'")
+                raise ValueError(f"bn-state {content!r}: a scroll is 'NAME scroll #ID|viewport X Y'")
             found.append((name, [], target.lstrip("#"), (int(rest[0]), int(rest[1]))))
             continue
         unknown = [w for w in wanted.split(",") if w not in STATE_ATTRIBUTES]
         if unknown or not target.startswith("#") or rest:
-            raise ValueError(f"nb-state {content!r}: STATES are {', '.join(STATE_ATTRIBUTES)} and the target an #id")
+            raise ValueError(f"bn-state {content!r}: STATES are {', '.join(STATE_ATTRIBUTES)} and the target an #id")
         found.append((name, wanted.split(","), target[1:], None))
     return found
 
@@ -209,7 +209,7 @@ def state_variant(html, wanted, target, scroll=None):
 
 
 def viewport(html):
-    match = re.search(r'<meta\s+name="nb-viewport"\s+content="(\d+)x(\d+)"', html)
+    match = re.search(r'<meta\s+name="bn-viewport"\s+content="(\d+)x(\d+)"', html)
     return (int(match.group(1)), int(match.group(2))) if match else DEFAULT_VIEWPORT
 
 

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The X11 platform (Cross-Platform-Plan.md §9): a window presented through VK_KHR_xcb_surface, its pointer and keyboard
+       from the core protocol, cursors from the core cursor font; libxcb and libxkbcommon (both MIT) by P/Invoke, the system's
+       own. Loaded by name on Linux with DISPLAY set and no Wayland session (or BLAZOR_NATIVE_PLATFORM=X11). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The X11 platform: a window, pointer and keyboard through libxcb and libxkbcommon.</Description>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../common/BlazorNative.Platform/BlazorNative.Platform.csproj" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+</Project>

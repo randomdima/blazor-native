@@ -1,4 +1,4 @@
-# Native Blazor's build: the libraries, the sample apps and the tests; window, release, sdk, android; packages; the
+# Blazor Native's build: the libraries, the sample apps and the tests; window, release, sdk, android; packages; the
 # Chromium references.
 
 CONFIG ?= Release
@@ -10,14 +10,14 @@ VERSION := $(shell sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Dir
 all: build
 
 build:
-	dotnet build NativeBlazor.slnx -c $(CONFIG) --nologo -v q
+	dotnet build BlazorNative.slnx -c $(CONFIG) --nologo -v q
 
 # The engine's tests on stock .NET (UI-Engine-Plan.md §9): its layers, the vendored fonts, the reference set; the
 # renderer's frames on lavapipe.
 test:
 	python3 -I engine/tools/gen-entities.py --check
 	python3 -I engine/tools/gen-css-properties.py --check
-	dotnet test tests/NativeBlazor.Tests --nologo -v q
+	dotnet test tests/BlazorNative.Tests --nologo -v q
 
 # A UI app in a window on this machine's desktop (Cross-Platform-Plan.md X1, X2): Wayland or X11 on Linux, Win32 on
 # Windows. APP is its project's name (UiDemo, RazorSettings, RazorTasks, Settings, TaskList, HtmlView), ARGS its
@@ -41,9 +41,9 @@ release:
 
 # The SDK as a zip for app developers without a package feed (framework/sdk/README.md): apps/UiDemo as a standalone
 # project, with the assemblies and their XML docs, Vortice.Vulkan and the fonts in its lib/ beside an MSBuild import that
-# references them; zipped as build/release/native-blazor-sdk-<date>-<commit>.zip. Doc-comment warnings stay warnings
+# references them; zipped as build/release/blazor-native-sdk-<date>-<commit>.zip. Doc-comment warnings stay warnings
 # here: the other builds do not generate docs, so nothing else checks them.
-SDK_NAME = native-blazor-sdk-$(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD)
+SDK_NAME = blazor-native-sdk-$(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD)
 SDK_DIR = $(BUILD)/release/$(SDK_NAME)
 SDK_NOWARN = BL0006%3BCS1591%3BCS1573%3BCS1734%3BCS0419%3BCS1574%3BCS1572%3BCS1570%3BCS1571%3BCS1580%3BCS1584%3BCS1587%3BCS1658
 sdk:
@@ -54,7 +54,7 @@ sdk:
 	cp -r framework/sdk/. $(SDK_DIR)/
 	mv $(SDK_DIR)/template/UiDemo.csproj.template $(SDK_DIR)/UiDemo.csproj
 	rmdir $(SDK_DIR)/template
-	cp $(BUILD)/sdk-publish/NativeBlazor*.dll $(BUILD)/sdk-publish/NativeBlazor*.xml $(BUILD)/sdk-publish/Vortice.Vulkan.dll $(SDK_DIR)/lib/
+	cp $(BUILD)/sdk-publish/BlazorNative*.dll $(BUILD)/sdk-publish/BlazorNative*.xml $(BUILD)/sdk-publish/Vortice.Vulkan.dll $(SDK_DIR)/lib/
 	cp -r $(BUILD)/sdk-publish/fonts $(SDK_DIR)/lib/
 	cp apps/UiDemo/*.cs apps/UiDemo/*.razor $(SDK_DIR)/
 	cd $(BUILD)/release && zip -qr $(SDK_NAME).zip $(SDK_NAME)
@@ -65,18 +65,18 @@ sdk:
 # the android workload and SDK.
 ANDROID_HOME ?= $(HOME)/.local/share/android-sdk
 android:
-	dotnet build platforms/android/AndroidHost -c Release --nologo -v q -p:NativeBlazorApp=$(APP) -p:NativeBlazorAppProject=$(abspath $(APP_DIR))/$(APP).csproj -p:AndroidSdkDirectory=$(ANDROID_HOME)
+	dotnet build platforms/android/AndroidHost -c Release --nologo -v q -p:BlazorNativeApp=$(APP) -p:BlazorNativeAppProject=$(abspath $(APP_DIR))/$(APP).csproj -p:AndroidSdkDirectory=$(ANDROID_HOME)
 	mkdir -p $(BUILD)/release
-	cp $(BUILD)/bin/AndroidHost-$(APP)/Release/net11.0-android/android-arm64/net.nativeblazor.$(shell echo $(APP) | tr A-Z a-z)-Signed.apk $(BUILD)/release/$(RELEASE_NAME).apk
+	cp $(BUILD)/bin/AndroidHost-$(APP)/Release/net11.0-android/android-arm64/net.blazornative.$(shell echo $(APP) | tr A-Z a-z)-Signed.apk $(BUILD)/release/$(RELEASE_NAME).apk
 	@echo "android: $(BUILD)/release/$(RELEASE_NAME).apk"
 
-# The packages, as $(BUILD)/packages/*.$(VERSION).nupkg: the libraries, and NativeBlazor.Samples (the sample apps and
+# The packages, as $(BUILD)/packages/*.$(VERSION).nupkg: the libraries, and BlazorNative.Samples (the sample apps and
 # reference pages, for runtimes that test themselves with them). A consumer adds $(BUILD)/packages as a package source.
 # Packing a version again drops that version from the NuGet cache, so consumers restore the new contents.
 NUGET_PACKAGES ?= $(HOME)/.nuget/packages
 pack:
 	rm -f $(BUILD)/packages/*.$(VERSION).nupkg
-	dotnet pack NativeBlazor.slnx -c Release --nologo -v q
+	dotnet pack BlazorNative.slnx -c Release --nologo -v q
 	for p in $(BUILD)/packages/*.$(VERSION).nupkg; do \
 		id=$$(basename $$p .$(VERSION).nupkg | tr A-Z a-z); rm -rf $(NUGET_PACKAGES)/$$id/$(VERSION); \
 	done

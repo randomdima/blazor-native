@@ -1,9 +1,9 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Android.Content;
-using NativeBlazor.App;
+using BlazorNative.App;
 
-namespace NativeBlazor.AndroidHost;
+namespace BlazorNative.AndroidHost;
 
 /// <summary>
 /// The app this APK packs (the runtime option <see cref="AppData"/>, from `make android APP=...`): its assembly is in the
@@ -11,7 +11,7 @@ namespace NativeBlazor.AndroidHost;
 /// </summary>
 internal static class PackedApp
 {
-    private const string AppData = "NativeBlazor.Android.App";
+    private const string AppData = "BlazorNative.Android.App";
     private const string Stamp = ".installed";
 
     public static string Name => AppContext.GetData(AppData) as string ?? throw new InvalidOperationException($"the APK names no app ({AppData})");

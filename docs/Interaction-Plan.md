@@ -14,7 +14,7 @@ Each section fixes a direction and its constraints. Details better decided with 
 What exists, as of U2's close (2026-11-29):
 
 - **Dirty state exists but only style reads it.**
-  - Nodes carry `StyleDirty`, `ChildStyleDirty`, `LayoutDirty`, `ChildLayoutDirty` and `PaintDirty` (`engine/NativeBlazor/markup/Nodes.cs`). Mutations set them: insert, remove, text data, attributes.
+  - Nodes carry `StyleDirty`, `ChildStyleDirty`, `LayoutDirty`, `ChildLayoutDirty` and `PaintDirty` (`engine/BlazorNative/markup/Nodes.cs`). Mutations set them: insert, remove, text data, attributes.
   - `StyleEngine.Style` restyles only flagged subtrees. Layout and paint never read the flags.
 - **Layout is from scratch:** `LayoutEngine.Layout` builds a new box tree and drops every used value on each call. No measurements are cached.
 - **The display list is partitioned by stacking context** (`DisplayPartition`), ready for splicing. The painter still clears it and repaints everything.
@@ -260,7 +260,7 @@ Each stage is a commit with its own tests, and results go into §9.
   - `ComputedStyle.Compare` says what a restyle changed (`StyleChange` None, Paint or Layout), comparing groups by reference and then slot by slot.
   - `StyleEngine.Style` marks an element for layout, for paint only, or for nothing, and reports the largest change.
   - `NodeFlags` gained `ChildPaintDirty`, so the document's flags tell a frame which stages to run.
-- **`DocumentView`** (in `NativeBlazor`) runs a frame's stages over a document: style what is dirty; lay out on a layout change or a new viewport; otherwise re-point the boxes at their elements' new styles (`LayoutEngine.RefreshStyles`) and keep layout's results; then paint. htmlview's page runs through it, and its loop presents only when something changed.
+- **`DocumentView`** (in `BlazorNative`) runs a frame's stages over a document: style what is dirty; lay out on a layout change or a new viewport; otherwise re-point the boxes at their elements' new styles (`LayoutEngine.RefreshStyles`) and keep layout's results; then paint. htmlview's page runs through it, and its loop presents only when something changed.
 - **Tests:** `IncrementalTests` apply each change to a laid-out view and to a fresh one before its first pass, and compare the display lists, on all seven reference pages. The changes are paint-only properties on every third element, layout properties, an inherited colour reaching text and anonymous boxes, and a text change. They also check that nothing dirty, or a restyle to the same values, changes nothing, and that a new size lays out again.
 - **Measured** with `htmlview --changes N --target ID` on the spike's page (2,852 elements; `htmlspike 4 1 page PATH` writes it), changing the style attribute of the `toggle` section, which has a few hundred descendants. Venus guest under KVM, on the screen, warm, mean of 100 changes:
 
@@ -307,7 +307,7 @@ Each stage is a commit with its own tests, and results go into §9.
 
 **U3.1 result (done, 2026-11-29).** Part 2 adds Chromium references for interaction states and the check in the guest.
 
-- **References for states:** a page names its states with `<meta name="nb-state" content="NAME STATES #ID">`. `tests/tools/ui_reference.py` renders each as `PAGE.NAME.png`, with the page's `:hover` and `:active` rewritten to attribute selectors and a script setting the attributes on the element and its ancestors. That is what those pseudo-classes match, since the command line cannot force a pseudo-class. The manifest records each state's digest, and `check` compares them.
+- **References for states:** a page names its states with `<meta name="bn-state" content="NAME STATES #ID">`. `tests/tools/ui_reference.py` renders each as `PAGE.NAME.png`, with the page's `:hover` and `:active` rewritten to attribute selectors and a script setting the attributes on the element and its ancestors. That is what those pseudo-classes match, since the command line cannot force a pseudo-class. The manifest records each state's digest, and `check` compares them.
 - **`08-states.html`** covers four states:
   - a card hovered, with a descendant restyled through it;
   - a bar whose hover restyles the next sibling;

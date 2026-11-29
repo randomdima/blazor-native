@@ -1,8 +1,8 @@
 using System.Text;
 
-namespace NativeBlazor.AndroidHost;
+namespace BlazorNative.AndroidHost;
 
-/// <summary>The console, as an Android app has none: each line to logcat (tag <c>nativeblazor</c>), the last ones kept to show when the app fails and to share.</summary>
+/// <summary>The console, as an Android app has none: each line to logcat (tag <c>blazornative</c>), the last ones kept to show when the app fails and to share.</summary>
 internal sealed class ConsoleLog : TextWriter
 {
     private const int Kept = 2000;
@@ -40,7 +40,7 @@ internal sealed class ConsoleLog : TextWriter
     private void Flush(string line)
     {
         _line.Clear();
-        global::Android.Util.Log.Info("nativeblazor", line);
+        global::Android.Util.Log.Info("blazornative", line);
         if (_last.Count == Kept)
             _last.Dequeue();
         _last.Enqueue(line);

@@ -5,15 +5,15 @@
        platform itself, so the engine's search by name is trimmed away (UiHost.FindsPlatformSwitch);
        the app is kept whole, since the host loads it by name. -->
   <PropertyGroup>
-    <NativeBlazorApp Condition="'$(NativeBlazorApp)' == ''">UiDemo</NativeBlazorApp>
+    <BlazorNativeApp Condition="'$(BlazorNativeApp)' == ''">UiDemo</BlazorNativeApp>
     <!-- The Makefile passes the app's project; UiDemo's is the default. -->
-    <NativeBlazorAppProject Condition="'$(NativeBlazorAppProject)' == ''">$(MSBuildThisFileDirectory)../../apps/UiDemo/UiDemo.csproj</NativeBlazorAppProject>
+    <BlazorNativeAppProject Condition="'$(BlazorNativeAppProject)' == ''">$(MSBuildThisFileDirectory)../../apps/UiDemo/UiDemo.csproj</BlazorNativeAppProject>
     <TargetFramework>net11.0-android</TargetFramework>
     <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationId>net.nativeblazor.$(NativeBlazorApp.ToLowerInvariant())</ApplicationId>
-    <ApplicationTitle>$(NativeBlazorApp)</ApplicationTitle>
+    <ApplicationId>net.blazornative.$(BlazorNativeApp.ToLowerInvariant())</ApplicationId>
+    <ApplicationTitle>$(BlazorNativeApp)</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
     <!-- Phones; the emulator and x86 Chromebooks would need android-x64 too, at twice the size. -->
@@ -36,41 +36,41 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The app builds as on the desktop (portable, no RID): the SDK would otherwise pass an Exe reference the APK's RID. -->
-    <ProjectReference Include="$(NativeBlazorAppProject)" GlobalPropertiesToRemove="NativeBlazorApp" UndefineProperties="RuntimeIdentifier;SelfContained" />
-    <ProjectReference Include="../NativeBlazor.Platform.Android/NativeBlazor.Platform.Android.csproj" GlobalPropertiesToRemove="NativeBlazorApp" />
+    <ProjectReference Include="$(BlazorNativeAppProject)" GlobalPropertiesToRemove="BlazorNativeApp" UndefineProperties="RuntimeIdentifier;SelfContained" />
+    <ProjectReference Include="../BlazorNative.Platform.Android/BlazorNative.Platform.Android.csproj" GlobalPropertiesToRemove="BlazorNativeApp" />
     <!-- What Microsoft.AspNetCore.App gives a desktop Razor app, at the same versions. -->
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <RuntimeHostConfigurationOption Include="NativeBlazor.App.FindsPlatform" Value="false" Trim="true" />
+    <RuntimeHostConfigurationOption Include="BlazorNative.App.FindsPlatform" Value="false" Trim="true" />
     <IlcArg Include="--singlewarnassembly:Microsoft.AspNetCore.Components" />
   </ItemGroup>
-  <!-- The fonts the app's project names in NativeBlazorFonts (file names without .ttf, as written there: no conditions or imports),
+  <!-- The fonts the app's project names in BlazorNativeFonts (file names without .ttf, as written there: no conditions or imports),
        else all of them, as assets with their licence. -->
-  <Target Name="NativeBlazorAppFonts" BeforeTargets="BeforeBuild">
-    <XmlPeek XmlInputPath="$(NativeBlazorAppProject)" Query="/Project/PropertyGroup/NativeBlazorFonts/text()">
-      <Output TaskParameter="Result" PropertyName="_NativeBlazorFonts" />
+  <Target Name="BlazorNativeAppFonts" BeforeTargets="BeforeBuild">
+    <XmlPeek XmlInputPath="$(BlazorNativeAppProject)" Query="/Project/PropertyGroup/BlazorNativeFonts/text()">
+      <Output TaskParameter="Result" PropertyName="_BlazorNativeFonts" />
     </XmlPeek>
     <ItemGroup>
-      <_NativeBlazorFont Include="$([MSBuild]::Unescape($(_NativeBlazorFonts)))" />
-      <_NativeBlazorFontFile Include="@(_NativeBlazorFont->'../../../engine/fonts/%(Identity).ttf')" />
-      <_NativeBlazorFontFile Include="../../../engine/fonts/*.ttf" Condition="'$(_NativeBlazorFonts)' == ''" />
-      <AndroidAsset Include="@(_NativeBlazorFontFile)" Link="Assets/fonts/%(_NativeBlazorFontFile.Filename)%(_NativeBlazorFontFile.Extension)" />
+      <_BlazorNativeFont Include="$([MSBuild]::Unescape($(_BlazorNativeFonts)))" />
+      <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'../../../engine/fonts/%(Identity).ttf')" />
+      <_BlazorNativeFontFile Include="../../../engine/fonts/*.ttf" Condition="'$(_BlazorNativeFonts)' == ''" />
+      <AndroidAsset Include="@(_BlazorNativeFontFile)" Link="Assets/fonts/%(_BlazorNativeFontFile.Filename)%(_BlazorNativeFontFile.Extension)" />
       <AndroidAsset Include="../../../engine/fonts/LICENSE" Link="Assets/fonts/LICENSE" />
     </ItemGroup>
-    <Error Condition="!Exists('%(_NativeBlazorFontFile.Identity)')" Text="$(NativeBlazorApp) names a font there is none of: %(_NativeBlazorFontFile.Identity)" />
+    <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="$(BlazorNativeApp) names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
   </Target>
   <!-- The runtime option the host loads the app by, and the assembly kept whole: its assembly's name, which need not be its
        project's (uidemo, UiDemo). -->
-  <Target Name="NameNativeBlazorApp" DependsOnTargets="ResolveProjectReferences" BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;WriteIlcRspFileForCompilation">
+  <Target Name="NameBlazorNativeApp" DependsOnTargets="ResolveProjectReferences" BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;WriteIlcRspFileForCompilation">
     <ItemGroup>
-      <RuntimeHostConfigurationOption Include="NativeBlazor.Android.App" Value="%(_ResolvedProjectReferencePaths.Filename)"
-          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(NativeBlazorAppProject)'" />
+      <RuntimeHostConfigurationOption Include="BlazorNative.Android.App" Value="%(_ResolvedProjectReferencePaths.Filename)"
+          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(BlazorNativeAppProject)'" />
       <TrimmerRootAssembly Include="%(_ResolvedProjectReferencePaths.Filename)"
-          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(NativeBlazorAppProject)'" />
+          Condition="'%(_ResolvedProjectReferencePaths.OriginalItemSpec)' == '$(BlazorNativeAppProject)'" />
     </ItemGroup>
-    <Error Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'NativeBlazor.Android.App'))' == ''" Text="The app $(NativeBlazorApp) ($(NativeBlazorAppProject)) built no assembly." />
+    <Error Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'BlazorNative.Android.App'))' == ''" Text="The app $(BlazorNativeApp) ($(BlazorNativeAppProject)) built no assembly." />
   </Target>
 </Project>

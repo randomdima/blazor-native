@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The UI engine's renderer (UI-Engine-Plan.md §3.1, §4.9): consumes the core's display list with Vulkan through
+       Vortice: pipelines, the glyph atlas, instance buffers, off-screen targets and the screen. The only assembly of the
+       engine that knows Vulkan. Its device and swapchain glue (Glue/) stays internal. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The engine's renderer: the display list drawn with Vulkan through Vortice.Vulkan.</Description>
+    <RootNamespace>BlazorNative.Vulkan</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ShadersClass>BlazorNative.Vulkan.Shaders</ShadersClass>
+    <ShadersTargetEnv>vulkan1.1</ShadersTargetEnv>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Vulkan" Version="3.4.0" />
+    <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
+    <Shader Include="quad.vert;quad.frag;glyph.vert;glyph.frag;image.vert;image.frag" />
+    <ShaderInclude Include="ui.glsl" />
+  </ItemGroup>
+  <Import Project="../tools/Shaders.targets" />
+</Project>
