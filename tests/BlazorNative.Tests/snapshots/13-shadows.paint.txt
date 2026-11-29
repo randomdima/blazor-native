@@ -1,0 +1,33 @@
+size 640x400
+rect 0,0 640x400 #f8fafcff
+shadow 5,9 138x102 shape 24,28 100x64 sigma 6 #0f172a59 cut 24,24 100x64
+rect 24,24 100x64 #ffffffff
+glyphs 24,24 21x15 font Liberation Sans 400 13px #111827ff baseline 36: 86@24 82@30.50 73@37.75 87@41.25
+shadow 137,3 154x118 shape 162,28 104x68 radii 14 sigma 8 #2563eb80 cut 160,24 100x64 radii 12
+rect 160,24 100x64 #ffffffff radii 12
+glyphs 160,24 33x15 font Liberation Sans 400 13px #111827ff baseline 36: 85@160 82@164.25 88@171.50 81@178.75 71@186
+shadow 289,17 114x78 shape 290,18 112x76 radii 14 sigma 0 #fca5a5ff cut 296,24 100x64 radii 8
+rect 296,24 100x64 #ffffffff radii 8
+glyphs 296,24 40x15 font Liberation Sans 400 13px #111827ff baseline 36: 86@296 83@302.50 85@309.75 72@314 68@321.25 71@328.50
+shadow 424,28 116x80 shape 440,44 84x48 sigma 5 #00000099 cut 432,24 100x64
+rect 432,24 100x64 #ffffffff
+glyphs 432,24 39x15 font Liberation Sans 400 13px #111827ff baseline 36: 86@432 75@438.50 85@445.75 88@450 81@457.25 78@464.50
+shadow 31,131 102x66 shape 32,132 100x64 sigma 0 #94a3b8ff cut 24,124 100x64
+rect 24,124 100x64 #ffffffff
+glyphs 24,124 33x15 font Liberation Sans 400 13px #111827ff baseline 136: 86@24 75@30.50 68@37.75 85@45 83@49.25
+rect 160,124 104x68 #ffffffff radii 10
+inset shadow 162,126 100x64 shape 162,128 100x64 radii 8 sigma 5 #00000073 cut 162,126 100x64 radii 8
+border 160,124 104x68 2 #cbd5e1ff solid radii 10
+glyphs 162,126 27x15 font Liberation Sans 400 13px #111827ff baseline 138: 76@162 81@165 86@172 72@178.50 87@185.75
+shadow 261,91 178x142 shape 292,122 116x80 radii 58/40 58/40 58/40 58/40 sigma 10 #6366f166 cut 300,124 100x64 radii 50/32 50/32 50/32 50/32
+shadow 291,115 118x82 shape 292,116 116x80 radii 58/40 58/40 58/40 58/40 sigma 0 #6366f1ff cut 300,124 100x64 radii 50/32 50/32 50/32 50/32
+shadow 295,119 110x74 shape 296,120 108x72 radii 54/36 54/36 54/36 54/36 sigma 0 #ffffffff cut 300,124 100x64 radii 50/32 50/32 50/32 50/32
+rect 300,124 100x64 #ffffffff radii 50/32 50/32 50/32 50/32
+glyphs 300,124 32x15 font Liberation Sans 400 13px #111827ff baseline 136: 80@300 68@310.75 81@318 92@325.25
+shadow 429,117 102x66 shape 430,118 100x64 sigma 0 #16a34aff cut 436,124 100x64
+rect 436,124 100x64 #ffffffff
+glyphs 436,124 40x15 font Liberation Sans 400 13px #16a34aff baseline 136: 70@436 88@442.50 85@449.75 85@454 72@458.50 81@465.50 87@472.75
+shadow -2,202 154x118 shape 20,224 110x74 sigma 7 #dc262699 cut 24,228 102x66
+border 24,228 102x66 1 #64748bff solid
+glyphs 25,229 37x15 font Liberation Sans 400 13px #111827ff baseline 241: 75@25 82@32.25 79@39.50 79@42.25 82@45.25 90@52.50
+partition 0 html [0,31)

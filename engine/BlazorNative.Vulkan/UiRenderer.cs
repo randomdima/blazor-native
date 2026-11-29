@@ -377,6 +377,32 @@ namespace BlazorNative.Vulkan
                         Extend(Kind.Quad, _quads.Count - 1);
                         break;
                     }
+                    case DisplayCommandKind.Shadow:
+                    {
+                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1)
+                            break;
+                        ShadowFill s = list.Shadows[command.Index];
+                        CornerRadii cut = s.CutRadii, shape = s.ShapeRadii;
+                        // ui.glsl's Quad for a shadow: the cut box in widths, its radii as a fill's; the shape in line, its
+                        // corners' horizontal radii as halves in the last two colours and its vertical ones in the mode's
+                        // stop fields; the blur's deviation in the second colour.
+                        _quads.Add(new QuadInstance
+                        {
+                            X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
+                            RadiiX = new CornerFloats { TopLeft = cut.TopLeft.X, TopRight = cut.TopRight.X, BottomRight = cut.BottomRight.X, BottomLeft = cut.BottomLeft.X },
+                            RadiiY = new CornerFloats { TopLeft = cut.TopLeft.Y, TopRight = cut.TopRight.Y, BottomRight = cut.BottomRight.Y, BottomLeft = cut.BottomLeft.Y },
+                            Top = s.Cut.X, Right = s.Cut.Y, Bottom = s.Cut.Right, Left = s.Cut.Bottom,
+                            Colour0 = s.Color, Colour1 = BitConverter.SingleToUInt32Bits(s.Sigma),
+                            Colour2 = Halves(shape.TopLeft.X, shape.TopRight.X), Colour3 = Halves(shape.BottomRight.X, shape.BottomLeft.X),
+                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
+                            Kind = (s.Inset ? 4u : 3u) | (uint)transform << 8,
+                            FirstStop = Halves(shape.TopLeft.Y, shape.TopRight.Y), StopCount = Halves(shape.BottomRight.Y, shape.BottomLeft.Y),
+                            Opacity = opacity,
+                            StartX = s.X, StartY = s.Y, EndX = s.X + s.Width, EndY = s.Y + s.Height,
+                        });
+                        Extend(Kind.Quad, _quads.Count - 1);
+                        break;
+                    }
                     case DisplayCommandKind.Glyphs:
                     {
                         if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1)
@@ -848,5 +874,9 @@ namespace BlazorNative.Vulkan
             _gpu.Api.vkDestroyDescriptorSetLayout(_setLayout, null);
             _gpu.Api.vkDestroyDescriptorSetLayout(_imageSetLayout, null);
         }
+
+        /// <summary>Two floats as GLSL's packHalf2x16 packs them: the first in the low half.</summary>
+        private static uint Halves(float low, float high)
+            => BitConverter.HalfToUInt16Bits((Half)low) | (uint)BitConverter.HalfToUInt16Bits((Half)high) << 16;
     }
 }

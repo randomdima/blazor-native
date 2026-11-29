@@ -142,6 +142,8 @@ internal static class ChromiumFormat
             ? $"steps({steps.Count}{(steps.Position == CssKeywords.End ? "" : ", " + atoms.Name(steps.Position))})"
             : value.Data is TimingFunction bezier ? $"cubic-bezier({Number(bezier.X1)}, {Number(bezier.Y1)}, {Number(bezier.X2)}, {Number(bezier.Y2)})" : null,
         CssValueKind.List => string.Join(", ", ((ValueList)value.Data!).Items.Select(i => Value(i, style, atoms))),
+        CssValueKind.Shadow => string.Join(", ", ((ShadowList)value.Data!).Shadows.Select(s =>
+            $"{Value(s.Color, style, atoms)} {Value(s.OffsetX, style, atoms)} {Value(s.OffsetY, style, atoms)} {Value(s.Blur, style, atoms)} {Value(s.Spread, style, atoms)}{(s.Inset ? " inset" : "")}")),
         _ => null,
     };
 
@@ -174,7 +176,14 @@ internal static class ChromiumFormat
     private static string Color(uint rgba)
     {
         uint r = rgba >> 24, g = rgba >> 16 & 0xFF, b = rgba >> 8 & 0xFF, a = rgba & 0xFF;
-        return a == 255 ? $"rgb({r}, {g}, {b})" : $"rgba({r}, {g}, {b}, {Number(MathF.Round(a / 255f * 1000) / 1000)})";
+        return a == 255 ? $"rgb({r}, {g}, {b})" : $"rgba({r}, {g}, {b}, {Number(Alpha(a))})";
+
+        // The engine keeps 8 bits of alpha; Chromium writes the value as given: the shortest decimal that stands for the same byte.
+        static float Alpha(uint a)
+        {
+            float twoPlaces = MathF.Round(a / 255f, 2);
+            return (uint)MathF.Round(twoPlaces * 255) == a ? twoPlaces : MathF.Round(a / 255f, 3);
+        }
     }
 }
 

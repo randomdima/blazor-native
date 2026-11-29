@@ -32,6 +32,27 @@ namespace BlazorNative.Css
 
         /// <summary>A transform (Interaction-Plan.md §4.8): a <see cref="TransformList"/> in <see cref="CssValue.Data"/>.</summary>
         Transform,
+
+        /// <summary>A <c>box-shadow</c> other than none: a <see cref="ShadowList"/> in <see cref="CssValue.Data"/>.</summary>
+        Shadow,
+    }
+
+    /// <summary>
+    /// One shadow of <c>box-shadow</c> (CSS Backgrounds 3 §7.1): its offsets, blur radius and spread as lengths (px once
+    /// computed), its colour (a colour, or the currentcolor keyword), and whether it is inset.
+    /// </summary>
+    public sealed record BoxShadow(CssValue OffsetX, CssValue OffsetY, CssValue Blur, CssValue Spread, CssValue Color, bool Inset);
+
+    /// <summary>A <c>box-shadow</c>'s shadows as written, the first painted on top.</summary>
+    public sealed class ShadowList(BoxShadow[] shadows) : IEquatable<ShadowList>
+    {
+        public BoxShadow[] Shadows { get; } = shadows;
+
+        public bool Equals(ShadowList other) => other != null && Shadows.AsSpan().SequenceEqual(other.Shadows);
+
+        public override bool Equals(object obj) => obj is ShadowList other && Equals(other);
+
+        public override int GetHashCode() => Shadows.Length;
     }
 
     /// <summary>The 2D transform functions of the subset (CSS Transforms 1 §12).</summary>
@@ -140,6 +161,7 @@ namespace BlazorNative.Css
         public static CssValue Timing(TimingFunction function) => new CssValue(CssValueKind.Timing, data: function);
         public static CssValue List(ValueList list) => new CssValue(CssValueKind.List, data: list);
         public static CssValue Transform(TransformList transform) => new CssValue(CssValueKind.Transform, data: transform);
+        public static CssValue Shadows(ShadowList shadows) => new CssValue(CssValueKind.Shadow, data: shadows);
 
         public bool IsKeyword(int atom) => Kind == CssValueKind.Keyword && Keyword == atom;
 

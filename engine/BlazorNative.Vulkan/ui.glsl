@@ -10,7 +10,7 @@ struct Quad
     vec4 widths;    // a border's top, right, bottom, left
     uvec4 colours;  // a fill's colour in x; a border's sides
     ivec4 clip;
-    uvec4 mode;     // kind (0 fill, 1 gradient, 2 border) with its transform above the low byte, first stop, stop count, opacity (float bits)
+    uvec4 mode;     // kind (0 fill, 1 gradient, 2 border, 3 shadow, 4 inset shadow) with its transform above the low byte, first stop, stop count, opacity (float bits)
     vec4 line;      // a gradient's start and end points
 };
 

@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // Fills and border rings of rounded rectangles, their coverage computed from signed distances (UI-Engine-Plan.md §4.9):
 // a pixel's coverage is its centre's distance inside the edge plus half a pixel, so straight edges on pixel boundaries
-// cover whole pixels, and corners are anti-aliased.
+// cover whole pixels, and corners are anti-aliased. Box shadows are blurred rounded rectangles, computed analytically.
 #include "ui.glsl"
 
 layout(location = 0) flat in int index;
@@ -34,6 +34,67 @@ float roundedBox(vec2 p, vec4 box, vec4 rx, vec4 ry)
 float coverage(float distance)
 {
     return clamp(0.5 - distance, 0.0, 1.0);
+}
+
+/// erf, to within 5e-4 (Abramowitz and Stegun 7.1.27), for both components.
+vec2 erf2(vec2 x)
+{
+    vec2 a = abs(x);
+    vec2 d = 1.0 + (0.278393 + (0.230389 + 0.078108 * a * a) * a) * a;
+    d *= d;
+    return sign(x) * (1.0 - 1.0 / (d * d));
+}
+
+/// How much of a row of the box at height y (from its centre) a Gaussian of deviation sigma along x puts at x: the row is
+/// the box's width, narrowed in its corners by an ellipse of radii corner; integrated exactly through erf.
+float blurredRow(float x, float y, vec2 halfSize, vec2 corner, float sigma)
+{
+    if (abs(y) > halfSize.y)
+        return 0.0;
+    float into = max(abs(y) - (halfSize.y - corner.y), 0.0) / max(corner.y, 1e-6);
+    float halfWidth = halfSize.x - corner.x + corner.x * sqrt(max(1.0 - into * into, 0.0));
+    vec2 ends = erf2((vec2(x) + vec2(halfWidth, -halfWidth)) * (0.70710678 / sigma));
+    return 0.5 * (ends.x - ends.y);
+}
+
+/// The coverage at p of the rounded box (x0, y0, x1, y1), its corners' radii (top left, top right, bottom right, bottom
+/// left) in rx and ry, blurred by a Gaussian of deviation sigma: exact along x, integrated along y over ±3 sigma by the
+/// midpoint rule. Each quadrant takes its own corner's radii.
+float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
+{
+    vec2 halfSize = (box.zw - box.xy) * 0.5;
+    if (halfSize.x <= 0.0 || halfSize.y <= 0.0)
+        return 0.0;
+    p -= (box.xy + box.zw) * 0.5;
+    int quadrant = p.y < 0.0 ? (p.x < 0.0 ? 0 : 1) : (p.x < 0.0 ? 3 : 2);
+    vec2 corner = min(vec2(rx[quadrant], ry[quadrant]), halfSize);
+    const int Samples = 8;
+    float from = max(p.y - 3.0 * sigma, -halfSize.y), to = min(p.y + 3.0 * sigma, halfSize.y);
+    if (to <= from)
+        return 0.0;
+    float step = (to - from) / float(Samples), sum = 0.0;
+    for (int i = 0; i < Samples; i++)
+    {
+        float y = from + (float(i) + 0.5) * step;                 // a row of the box; the Gaussian weighs its distance from p
+        float d = (p.y - y) / sigma;
+        sum += blurredRow(p.x, y, halfSize, corner, sigma) * exp(-0.5 * d * d);
+    }
+    return sum * step / (2.50662827 * sigma);
+}
+
+/// A shadow's coverage at p: its shape blurred (or, without blur, its edge anti-aliased), outside the cut box for an outer
+/// shadow and inside it where the shape does not reach for an inset one.
+float shadow(Quad quad, vec2 p, bool inset, float scale)
+{
+    vec4 shape = quad.line, cut = quad.widths;
+    vec4 rx = vec4(unpackHalf2x16(quad.colours.z), unpackHalf2x16(quad.colours.w));
+    vec4 ry = vec4(unpackHalf2x16(quad.mode.y), unpackHalf2x16(quad.mode.z));
+    float sigma = uintBitsToFloat(quad.colours.y);
+    float shaped = sigma < 0.05
+        ? (shape.z > shape.x && shape.w > shape.y ? coverage(roundedBox(p, shape, rx, ry) * scale) : 0.0)
+        : blurredBox(p, shape, rx, ry, sigma);
+    float inside = coverage(roundedBox(p, cut, quad.radiiX, quad.radiiY) * scale);
+    return inset ? (1.0 - shaped) * inside : shaped * (1.0 - inside);
 }
 
 vec4 gradient(Quad quad, vec2 p)
@@ -69,6 +130,12 @@ void main()
     }
     if (clipped(quad.clip, p))
         discard;
+    if (kind >= 3u)
+    {
+        vec4 tint = unpackColour(quad.colours.x);
+        colour = vec4(tint.rgb, tint.a * shadow(quad, p, kind == 4u, scale) * uintBitsToFloat(quad.mode.w));
+        return;
+    }
     vec4 box = vec4(quad.rect.xy, quad.rect.xy + quad.rect.zw);
     float cover = coverage(roundedBox(p, box, quad.radiiX, quad.radiiY) * scale);
     vec4 paint;

@@ -1,0 +1,33 @@
+{
+  "page": "13-shadows",
+  "viewport": [640, 400],
+  "nodes": [
+    {"path": "html:0", "tag": "html", "box": [0, 0, 640, 330]},
+    {"path": "html:0>head:0", "tag": "head", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>meta:0", "tag": "meta", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>title:0", "tag": "title", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>style:0", "tag": "style", "box": [0, 0, 0, 0]},
+    {"path": "html:0>body:0", "tag": "body", "box": [24, 24, 592, 270]},
+    {"path": "html:0>body:0>div:0", "tag": "div", "box": [24, 24, 592, 64]},
+    {"path": "html:0>body:0>div:0>div:0", "tag": "div", "box": [24, 24, 100, 64]},
+    {"path": "html:0>body:0>div:0>div:0>#text:0", "text": "soft", "lines": [[24, 24, 20.96875, 15]]},
+    {"path": "html:0>body:0>div:0>div:1", "tag": "div", "box": [160, 24, 100, 64]},
+    {"path": "html:0>body:0>div:0>div:1>#text:0", "text": "round", "lines": [[160, 24, 33.25, 15]]},
+    {"path": "html:0>body:0>div:0>div:2", "tag": "div", "box": [296, 24, 100, 64]},
+    {"path": "html:0>body:0>div:0>div:2>#text:0", "text": "spread", "lines": [[296, 24, 39.75, 15]]},
+    {"path": "html:0>body:0>div:0>div:3", "tag": "div", "box": [432, 24, 100, 64]},
+    {"path": "html:0>body:0>div:0>div:3>#text:0", "text": "shrunk", "lines": [[432, 24, 39.03125, 15]]},
+    {"path": "html:0>body:0>div:1", "tag": "div", "box": [24, 124, 592, 68]},
+    {"path": "html:0>body:0>div:1>div:0", "tag": "div", "box": [24, 124, 100, 64]},
+    {"path": "html:0>body:0>div:1>div:0>#text:0", "text": "sharp", "lines": [[24, 124, 32.53125, 15]]},
+    {"path": "html:0>body:0>div:1>div:1", "tag": "div", "box": [160, 124, 104, 68]},
+    {"path": "html:0>body:0>div:1>div:1>#text:0", "text": "inset", "lines": [[162, 126, 27.46875, 15]]},
+    {"path": "html:0>body:0>div:1>div:2", "tag": "div", "box": [300, 124, 100, 64]},
+    {"path": "html:0>body:0>div:1>div:2>#text:0", "text": "many", "lines": [[300, 124, 31.796875, 15]]},
+    {"path": "html:0>body:0>div:1>div:3", "tag": "div", "box": [436, 124, 100, 64]},
+    {"path": "html:0>body:0>div:1>div:3>#text:0", "text": "current", "lines": [[436, 124, 40.46875, 15]]},
+    {"path": "html:0>body:0>div:2", "tag": "div", "box": [24, 228, 592, 66]},
+    {"path": "html:0>body:0>div:2>div:0", "tag": "div", "box": [24, 228, 102, 66]},
+    {"path": "html:0>body:0>div:2>div:0>#text:0", "text": "hollow", "lines": [[25, 229, 36.859375, 15]]}
+  ]
+}

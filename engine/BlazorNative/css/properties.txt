@@ -39,6 +39,8 @@ border-top-left-radius border-top-right-radius border-bottom-right-radius border
 background-color | not | background | color | transparent | paint
 background-image | not | background | image | none | paint
 opacity | not | visual | alpha | 1 | paint
+# Shadows (CSS Backgrounds 3 §7): outer ones painted under the background, inset ones over it; they take no layout space.
+box-shadow | not | visual | shadow | none | paint
 visibility | inherited | visual | keyword: visible hidden | visible | paint
 # Interaction (Interaction-Plan.md §4.3, §4.10): what the pointer hits, and how it looks there. Both follow from paint.
 pointer-events | inherited | visual | keyword: auto none | auto | paint

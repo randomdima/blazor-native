@@ -80,6 +80,14 @@ namespace BlazorNative.Paint
                         }
                         break;
                     }
+                    case DisplayCommandKind.Shadow:
+                    {
+                        ShadowFill s = list.Shadows[command.Index];
+                        dump.Append(s.Inset ? "inset shadow " : "shadow ").Append(Rect(command.Rect)).Append(" shape ").Append(Number(s.X)).Append(',').Append(Number(s.Y))
+                            .Append(' ').Append(Number(s.Width)).Append('x').Append(Number(s.Height)).Append(Radii(s.ShapeRadii)).Append(" sigma ").Append(Number(s.Sigma))
+                            .Append(' ').Append(Color(s.Color)).Append(" cut ").Append(Rect(s.Cut)).Append(Radii(s.CutRadii));
+                        break;
+                    }
                     case DisplayCommandKind.Image:
                         dump.Append("image ").Append(Rect(command.Rect)).Append(" #").Append(command.Index);
                         break;

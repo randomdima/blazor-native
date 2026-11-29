@@ -17,6 +17,7 @@ What Chromium does, as matched by the engine:
 
 - **Text:** font metrics are rounded to whole pixels; a run's width is rounded up to 1/64 px; half-leading is floored to a pixel; glyph x positions are quarter pixels even when subpixel positioning is off; a descent rounded down lends its pixel to the ascent (`TextPort`).
 - **Flex:** shares are rounded with `FromFloatRound`; with distribution, the start offset is truncated and the gaps are rounded per position; reversed lines are placed from the physical start, last item first; `flex-start` and `flex-end` serialize as `flow-start` and `flow-end`.
+- **Shadows:** a blur radius is a Gaussian of half its size (CSS Backgrounds 3 §7.1.1); computed `box-shadow` is written colour first, then x, y, blur and spread, then `inset`. A colour's alpha is written as given (0.35), where the engine keeps a byte (0.349): the tests write the shortest decimal for the byte.
 - **Other:** `outline-width` keeps its value when `outline-style` is `none`; `vertical-align: middle` uses half the x-height, rounded; an inline-block whose overflow is clipped has its baseline at its bottom margin edge.
 
 ## Oracles and generators
@@ -30,6 +31,7 @@ What Chromium does, as matched by the engine:
 - Layout and paint tests share one xunit collection: `TextPort` is not thread-safe.
 - Render tests compare with Chromium's PNGs on lavapipe within budgets (at most 2% of pixels off by more than 8, 0.2% by more than 32).
 - An xunit `Assert` inside a measured loop allocates: assert after the loop.
+- quad.frag draws a box shadow analytically: the shape's rows are integrated exactly along x through `erf` (Abramowitz and Stegun 7.1.27), and the Gaussian along y by eight midpoint samples over ±3σ; each quadrant uses its corner's elliptical radii. The instance packs the shape's radii as halves in fields a fill leaves unused (UiRenderer `Halves`).
 
 ## Measuring
 

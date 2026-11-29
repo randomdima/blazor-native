@@ -167,6 +167,8 @@ namespace BlazorNative.Css
                 return DecorationLine(components, out value);
             if (grammar == CssGrammar.Transform)
                 return Transform(components, out value);
+            if (grammar == CssGrammar.Shadow)
+                return Shadow(components, out value);
             if (grammar == CssGrammar.Origin)
                 return Origin(components, out value);
             if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.TimingList or CssGrammar.NameList
@@ -198,6 +200,74 @@ namespace BlazorNative.Css
                 CssGrammar.Length => Length(start, negative: true, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
+        }
+
+        // ---- shadows (CSS Backgrounds 3 §7.1) ----
+
+        /// <summary>none, or shadows separated by commas.</summary>
+        private bool Shadow(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1 && KeywordOr(components[0].Start, CssKeywords.None, out value))
+                return true;
+            components = new List<(int Start, int End)>(components);       // a colour function's arguments are split into _components
+            var shadows = new List<BoxShadow>();
+            int first = 0;
+            for (int c = 0; c <= components.Count; c++)
+            {
+                if (c < components.Count && _tokens[components[c].Start].Kind != CssTokenKind.Comma)
+                    continue;
+                if (c == first)
+                    return Fail(c < components.Count ? components[c].Start : components[^1].Start, "a shadow is missing");
+                if (!OneShadow(components, first, c, out BoxShadow shadow))
+                    return false;
+                shadows.Add(shadow);
+                first = c + 1;
+            }
+            value = CssValue.Shadows(new ShadowList(shadows.ToArray()));
+            return true;
+        }
+
+        /// <summary>One shadow: <c>inset</c>, two to four lengths together (x, y, blur, spread; the blur not negative) and a colour, in any order.</summary>
+        private bool OneShadow(List<(int Start, int End)> components, int from, int to, out BoxShadow shadow)
+        {
+            shadow = null;
+            bool inset = false, coloured = false;
+            CssValue color = CssValue.FromKeyword(CssKeywords.Currentcolor);
+            var lengths = new List<CssValue>(4);
+            int lengthsEnd = -1;
+            for (int c = from; c < to; c++)
+            {
+                (int start, int end) = components[c];
+                if (!inset && Keyword(start) == CssKeywords.Inset)
+                {
+                    inset = true;
+                    continue;
+                }
+                if (_tokens[start].Kind == CssTokenKind.Dimension || (_tokens[start].Kind == CssTokenKind.Number && _tokens[start].Number == 0))
+                {
+                    if (lengths.Count > 0 && lengthsEnd != c)
+                        return Fail(start, "a shadow's lengths are written together");
+                    if (lengths.Count == 4)
+                        return Fail(start, "a shadow takes at most four lengths");
+                    if (!Length(start, negative: lengths.Count != 2, out CssValue length))
+                        return lengths.Count == 2 && _tokens[start].Number < 0 ? Fail(start, "a shadow's blur cannot be negative") : false;
+                    lengths.Add(length);
+                    lengthsEnd = c + 1;
+                    continue;
+                }
+                if (!coloured && Color(start, end, out color))
+                {
+                    coloured = true;
+                    continue;
+                }
+                return Fail(start, "a shadow is inset, two to four lengths and a colour");
+            }
+            if (lengths.Count < 2)
+                return Fail(components[from].Start, "a shadow needs at least its two offsets");
+            CssValue zero = CssValue.Length(0, CssUnit.Px);
+            shadow = new BoxShadow(lengths[0], lengths[1], lengths.Count > 2 ? lengths[2] : zero, lengths.Count > 3 ? lengths[3] : zero, color, inset);
+            return true;
         }
 
         // ---- transforms (Interaction-Plan.md §4.8) ----

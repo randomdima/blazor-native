@@ -28,15 +28,12 @@ public sealed class UiWindowFrame : IUiInputSink
     private const int Radius = 12;
     private const long DoubleClickMilliseconds = 400;
 
-    private static readonly (int Spread, string Colour)[] s_shadows = [(10, "rgba(0, 0, 0, 0.02)"), (6, "rgba(0, 0, 0, 0.03)"), (3, "rgba(0, 0, 0, 0.05)"), (1, "rgba(0, 0, 0, 0.12)")];
-
     private readonly UiPlatform _platform;
     private readonly IUiInputSink _page;
     private readonly bool _translucent;
     private readonly UiPage _chrome;
     private readonly Interaction _interaction;
     private readonly Element _window, _root;
-    private readonly Element[] _shadows;
     private readonly Element _minimize, _maximize, _close, _titleBar, _title;
     private string _shownTitle;
     private UiWindowState _state = (UiWindowState)(-1);
@@ -62,9 +59,6 @@ public sealed class UiWindowFrame : IUiInputSink
         _minimize = document.GetElementById("minimize");
         _maximize = document.GetElementById("maximize");
         _close = document.GetElementById("close");
-        _shadows = new Element[s_shadows.Length];
-        for (int i = 0; i < s_shadows.Length; i++)
-            _shadows[i] = document.GetElementById("shadow" + i);
         _interaction = _chrome.Interaction;
         _interaction.Dispatched += OnChromeEvent;
         platform.SetMinimumSize(3 * TitleHeight + 120, TitleHeight + 40);
@@ -125,15 +119,7 @@ public sealed class UiWindowFrame : IUiInputSink
         (int x, int y, int width, int height) = Window;
         string place = $"left: {x}px; top: {y}px; width: {width}px; height: {height}px";
         if (_window.GetAttribute("style") != place)
-        {
             _window.SetAttribute("style", place);
-            for (int i = 0; i < s_shadows.Length; i++)
-            {
-                (int spread, string colour) = s_shadows[i];
-                _shadows[i].SetAttribute("style", $"left: {x - spread}px; top: {y - spread}px; width: {width + 2 * spread}px; height: {height + 2 * spread}px; " +
-                    $"background-color: {colour}; border-radius: {Radius + spread}px {Radius + spread}px {spread}px {spread}px");
-            }
-        }
         if (!ReferenceEquals(_platform.Title, _shownTitle))
             _title.TextContent = _shownTitle = _platform.Title;
         return _chrome.View.Update(Surface.Width, Surface.Height) != ViewChange.None;
@@ -307,17 +293,16 @@ public sealed class UiWindowFrame : IUiInputSink
 
     void IUiInputSink.Key(UiKey key, UiModifiers modifiers, int text, bool down) => _page.Key(key, modifiers, text, down);
 
-    /// <summary>The frame's document: Adwaita's colours and sizes, the shadow as layers of translucent rounded rectangles.</summary>
+    /// <summary>The frame's document: Adwaita's colours and sizes, and a shadow that stays inside the <see cref="Margin"/>.</summary>
     private static string Markup(string title)
     {
-        var shadows = string.Concat(Enumerable.Range(0, s_shadows.Length).Select(i => $"<div class=\"shadow\" id=\"shadow{i}\"></div>"));
         return $$"""
             <!DOCTYPE html>
             <html><head><style>
             html, body { margin: 0; padding: 0; overflow: hidden; }
-            .shadow { position: absolute; }
-            html.flush .shadow { display: none; }
-            #window { position: absolute; background-color: #ffffff; border-radius: {{Radius}}px {{Radius}}px 0 0; }
+            #window { position: absolute; background-color: #ffffff; border-radius: {{Radius}}px {{Radius}}px 0 0;
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 8px 1px rgba(0, 0, 0, 0.14); }
+            html.flush #window { box-shadow: none; }
             #titlebar { display: flex; align-items: center; height: {{TitleHeight}}px; box-sizing: border-box; background-color: #ebebeb;
                 border-bottom: 1px solid #d6d6d6; border-radius: {{Radius}}px {{Radius}}px 0 0; }
             html.flush #window, html.flush #titlebar { border-radius: 0; }
@@ -338,7 +323,7 @@ public sealed class UiWindowFrame : IUiInputSink
             html.backdrop #minimize .icon { background-color: #929292; }
             html.backdrop #maximize .icon { background-color: transparent; border-color: #929292; }
             html.backdrop #close .glyph { color: #929292; }
-            </style></head><body>{{shadows}}<div id="window"><div id="titlebar"><div id="lead"></div><div id="title">{{WebUtility.HtmlEncode(title)}}</div><div id="buttons"><div class="button" id="minimize"><div class="icon"></div></div><div class="button" id="maximize"><div class="icon"></div></div><div class="button" id="close"><div class="glyph">&#215;</div></div></div></div></div></body></html>
+            </style></head><body><div id="window"><div id="titlebar"><div id="lead"></div><div id="title">{{WebUtility.HtmlEncode(title)}}</div><div id="buttons"><div class="button" id="minimize"><div class="icon"></div></div><div class="button" id="maximize"><div class="icon"></div></div><div class="button" id="close"><div class="glyph">&#215;</div></div></div></div></div></body></html>
             """;
     }
 }

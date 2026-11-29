@@ -129,7 +129,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - images;
   - px, em, rem, %, vw and vh.
 
-  Grid, shadows, transforms and filters come when a stage needs them.
+  Grid and filters come when a stage needs them; transforms came with U3.6 and `box-shadow` with Tech-Debt E5.
 
 ### 3.5 Markup files are strict
 

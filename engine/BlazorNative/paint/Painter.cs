@@ -123,6 +123,7 @@ namespace BlazorNative.Paint
                     flags |= Atomic;
                 if (style.Visibility.Keyword != CssKeywords.Hidden
                     && ((ColorOf(style, style.BackgroundColor) & 0xFF) != 0 || style.BackgroundImage.Kind == CssValueKind.LinearGradient
+                        || style.BoxShadow.Kind == CssValueKind.Shadow
                         || style.BorderTopWidth.Number + style.BorderRightWidth.Number
                            + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0))
                     flags |= Decorated;
@@ -539,6 +540,9 @@ namespace BlazorNative.Paint
                 return;
             PixelRect rect = Snap(x, y, width, height);
             CornerRadii radii = Radii(style, rect.Width, rect.Height);
+            ShadowList shadows = style.BoxShadow.Data as ShadowList;
+            if (shadows != null)
+                Shadows(style, shadows, rect, radii, inset: false);
             if (background)
             {
                 uint color = ColorOf(style, style.BackgroundColor);
@@ -548,6 +552,8 @@ namespace BlazorNative.Paint
                 if (image.Kind == CssValueKind.LinearGradient)
                     _list.FillGradient(rect, radii, Gradient(style, (LinearGradient)image.Data, rect));
             }
+            if (shadows != null)
+                Shadows(style, shadows, rect, radii, inset: true);
             var sides = new BorderSides(
                 (int)style.BorderTopWidth.Number, (int)style.BorderRightWidth.Number,
                 (int)style.BorderBottomWidth.Number, (int)style.BorderLeftWidth.Number,
@@ -557,6 +563,62 @@ namespace BlazorNative.Paint
                 style.BorderBottomStyle.Keyword, style.BorderLeftStyle.Keyword);
             if (sides.Top + sides.Right + sides.Bottom + sides.Left > 0)
                 _list.Border(rect, radii, sides);
+        }
+
+        /// <summary>
+        /// The box's outer or inset shadows (CSS Backgrounds 3 §7.1), the last written first, so the first is on top. An outer
+        /// shadow is the border box moved and grown by its spread, cut away inside the border box; an inset one is the
+        /// padding box moved and shrunk, drawn inside the padding box where the shape does not reach.
+        /// </summary>
+        private void Shadows(ComputedStyle style, ShadowList list, PixelRect border, CornerRadii radii, bool inset)
+        {
+            PixelRect cut = border;
+            CornerRadii cutRadii = radii;
+            if (inset)
+            {
+                int top = (int)style.BorderTopWidth.Number, right = (int)style.BorderRightWidth.Number;
+                int bottom = (int)style.BorderBottomWidth.Number, left = (int)style.BorderLeftWidth.Number;
+                cut = new PixelRect(border.X + left, border.Y + top, Math.Max(0, border.Width - left - right), Math.Max(0, border.Height - top - bottom));
+                cutRadii = new CornerRadii(Inner(radii.TopLeft, left, top), Inner(radii.TopRight, right, top), Inner(radii.BottomRight, right, bottom), Inner(radii.BottomLeft, left, bottom));
+            }
+            for (int i = list.Shadows.Length - 1; i >= 0; i--)
+            {
+                BoxShadow shadow = list.Shadows[i];
+                if (shadow.Inset != inset)
+                    continue;
+                uint color = ColorOf(style, shadow.Color);
+                if (Alpha(color) == 0)
+                    continue;
+                float spread = inset ? -shadow.Spread.Number : shadow.Spread.Number, sigma = shadow.Blur.Number / 2;
+                float sx = cut.X + shadow.OffsetX.Number - spread, sy = cut.Y + shadow.OffsetY.Number - spread;
+                float sw = cut.Width + 2 * spread, sh = cut.Height + 2 * spread;
+                if (!inset && (sw <= 0 || sh <= 0))
+                    continue;
+                var shape = new CornerRadii(Spread(cutRadii.TopLeft, spread), Spread(cutRadii.TopRight, spread), Spread(cutRadii.BottomRight, spread), Spread(cutRadii.BottomLeft, spread));
+                PixelRect bounds = cut;
+                if (!inset)
+                {
+                    float reach = 3 * sigma + 1;
+                    int left = (int)MathF.Floor(sx - reach), top = (int)MathF.Floor(sy - reach);
+                    bounds = new PixelRect(left, top, (int)MathF.Ceiling(sx + Math.Max(0, sw) + reach) - left, (int)MathF.Ceiling(sy + Math.Max(0, sh) + reach) - top);
+                }
+                _list.DrawShadow(bounds, new ShadowFill(sx, sy, Math.Max(0, sw), Math.Max(0, sh), shape, sigma, color, inset, cut, cutRadii));
+            }
+
+            static CornerRadius Inner(CornerRadius r, float x, float y) => new CornerRadius(Math.Max(0, r.X - x), Math.Max(0, r.Y - y));
+
+            // A radius grows with the spread, except that one smaller than it grows less, and none stays none (§7.1.1).
+            static CornerRadius Spread(CornerRadius r, float spread) => new CornerRadius(Grow(r.X, spread), Grow(r.Y, spread));
+
+            static float Grow(float r, float spread)
+            {
+                if (spread <= 0)
+                    return Math.Max(0, r + spread);
+                if (r >= spread)
+                    return r + spread;
+                float ratio = r / spread - 1;
+                return r + spread * (1 + ratio * ratio * ratio);
+            }
         }
 
         /// <summary>The colour of a checked control's mark: Chromium's default accent.</summary>

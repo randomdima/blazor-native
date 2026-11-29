@@ -59,6 +59,7 @@ namespace BlazorNative.Style
                     return CssValue.Gradient(Gradient((LinearGradient)value.Data, context));
                 case CssValueKind.Transform:
                 case CssValueKind.List when property == CssProperty.TransformOrigin:
+                case CssValueKind.Shadow:
                     return Absolute(value, context);
             }
             switch (property)
@@ -74,7 +75,7 @@ namespace BlazorNative.Style
         }
 
         /// <summary>
-        /// A transform's or an origin's lengths in px (a method of its own: lambdas capturing the context would allocate on
+        /// A transform's, an origin's or a shadow's lengths in px (a method of its own: lambdas capturing the context would allocate on
         /// every Compute call, an animation frame's included).
         /// </summary>
         private static CssValue Absolute(CssValue value, ValueContext context)
@@ -82,6 +83,9 @@ namespace BlazorNative.Style
             if (value.Kind == CssValueKind.Transform)
                 return CssValue.Transform(new TransformList(Array.ConvertAll(((TransformList)value.Data).Functions,
                     f => f with { Arguments = Array.ConvertAll(f.Arguments, a => Length(a, context)) })));
+            if (value.Kind == CssValueKind.Shadow)
+                return CssValue.Shadows(new ShadowList(Array.ConvertAll(((ShadowList)value.Data).Shadows,
+                    s => s with { OffsetX = Length(s.OffsetX, context), OffsetY = Length(s.OffsetY, context), Blur = Length(s.Blur, context), Spread = Length(s.Spread, context) })));
             return CssValue.List(new ValueList(Array.ConvertAll(((ValueList)value.Data).Items, a => Length(a, context))));
         }
 

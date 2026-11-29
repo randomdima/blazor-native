@@ -30,6 +30,15 @@ namespace BlazorNative.Paint
     /// <summary>A gradient stop: its offset along the gradient line (0 at the start point, 1 at the end) and its RGBA colour.</summary>
     public readonly record struct GradientStop(float Offset, uint Color);
 
+    /// <summary>
+    /// A box shadow (CSS Backgrounds 3 §7.1), resolved for its box: the shadow's shape (the border box, or for an inset
+    /// shadow the padding box, moved by the offsets and grown by the spread; its radii grown with it), its blur as a
+    /// Gaussian's standard deviation (half the blur radius) and colour; and the box it is cut by: drawn only outside the
+    /// border box (<see cref="Inset"/> false), or only inside the padding box.
+    /// </summary>
+    public readonly record struct ShadowFill(float X, float Y, float Width, float Height, CornerRadii ShapeRadii, float Sigma, uint Color, bool Inset,
+                                             PixelRect Cut, CornerRadii CutRadii);
+
     /// <summary>A linear gradient's line in page px and its stops (CSS Images 3 §3.1.1), resolved for the box it fills.</summary>
     public readonly record struct GradientFill(float StartX, float StartY, float EndX, float EndY, int FirstStop, int StopCount);
 
@@ -61,6 +70,9 @@ namespace BlazorNative.Paint
 
         /// <summary>Image <see cref="DisplayCommand.Index"/> (an <see cref="Images.ImageStore"/> id) scaled into the rect, sampled smoothly.</summary>
         Image,
+
+        /// <summary><see cref="DisplayList.Shadows"/>[Index]; the rect bounds what it can cover.</summary>
+        Shadow,
 
         /// <summary>Clips what follows, up to the matching pop, to the rect (rounded).</summary>
         PushClip,
@@ -133,6 +145,7 @@ namespace BlazorNative.Paint
         public List<DisplayPartition> Partitions { get; } = new List<DisplayPartition>();
         public List<BorderSides> Borders { get; } = new List<BorderSides>();
         public List<GradientFill> Gradients { get; } = new List<GradientFill>();
+        public List<ShadowFill> Shadows { get; } = new List<ShadowFill>();
         public List<GradientStop> Stops { get; } = new List<GradientStop>();
         public List<GlyphRun> Runs { get; } = new List<GlyphRun>();
         public List<PlacedGlyph> Glyphs { get; } = new List<PlacedGlyph>();
@@ -156,6 +169,7 @@ namespace BlazorNative.Paint
             Partitions.Clear();
             Borders.Clear();
             Gradients.Clear();
+            Shadows.Clear();
             Stops.Clear();
             Runs.Clear();
             Glyphs.Clear();
@@ -203,6 +217,13 @@ namespace BlazorNative.Paint
         {
             Gradients.Add(gradient);
             Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Gradient, Rect = rect, Radii = radii, Index = Gradients.Count - 1 });
+        }
+
+        /// <summary>A shadow, over <paramref name="bounds"/>: all it can cover.</summary>
+        public void DrawShadow(PixelRect bounds, ShadowFill shadow)
+        {
+            Shadows.Add(shadow);
+            Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Shadow, Rect = bounds, Color = shadow.Color, Index = Shadows.Count - 1 });
         }
 
         public void Border(PixelRect rect, CornerRadii radii, BorderSides sides)
