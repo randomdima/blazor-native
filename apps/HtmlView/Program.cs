@@ -18,7 +18,7 @@ using NativeBlazor.App;
 // the screen's size. SECONDS (before or after PATH) 0, the default, runs until the app is stopped; --hold ignores the
 // stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's nb-viewport.
 // --dump writes the first frame as a binary PPM. --check fails when the page has errors. --fonts defaults to the app's
-// fonts directory, else /disk/fonts. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
+// fonts directory. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
 // steady frames: the page painted and presented N more times, with what each costs the app thread and allocates.
 // --changes N measures a paint-only and a layout change N times each, with each stage's cost, on the element with id
 // --target ID (default: the one under the viewport's middle).

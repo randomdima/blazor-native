@@ -51,7 +51,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 ### 1.5 Smaller gaps
 
-- **Fonts:** `UiHost.DefaultFonts` is `fonts/` beside the app, else `/disk/fonts`. The repo vendors Liberation in `engine/fonts`.
+- **Fonts:** `UiHost.DefaultFonts` is `fonts/` beside the app (on os.net too, since the split: `/disk/apps/fonts`). The repo vendors Liberation in `engine/fonts`.
 - **Clipboard:** `Interaction.Clipboard` is a process-wide string (Interaction-Plan §4.7).
 - **HiDPI:** the engine has no device pixel ratio. One CSS px is one device pixel.
 
@@ -280,6 +280,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **The seam:** `platforms/common/NativeBlazor.Platform`, with the platforms in `NativeBlazor.Platform.OsNet`, `.Wayland` and `.Win32`.
   - `UiHost.OpenPlatform` chooses among them. os.net is recognised by the AppContext data `OsNet.System`, which its kernel sets, because its framework is linux-x64's.
   - os.net's platform is constructed directly: os.net's reflection cannot construct a type it found by name (Tech-Debt L9). The desktop platforms are loaded by name, so os.net's disk carries neither.
+  - Since the split into Native Blazor (2026-11-29), os.net fixed L9 and every platform is found by name; os.net's platform ships with os.net (`NativeBlazor.Platform.OsNet`).
   - `UiSurface` in `NativeBlazor.Vulkan` holds what differs between the platforms: the instance extensions and the surface creation. The swapchain is shared, and takes its extent from the window when the surface leaves it open.
 - **The open decisions taken:**
   - one assembly per platform (§3.3);
