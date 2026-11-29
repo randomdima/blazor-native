@@ -112,6 +112,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - **Few pipelines with analytic coverage.** Rectangles and rounded rectangles with borders, glyphs, images and gradients, each anti-aliased by distance in its fragment shader rather than by multisampling. A frame is a handful of draws.
 - **Damage.** Redraw only the damaged rectangles over a persistent target, and pass the damage on to the display where the platform supports it. (Not yet: Tech-Debt S50.)
 - **Layers are cached** in images where it pays (scrolled content, animated transforms and opacity), so motion recomposites instead of redrawing. (Not yet: S50.)
+- **The device glue** (`engine/BlazorNative.Vulkan/Glue/`: device, presentation, pipelines; `engine/tools/Shaders.targets`) began as a copy of os.net's Vulkan sample glue at the split and is the renderer's own. os.net's samples are driver tests and keep theirs (os.net's OS-Plan D65), so the two may diverge; a fix found in one is checked against the other.
 - **Device loss.** The scene is rebuilt from the display list on a new device. When no device can be opened, the app reports it (os.net returns the screen to its text console).
 
 ### 3.4 Supported CSS is an explicit subset
