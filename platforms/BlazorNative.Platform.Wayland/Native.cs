@@ -250,6 +250,7 @@ internal static unsafe partial class Libc
 {
     public const short PollIn = 1;
     public const int ProtRead = 1, MapPrivate = 2;
+    public const int EfdCloexec = 0x80000, EfdNonblock = 0x800;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct PollFd
@@ -267,6 +268,15 @@ internal static unsafe partial class Libc
 
     [LibraryImport("libc", EntryPoint = "munmap")]
     public static partial int Munmap(void* address, nuint length);
+
+    [LibraryImport("libc", EntryPoint = "eventfd", SetLastError = true)]
+    public static partial int EventFd(uint initial, int flags);
+
+    [LibraryImport("libc", EntryPoint = "read")]
+    public static partial nint Read(int fd, void* buffer, nuint count);
+
+    [LibraryImport("libc", EntryPoint = "write")]
+    public static partial nint Write(int fd, void* buffer, nuint count);
 
     [LibraryImport("libc", EntryPoint = "close")]
     public static partial int Close(int fd);

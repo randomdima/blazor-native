@@ -2,12 +2,12 @@
   "page": "05-flex-cases",
   "viewport": [640, 720],
   "nodes": [
-    {"path": "html:0", "tag": "html", "box": [0, 0, 640, 810]},
+    {"path": "html:0", "tag": "html", "box": [0, 0, 640, 899]},
     {"path": "html:0>head:0", "tag": "head", "box": [0, 0, 0, 0]},
     {"path": "html:0>head:0>meta:0", "tag": "meta", "box": [0, 0, 0, 0]},
     {"path": "html:0>head:0>title:0", "tag": "title", "box": [0, 0, 0, 0]},
     {"path": "html:0>head:0>style:0", "tag": "style", "box": [0, 0, 0, 0]},
-    {"path": "html:0>body:0", "tag": "body", "box": [0, 6, 640, 798]},
+    {"path": "html:0>body:0", "tag": "body", "box": [0, 6, 640, 887]},
     {"path": "html:0>body:0>div:0", "tag": "div", "box": [6, 6, 628, 27]},
     {"path": "html:0>body:0>div:0>div:0", "tag": "div", "box": [518.109375, 11, 26.578125, 17]},
     {"path": "html:0>body:0>div:0>div:0>#text:0", "text": "One", "lines": [[519.109375, 12, 24.578125, 15]]},
@@ -98,6 +98,16 @@
     {"path": "html:0>body:0>div:11>div:1", "tag": "div", "box": [315.75, 782, 9.234375, 17]},
     {"path": "html:0>body:0>div:11>div:1>#text:0", "text": "b", "lines": [[316.75, 783, 7.234375, 15]]},
     {"path": "html:0>body:0>div:11>div:2", "tag": "div", "box": [472.734375, 782, 8.5, 17]},
-    {"path": "html:0>body:0>div:11>div:2>#text:0", "text": "c", "lines": [[473.734375, 783, 6.5, 15]]}
+    {"path": "html:0>body:0>div:11>div:2>#text:0", "text": "c", "lines": [[473.734375, 783, 6.5, 15]]},
+    {"path": "html:0>body:0>div:12", "tag": "div", "box": [6, 810, 628, 27]},
+    {"path": "html:0>body:0>div:12>#text:0", "text": "Text first ", "lines": [[11, 815, 48.40625, 15]]},
+    {"path": "html:0>body:0>div:12>span:0", "tag": "span", "box": [162.75, 815, 39.046875, 17]},
+    {"path": "html:0>body:0>div:12>span:0>#text:0", "text": "a span", "lines": [[162.75, 815, 39.046875, 15]]},
+    {"path": "html:0>body:0>div:12>#text:1", "text": " then more ", "lines": [[305.140625, 815, 58.546875, 15]]},
+    {"path": "html:0>body:0>div:12>div:0", "tag": "div", "box": [467.03125, 815, 42, 17]},
+    {"path": "html:0>body:0>div:12>div:0>#text:0", "text": "div", "lines": [[468.03125, 816, 16.625, 15]]},
+    {"path": "html:0>body:0>div:12>#text:2", "text": " tail", "lines": [[612.375, 815, 16.625, 15]]},
+    {"path": "html:0>body:0>div:13", "tag": "div", "box": [6, 843, 50, 50]},
+    {"path": "html:0>body:0>div:13>#text:0", "text": "x", "lines": [[27.75, 860.5, 6.5, 15]]}
   ]
 }

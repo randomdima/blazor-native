@@ -183,7 +183,7 @@ public static class UiHost
         page.Render(renderer, width, height, app);
         pointer.Settle();
         double cost = screen.Present(readBack);
-        Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {Environment.TickCount64} ms after boot");
+        Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {SinceStart()}");
         UiMetrics.FirstFrame(app);
         afterFirstFrame?.Invoke(page);
         var clock = Stopwatch.StartNew();
@@ -247,6 +247,18 @@ public static class UiHost
         {
             Report(app, clock, frames, loopAllocated, warmFrames, timings);
         }
+    }
+
+    /// <summary>
+    /// How long ago the process started: on os.net its uptime, which its suite reads as time since boot; elsewhere from the
+    /// process's start time, since the machine's uptime says nothing about the app there.
+    /// </summary>
+    private static string SinceStart()
+    {
+        if (AppContext.GetData(UiPlatform.OsNetSystemData) != null)
+            return $"{Environment.TickCount64} ms after boot";
+        using Process process = Process.GetCurrentProcess();
+        return $"{(DateTime.Now - process.StartTime).TotalMilliseconds:F0} ms after the process started";
     }
 
     /// <summary>

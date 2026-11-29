@@ -377,3 +377,5 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Not proven:** a phone with Android 10 or Vulkan 1.1 (W22).
 - **Proven:** the APK builds; unit tests cover the touch rules; the desktop runs as before.
 - **Not proven:** a run. There is no emulator or phone here (W22).
+
+**2026-11-29: scope narrowed to this machine.** The user put Windows, X11 and Android out of scope for now: they stay built and unit-tested, and runs happen on this machine's Wayland session only. What remains of X3–X5 is done for Wayland and the portable layers: the component API (X3), the device pixel ratio and Wayland's fractional scale and clipboard (X4), and Wayland's measurements (X5).

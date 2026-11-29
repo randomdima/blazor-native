@@ -22,8 +22,11 @@ namespace BlazorNative.Layout
 
         private static int Display(Element element) => element.Style.Display.Keyword;
 
+        private static bool IsFlexContainer(Element element) => Display(element) is CssKeywords.Flex or CssKeywords.InlineFlex;
+
         private void AddChildren(LayoutBox box, Element element)
         {
+            bool flexContainer = IsFlexContainer(element);
             var children = new List<LayoutBox>();
             for (Node node = element.FirstChild; node != null; node = node.NextSibling)
             {
@@ -38,9 +41,10 @@ namespace BlazorNative.Layout
                 int display = Display(child);
                 if (display == CssKeywords.None)
                     continue;
+                // A flex item is blockified (CSS Display §2.7): an inline element is laid out as a block.
                 BoxKind kind = display switch
                 {
-                    CssKeywords.Inline => BoxKind.Inline,
+                    CssKeywords.Inline when !flexContainer => BoxKind.Inline,
                     CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
                     _ => BoxKind.Block,
                 };
@@ -62,6 +66,11 @@ namespace BlazorNative.Layout
             if (box.Kind == BoxKind.Inline)
             {
                 Adopt(box, children);
+                return;
+            }
+            if (flexContainer)
+            {
+                AddFlexItems(box, children);
                 return;
             }
             bool hasBlocks = children.Exists(IsBlockLevel);
@@ -138,6 +147,26 @@ namespace BlazorNative.Layout
             string value = atom != AtomTable.None ? element.GetAttribute(atom) : null;
             return int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int pixels)
                 ? LayoutUnits.FromPixels(pixels) : -1;
+        }
+
+        /// <summary>
+        /// A flex container's items (CSS Flexbox §4): each child box is one, and each run of text between them is wrapped in
+        /// an anonymous item; a run of collapsible white space alone makes none.
+        /// </summary>
+        private static void AddFlexItems(LayoutBox box, List<LayoutBox> children)
+        {
+            var run = new List<LayoutBox>();
+            foreach (LayoutBox child in children)
+            {
+                if (child.Kind == BoxKind.Text)
+                {
+                    run.Add(child);
+                    continue;
+                }
+                Flush(box, run);
+                Adopt(box, child);
+            }
+            Flush(box, run);
         }
 
         /// <summary>A block box, whatever its content: blocks, or lines of inline content.</summary>

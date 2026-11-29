@@ -23,6 +23,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager;
     private void* _surface, _xdgSurface, _toplevel, _decoration, _pointer, _keyboard, _shapeDevice;
     private int _fd;
+    /// <summary>An eventfd polled with the display's, which <see cref="WakeWait"/> makes readable; -1 when there is none.</summary>
+    private int _wakeFd = -1;
     private UiSurface _uiSurface;
     private (int Width, int Height) _size, _pending;
     private bool _configured, _lost, _serverFrame;
@@ -82,6 +84,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             return $"no display: cannot connect to the Wayland display {Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")}";
         s_current = this;
         _fd = Wl.DisplayGetFd(_display);
+        _wakeFd = Libc.EventFd(0, Libc.EfdCloexec | Libc.EfdNonblock);
         _size = (width, height);
         _registry = Wl.Request(_display, 1, Wl.Core("wl_registry"), [0]);
         Listen(_registry, s_registryListener);
@@ -124,11 +127,19 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         while (Wl.DisplayPrepareRead(_display) != 0)
             dispatched |= Wl.DisplayDispatchPending(_display) > 0;
         Wl.DisplayFlush(_display);
-        var poll = new Libc.PollFd { Fd = _fd, Events = Libc.PollIn };
-        if (Libc.Poll(&poll, 1, dispatched ? 0 : timeout) > 0)
+        Libc.PollFd* polls = stackalloc Libc.PollFd[2];
+        polls[0] = new Libc.PollFd { Fd = _fd, Events = Libc.PollIn };
+        polls[1] = new Libc.PollFd { Fd = _wakeFd, Events = Libc.PollIn };
+        Libc.Poll(polls, _wakeFd >= 0 ? 2u : 1u, dispatched ? 0 : timeout);
+        if ((polls[0].Revents & Libc.PollIn) != 0)
             Wl.DisplayReadEvents(_display);
         else
             Wl.DisplayCancelRead(_display);
+        if ((polls[1].Revents & Libc.PollIn) != 0)
+        {
+            ulong count;
+            Libc.Read(_wakeFd, &count, sizeof(ulong));
+        }
         Wl.DisplayDispatchPending(_display);
         Repeat();
         if (!_lost && Wl.DisplayGetError(_display) != 0)
@@ -210,7 +221,17 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         _xkbState = _keymap = _xkbContext = null;
         if (s_current == this)
             s_current = null;
-        base.Dispose();
+        base.Dispose();                                     // first: no signal wakes the wait once its fd is closed
+        if (_wakeFd >= 0)
+            Libc.Close(_wakeFd);
+        _wakeFd = -1;
+    }
+
+    protected override void WakeWait()
+    {
+        ulong one = 1;
+        if (_wakeFd >= 0)
+            Libc.Write(_wakeFd, &one, sizeof(ulong));
     }
 
     private static void RequestString(void* proxy, uint opcode, string text)

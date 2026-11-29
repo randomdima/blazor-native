@@ -225,8 +225,9 @@ namespace BlazorNative.Layout
         private static int CrossOffset(FlexItem item, int room, bool row)
         {
             ComputedStyle style = item.Box.Style;
-            bool autoStart = (row ? style.MarginTop : style.MarginLeft).IsKeyword(CssKeywords.Auto);
-            bool autoEnd = (row ? style.MarginBottom : style.MarginRight).IsKeyword(CssKeywords.Auto);
+            bool anonymous = item.Box.Element == null;
+            bool autoStart = !anonymous && (row ? style.MarginTop : style.MarginLeft).IsKeyword(CssKeywords.Auto);
+            bool autoEnd = !anonymous && (row ? style.MarginBottom : style.MarginRight).IsKeyword(CssKeywords.Auto);
             if ((autoStart || autoEnd) && room > 0)
                 return autoStart && autoEnd ? room / 2 : autoStart ? room : 0;
             return item.AlignSelf switch
@@ -242,27 +243,32 @@ namespace BlazorNative.Layout
 
         private FlexItem Item(LayoutBox box, LayoutBox container, bool row, int contentWidth, int definiteHeight)
         {
-            BlockLayout.BoxModel(box, contentWidth);
+            // An anonymous item (a run of text) has the initial values of the non-inherited properties: no edges, flex 0 1 auto.
+            bool anonymous = box.Element == null;
+            if (!anonymous)
+                BlockLayout.BoxModel(box, contentWidth);
             ComputedStyle style = box.Style;
             var item = new FlexItem
             {
                 Box = box,
-                Grow = style.FlexGrow.Number,
-                Shrink = style.FlexShrink.Number,
+                Grow = anonymous ? 0 : style.FlexGrow.Number,
+                Shrink = anonymous ? 1 : style.FlexShrink.Number,
                 MainBorderPadding = row ? box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight : box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom,
                 CrossBorderPadding = row ? box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom : box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight,
-                AutoMainStart = (row ? style.MarginLeft : style.MarginTop).IsKeyword(CssKeywords.Auto),
-                AutoMainEnd = (row ? style.MarginRight : style.MarginBottom).IsKeyword(CssKeywords.Auto),
+                AutoMainStart = !anonymous && (row ? style.MarginLeft : style.MarginTop).IsKeyword(CssKeywords.Auto),
+                AutoMainEnd = !anonymous && (row ? style.MarginRight : style.MarginBottom).IsKeyword(CssKeywords.Auto),
             };
             item.MainEdges = item.MainBorderPadding + (row ? box.MarginLeft + box.MarginRight : box.MarginTop + box.MarginBottom);
             item.CrossEdges = item.CrossBorderPadding + (row ? box.MarginTop + box.MarginBottom : box.MarginLeft + box.MarginRight);
-            int alignSelf = style.AlignSelf.Keyword;
+            int alignSelf = anonymous ? CssKeywords.Auto : style.AlignSelf.Keyword;
             item.AlignSelf = alignSelf == CssKeywords.Auto ? container.Style.AlignItems.Keyword : alignSelf;
 
             int mainBasis = row ? contentWidth : definiteHeight;
             bool borderBox = BlockLayout.BorderBox(style);
             int? Inner(CompactValue value)
             {
+                if (anonymous)
+                    return null;
                 int? size = BlockLayout.Resolve(value, mainBasis);
                 return size == null ? null : borderBox ? Math.Max(0, size.Value - item.MainBorderPadding) : size;
             }
@@ -276,7 +282,7 @@ namespace BlazorNative.Layout
             if (min == null)
             {
                 // The automatic minimum size (§4.5): the content's min-content size, capped by a specified size, when overflow is visible.
-                bool visible = (row ? style.OverflowX : style.OverflowY).Keyword == CssKeywords.Visible;
+                bool visible = anonymous || (row ? style.OverflowX : style.OverflowY).Keyword == CssKeywords.Visible;
                 int contentMin = visible ? (row ? engine.Block.IntrinsicContentWidths(box).Min : ContentMainSize(box, row, contentWidth)) : 0;
                 min = specified != null ? Math.Min(contentMin, specified.Value) : contentMin;
             }
@@ -366,11 +372,13 @@ namespace BlazorNative.Layout
             return mainSize - used;
         }
 
-        private static bool CrossSizeAuto(LayoutBox box, bool row) => (row ? box.Style.Height : box.Style.Width).IsKeyword(CssKeywords.Auto);
+        private static bool CrossSizeAuto(LayoutBox box, bool row)
+            => box.Element == null || (row ? box.Style.Height : box.Style.Width).IsKeyword(CssKeywords.Auto);
 
         private static bool AutoCrossMargins(LayoutBox box, bool row)
-            => (row ? box.Style.MarginTop : box.Style.MarginLeft).IsKeyword(CssKeywords.Auto)
-               || (row ? box.Style.MarginBottom : box.Style.MarginRight).IsKeyword(CssKeywords.Auto);
+            => box.Element != null
+               && ((row ? box.Style.MarginTop : box.Style.MarginLeft).IsKeyword(CssKeywords.Auto)
+                   || (row ? box.Style.MarginBottom : box.Style.MarginRight).IsKeyword(CssKeywords.Auto));
 
         /// <summary>Lays the item out at its main size; its cross size from its own height (width), or, stretched, from the line's.</summary>
         private void LayoutItem(FlexItem item, bool row, int contentWidth, int definiteHeight, int crossFromLine)
@@ -397,7 +405,7 @@ namespace BlazorNative.Layout
         private int FitContentWidth(LayoutBox box, int contentWidth)
         {
             int edges = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
-            int? width = BlockLayout.Resolve(box.Style.Width, contentWidth);
+            int? width = box.Element != null ? BlockLayout.Resolve(box.Style.Width, contentWidth) : null;
             if (width != null)
                 return BlockLayout.BorderBox(box.Style) ? width.Value : width.Value + edges;
             (int min, int max) = engine.Block.IntrinsicContentWidths(box);

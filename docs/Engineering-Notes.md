@@ -21,7 +21,7 @@ What Chromium does, as matched by the engine:
 ## Oracles and generators
 
 - `tests/tools/text_reference.py fonts|shaping|breaks|masks`: the host's FreeType, HarfBuzz and ICU through ctypes; the engine's font reader, shaper, line breaker and rasteriser match them exactly.
-- `engine/tools`: `gen-entities.py`, `gen-css-properties.py` (from `properties.txt`; a `| paint` flag marks a property whose change needs no layout), `gen-css-colors.py` (Chromium's values), `gen-unicode.py` (UCD data from ICU). `make test` runs their `--check`.
+- `engine/tools`: `gen-entities.py`, `gen-css-properties.py` (from `properties.txt`; a `| paint` flag marks a property whose change needs no layout), `gen-css-colors.py` (Chromium's values), `gen-unicode.py` (UCD data from ICU). `make test` runs the first two's `--check`; the other two need Chromium or ICU and have none: run them by hand and diff.
 
 ## Tests
 
@@ -42,8 +42,7 @@ What Chromium does, as matched by the engine:
 
 - A C# lambda that captures a parameter allocates its closure at the method's entry, whether or not the lambda runs: keep such lambdas out of hot methods.
 - Razor: `@layout` is a directive, so a variable named `layout` in markup breaks the build; `@onpointer*` handlers need `PointerEventArgs` from `DomRenderer`.
-- Text directly inside a `display: flex` container is not drawn (W17): wrap it in an element.
-- Engine gaps met by the samples: no float, grid, table, `select`, range inputs, `:not` or `:nth-child`; dashed borders draw solid; no programmatic focus from Razor.
+- Engine gaps met by the samples are Tech-Debt E1–E8.
 - Space is recognised by its HID usage (0x2C), not its text: key releases carry no text.
 
 ## Platforms

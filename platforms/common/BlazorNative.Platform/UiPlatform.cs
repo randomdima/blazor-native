@@ -213,7 +213,19 @@ public abstract class UiPlatform : IDisposable
     /// <summary>The app is asked to stop, as by the window's close.</summary>
     public void Close() => RequestStop();
 
-    protected void RequestStop() => _stop.Cancel();
+    protected void RequestStop()
+    {
+        _stop.Cancel();
+        WakeWait();
+    }
+
+    /// <summary>
+    /// Ends a <see cref="Wait"/> in progress at once; called from any thread (a signal's). Without it a stop is seen at the
+    /// wait's timeout.
+    /// </summary>
+    protected virtual void WakeWait()
+    {
+    }
 
     /// <summary>SIGINT and SIGTERM (on Windows, Ctrl+C and the console's close) stop the app as the window's close does.</summary>
     protected void StopOnSignals()
@@ -221,7 +233,7 @@ public abstract class UiPlatform : IDisposable
         void Stop(PosixSignalContext context)
         {
             context.Cancel = true;
-            _stop.Cancel();
+            RequestStop();
         }
         _signals = [PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop), PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop)];
     }

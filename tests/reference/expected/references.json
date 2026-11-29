@@ -62,10 +62,10 @@
       ]
     },
     "05-flex-cases": {
-      "geometry_sha256": "d46d644ec696daf407cc3fa35dba59e34a01d038fa93f3403565f16982b014b5",
-      "nodes": 97,
+      "geometry_sha256": "cb3d61e3b25ebbcee4185575eb8d2c46036b766c8f3e56624a1ccfa7910e2c9e",
+      "nodes": 107,
       "png_sha256": "7facc6465720d41ab0c5b4e214d8680f2d9dad56566b99e8f9c4d47267ead570",
-      "style_sha256": "3ba80373ef164fb1773798a1d2fbaad7dd68441f5e33bef9c943373a26ea3273",
+      "style_sha256": "3f4ee2ad73083722353961d4f97af9b42c98f1c05e1d8b94927248700b042018",
       "viewport": [
         640,
         720
