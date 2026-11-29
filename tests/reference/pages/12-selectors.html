@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<meta name="bn-state" content="hover-card hover #card">
+<title>Selectors</title>
+<style>
+/* Functional and structural pseudo-classes (Tech-Debt E3): :nth-child() with odd, even, An+B and "of S", :nth-last-child(),
+   :nth-of-type(), :nth-last-of-type(), :not(), :is() and :where() with their specificities, and a hover tested inside
+   :is(). Each rule changes something visible, so a selector that matched wrongly shows in the frame. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; background: #ffffff; }
+ul { margin: 0 0 12px 0; padding: 0; display: flex; gap: 4px; }
+li { display: block; width: 40px; height: 24px; line-height: 24px; text-align: center; background: #e5e7eb; }
+.stripes li:nth-child(odd) { background: #bfdbfe; }
+.stripes li:nth-child(even) { background: #fde68a; }
+.thirds li:nth-child(3n+1) { background: #bbf7d0; }
+.lead li:nth-child(-n+2) { font-weight: bold; }
+.tail li:nth-last-child(2) { background: #fecaca; }
+.of li:nth-child(2 of .on) { background: #c4b5fd; }
+.of li.on { border-bottom: 3px solid #7c3aed; }
+.types > :nth-of-type(2) { background: #a7f3d0; }
+.types > span:nth-last-of-type(1) { color: #b91c1c; }
+.types > * { display: inline-block; width: 60px; margin-right: 4px; background: #f3f4f6; }
+.not li:not(.skip, :first-child) { background: #fdba74; }
+.is :is(li.a, li.b) { width: 56px; }
+/* :where adds nothing, so the plain class rule after it wins; :is counts as its id, so it beats the class rule after it. */
+:where(#weights) .w { background: #f87171; }
+.weights .w { background: #86efac; }
+:is(#weights) .x { background: #93c5fd; }
+.weights .x { background: #fca5a5; }
+.card { width: 200px; padding: 8px; border: 2px solid #d1d5db; }
+.title:is(.card:hover *) { color: #2563eb; }
+</style>
+</head>
+<body>
+<ul class="stripes"><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li><li>6</li></ul>
+<ul class="thirds lead"><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li><li>6</li><li>7</li></ul>
+<ul class="tail"><li>1</li><li>2</li><li>3</li><li>4</li></ul>
+<ul class="of"><li>1</li><li class="on">2</li><li>3</li><li class="on">4</li><li class="on">5</li></ul>
+<div class="types"><span>s1</span><em>e1</em><span>s2</span><em>e2</em><span>s3</span></div>
+<ul class="not" style="margin-top: 12px"><li>1</li><li class="skip">2</li><li>3</li><li>4</li></ul>
+<ul class="is"><li class="a">a</li><li class="b">b</li><li class="c">c</li></ul>
+<ul class="weights" id="weights"><li class="w">w</li><li class="x">x</li></ul>
+<div class="card" id="card"><div class="title">Hover the card</div></div>
+</body>
+</html>

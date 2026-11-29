@@ -148,6 +148,19 @@
         640,
         400
       ]
+    },
+    "12-selectors": {
+      "geometry_sha256": "712da321311fba18ac26d6fbaeb922e807d45580cf70264ce347cacd50cf909b",
+      "nodes": 90,
+      "png_sha256": "bcbba29d8d87ca918a22978588df7dac378c3fd254cbcfb30b04895db9c5d466",
+      "states_sha256": {
+        "hover-card": "74bda5d7e18f22b2b741af4adcc00f586e792ae901553ffa6dfa7d8e80ce3036"
+      },
+      "style_sha256": "5c1d496d971301a3543dbaaa5f9f3dcc77d1fd5b9ec2d8ed44526c55e43644a6",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

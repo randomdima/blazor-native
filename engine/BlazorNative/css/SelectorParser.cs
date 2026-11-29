@@ -5,10 +5,11 @@ using BlazorNative.Dom;
 namespace BlazorNative.Css
 {
     /// <summary>
-    /// Selectors Level 4's grammar as far as U1's subset goes (UI-Plan.md §4.5): type, universal, id, class and attribute
-    /// selectors, the structural pseudo-classes, the state pseudo-classes (:hover, :active, :focus, :focus-visible,
-    /// :focus-within; Interaction-Plan.md U3.1), and the four combinators. Anything else makes the whole list invalid, as
-    /// CSS requires, with a warning saying what and where.
+    /// Selectors Level 4's grammar as far as the engine's subset goes (UI-Plan.md §4.5): type, universal, id, class and
+    /// attribute selectors, the structural pseudo-classes with <c>:nth-*()</c>, the state pseudo-classes (:hover, :active,
+    /// :focus, :focus-visible, :focus-within; Interaction-Plan.md U3.1), <c>:not()</c>, <c>:is()</c> and <c>:where()</c>, and
+    /// the four combinators. Anything else makes the whole list invalid, as CSS requires, with a warning saying what and
+    /// where; only <c>:is()</c> and <c>:where()</c> forgive, dropping the arguments they cannot read.
     /// </summary>
     public sealed class SelectorParser
     {
@@ -262,7 +263,7 @@ namespace BlazorNative.Css
             if (At(CssTokenKind.Colon))
                 return Fail(colon, "pseudo-elements are not supported");
             if (At(CssTokenKind.Function))
-                return Fail(_i, $"':{_syntax.Value(_i)}()' is not supported in U1");
+                return ParseFunctional(compound);
             if (!At(CssTokenKind.Ident))
                 return Fail(colon, "':' must be followed by a pseudo-class name");
             string name = _syntax.Value(_i).ToString().ToLowerInvariant();
@@ -304,6 +305,134 @@ namespace BlazorNative.Css
                 ? new SimpleSelector(kind.Value, _atoms.Intern("disabled")) : new SimpleSelector(kind.Value));
             _i++;
             return true;
+        }
+
+        /// <summary>A functional pseudo-class at <see cref="_i"/>: its arguments up to its ')', which <see cref="_i"/> ends after.</summary>
+        private bool ParseFunctional(List<SimpleSelector> compound)
+        {
+            int function = _i;
+            string name = _syntax.Value(_i).ToString().ToLowerInvariant();
+            int after = _syntax.SkipComponentValue(_i, _end), close = after - 1;
+            if (close <= function || _tokens[close].Kind != CssTokenKind.RightParenthesis)
+                return Fail(function, $"':{name}(' is not closed");
+            int start = function + 1;
+            SimpleSelector simple;
+            switch (name)
+            {
+                case "not":
+                    Selector[] not = Parse(_syntax, start, close, _atoms, _diagnostics);
+                    if (not == null)
+                        return false;
+                    simple = new SimpleSelector(SimpleSelectorKind.Not, Arguments: not);
+                    break;
+                case "is" or "where" or "matches" or "any":
+                    simple = new SimpleSelector(name == "where" ? SimpleSelectorKind.Where : SimpleSelectorKind.Is, Arguments: ParseForgiving(name, start, close));
+                    break;
+                case "nth-child" or "nth-last-child" or "nth-of-type" or "nth-last-of-type":
+                    bool children = name is "nth-child" or "nth-last-child";
+                    int of = children ? FindOf(start, close) : -1;
+                    if (!TryParseAnPlusB(start, of >= 0 ? of : close, out int step, out int offset))
+                        return Fail(start, $"':{name}()' needs An+B, odd or even");
+                    Selector[] filter = null;
+                    if (of >= 0 && (filter = Parse(_syntax, of + 1, close, _atoms, _diagnostics)) == null)
+                        return false;
+                    SimpleSelectorKind kind = name switch
+                    {
+                        "nth-child" => SimpleSelectorKind.NthChild,
+                        "nth-last-child" => SimpleSelectorKind.NthLastChild,
+                        "nth-of-type" => SimpleSelectorKind.NthOfType,
+                        _ => SimpleSelectorKind.NthLastOfType,
+                    };
+                    simple = new SimpleSelector(kind, Arguments: filter, Step: step, Offset: offset);
+                    break;
+                default:
+                    return Fail(function, $"':{name}()' is not a pseudo-class the engine knows");
+            }
+            compound.Add(simple);
+            _i = after;
+            return true;
+        }
+
+        /// <summary>
+        /// A forgiving selector list (<c>:is()</c>, <c>:where()</c>; Selectors 4 §4.2): each argument that does not parse is
+        /// dropped with a warning, and the rest are kept; an empty list matches nothing.
+        /// </summary>
+        private Selector[] ParseForgiving(string name, int start, int end)
+        {
+            var selectors = new List<Selector>();
+            int from = start;
+            for (int i = start; i <= end; i++)
+            {
+                if (i < end && _tokens[i].Kind != CssTokenKind.Comma)
+                {
+                    i = _syntax.SkipComponentValue(i, end) - 1;
+                    continue;
+                }
+                Selector[] one = Parse(_syntax, from, i, _atoms, new Diagnostics());
+                if (one != null)
+                    selectors.AddRange(one);
+                else if (FirstNonBlank(from, i) is int first and >= 0)
+                    _diagnostics.Warn(_syntax.Locate(first), $"an argument of ':{name}()' is not a selector the engine reads; it is ignored");
+                from = i + 1;
+            }
+            return selectors.ToArray();
+        }
+
+        /// <summary>The first token that is not white space between <paramref name="start"/> and <paramref name="end"/>; -1 when all are.</summary>
+        private int FirstNonBlank(int start, int end)
+        {
+            for (int i = start; i < end; i++)
+            {
+                if (_tokens[i].Kind != CssTokenKind.Whitespace)
+                    return i;
+            }
+            return -1;
+        }
+
+        /// <summary>The token of an <c>nth-child</c>'s <c>of</c> keyword between <paramref name="start"/> and <paramref name="end"/>; -1 without one.</summary>
+        private int FindOf(int start, int end)
+        {
+            for (int i = start; i < end; i++)
+            {
+                if (_tokens[i].Kind == CssTokenKind.Ident && _syntax.Value(i).Equals("of", StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// The <c>An+B</c> microsyntax (CSS Syntax 3 §6) over tokens <paramref name="start"/> to <paramref name="end"/>, read
+        /// from their source text: <c>odd</c>, <c>even</c>, <c>B</c>, <c>An</c>, <c>An+B</c>, with the signs and the
+        /// coefficient 1 left out as CSS allows. White space anywhere in it is accepted, where CSS forbids some.
+        /// </summary>
+        private bool TryParseAnPlusB(int start, int end, out int step, out int offset)
+        {
+            (step, offset) = (0, 0);
+            var text = new System.Text.StringBuilder();
+            for (int i = start; i < end; i++)
+            {
+                if (_tokens[i].Kind != CssTokenKind.Whitespace)
+                    text.Append(_syntax.Text, _tokens[i].Start, _tokens[i].Length);
+            }
+            string t = text.ToString().ToLowerInvariant();
+            if (t is "odd" or "even")
+            {
+                (step, offset) = (2, t == "odd" ? 1 : 0);
+                return true;
+            }
+            const System.Globalization.NumberStyles Signed = System.Globalization.NumberStyles.AllowLeadingSign;
+            System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+            int n = t.IndexOf('n');
+            if (n < 0)
+                return t.Length > 0 && char.IsAsciiDigit(t[^1]) && int.TryParse(t, Signed, invariant, out offset);
+            string a = t[..n], b = t[(n + 1)..];
+            if (a is "" or "+")
+                step = 1;
+            else if (a == "-")
+                step = -1;
+            else if (!int.TryParse(a, Signed, invariant, out step))
+                return false;
+            return b.Length == 0 || (b[0] is '+' or '-' && b.Length > 1 && char.IsAsciiDigit(b[1]) && int.TryParse(b, Signed, invariant, out offset));
         }
 
         /// <summary>HTML's tag and attribute names match without regard to ASCII case: interned lower-cased, as the parser interns them.</summary>

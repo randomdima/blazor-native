@@ -148,7 +148,17 @@ namespace BlazorNative.Style
         {
             foreach (StateTest test in _rules.StateTests)
             {
-                if ((test.States & changed) == 0 || !test.Selector.MatchesCompoundIgnoringState(test.Compound, element))
+                if ((test.States & changed) == 0)
+                    continue;
+                if (test.Elsewhere)
+                {
+                    // The argument's other compounds relate the changed element to the one tested: its subtree and its later siblings.
+                    element.MarkDirty(NodeFlags.StyleDirty);
+                    for (Element sibling = element.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
+                        sibling.MarkDirty(NodeFlags.StyleDirty);
+                    continue;
+                }
+                if (!test.Selector.MatchesCompoundIgnoringState(test.Compound, element))
                     continue;
                 if (test.Compound == 0 || test.Selector.Combinators[test.Compound - 1] is Combinator.Descendant or Combinator.Child)
                 {
@@ -211,6 +221,7 @@ namespace BlazorNative.Style
         /// </summary>
         public void Style(Document document)
         {
+            document.StructuralSelectors = _rules.StructuralSelectors;
             LastChange = StyleChange.None;
             Element root = document.DocumentElement;
             if (root == null)

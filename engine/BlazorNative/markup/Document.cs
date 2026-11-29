@@ -57,6 +57,12 @@ namespace BlazorNative.Dom
         /// <summary>How many event listeners the document's elements have: dispatch skips the path when there are none.</summary>
         internal int ListenerCount { get; set; }
 
+        /// <summary>
+        /// The style rules test an element's siblings or children (<c>:first-child</c>, <c>:nth-child()</c>, <c>:empty</c>,
+        /// <c>+</c>, <c>~</c>): inserting or removing a child then restyles its parent's subtree. The style engine sets it.
+        /// </summary>
+        internal bool StructuralSelectors { get; set; }
+
         public Element CreateElement(int tag) => new Element(this, tag);
 
         public Element CreateElement(ReadOnlySpan<char> tag) => new Element(this, Atoms.Intern(tag));

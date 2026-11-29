@@ -73,6 +73,17 @@ public class SelectorTests
     [InlineData("div:last-of-type", "div.panel div.setting div.setting")]
     [InlineData("body * .value", "span.value(Off) span.value(60 Hz) span.value(outside)")]   // backtracks past the first candidate ancestor
     [InlineData("DIV#panel", "div.panel")]
+    [InlineData(".setting:not([data-state=off])", "div.setting div.setting")]
+    [InlineData("div:not(.panel, section *)", "div.setting div.setting")]
+    [InlineData(":is(h2, p).title", "h2.title(Display)")]
+    [InlineData(":where(#panel) > h2", "h2.title(Display)")]
+    [InlineData(":is(.panel > .setting) .name", "span.name(Night light) span.name(Refresh)")]
+    [InlineData("span:nth-child(2)", "span.value(Off) span.value(60 Hz)")]
+    [InlineData("#panel > :nth-child(odd)", "h2.title(Display) div.setting")]
+    [InlineData("#panel > :nth-last-child(-n+2)", "div.setting p.note")]
+    [InlineData("#panel > div:nth-of-type(2)", "div.setting")]
+    [InlineData("#panel > :nth-last-of-type(1)", "h2.title(Display) div.setting p.note")]
+    [InlineData("#panel > :nth-child(2 of .setting)", "div.setting")]
     public void SelectorsMatchWhatCssSays(string selector, string expected) => Assert.Equal(expected, Matching(selector));
 
     [Fact]
@@ -91,10 +102,70 @@ public class SelectorTests
         Assert.Empty(Parse("a + b ~ c")![0].AncestorAtoms);                 // siblings are not ancestors
     }
 
+    [Fact]
+    public void FunctionalPseudoClassesCountAsSelectorsFourSays()
+    {
+        Assert.Equal(1 << 10, Parse(":where(#a) .b")![0].Specificity);                 // :where counts nothing
+        Assert.Equal(1 << 20, Parse(":is(#a, .b)")![0].Specificity);                   // :is its most specific argument
+        Assert.Equal(2 << 10, Parse(":not(.a.b)")![0].Specificity);
+        Assert.Equal(1 << 20 | 1 << 10, Parse(":nth-child(2 of #a)")![0].Specificity); // a pseudo-class and its "of"
+        Assert.Equal(1 << 10, Parse(":nth-of-type(2n)")![0].Specificity);
+        Assert.True(Parse("a:nth-child(2)")![0].IsStructural);
+        Assert.True(Parse(":not(a + b)")![0].IsStructural);
+        Assert.False(Parse("a > b:hover")![0].IsStructural);
+    }
+
+    [Theory]
+    [InlineData("odd", "1 3 5 7 9")]
+    [InlineData("even", "2 4 6 8 10")]
+    [InlineData("3", "3")]
+    [InlineData("+3", "3")]
+    [InlineData("3n", "3 6 9")]
+    [InlineData("3n+1", "1 4 7 10")]
+    [InlineData("3n + 1", "1 4 7 10")]
+    [InlineData("3n-1", "2 5 8")]
+    [InlineData("n+8", "8 9 10")]
+    [InlineData("-n+3", "1 2 3")]
+    [InlineData("-2n+5", "1 3 5")]
+    [InlineData("N", "1 2 3 4 5 6 7 8 9 10")]
+    [InlineData("0n+0", "")]
+    public void AnPlusBCountsFromOne(string expression, string expected)
+    {
+        var atoms = new AtomTable();
+        Document list = MarkupParser.Parse("<html><body><ul>" + string.Concat(Enumerable.Range(1, 10).Select(i => $"<li>{i}</li>")) + "</ul></body></html>",
+            "list.html", atoms, new Diagnostics())!;
+        CssSyntax syntax = CssSyntax.ParseStyleSheet($"li:nth-child({expression}) {{}}", "test.css", new Diagnostics());
+        Selector selector = Assert.Single(SelectorParser.Parse(syntax, syntax.Rules[0].PreludeStart, syntax.Rules[0].PreludeEnd, atoms, new Diagnostics()));
+        Element ul = list.DocumentElement!.FirstElementChild!.FirstElementChild!;
+        var matched = new List<string>();
+        for (Element li = ul.FirstElementChild; li != null; li = li.NextElementSibling)
+        {
+            if (selector.Matches(li))
+                matched.Add(li.TextContent);
+        }
+        Assert.Equal(expected, string.Join(" ", matched));
+    }
+
+    [Fact]
+    public void IsAndWhereForgiveWhatTheyCannotRead()
+    {
+        var diagnostics = new Diagnostics();
+        Selector selector = Assert.Single(Parse(":is(h2, a::before, :unknown).title", diagnostics));
+        Assert.Equal("h2.title(Display)", Matching(":is(h2, a::before, :unknown).title"));
+        Assert.Equal(2, diagnostics.Count);
+        Assert.Equal("test.css:1:9: warning: an argument of ':is()' is not a selector the engine reads; it is ignored", diagnostics[0].ToString());
+        Assert.Equal("", Matching(":where(::before)"));                            // nothing left: matches nothing
+        Assert.True(selector.Specificity > 0);
+    }
+
     [Theory]
     [InlineData("a:indeterminate", "test.css:1:3: warning: ':indeterminate' is not a pseudo-class the engine knows; the rule is dropped")]
     [InlineData("a::before", "test.css:1:2: warning: pseudo-elements are not supported; the rule is dropped")]
-    [InlineData("a:nth-child(2)", "test.css:1:3: warning: ':nth-child()' is not supported in U1; the rule is dropped")]
+    [InlineData("a:nth-child(foo)", "test.css:1:13: warning: ':nth-child()' needs An+B, odd or even; the rule is dropped")]
+    [InlineData("a:nth-of-type(2 of b)", "test.css:1:15: warning: ':nth-of-type()' needs An+B, odd or even; the rule is dropped")]
+    [InlineData("a:not()", "test.css:1:7: warning: a selector is missing; the rule is dropped")]
+    [InlineData("a:not(::before)", "test.css:1:7: warning: pseudo-elements are not supported; the rule is dropped")]
+    [InlineData("a:has(b)", "test.css:1:3: warning: ':has()' is not a pseudo-class the engine knows; the rule is dropped")]
     [InlineData("a, , b", "test.css:1:4: warning: a selector is missing; the rule is dropped")]
     [InlineData("a $ b", "test.css:1:3: warning: a selector was expected here; the rule is dropped")]
     [InlineData("a >", "test.css:1:3: warning: a combinator with no selector after it; the rule is dropped")]

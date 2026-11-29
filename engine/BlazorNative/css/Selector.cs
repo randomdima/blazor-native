@@ -40,10 +40,39 @@ namespace BlazorNative.Css
 
         /// <summary><c>:enabled</c>: one of those without it.</summary>
         Enabled,
+
+        /// <summary><c>:not(S)</c>: none of <see cref="SimpleSelector.Arguments"/> matches.</summary>
+        Not,
+
+        /// <summary><c>:is(S)</c>: one of <see cref="SimpleSelector.Arguments"/> matches; its specificity is the most specific argument's.</summary>
+        Is,
+
+        /// <summary><c>:where(S)</c>: as <see cref="Is"/>, with no specificity.</summary>
+        Where,
+
+        /// <summary>
+        /// <c>:nth-child(An+B [of S])</c>: the element's position among its siblings (those matching
+        /// <see cref="SimpleSelector.Arguments"/> if given), counted from 1, is <c>An+B</c> for some n ≥ 0.
+        /// </summary>
+        NthChild,
+
+        /// <summary><c>:nth-last-child(An+B [of S])</c>: as <see cref="NthChild"/>, counted from the last sibling.</summary>
+        NthLastChild,
+
+        /// <summary><c>:nth-of-type(An+B)</c>: the position among siblings of the same type.</summary>
+        NthOfType,
+
+        /// <summary><c>:nth-last-of-type(An+B)</c>: as <see cref="NthOfType"/>, counted from the last.</summary>
+        NthLastOfType,
     }
 
-    /// <summary>One test of a compound selector: its kind, the atom it names (tag, id, class, attribute) and an attribute selector's value.</summary>
-    public readonly record struct SimpleSelector(SimpleSelectorKind Kind, int Atom = AtomTable.None, string Value = null, bool IgnoreCase = false);
+    /// <summary>
+    /// One test of a compound selector: its kind, the atom it names (tag, id, class, attribute) and an attribute selector's
+    /// value; a functional pseudo-class's selector list (<see cref="Arguments"/>), and the <c>An+B</c> of an <c>nth</c> one
+    /// (<see cref="Step"/> A, <see cref="Offset"/> B).
+    /// </summary>
+    public readonly record struct SimpleSelector(SimpleSelectorKind Kind, int Atom = AtomTable.None, string Value = null, bool IgnoreCase = false,
+        Selector[] Arguments = null, int Step = 0, int Offset = 0);
 
     /// <summary>How a compound relates to the one right of it.</summary>
     public enum Combinator : byte
@@ -84,6 +113,35 @@ namespace BlazorNative.Css
 
         public int CompoundCount => CompoundStarts.Length - 1;
 
+        /// <summary>Whether matching looks at siblings or children: a sibling combinator or a structural pseudo-class, its arguments' included.</summary>
+        public bool IsStructural
+        {
+            get
+            {
+                foreach (Combinator combinator in Combinators)
+                {
+                    if (combinator is Combinator.NextSibling or Combinator.SubsequentSibling)
+                        return true;
+                }
+                foreach (SimpleSelector simple in Simples)
+                {
+                    if (simple.Kind is SimpleSelectorKind.FirstChild or SimpleSelectorKind.LastChild or SimpleSelectorKind.OnlyChild
+                        or SimpleSelectorKind.FirstOfType or SimpleSelectorKind.LastOfType or SimpleSelectorKind.Empty
+                        or SimpleSelectorKind.NthChild or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType)
+                        return true;
+                    if (simple.Arguments != null)
+                    {
+                        foreach (Selector argument in simple.Arguments)
+                        {
+                            if (argument.IsStructural)
+                                return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+
         public ReadOnlySpan<SimpleSelector> Compound(int index) => Simples.AsSpan(CompoundStarts[index], CompoundStarts[index + 1] - CompoundStarts[index]);
 
         /// <summary>The subject's most selective test for bucketing: an id, else a class, else a type; null for a subject with none.</summary>
@@ -103,19 +161,63 @@ namespace BlazorNative.Css
             }
         }
 
+        /// <remarks>
+        /// <c>:not()</c> and <c>:is()</c> count as their most specific argument, <c>:where()</c> as nothing, and an
+        /// <c>nth</c> pseudo-class as one pseudo-class plus its <c>of S</c>'s most specific selector (Selectors 4 §17).
+        /// </remarks>
         private static int ComputeSpecificity(SimpleSelector[] simples)
         {
             int a = 0, b = 0, c = 0;
             foreach (SimpleSelector simple in simples)
             {
-                if (simple.Kind == SimpleSelectorKind.Id)
-                    a++;
-                else if (simple.Kind == SimpleSelectorKind.Type)
-                    c++;
-                else
-                    b++;
+                switch (simple.Kind)
+                {
+                    case SimpleSelectorKind.Id:
+                        a++;
+                        break;
+                    case SimpleSelectorKind.Type:
+                        c++;
+                        break;
+                    case SimpleSelectorKind.Where:
+                        break;
+                    case SimpleSelectorKind.Not or SimpleSelectorKind.Is:
+                        Add(MostSpecific(simple.Arguments));
+                        break;
+                    default:
+                        b++;
+                        Add(MostSpecific(simple.Arguments));
+                        break;
+                }
             }
             return Math.Min(a, 1023) << 20 | Math.Min(b, 1023) << 10 | Math.Min(c, 1023);
+
+            void Add(int specificity)
+            {
+                a += specificity >> 20;
+                b += (specificity >> 10) & 1023;
+                c += specificity & 1023;
+            }
+        }
+
+        private static int MostSpecific(Selector[] selectors)
+        {
+            int most = 0;
+            if (selectors != null)
+            {
+                foreach (Selector selector in selectors)
+                    most = Math.Max(most, selector.Specificity);
+            }
+            return most;
+        }
+
+        private static bool AnyMatches(Selector[] selectors, Element element)
+        {
+            foreach (Selector selector in selectors)
+            {
+                if (selector.Matches(element))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Whether <paramref name="element"/> matches: right to left, trying each candidate ancestor or sibling where a combinator allows several.</summary>
@@ -150,24 +252,55 @@ namespace BlazorNative.Css
             }
         }
 
-        /// <summary>The element states the compound tests (its interactive pseudo-classes).</summary>
-        internal ElementState StatesTested(int compound)
+        /// <summary>The element states the compound tests (its interactive pseudo-classes), those inside its functional pseudo-classes too.</summary>
+        internal ElementState StatesTested(int compound) => StatesIn(Compound(compound), out _);
+
+        /// <summary>
+        /// Whether a state the compound tests is tested inside a functional pseudo-class's argument of more than one
+        /// compound (<c>:is(.card:hover *)</c>): the element whose state changes may then be another than the one the
+        /// compound matches, so a change must restyle broadly.
+        /// </summary>
+        internal bool TestsStatesElsewhere(int compound)
+        {
+            StatesIn(Compound(compound), out bool elsewhere);
+            return elsewhere;
+        }
+
+        private static ElementState StatesIn(ReadOnlySpan<SimpleSelector> compound, out bool elsewhere)
         {
             ElementState states = ElementState.None;
-            foreach (SimpleSelector simple in Compound(compound))
+            elsewhere = false;
+            foreach (SimpleSelector simple in compound)
             {
                 if (simple.Kind == SimpleSelectorKind.State)
                     states |= (ElementState)simple.Atom;
+                if (simple.Arguments == null)
+                    continue;
+                foreach (Selector argument in simple.Arguments)
+                {
+                    for (int c = 0; c < argument.CompoundCount; c++)
+                    {
+                        ElementState inner = StatesIn(argument.Compound(c), out bool deeper);
+                        states |= inner;
+                        elsewhere |= deeper || (inner != ElementState.None && argument.CompoundCount > 1);
+                    }
+                }
             }
             return states;
         }
 
-        /// <summary>Whether <paramref name="element"/> matches compound <paramref name="compound"/> with its state tests taken as true: whether a state change can make it match.</summary>
+        /// <summary>
+        /// Whether <paramref name="element"/> matches compound <paramref name="compound"/> with its state tests taken as true:
+        /// whether a state change can make it match. A functional pseudo-class that tests a state is taken as true too.
+        /// </summary>
         internal bool MatchesCompoundIgnoringState(int compound, Element element)
         {
             foreach (SimpleSelector simple in Compound(compound))
             {
-                if (simple.Kind != SimpleSelectorKind.State && !MatchesSimple(simple, element))
+                if (simple.Kind == SimpleSelectorKind.State
+                    || (simple.Arguments != null && StatesIn(new ReadOnlySpan<SimpleSelector>(in simple), out _) != ElementState.None))
+                    continue;
+                if (!MatchesSimple(simple, element))
                     return false;
             }
             return true;
@@ -231,6 +364,12 @@ namespace BlazorNative.Css
                 case SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled:
                     return element.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea
                            && (element.GetAttribute(simple.Atom) != null) == (simple.Kind == SimpleSelectorKind.Disabled);
+                case SimpleSelectorKind.Not:
+                    return !AnyMatches(simple.Arguments, element);
+                case SimpleSelectorKind.Is or SimpleSelectorKind.Where:
+                    return AnyMatches(simple.Arguments, element);
+                case SimpleSelectorKind.NthChild or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType:
+                    return MatchesNth(simple, element);
             }
             string value = element.GetAttribute(simple.Atom);
             if (value == null)
@@ -249,6 +388,24 @@ namespace BlazorNative.Css
                 SimpleSelectorKind.AttributeSubstring => wanted.Length > 0 && value.Contains(wanted, comparison),
                 _ => false,
             };
+        }
+
+        private static bool MatchesNth(in SimpleSelector simple, Element element)
+        {
+            if (simple.Arguments != null && !AnyMatches(simple.Arguments, element))
+                return false;                                   // "of S": only elements matching S are counted, and must match
+            bool fromEnd = simple.Kind is SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthLastOfType;
+            bool ofType = simple.Kind is SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType;
+            int position = 1;
+            for (Element sibling = fromEnd ? element.NextElementSibling : element.PreviousElementSibling; sibling != null;
+                 sibling = fromEnd ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+            {
+                if (ofType ? sibling.Tag == element.Tag : simple.Arguments == null || AnyMatches(simple.Arguments, sibling))
+                    position++;
+            }
+            // position = A·n + B for an integer n ≥ 0.
+            int step = simple.Step, rest = position - simple.Offset;
+            return step == 0 ? rest == 0 : rest % step == 0 && rest / step >= 0;
         }
 
         private static bool Includes(string value, string word, StringComparison comparison)

@@ -227,7 +227,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
   - layouts with several groups;
   - IME (`text-input-v3` on Wayland, `WM_IME_*` on Windows), which is out of scope until asked.
 - **Testing without a person.** Wayland has no standard input injection, and Windows' `SendInput` needs a desktop session. Automated input proof needs a headless compositor with virtual-input protocols, or a Windows runner, which is third-party software or infrastructure. Until approved, input proof is manual, plus unit tests of the translation.
-- **Expectations of Blazor compatibility.** This runs Razor components on our engine. Component libraries built on JS interop, or on CSS the engine lacks (grid, tables, `<select>`, `:not`, `nth-child`), do not run. That gap is engine and CSS work, tracked apart from this plan.
+- **Expectations of Blazor compatibility.** This runs Razor components on our engine. Component libraries built on JS interop, or on CSS the engine lacks (grid, tables, `<select>`, pseudo-elements; Tech-Debt E1–E8), do not run. That gap is engine and CSS work, tracked apart from this plan.
 - **API drift between the engine API and Blazor's.** Mitigation: names and shapes follow the DOM's own (focus, `scrollIntoView`, `getBoundingClientRect`) where they fit, so web developers recognise them.
 
 ## 7. Open decisions

@@ -11,6 +11,7 @@ Findings, gotchas, tools and environment facts that are not decisions (those are
 - Geometry is measured on the window's `load`, with transforms turned off, so boxes are the untransformed ones.
 - Chromium's preferences pin Liberation Sans and a 16 px monospace size; a private fontconfig file sets `hintnone`, since hinting comes from fontconfig.
 - Style dumps (`NAME.style.json`) list the registry's properties: after adding properties, run `make ui-reference`.
+- The state rewrite reaches `:hover` inside `:is()` too (`12-selectors.html`'s `hover-card`).
 
 What Chromium does, as matched by the engine:
 
@@ -46,6 +47,9 @@ What Chromium does, as matched by the engine:
 - Razor: `@layout` is a directive, so a variable named `layout` in markup breaks the build; `@onpointer*` handlers need `PointerEventArgs` from `DomRenderer`.
 - Engine gaps met by the samples are Tech-Debt E1–E8. Programmatic focus, scrolling and measuring from Razor are the X3 calls (`UiElementReferenceExtensions`, `UiWindow`).
 - Space is recognised by its HID usage (0x2C), not its text: key releases carry no text.
+- Structural selectors cost DOM edits: when any rule tests siblings or children (`:first-child`, `:nth-child()`, `:empty`, `+`, `~`; `RuleSet.StructuralSelectors`), inserting or removing a child restyles its parent's whole subtree, since positions after it move. A page without such rules (none in the user-agent sheet) pays nothing; uidemo has `:first-child` and `:last-child`.
+- A state tested inside a functional pseudo-class's complex argument (`.title:is(.card:hover *)`) is invalidated broadly: the changed element's subtree and later siblings restyle (`StateTest.Elsewhere`).
+- `An+B` accepts white space anywhere (`2 n+1`), where CSS forbids some; nothing valid is refused.
 
 ## Platforms
 

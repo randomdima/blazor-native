@@ -40,7 +40,8 @@ namespace BlazorNative.Style
     }
 
     /// <summary>Compound <see cref="Compound"/> of <see cref="Selector"/> tests <see cref="States"/>.</summary>
-    internal readonly record struct StateTest(Selector Selector, int Compound, ElementState States);
+    /// <param name="Elsewhere">A state is tested inside a functional pseudo-class's complex argument, so the element whose state changes may not be the one the compound matches.</param>
+    internal readonly record struct StateTest(Selector Selector, int Compound, ElementState States, bool Elsewhere);
 
     /// <summary>
     /// The rules of a set of stylesheets that apply at a viewport size (their <c>@media</c> matches), bucketed by their
@@ -79,7 +80,7 @@ namespace BlazorNative.Style
                         {
                             ElementState tested = selector.StatesTested(compound);
                             if (tested != ElementState.None)
-                                states.Add(new StateTest(selector, compound, tested));
+                                states.Add(new StateTest(selector, compound, tested, selector.TestsStatesElsewhere(compound)));
                         }
                         SimpleSelector? key = selector.SubjectKey;
                         Dictionary<int, List<RuleEntry>> bucket = key?.Kind switch
@@ -107,6 +108,8 @@ namespace BlazorNative.Style
             Universal = universal.ToArray();
             Entries = all.ToArray();
             StateTests = states.ToArray();
+            foreach (RuleEntry entry in Entries)
+                StructuralSelectors |= entry.Selector.IsStructural;
         }
 
         public RuleEntry[] Universal { get; }
@@ -114,6 +117,9 @@ namespace BlazorNative.Style
 
         /// <summary>Every compound that tests an element state: the invalidation index for state changes (Interaction-Plan.md §4.2).</summary>
         public StateTest[] StateTests { get; }
+
+        /// <summary>Some selector tests siblings or children (Document.StructuralSelectors).</summary>
+        public bool StructuralSelectors { get; }
 
         public RuleEntry[] ById(int atom) => Bucket(_byId, atom);
         public RuleEntry[] ByClass(int atom) => Bucket(_byClass, atom);

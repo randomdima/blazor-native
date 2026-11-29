@@ -127,7 +127,7 @@ namespace BlazorNative.Dom
             if (previousParent != null)
             {
                 previousParent.Unlink(child);
-                previousParent.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                previousParent.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | previousParent.ChildrenChanged(child));
             }
             child.Parent = this;
             child.NextSibling = reference;
@@ -140,10 +140,14 @@ namespace BlazorNative.Dom
                 reference.PreviousSibling = child;
             else
                 LastChild = child;
-            // The new node is styled from scratch; this node's boxes change; later siblings may match structural selectors differently.
+            // The new node is styled from scratch; this node's boxes change; its children may match structural selectors differently.
             child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
         }
+
+        /// <summary>What a child's insertion or removal makes dirty besides layout: this subtree's style, when selectors test siblings or children.</summary>
+        private NodeFlags ChildrenChanged(Node child)
+            => child is Element && this is Element && OwnerDocument.StructuralSelectors ? NodeFlags.StyleDirty : 0;
 
         /// <summary>The parser's append: a new node at the end, everything about it still to do; no checks, no walk up the tree.</summary>
         /// <remarks>A new document is dirty throughout (§3.3), so each node is marked as it is made and the walk that <see cref="InsertBefore"/> does is not needed.</remarks>
@@ -166,7 +170,7 @@ namespace BlazorNative.Dom
             if (child.Parent != this)
                 throw new ArgumentException("not a child of this node", nameof(child));
             Unlink(child);
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
         }
 
         private void Unlink(Node child)

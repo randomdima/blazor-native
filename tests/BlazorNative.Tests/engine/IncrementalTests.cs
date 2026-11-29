@@ -96,6 +96,31 @@ public class IncrementalTests
             text.Data += " and more";
         }, ViewChange.LaidOut);
 
+    /// <summary>Each list of the selectors page, by its class.</summary>
+    private static Element List(Document document, string name)
+        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass(name));
+
+    [Fact]
+    public void InsertingAChildRestylesSiblingsThatStructuralSelectorsMatch()
+        => AssertEqualsFullPass("12-selectors", document =>
+        {
+            foreach (string name in new[] { "stripes", "thirds", "tail", "of", "types" })
+            {
+                Element list = List(document, name);
+                Element added = document.CreateElement(list.FirstElementChild!.Tag);
+                added.TextContent = "0";
+                list.InsertBefore(added, list.FirstChild);                 // every position after it moves by one
+            }
+        }, ViewChange.LaidOut);
+
+    [Fact]
+    public void RemovingAChildRestylesSiblingsThatStructuralSelectorsMatch()
+        => AssertEqualsFullPass("12-selectors", document =>
+        {
+            foreach (string name in new[] { "stripes", "tail", "of", "not" })
+                List(document, name).RemoveChild(List(document, name).FirstElementChild!);
+        }, ViewChange.LaidOut);
+
     [Fact]
     public void NothingDirtyOrTheSameValuesAgainCostNothing()
     {
