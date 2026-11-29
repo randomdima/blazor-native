@@ -51,6 +51,10 @@ namespace BlazorNative.Paint
         // Scrollers under the pointer met while painting a stacking context: their thumbs go over all of it, with the outlines.
         private readonly List<(LayoutBox Box, PixelRect Padding)> _thumbs = new List<(LayoutBox, PixelRect)>();
 
+        // An open select's list, painted over everything once the page is painted.
+        private (LayoutBox Box, PixelRect Border)? _openList;
+        private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
+
         private DisplayList _list;
         private LayoutBox _canvasSource;
 
@@ -74,8 +78,11 @@ namespace BlazorNative.Paint
             if (Alpha(canvas) != 0 || !TransparentCanvas)
                 list.FillRect(new PixelRect(0, 0, list.Width, list.Height), default, Alpha(canvas) == 0 ? 0xFFFFFFFF : canvas);
             (int viewportX, int viewportY) = scroll?.Offset(root.Element) ?? default;
+            _openList = null;
             PaintContext(root, root.X + root.RelativeX - viewportX * LayoutUnits.PerPixel, root.Y + root.RelativeY - viewportY * LayoutUnits.PerPixel,
                 partition, stackingContext: false);
+            if (_openList is { } open)
+                PaintSelectList(open.Box, open.Border);
             list.EndPartition(partition);
             _list = null;
         }
@@ -416,7 +423,7 @@ namespace BlazorNative.Paint
         /// <summary>The colour of a control's placeholder (Chromium's <c>::placeholder</c>).</summary>
         private const uint PlaceholderColor = 0x757575FF;
 
-        private void PaintText(ComputedStyle style, TextFragment fragment, int containerX, int containerY, bool placeholder = false)
+        private void PaintText(ComputedStyle style, TextFragment fragment, int containerX, int containerY, bool placeholder = false, uint? color = null)
         {
             if (fragment.Glyphs.Count == 0)
                 return;
@@ -435,9 +442,9 @@ namespace BlazorNative.Paint
                 target[i] = new PlacedGlyph(glyphs[i].Glyph, quarters >> 2, baseline, quarters & 3);
                 pen += glyphs[i].Advance;
             }
-            uint color = placeholder ? PlaceholderColor : ColorOf(style, style.Color);
+            uint paint = color ?? (placeholder ? PlaceholderColor : ColorOf(style, style.Color));
             _list.DrawGlyphs(Snap(left, containerY + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height),
-                new GlyphRun(fragment.Font, fragment.Size, color, first, fragment.Glyphs.Count));
+                new GlyphRun(fragment.Font, fragment.Size, paint, first, fragment.Glyphs.Count));
         }
 
         // ---- editing: the caret and the selection (Interaction-Plan.md §4.7) ----
@@ -538,6 +545,14 @@ namespace BlazorNative.Paint
             if (box.Control is ControlKind.Checkbox or ControlKind.Radio && (box.Element.State & ElementState.Checked) != 0
                 && box.Style.Appearance.Keyword == CssKeywords.Auto && Visible(box.Style))
                 Mark(box, Snap(x, y, box.Width, box.Height));
+            if (box.Control == ControlKind.Select && Visible(box.Style))
+            {
+                PixelRect border = Snap(x, y, box.Width, box.Height);
+                if (box.Style.Appearance.Keyword == CssKeywords.Auto)
+                    Chevron(box, border);
+                if (box.Element.Control is { Open: true })
+                    _openList = (box, border);
+            }
         }
 
         /// <summary>A box's background (colour, then gradient) and border over its border box, rounded by its radii.</summary>
@@ -625,6 +640,61 @@ namespace BlazorNative.Paint
                     return r + spread;
                 float ratio = r / spread - 1;
                 return r + spread * (1 + ratio * ratio * ratio);
+            }
+        }
+
+        /// <summary>
+        /// A select's arrow, for <c>appearance: auto</c>: a small downward triangle in the text's colour, in pixel rows, at the
+        /// box's right end. Chromium draws its native arrow there; the engine's is plainer.
+        /// </summary>
+        private void Chevron(LayoutBox box, PixelRect border)
+        {
+            uint color = ColorOf(box.Style, box.Style.Color);
+            int right = border.Right - (int)box.Style.BorderRightWidth.Number - 6, middle = border.Y + border.Height / 2;
+            for (int row = 0; row < 4; row++)
+                _list.FillRect(new PixelRect(right - 7 + row, middle - 2 + row, 7 - 2 * row, 1), default, color);
+        }
+
+        /// <summary>The highlight of an open select's highlighted option, and its text: Chromium's list on Linux.</summary>
+        private const uint ListHighlight = 0x1967D2FF, ListHighlightText = 0xFFFFFFFF, ListDisabledText = 0x6D6D6DFF;
+
+        /// <summary>
+        /// An open select's list over the page: a row per option in the select's font, below the select (above it when the
+        /// viewport has no room below), as wide as the select or its widest label. Each row is a hit region for its option,
+        /// painted last, so it is on top for the pointer as for the eye.
+        /// </summary>
+        private void PaintSelectList(LayoutBox box, PixelRect border)
+        {
+            FormControl control = box.Element.Control;
+            List<Element> options = control.Options();
+            ComputedStyle style = box.Style;
+            int font = layout.Inline.FontOf(style);
+            FontMetrics metrics = layout.Text.Metrics(font, style.FontSize);
+            int ascent = (int)MathF.Ceiling(metrics.Ascent), rowHeight = ascent + (int)MathF.Ceiling(metrics.Descent) + 4;
+            const int Padding = 4;
+            int widest = 0;
+            foreach (Element option in options)
+                widest = Math.Max(widest, Snap(layout.Inline.TextWidth(style, FormControl.LabelOf(option))));
+            int width = Math.Max(border.Width, widest + 2 * Padding + 2), height = options.Count * rowHeight + 2;
+            int top = border.Bottom + height > _list.Height && border.Y - height >= 0 ? border.Y - height : border.Bottom;
+            var frame = new PixelRect(border.X, top, width, height);
+            _list.FillRect(frame, default, 0xFFFFFFFF);
+            _list.Border(frame, default, new BorderSides(1, 1, 1, 1, 0x767676FF, 0x767676FF, 0x767676FF, 0x767676FF,
+                CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid));
+            for (int i = 0; i < options.Count; i++)
+            {
+                var row = new PixelRect(frame.X + 1, frame.Y + 1 + i * rowHeight, frame.Width - 2, rowHeight);
+                bool highlighted = i == control.Highlight;
+                if (highlighted)
+                    _list.FillRect(row, default, ListHighlight);
+                _shaped.Clear();
+                layout.Text.Shape(font, style.FontSize, FormControl.LabelOf(options[i]), _shaped);
+                var label = new TextFragment(new LayoutRect(LayoutUnits.FromPixels(row.X + Padding), LayoutUnits.FromPixels(row.Y + 2), 0, LayoutUnits.FromPixels(rowHeight - 4)), 0, 0)
+                {
+                    Font = font, Size = style.FontSize, Ascent = LayoutUnits.FromPixels(ascent), Glyphs = _shaped.ToArray(),
+                };
+                PaintText(style, label, 0, 0, color: highlighted ? ListHighlightText : FormControl.OptionDisabled(options[i]) ? ListDisabledText : 0x000000FF);
+                _list.AddHitRegion(row, options[i]);
             }
         }
 

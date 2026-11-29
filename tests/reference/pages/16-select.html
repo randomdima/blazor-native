@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Select</title>
+<style>
+/* Drop-down selects (Tech-Debt E2), styled by the page as component libraries style them (appearance: none): the first
+   option shown when none is selected, an option selected by its attribute, a disabled select, and a fixed width that
+   cuts a long option. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+label { display: block; margin: 12px 0 4px 0; }
+select { appearance: none; font: inherit; color: inherit; padding: 4px 28px 4px 8px; border: 1px solid #94a3b8; border-radius: 6px;
+         background: #ffffff linear-gradient(#ffffff, #f1f5f9); }
+select:disabled { color: #94a3b8; background: #f1f5f9; }
+.narrow { width: 120px; }
+</style>
+</head>
+<body>
+<label for="fruit">Fruit</label>
+<select id="fruit"><option value="a">Apple</option><option value="b">Banana</option><option value="c">Cherry</option></select>
+<label for="size">Size</label>
+<select id="size"><option>Small</option><option selected>Medium</option><option>A much longer option</option></select>
+<label for="off">Disabled</label>
+<select id="off" disabled><option>Nothing to choose</option></select>
+<label for="cut">Narrow</label>
+<select id="cut" class="narrow"><option>An option far too long for the box</option></select>
+</body>
+</html>

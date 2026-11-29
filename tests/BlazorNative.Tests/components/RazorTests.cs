@@ -60,6 +60,22 @@ public class RazorTests(ITestOutputHelper output)
         Assert.NotEqual(ViewChange.None, view.Update(400, 300));
     }
 
+    [Fact]
+    public async Task ABoundSelectShowsTheFieldAndSetsItWhenThePersonChooses()
+    {
+        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        var renderer = new DomRenderer(document);
+        await renderer.AddComponentAsync<Components.SelectBind>(document.GetElementById("app"));
+        view.Update(400, 300);
+        Element pick = document.GetElementById("pick");
+        Assert.Equal("y", pick.Control.Value);                               // the value was set before the options were rendered
+        Assert.Equal("Y", view.Layout.BoxFor(pick)!.Children[0].Text.Data);
+        var interaction = new Interaction(view, view.Style);
+        interaction.RequestFocus(pick);
+        interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);
+        Assert.Equal("z", document.GetElementById("shown").TextContent);    // @bind's change event carried the option's value
+    }
+
     private static void Click(DocumentView view, Interaction interaction, Element element)
     {
         view.Update(400, 300);

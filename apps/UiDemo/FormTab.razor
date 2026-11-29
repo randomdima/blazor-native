@@ -48,6 +48,15 @@
             </div>
         }
         <div class="field">
+            <label for="region">Region</label>
+            <select id="region" class="input" @bind="region">
+                @foreach (string option in regions)
+                {
+                    <option value="@option">@option</option>
+                }
+            </select>
+        </div>
+        <div class="field">
             <label>Interests</label>
             <div class="chips">
                 @foreach (string topic in topics)
@@ -88,6 +97,8 @@
     private const int BioLimit = 140;
     private static readonly Plan[] plans = [new("Free", "0 EUR", "One project"), new("Pro", "12 EUR", "Unlimited projects"), new("Team", "8 EUR a seat", "Shared workspaces")];
     private static readonly string[] topics = ["Kernels", "Compilers", "Graphics", "Networking", "Storage", "UI"];
+    private static readonly string[] regions = ["Europe", "Americas", "Asia Pacific", "Africa"];
+    private string region = "Europe";
 
     private string name = "", email = "", username = "", bio = "", plan = "Pro", created;
     private bool usernameEdited, terms, attempted;
@@ -141,7 +152,7 @@
         attempted = true;
         if (!Valid)
             return;
-        created = $"Created {username} ({name}, {email}) on {plan}{(plan == "Team" ? $" with {seats} seats" : "")}; interests {string.Join(", ", interests.Order())}";
+        created = $"Created {username} ({name}, {email}) on {plan}{(plan == "Team" ? $" with {seats} seats" : "")} in {region}; interests {string.Join(", ", interests.Order())}";
         Console.WriteLine("uidemo: " + created);
     }
 

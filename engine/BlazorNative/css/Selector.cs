@@ -362,7 +362,7 @@ namespace BlazorNative.Css
                 case SimpleSelectorKind.Never:
                     return false;
                 case SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled:
-                    return element.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea
+                    return element.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select
                            && (element.GetAttribute(simple.Atom) != null) == (simple.Kind == SimpleSelectorKind.Disabled);
                 case SimpleSelectorKind.Not:
                     return !AnyMatches(simple.Arguments, element);

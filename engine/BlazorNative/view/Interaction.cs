@@ -155,6 +155,11 @@ namespace BlazorNative
                 return;
             }
             Element target = Hover(x, y);
+            if (_openSelect != null && target?.Tag == KnownAtoms.Option && _openSelect.Options().IndexOf(target) is var index and >= 0 && index != _openSelect.Highlight)
+            {
+                _openSelect.Highlight = index;
+                _openSelect.Element.MarkDirty(NodeFlags.PaintDirty);
+            }
             Dispatch(UiEventType.PointerMove, target, x, y, -1);
         }
 
@@ -172,6 +177,20 @@ namespace BlazorNative
                 return;
             }
             Element target = Hover(x, y);
+            FormControl closed = null;
+            if (_openSelect != null)
+            {
+                // The open list takes the press: an option is chosen; anywhere else closes the list, and the press goes on.
+                FormControl open = _openSelect;
+                CloseSelect();
+                if (target?.Tag == KnownAtoms.Option && open.Options().IndexOf(target) is var index and >= 0)
+                {
+                    if (button == PrimaryButton && !FormControl.OptionDisabled(target))
+                        ChooseOption(open, index);
+                    return;
+                }
+                closed = open;
+            }
             if (button == PrimaryButton)
             {
                 SetChain(ref _active, target, ElementState.Active);
@@ -184,6 +203,8 @@ namespace BlazorNative
                 Element focus = FocusableAncestor(target);
                 bool text = focus != null && FormControl.Of(focus)?.IsText == true;
                 Focus(focus, visible: text);
+                if (focus != null && FormControl.Of(focus) is { Kind: ControlKind.Select, Disabled: false } select && select != closed)
+                    OpenSelect(select);
                 long now = Clock();
                 bool second = now - _lastPress.Time <= DoubleClickMilliseconds
                               && Math.Abs(x - _lastPress.X) <= DoubleClickSlop && Math.Abs(y - _lastPress.Y) <= DoubleClickSlop;
@@ -238,6 +259,8 @@ namespace BlazorNative
             Element target = _focused ?? view.Document.DocumentElement;
             if (!Dispatch(UiEventType.KeyDown, target, button: (int)key, key: key, modifiers: modifiers, text: text))
                 return;                                                 // a listener prevented the key's default action
+            if (_focused != null && FormControl.Of(_focused) is { Kind: ControlKind.Select, Disabled: false } select && SelectKey(select, key, modifiers))
+                return;
             if (key == UiKey.Tab && (modifiers & (UiModifiers.Control | UiModifiers.Alt | UiModifiers.Meta)) == 0)
             {
                 Focus(NextInOrder(_focused, backwards: (modifiers & UiModifiers.Shift) != 0), visible: true);
@@ -250,6 +273,98 @@ namespace BlazorNative
                 Click(_focused, 0, 0);
             else if (!(key == UiKey.Space && _focused != null && IsSpaceActivated(_focused)) && FormControl.Of(_focused ?? view.Document.DocumentElement)?.IsText != true)
                 ScrollByKey(key, modifiers);        // a button keeps Space for itself, a text field its editing keys
+        }
+
+        // ---- a select's list (HTML §4.10.7, as Chromium's drop-down behaves) ----
+
+        private FormControl _openSelect;
+
+        /// <summary>The select whose list is open, if any: it is painted over the page and takes the next press.</summary>
+        public FormControl OpenedSelect => _openSelect;
+
+        private void OpenSelect(FormControl select)
+        {
+            if (select.Options().Count == 0)
+                return;
+            _openSelect = select;
+            select.Open = true;
+            select.Highlight = select.SelectedIndex;
+            select.Element.MarkDirty(NodeFlags.PaintDirty);
+        }
+
+        private void CloseSelect()
+        {
+            if (_openSelect == null)
+                return;
+            _openSelect.Open = false;
+            _openSelect.Element.MarkDirty(NodeFlags.PaintDirty);
+            _openSelect = null;
+        }
+
+        /// <summary>Chooses option <paramref name="index"/>; a new choice fires input and change, as a person's does.</summary>
+        private void ChooseOption(FormControl select, int index)
+        {
+            Element option = select.Options()[index];
+            if (option == select.SelectedOption)
+                return;
+            select.Choose(option);
+            Dispatch(UiEventType.Input, select.Element, 0, 0, -1);
+            Dispatch(UiEventType.Change, select.Element, 0, 0, -1);
+        }
+
+        /// <summary>
+        /// A key on a focused select; whether it was the select's. Closed, the arrows, Home and End choose (firing change),
+        /// and Space, Enter, Alt+Down open the list; open, they move its highlight, Enter or Space chooses it, Escape closes,
+        /// and Tab closes and moves on.
+        /// </summary>
+        private bool SelectKey(FormControl select, UiKey key, UiModifiers modifiers)
+        {
+            List<Element> options = select.Options();
+            bool open = _openSelect == select;
+            int from = open ? select.Highlight : select.SelectedIndex;
+            int step = key switch { UiKey.ArrowDown => 1, UiKey.ArrowUp => -1, _ => 0 };
+            if (key == UiKey.ArrowDown && (modifiers & UiModifiers.Alt) != 0 && !open || (!open && key is UiKey.Space or UiKey.Enter))
+            {
+                OpenSelect(select);
+                return true;
+            }
+            if (open && key is UiKey.Enter or UiKey.Space or UiKey.Escape or UiKey.Tab)
+            {
+                CloseSelect();
+                if (key != UiKey.Escape && select.Highlight >= 0 && !FormControl.OptionDisabled(options[select.Highlight]))
+                    ChooseOption(select, select.Highlight);
+                return key != UiKey.Tab;
+            }
+            int next = key switch
+            {
+                UiKey.Home => Enabled(0, 1),
+                UiKey.End => Enabled(options.Count - 1, -1),
+                _ when step != 0 => Enabled(from + step, step),
+                _ => -2,
+            };
+            if (next == -2)
+                return false;
+            if (next >= 0)
+            {
+                if (open)
+                {
+                    select.Highlight = next;
+                    select.Element.MarkDirty(NodeFlags.PaintDirty);
+                }
+                else
+                    ChooseOption(select, next);
+            }
+            return true;
+
+            int Enabled(int at, int direction)
+            {
+                for (int i = at; i >= 0 && i < options.Count; i += direction)
+                {
+                    if (!FormControl.OptionDisabled(options[i]))
+                        return i;
+                }
+                return -1;
+            }
         }
 
         // A text control whose selection the primary button is dragging, and the last press, for double clicks.
@@ -468,6 +583,8 @@ namespace BlazorNative
                     style.StateChanged(element, ElementState.FocusVisible);
                 return;
             }
+            if (_openSelect != null && _openSelect.Element == _focused && element != _focused)
+                CloseSelect();
             if (_focused != null)
             {
                 Element old = _focused;
@@ -602,10 +719,10 @@ namespace BlazorNative
 
         /// <summary>Focusable (HTML §6.6.3): links, buttons, form fields and anything with a tabindex, when they are rendered.</summary>
         private bool IsFocusable(Element e)
-            => (IsLink(e) || e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea || TabIndex(e) != null)
+            => (IsLink(e) || e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select || TabIndex(e) != null)
                && !IsDisabled(e) && IsRendered(e);
 
-        private bool IsDisabled(Element e) => e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea && e.GetAttribute(_disabled) != null;
+        private bool IsDisabled(Element e) => e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select && e.GetAttribute(_disabled) != null;
 
         private readonly int _disabled = view.Document.Atoms.Intern("disabled");
 
@@ -815,6 +932,8 @@ namespace BlazorNative
                 _active = null;
             if (_pressed != null && !_pressed.IsConnected)
                 _pressed = null;
+            if (_openSelect != null && !_openSelect.Element.IsConnected)
+                CloseSelect();
         }
 
 

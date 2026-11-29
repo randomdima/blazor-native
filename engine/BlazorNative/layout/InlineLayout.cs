@@ -306,6 +306,32 @@ namespace BlazorNative.Layout
             return glyphs.Count > 0 ? glyphs[0].Advance : style.FontSize / 2;
         }
 
+        /// <summary>The width of <paramref name="text"/> in the style's font on one line, in layout units, rounded up as a fragment's is.</summary>
+        internal int TextWidth(ComputedStyle style, string text, bool kerning = true)
+        {
+            var glyphs = new List<TextGlyph>(text.Length);
+            int font = FontOf(style);
+            float width = 0;
+            if (kerning)
+            {
+                engine.Text.Shape(font, style.FontSize, text, glyphs);
+                foreach (TextGlyph glyph in glyphs)
+                    width += glyph.Advance;
+            }
+            else
+            {
+                for (int i = 0; i < text.Length; i++)
+                {
+                    int length = char.IsHighSurrogate(text[i]) && i + 1 < text.Length ? 2 : 1;
+                    engine.Text.Shape(font, style.FontSize, text.AsSpan(i, length), glyphs);
+                    foreach (TextGlyph glyph in glyphs)
+                        width += glyph.Advance;
+                    i += length - 1;
+                }
+            }
+            return (int)MathF.Ceiling(width * LayoutUnits.PerPixel - 0.001f);
+        }
+
         /// <summary>The height of one line of the style's text, in layout units, as a line box of it alone would be.</summary>
         internal int LineHeight(ComputedStyle style)
         {
@@ -313,7 +339,7 @@ namespace BlazorNative.Layout
             return ascent + descent;
         }
 
-        private int FontOf(ComputedStyle style)
+        internal int FontOf(ComputedStyle style)
             => engine.Text.MatchFont(style.FontFamilies, (int)style.FontWeight.Number,
                 style.FontStyle.Keyword != CssKeywords.Normal);
 
@@ -742,7 +768,7 @@ namespace BlazorNative.Layout
         private static (int Ascent, int Descent) AtomicExtents(LayoutBox atom)
         {
             int outer = atom.MarginTop + atom.Height + atom.MarginBottom;
-            bool clips = atom.Element != null && atom.Style.OverflowX.Keyword != CssKeywords.Visible && atom.Control != Dom.ControlKind.TextField;
+            bool clips = atom.Element != null && atom.Style.OverflowX.Keyword != CssKeywords.Visible && atom.Control is not (Dom.ControlKind.TextField or Dom.ControlKind.Select);
             if (atom.LastBaseline < 0 || clips)
                 return (outer, 0);
             int ascent = atom.MarginTop + atom.LastBaseline;

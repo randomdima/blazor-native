@@ -49,6 +49,10 @@ namespace BlazorNative.Css
             button, input[type=button], input[type=submit], input[type=reset] { display: inline-block; padding: 1px 6px; border: 2px outset #767676;
                 background-color: #efefef; color: black; text-align: center; overflow: visible; cursor: default; box-sizing: border-box; }
             input[type=hidden] { display: none; }
+            select { display: inline-block; box-sizing: border-box; margin: 0; font-family: Arial; font-size: 13.3333px; appearance: auto;
+                color: black; background-color: white; border: 1px solid #767676; padding: 1px 24px 1px 4px; white-space: pre; overflow: clip; cursor: default; align-items: center; }
+            select:disabled { opacity: 0.7; }
+            option { display: block; min-width: 24px; min-height: 24px; padding: 0 2px 1px; white-space: nowrap; align-items: center; gap: 7px; }
             hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; }
             img { overflow: clip; }
             """;

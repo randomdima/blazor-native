@@ -241,7 +241,7 @@ Each stage is a commit with its own tests, and results go into §9.
 
 ## 8. Open decisions
 
-- **`select`:** in U3 (a list box, then a drop-down drawn as a top-layer partition) or deferred to U5, where the OS interface needs it.
+- **`select`:** decided 2026-11-30 (Tech-Debt E2): a drop-down first, its list painted over the page after everything else, each row a hit region for its option; a list box later.
 - **Layout incrementality:** whether the box tree and measurement caches (§3.1 B) are needed in U3, decided by U3.0's and U3.1's measurements.
 - **Cached layers:** whether scrolling or animation needs them (§3.2 C), decided by U3.3's and U3.6's measurements.
 - **Word boundaries for editing and double click:** UAX 29 tables generated like the line breaker's, or the line breaker's opportunities as an approximation.

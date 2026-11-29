@@ -150,12 +150,18 @@ public class UiDemoTests
         demo.Click(demo.Id("plan-Team"));
         demo.Click(demo.Id("more"));
         Assert.Equal("6", demo.Text("seats"));
+        demo.Click(demo.Id("region"));                                          // its list opens over the page
+        Assert.NotNull(demo.Interaction.OpenedSelect);
+        demo.Press(UiKey.ArrowDown);
+        demo.Press(UiKey.ArrowDown);
+        demo.Press(UiKey.Enter);
+        Assert.Equal("Asia Pacific", demo.Id("region").Control.Value);
         demo.Click(demo.Class("chip").First(e => e.TextContent == "Graphics"));
         Assert.Equal("1 to fix", demo.Text("missing"));
         demo.Click(demo.Id("terms"));
         Assert.Equal("Ready", demo.Text("missing"));
         demo.Click(demo.Id("create"));
-        Assert.Equal("Created jane-doe (Jane Doe, jane@example.com) on Team with 6 seats; interests Graphics, UI", demo.Text("created"));
+        Assert.Equal("Created jane-doe (Jane Doe, jane@example.com) on Team with 6 seats in Asia Pacific; interests Graphics, UI", demo.Text("created"));
 
         demo.Click(demo.Id("reset"));
         Assert.Equal("", demo.Id("fullname").Control.Value);

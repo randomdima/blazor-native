@@ -1,0 +1,14 @@
+@* A select bound to a component's field (Tech-Debt E2): the field chooses the option, the person's choice reaches the field. *@
+<select id="pick" @bind="Choice">
+    @foreach (string option in options)
+    {
+        <option value="@option">@option.ToUpperInvariant()</option>
+    }
+</select>
+<span id="shown">@Choice</span>
+
+@code {
+    private readonly string[] options = ["x", "y", "z"];
+
+    public string Choice { get; set; } = "y";
+}

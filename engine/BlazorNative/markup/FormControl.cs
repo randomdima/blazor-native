@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 namespace BlazorNative.Dom
 {
     /// <summary>What a form control is (Interaction-Plan.md §3.4, U3.4).</summary>
@@ -17,6 +18,9 @@ namespace BlazorNative.Dom
 
         /// <summary><c>input type=hidden</c>: no box, nothing to do.</summary>
         Hidden,
+
+        /// <summary>A drop-down <c>select</c> (one choice; <c>multiple</c> and <c>size</c> are not read): it shows its chosen option and opens a list of them.</summary>
+        Select,
     }
 
     /// <summary>
@@ -33,7 +37,7 @@ namespace BlazorNative.Dom
             Element = element;
             Kind = kind;
             Document document = element.Document;
-            _value = kind == ControlKind.TextArea ? TextOf(element) : element.GetAttribute(document.Atoms.Intern("value")) ?? (kind is ControlKind.Checkbox or ControlKind.Radio ? "on" : "");
+            _value = kind == ControlKind.TextArea ? TextOf(element) : kind == ControlKind.Select ? "" : element.GetAttribute(document.Atoms.Intern("value")) ?? (kind is ControlKind.Checkbox or ControlKind.Radio ? "on" : "");
             if (kind is ControlKind.Checkbox or ControlKind.Radio && element.GetAttribute(document.Atoms.Intern("checked")) != null)
                 element.SetState(ElementState.Checked, true);
         }
@@ -41,11 +45,17 @@ namespace BlazorNative.Dom
         public Element Element { get; }
         public ControlKind Kind { get; }
 
+        /// <summary>A text control's text; a select's chosen option's value (setting it chooses the option with that value).</summary>
         public string Value
         {
-            get => _value;
+            get => Kind == ControlKind.Select ? ValueOf(SelectedOption) : _value;
             set
             {
+                if (Kind == ControlKind.Select)
+                {
+                    ChooseValue(value ?? "");
+                    return;
+                }
                 _value = value ?? "";
                 Anchor = Focus = _value.Length;
                 Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
@@ -211,6 +221,101 @@ namespace BlazorNative.Dom
 
         public bool IsText => Kind is ControlKind.TextField or ControlKind.TextArea;
 
+        // ---- a select's options (HTML §4.10.7) ----
+
+        private Element _chosen;
+        private string _requested;
+
+        /// <summary>The select's options in tree order: its option children and those of its optgroup children.</summary>
+        public List<Element> Options()
+        {
+            var options = new List<Element>();
+            for (Element child = Element.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                if (child.Tag == KnownAtoms.Option)
+                    options.Add(child);
+                else if (child.Tag == KnownAtoms.Optgroup)
+                {
+                    for (Element option = child.FirstElementChild; option != null; option = option.NextElementSibling)
+                    {
+                        if (option.Tag == KnownAtoms.Option)
+                            options.Add(option);
+                    }
+                }
+            }
+            return options;
+        }
+
+        /// <summary>
+        /// The option a select shows: the one chosen (by the person, or by <see cref="Value"/>, which may name an option
+        /// added later, as Razor sets a select's value before its options), else the last with a <c>selected</c> attribute,
+        /// else the first that is not disabled; null when there is none.
+        /// </summary>
+        public Element SelectedOption
+        {
+            get
+            {
+                if (_chosen != null && IsOptionOf(_chosen))
+                    return _chosen;
+                List<Element> options = Options();
+                if (_requested != null)
+                {
+                    foreach (Element option in options)
+                    {
+                        if (ValueOf(option) == _requested)
+                            return _chosen = option;
+                    }
+                    return null;
+                }
+                int selected = Element.Document.Atoms.Intern("selected");
+                Element found = null;
+                foreach (Element option in options)
+                {
+                    if (option.GetAttribute(selected) != null)
+                        found = option;
+                }
+                return found ?? options.Find(o => !OptionDisabled(o));
+            }
+        }
+
+        public int SelectedIndex => Options().IndexOf(SelectedOption);
+
+        /// <summary>Chooses <paramref name="option"/> (one of the select's) as the person does: no event here, the caller dispatches.</summary>
+        public void Choose(Element option)
+        {
+            (_chosen, _requested) = (option, null);
+            Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+        }
+
+        private void ChooseValue(string value)
+        {
+            _chosen = null;
+            _requested = value;
+            Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+        }
+
+        private bool IsOptionOf(Element option)
+            => option.Parent == Element || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.Parent == Element);
+
+        /// <summary>An option's value: its <c>value</c> attribute, else its text.</summary>
+        public static string ValueOf(Element option)
+            => option == null ? "" : option.GetAttribute(option.Document.Atoms.Intern("value")) ?? LabelOf(option);
+
+        /// <summary>An option's text with its white space collapsed and trimmed, as a select shows it.</summary>
+        public static string LabelOf(Element option)
+            => option == null ? "" : string.Join(' ', option.TextContent.Split((char[])[' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries));
+
+        /// <summary>A disabled option, or one in a disabled optgroup: it cannot be chosen.</summary>
+        public static bool OptionDisabled(Element option)
+        {
+            int disabled = option.Document.Atoms.Intern("disabled");
+            return option.GetAttribute(disabled) != null || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.GetAttribute(disabled) != null);
+        }
+
+        /// <summary>Whether the select's list is open, and the option it highlights (by keys or the pointer), as an index of <see cref="Options"/>.</summary>
+        public bool Open { get; internal set; }
+        public int Highlight { get; internal set; } = -1;
+
         /// <summary>A text control shows its placeholder while it holds nothing.</summary>
         public bool ShowsPlaceholder => IsText && _value.Length == 0 && Placeholder != null;
 
@@ -232,6 +337,8 @@ namespace BlazorNative.Dom
         {
             if (element.Tag == KnownAtoms.Textarea)
                 return ControlKind.TextArea;
+            if (element.Tag == KnownAtoms.Select)
+                return ControlKind.Select;
             if (element.Tag != KnownAtoms.Input)
                 return ControlKind.None;
             return element.GetAttribute(KnownAtoms.Type)?.ToLowerInvariant() switch

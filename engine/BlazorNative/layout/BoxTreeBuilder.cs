@@ -120,7 +120,8 @@ namespace BlazorNative.Layout
         /// <summary>
         /// A form control (Interaction-Plan.md §3.4 B): an atomic box the user-agent sheet styles, with internal content the
         /// document never sees. A text control's is its value, or its placeholder while empty (a space when there is neither,
-        /// so the line keeps its height); a checkbox or radio button has none, its mark is painted.
+        /// so the line keeps its height); a select's is its chosen option's label; a checkbox or radio button has none, its
+        /// mark is painted.
         /// </summary>
         private static void Control(LayoutBox box, FormControl control)
         {
@@ -130,7 +131,7 @@ namespace BlazorNative.Layout
             if (control.Kind is ControlKind.Checkbox or ControlKind.Radio)
                 return;
             bool placeholder = control.ShowsPlaceholder;
-            string text = placeholder ? control.Placeholder : control.Value;
+            string text = control.Kind == ControlKind.Select ? FormControl.LabelOf(control.SelectedOption) : placeholder ? control.Placeholder : control.Value;
             if (text.Length == 0)
                 text = " ";
             var textBox = new LayoutBox(BoxKind.Text, null, box.Style, control.Element.Document.CreateText(text)) { Placeholder = placeholder };

@@ -77,7 +77,7 @@ namespace BlazorNative.Layout
                 width = Math.Max(0, width.Value - horizontal);
             if (box.Replaced && width == null)
                 width = ReplacedWidth(box, containingHeight);
-            if (width == null && box.Control is ControlKind.TextField or ControlKind.TextArea)
+            if (width == null && box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
                 width = ControlWidth(box);
             bool autoLeft = box.Element != null && style.MarginLeft.IsKeyword(CssKeywords.Auto);
             bool autoRight = box.Element != null && style.MarginRight.IsKeyword(CssKeywords.Auto);
@@ -167,6 +167,14 @@ namespace BlazorNative.Layout
         /// </summary>
         private int ControlWidth(LayoutBox box)
         {
+            if (box.Control == ControlKind.Select)
+            {
+                // As wide as its widest option's label, whichever is shown: Chromium's menu list measures labels unkerned, in whole pixels.
+                int widest = 0;
+                foreach (Element option in FormControl.Of(box.Element).Options())
+                    widest = Math.Max(widest, engine.Inline.TextWidth(box.Style, FormControl.LabelOf(option), kerning: false));
+                return LayoutUnits.FromPixels((widest + LayoutUnits.PerPixel - 1) / LayoutUnits.PerPixel);
+            }
             int columns = Number(box.Element, box.Control == ControlKind.TextArea ? "cols" : "size", 20);
             return LayoutUnits.FromPixels(columns * engine.Inline.ZeroAdvance(box.Style));
         }
@@ -312,7 +320,7 @@ namespace BlazorNative.Layout
         /// </summary>
         public (int Min, int Max) IntrinsicContentWidths(LayoutBox box)
         {
-            if (box.Control is ControlKind.TextField or ControlKind.TextArea)
+            if (box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
             {
                 int width = ControlWidth(box);
                 return (width, width);

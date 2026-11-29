@@ -390,8 +390,8 @@ public sealed class DomRenderer : Renderer
         string text = value is true ? "" : value.ToString();
         if (name is "value" or "checked" && element.Control is { } control)
         {
-            if (name == "value" && control.IsText && control.Value != text)
-                control.Value = text;                                   // a bound field's value shown, not only its attribute
+            if (name == "value" && (control.IsText || control.Kind == ControlKind.Select) && control.Value != text)
+                control.Value = text;                                   // a bound field's value shown, not only its attribute; a select's option chosen
             else if (name == "checked" && control.Kind is ControlKind.Checkbox or ControlKind.Radio)
                 control.Checked = true;
         }
@@ -408,7 +408,7 @@ public sealed class DomRenderer : Renderer
         var element = (Element)node.Dom;
         if (name is "value" or "checked" && element.Control is { } control)
         {
-            if (name == "value" && control.IsText)
+            if (name == "value" && (control.IsText || control.Kind == ControlKind.Select))
                 control.Value = "";
             else if (name == "checked" && control.Kind is ControlKind.Checkbox or ControlKind.Radio)
                 control.Checked = false;
@@ -476,7 +476,7 @@ public sealed class DomRenderer : Renderer
         {
             case UiEventType.Input or UiEventType.Change:
             {
-                object value = element.Control is { } control ? control.IsText ? control.Value : control.Checked : null;
+                object value = element.Control is { } control ? control.IsText || control.Kind == ControlKind.Select ? control.Value : control.Checked : null;
                 return (new ChangeEventArgs { Value = value }, new EventFieldInfo { ComponentId = node.Component, FieldValue = value });
             }
             case UiEventType.KeyDown or UiEventType.KeyUp:
