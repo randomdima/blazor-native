@@ -558,6 +558,7 @@ Each stage is a commit with its own tests, and results go into §9.
   - The render-and-present path alone allocates 4 B a frame (`--frames 120`).
   - htmlview's loop allocates 192 B a frame after its first second. These are its two input-port calls a frame, whose revocable proxies switch `App.Current`, an `AsyncLocal` (Tech-Debt S49). htmlview reports the figure after the first second, past first-use costs.
 - **MAILBOX** (`htmlview --mailbox`) hangs after the first frame when htmlview draws continuously (Tech-Debt S48), while the triangle's mailbox check passes. Motion stays on FIFO until S48 is fixed: it runs at the display's rate, with two frames queued, which costs present-to-shown latency (33 ms) rather than frame rate. §2's "input shown without the FIFO's queued frames" waits on S48.
+  - Fixed in os.net on 2026-11-30 (its commit 63d9b20), with S44: its virtio-gpu driver handed a show the fence of a command slot it had already released, so the show waited for another ring's fence and never completed. The engine needed no change; `motion.html --mailbox` then ran to its end in four of four runs (713–759 frames in 8 s), where it had hung in five of five. Motion can present MAILBOX now (§4.9); that step is still to be taken.
 - **§3.5's choice:** blob scanout works for motion, so the copy path was not needed.
 
 **U3.7 result (done, 2026-11-29).** Measurements, the baselines, and why damage-limited redraw waits.
@@ -592,7 +593,7 @@ Each stage is a commit with its own tests, and results go into §9.
 Each part matches Chromium where Chromium can render the state (reference pages `08`–`11`, within U1's budgets) and is driven through QMP in the Venus suite.
 
 - **Open:**
-  - **S48:** MAILBOX hangs with continuous frames, so §2's "input shown without the FIFO's queued frames" holds when idle (3–9 ms present to shown) but not during motion (33 ms).
+  - **S48:** MAILBOX hangs with continuous frames, so §2's "input shown without the FIFO's queued frames" holds when idle (3–9 ms present to shown) but not during motion (33 ms). Fixed in os.net on 2026-11-30 (above); motion on MAILBOX remains to be switched on and measured.
   - **S49:** an app's calls into the host allocate, 192 B a frame in htmlview's loop.
   - **S50:** damage-limited redraw.
   - **The hover-frame budget** proposed in U3.0 (paint-only change ≤ 2 ms, layout change ≤ 8 ms on the 2,852-element page) was adopted by the user on 2026-11-29. Both are met: paint-only 1.27 ms, layout 5.9 ms, and a click handler's paint-only change 1.56 ms (Components-Plan.md U4.5).

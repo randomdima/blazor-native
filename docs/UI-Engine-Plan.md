@@ -782,5 +782,5 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.10 result (closed, 2026-11-29).** The user revised the budgets on U1.10's numbers: style-all ≤ 5 ms, restyle ≤ 0.15 ms, layout ≤ 5 ms (§7).
 - The cascade redesign that 1.5 ms would need is Tech-Debt S43.
-- Continuous presents through blob scanout hanging in the Venus guest is S44.
+- Continuous presents through blob scanout hanging in the Venus guest is S44 (fixed in os.net's virtio-gpu driver on 2026-11-30, with S48: Interaction-Plan.md §9).
 - With that, U1 is done: static HTML and CSS from a file shown full screen by the managed engine on Vulkan, matching Chromium's references.
