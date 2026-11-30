@@ -18,7 +18,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 ## How work is done
 
-- **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5, P0–P14). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
+- **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5, P0–P16). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **Before a commit:**
   - always `make test`: the generators' checks, the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);

@@ -1,6 +1,6 @@
 # Blazor Native — Performance plan
 
-How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P14, from what P0–P8 left (§1.2).
+How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found.
 
 ## 1. Starting point
 
@@ -216,6 +216,16 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - First measure a one-row change in a 10,000-row list through the direct API. If it fits a frame with room for paint and present, record that, and S51 stays Later.
   - Otherwise keep the clean subtrees' boxes, lay out again only the dirty ones, and stop going up where a box's outer size, margins and baseline are unchanged. P5's reset path and P6's memoisation are the foundations.
 - **P14. A hidden window draws nothing (W9).** A minimised window still draws 10 frames a second (P8). Stop drawing on xdg-shell's `suspended` state where the compositor sends it, and keep the 100 ms fallback where it does not.
+
+- **P15. Paint follows the change, not the page** (found by P13).
+  - At 10,000 rows the painter writes 30,001 commands for a frame that draws 36 quads and 165 glyphs. A paint-only change on one row takes 2.6–3.1 ms, over U3's 2 ms budget for a paint-only change.
+  - Options:
+    - culling what no scroller can show at its current offset, repainting as scrolling reveals it;
+    - repainting only the partitions a change touches and splicing them (S50's partitions);
+    - both.
+  - Choose by measurement. Scrolling, sticky boxes, transforms, hit testing and the select list must see a complete list wherever they look.
+  - Target: a paint-only change on one row of 10,000 within 2 ms, the spike page's changes not slower, and 0 B per change kept.
+- **P16. The window's opaque region (W24).** The surface has alpha and declares no opaque region, so Mutter never treats it as covering another window. Declare the opaque part (all of it but the frame's shadow and rounded corners) and keep it current on resize and maximise. Checked in a window by a covered probe getting `suspended` (P14's probe).
 
 **Later, outside this plan's stages:** damage-limited redraw and layers (S50), unless P12 asks for them; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
 
