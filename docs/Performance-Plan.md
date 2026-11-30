@@ -1,6 +1,6 @@
 # Blazor Native — Performance plan
 
-How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found.
+How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found, and a third, P17–P22, for styles that change on every pointer move (§1.3).
 
 ## 1. Starting point
 
@@ -93,6 +93,29 @@ What it shows:
 - **A layout change is a full pass** (S51 option A). At 2 ms for 2,852 elements, a list of 10,000 rows would take about 13 ms per one-row change, most of a 60 Hz frame. P13 measures that before it builds anything.
 - **A frame costs 1.8–2.0 ms on lavapipe whatever changed:** every pixel is redrawn (S50). Where that time goes on the GPU is not measured.
 - **S55,** found in P6, is a correctness bug in absolutely positioned layout.
+
+### 1.3 After P15: the third round, styles that change every move
+
+UiDemo's pointer scenario (Tests tab) turns up to a million arrows toward the cursor two ways (2026-11-30, commits 1f4b3ba, ce26a2a):
+
+- **Inline styles, through Razor:** C# computes each arrow's angle, and Razor writes `transform: rotate(…)` into each arrow's `style`. A move re-renders the field, diffs it, makes one attribute edit per arrow, and the engine parses each new style attribute.
+- **Pure CSS:** 32×12 hover zones (`.pzC-R:hover ~ .ptrfield { --cx; --cy }`) pass the cursor's position, and each arrow turns by `rotate(atan2(…))` over its own `--x`/`--y`. A move runs no C#; the engine substitutes every arrow's `var()`s and parses the result.
+
+| Arrows, per move | Inline styles | Pure CSS |
+|---|---|---|
+| 240 | 0.6 ms, 0.7 MB | 1.9 ms, 2.3 MB |
+| 100,000 | 0.6 s, 0.29 GB | 0.8 s, 1.0 GB |
+| 1,000,000 | — | 8–9 s, 10 GB |
+
+Pure CSS should be the cheaper of the two and is the dearer: it does no Razor work at all.
+
+Leads, from the code and the stages before; the spikes of P17 confirm or refute them:
+
+- **S60:** a declaration with `var()` is substituted as text and parsed again for every element, about 10 KB an arrow. Every arrow's text differs (its own `--x`/`--y`), so no cache by text can help.
+- **S56:** `~` walks back over every earlier sibling for each rule. The zones' rules cost rules × zones per restyle of the field: 0.07 ms at 16×6, 0.7 ms at 32×12, 11 ms at 64×24, 185 ms at 128×48. That keeps the cursor coarse.
+- **Style attributes:** each arrow's new style attribute is parsed on its own, and elements with a style attribute are kept out of the shared-style cache (P2), although the inline mode writes at most 3,600 distinct strings (angles to 0.1°).
+- **Transforms repaint:** a change of `transform` alone is paint-only (P3), but paint then writes the arrows' commands again, and transformed boxes are never culled (P15). Interaction-Plan.md §3.1–3.2 planned a transform per partition, changed in place without repainting (its option B); whether partitions carry their transforms that far is not known.
+- **Razor:** the field renders a frame per arrow and the diff compares every arrow's string; its share of the 0.6 s is not measured.
 
 ## 2. Goal and success criteria
 
@@ -227,6 +250,23 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - Choose by measurement. Scrolling, sticky boxes, transforms, hit testing and the select list must see a complete list wherever they look.
   - Target: a paint-only change on one row of 10,000 within 2 ms, the spike page's changes not slower, and 0 B per change kept.
 - **P16. The window's opaque region (W24).** The surface has alpha and declares no opaque region, so Mutter never treats it as covering another window. Declare the opaque part (all of it but the frame's shadow and rounded corners) and keep it current on resize and maximise. Checked in a window by a covered probe getting `suspended` (P14's probe).
+
+**The third round (§1.3): styles that change every move.** Both of the pointer scenario's flows, Razor writing styles and pure CSS, cost what their change costs. The numbers decide the order of P18–P22; a spike that refutes its lead drops its stage.
+
+- **P17. Measure, and spike each lead.**
+  - A pointer bench in `make perf`: a move at 10,000 and 100,000 arrows in both modes, off screen, split into Razor (render, diff, edits), the edits applied, style-attribute parsing, restyle (matching, cascade, substitution, values), paint, instances and the GPU, with bytes for each.
+  - Spikes are throwaway code (in `.tmp/` or a branch), each answering one question with a number, recorded in §9:
+    - **A. Transforms in place:** do display-list partitions carry their transform to the renderer, so that a change of `transform` alone could rewrite one matrix instead of repainting? What would a transform-only restyle need to skip paint, and what does it save at 100,000 arrows?
+    - **B. Typed substitution:** can a declaration whose `var()`s sit inside math functions be parsed once into an expression with slots, then evaluated per element from its custom properties without text? What does an arrow's restyle cost then?
+    - **C. `~` by state:** when the left side of `~` needs a state (`:hover`, `:focus`, `:active`), its candidates are the few elements in that state, not every earlier sibling. What does a field restyle cost at 128×48 zones that way?
+    - **D. Style attributes by text:** what share of the inline mode's parses would a cache of parsed style attributes by text save, and would those elements then share computed styles?
+    - **E. Razor's share:** how much of a move is the field's render and diff, and how much would precomputed strings (no formatting per arrow) or a reference-equal fast path in the diff save?
+  - Targets for P18–P22 are set from these numbers.
+- **P18. Transform changes without repaint** (if spike A holds). A restyle that changes only transforms updates their partitions' matrices and the renderer's instance data, without painting, in the spirit of Interaction-Plan.md option B. Hit testing and client rects see the new transforms.
+- **P19. Typed `var()` substitution (S60)** (if spike B holds). Declarations whose `var()`s sit inside math functions are compiled once and evaluated per element without text; others keep today's path. Nothing allocated per element on a custom-property change.
+- **P20. `~` and `+` by state (S56)** (if spike C holds). State-bearing left compounds look their candidates up instead of walking. The pure-CSS mode then takes the finest zone grid that keeps a move cheap.
+- **P21. Style attributes by text** (if spike D holds). Parsed style attributes are shared by text, and elements whose only difference is a shared style attribute share computed styles.
+- **P22. Razor's side** (if spike E finds a share worth it). The cheapest of: strings made once, a reference-equal fast path in `DomRenderer`'s attribute edits, or an engine API to set one property without text. That last would be an escape hatch beside Razor, as `style.setProperty` is in browsers.
 
 **Later, outside this plan's stages:** damage-limited redraw and layers (S50), unless P12 asks for them; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
 
