@@ -1,24 +1,34 @@
-@* Components-Plan.md U4.5's re-render measurement: a list of Count rows, one row's text changed per Change call. *@
+@* Components-Plan.md U4.5's re-render measurement and Performance-Plan.md P7's edits: a keyed list of Count rows, as elements or
+   as a component each; one row's text changed per Change call, rows appended, prepended, shuffled and cleared. *@
 <ul id="razor-rows">
-    @for (int i = 0; i < rows.Length; i++)
+    @foreach (Row row in rows)
     {
-        int row = i;
-        <li @key="row">@rows[row]</li>
+        if (RowComponents)
+        {
+            <BenchRow @key="row.Key" Text="@row.Text" />
+        }
+        else
+        {
+            <li @key="row.Key">@row.Text</li>
+        }
     }
 </ul>
 
 @code {
     [Parameter] public int Count { get; set; } = 1000;
+    [Parameter] public bool RowComponents { get; set; }
     [Parameter] public Action<RazorBench> Ready { get; set; }
 
-    private string[] rows = [];
-
-    protected override void OnInitialized()
+    private sealed class Row(int key, string text)
     {
-        rows = new string[Count];
-        for (int i = 0; i < Count; i++)
-            rows[i] = $"Row {i}";
+        public int Key { get; } = key;
+        public string Text { get; set; } = text;
     }
+
+    private List<Row> rows = [];
+    private int nextKey;
+
+    protected override void OnInitialized() => rows = NewRows(Count);
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -26,10 +36,36 @@
             Ready?.Invoke(this);
     }
 
-    /// <summary>Sets one row's text and re-renders, as an event handler would.</summary>
-    public Task Change(int row, string text) => InvokeAsync(() =>
+    private List<Row> NewRows(int count)
     {
-        rows[row] = text;
+        var made = new List<Row>(count);
+        for (int i = 0; i < count; i++, nextKey++)
+            made.Add(new Row(nextKey, $"Row {nextKey}"));
+        return made;
+    }
+
+    /// <summary>The rows' texts in order.</summary>
+    public IEnumerable<string> Texts => rows.Select(r => r.Text);
+
+    /// <summary>Sets one row's text and re-renders, as an event handler would.</summary>
+    public Task Change(int row, string text) => Render(() => rows[row].Text = text);
+
+    public Task Insert(int at, int count) => Render(() => rows.InsertRange(at, NewRows(count)));
+
+    public Task Remove(int at, int count) => Render(() => rows.RemoveRange(at, count));
+
+    /// <summary>Puts the rows in the order <paramref name="order"/> gives: the row now at <c>order[i]</c> goes to <c>i</c>.</summary>
+    public Task Reorder(int[] order) => Render(() =>
+    {
+        List<Row> old = rows;
+        rows = new List<Row>(old.Count);
+        foreach (int from in order)
+            rows.Add(old[from]);
+    });
+
+    private Task Render(Action change) => InvokeAsync(() =>
+    {
+        change();
         StateHasChanged();
     });
 }

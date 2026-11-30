@@ -456,3 +456,37 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - **An absolutely positioned box resolves its percentage width, margins and padding against the width between its insets,** not its containing block's: `PositionedLayout` computes the box model against the block, then `BlockLayout.Layout` again against what the insets leave (Tech-Debt S55: found by reading, reproduced in the engine, 180 px for a CSS 200).
 - **Left:** a layout is still a full pass (S51, option A). A flex container laid out under another definite height (a stretched row, a column given its main size) lays its items out again, as it must: 38 boxes on the spike page.
 - **Checks:** `make test` passes (806, 1 skipped), and with `BLAZOR_NATIVE_POISON_BOXES=1`; `make ui-reference-check` matches 23 of 23 pages. No host or framework file changed; as the scroll range moved, UiDemo was opened in a window (Wayland) and drew its opening animation, idling at 0–1% of a core. Scrolling, hover and thumb drags were not tried by hand (nothing here drives the pointer); `ScrollTests` and `UiDemoTests` cover them.
+
+**P7 result (done, 2026-11-30).** `DomRenderer`'s edits cost the same per row at 1,000 and 10,000 rows. The target is met: with the collector's pauses taken out, appending, prepending, shuffling by key and removing cost per row at 10,000 what they cost at 1,000 or less, through Razor with rows as elements and as a component each, but for removing component rows (15% more; table below). Before, a keyed shuffle and a removal cost 4× as much per row at 10,000, and appending elements 2.4×.
+
+- **The bench** (`razortasks --bench`, after the row change; `make perf` runs it): on a fresh page, n rows appended to an empty keyed list, n more prepended, all 2n put in a random order by key, then all removed; through Razor with rows as `<li>` elements, Razor with a component a row (whose static `<span>` comes as a markup frame), and the direct API. Each step's edits (Razor: render, diff and DOM edits) and the update after them, per row, the median of three rounds, with the collector's pauses inside the edits and the bytes. It adds about 8 s to `make perf`.
+- **Quadratic before, found by it:**
+  - `NextDom` found the inserted node's index by `IndexOf`, so appending n rows walked n²/2 siblings; for a row component also its parent's index among the list, and then every following sibling component, still empty while the batch's earlier diff has inserted them and their own diffs have not yet rendered.
+  - Removal and a permutation's detach were `List.Remove` by value.
+  - A run of insertions at the start or removals at one index moved the rest of the list once per row.
+  - A component row with static HTML parsed its markup again for every row: about 4 µs and 600 B a row more than the copy that replaces it.
+- **Now:**
+  - Inserts pass their index down. A node's index among its parent's is kept as a hint (`Logical.Index`), checked on use and renumbered all at once when stale (`IndexIn`).
+  - Where a node goes is looked for behind first: the nearest earlier DOM node, when in the DOM, gives its `NextSibling`, so the empty components ahead are not walked; else ahead, as before. That needs every DOM node in the DOM to be in logical order, so everything put back is attached last first (Engineering-Notes.md, code gotchas).
+  - Consecutive insertions are built apart and inserted as one range (`InsertRun`); removals at one index are one `RemoveRange`. A permutation captures its nodes, writes them to their new indices and attaches them from the last.
+  - Logical nodes make their child list on first use, sized from the element's child frames; text nodes have none.
+  - Event listeners are a method of the binding, not a closure; `@on…:preventDefault` and `:stopPropagation` look their binding up by span, without a substring.
+  - Markup frames are parsed once per text and copied for each use, the cache emptied at 256 texts (a `MarkupString` made at run time need not repeat).
+- **Engine side, checked:** `InsertBefore`, `AppendChild` and `RemoveChild` are linked-list operations; the checks they make walk the ancestors and the parent's first children up to the first element or non-empty text (`IsEmpty`), so they do not grow with the list. The direct API's edits do not grow (0.18 µs a row at 1,000, 0.05 at 10,000). The update after an edit is a full pass over all rows (P5, P6): per row of the list it is flat, so per row inserted it doubles when prepending n rows to n.
+- **Before and after** (`make perf`, three runs each, alternated in one session, `.tmp/perf/20261130-1422…–1424…-2d20065-dirty.txt`; µs per row, ranges of the medians; "−GC" takes the collector's pauses inside the edits out):
+
+  | Edits, per row | Before, 1,000 | Before, 10,000 | After, 1,000 | After, 10,000 |
+  |---|---|---|---|---|
+  | Razor elements: append | 1.11–1.13 | 2.69–2.74 | 0.53–0.57 | 1.25–1.45 (−GC 0.42–0.57) |
+  | prepend | 1.28–1.39 | 4.32–4.38 (−GC 3.6) | 0.69–0.70 | 0.62–0.67 |
+  | keyed shuffle | 1.83–1.84 | 7.19–7.51 | 0.62–0.63 | 0.63–0.68 |
+  | remove all | 0.23–0.24 | 0.95–0.97 | 0.10 | 0.12–0.13 |
+  | Razor, a component a row: append | 9.31–9.50 | 10.84–11.45 (−GC 8.7–9.3) | 2.23–2.39 | 4.01–4.26 (−GC 1.98–2.19) |
+  | prepend | 9.67–9.81 | 11.13–11.47 (−GC 9.5–9.8) | 7.61–8.02 (−GC 2.9–3.1) | 2.56–2.73 (−GC 0.88–0.95) |
+  | keyed shuffle | 1.90–2.04 | 7.15–7.27 | 0.65–0.68 | 0.38–0.41 |
+  | remove all | 0.81–0.86 | 1.64–1.68 | 0.63–0.68 | 0.74–0.76 |
+
+  Bytes per row: elements 756 to 708 B; a component row 3,693 to 3,006 B at 1,000 and 4,307 to 3,619 B at 10,000, the rest Blazor's own (component state and its render tree builders). A component row's 1,000-row prepend paid a gen-2 collection in every run (4.6–4.9 µs a row). razortasks' row change is unchanged: Razor 0.058 against 0.060–0.061 ms, 24,216 B; its update 1.27–1.30 against 1.30–1.31 ms.
+- **Tests:** `ListEditTests.InsertsRemovalsAndKeyedMovesInALongListKeepTheDomInTheComponentsOrder`, for rows as elements, as components, and as components rendering two rows: in a 1,500-row keyed list between static markup, rows inserted at the start, middle and end, removed there, reversed, swapped, moved, shuffled; every third component rendering nothing, rows inserted after those, half shown again in place after inserts before them, a part reversed across them; three rounds of random removals, inserts and partial shuffles; emptied and filled again. After each, the list's DOM equals what the direct API builds from the component's order. `…AKeyedMoveKeepsTheRowsElementsAndTheirHandlers`: after a shuffle every row is the same element, and a click reaches the moved row's handler. They pass on the previous renderer too; without the in-DOM check behind, or with the index hint trusted unchecked, they fail.
+- **Left:** removing component rows costs 15% more per row at 10,000 (0.74–0.76 against 0.63–0.68 µs), not traced further (Blazor disposes each component in the same batch); a component row costs about 3 KB and 2 µs in Blazor itself, and at 10,000 rows the collector's pauses are up to half the edits' time.
+- **Checks:** `make test` passes (810, 1 skipped). In a window (Wayland): RazorTasks and RazorSettings rendered and presented their first frame, and UiDemo drew its opening animation (24 frames in 4 s); no input was driven by hand, so events went through the renderer only in `RazorTests` and `ListEditTests`.

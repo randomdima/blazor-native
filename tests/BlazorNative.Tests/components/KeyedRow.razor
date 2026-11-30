@@ -1,0 +1,15 @@
+@* One of KeyedRows' rows: nothing while hidden; else a row with static markup in it, and a second one when paired. *@
+@if (!Hidden)
+{
+    <li>Row @Key <span class="tag">new</span></li>
+    @if (Pair)
+    {
+        <li class="pair">Pair @Key</li>
+    }
+}
+
+@code {
+    [Parameter] public int Key { get; set; }
+    [Parameter] public bool Hidden { get; set; }
+    [Parameter] public bool Pair { get; set; }
+}

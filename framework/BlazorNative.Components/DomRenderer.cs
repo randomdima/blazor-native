@@ -34,6 +34,15 @@ public sealed class DomRenderer : Renderer
 
     private readonly List<Logical> _components = new List<Logical>();               // by component id, which the renderer counts up from 0
     private readonly Dictionary<string, Element> _references = new Dictionary<string, Element>();
+    private readonly List<(int To, Logical Node)> _moves = new List<(int, Logical)>();     // a permutation's entries until its end
+    private readonly Logical _run = new Logical { Children = new List<Logical>() };        // InsertRun's nodes, built outside the tree
+
+    /// <summary>
+    /// Markup frames parsed, by their text, copied for each use: a row's static HTML comes again with every row. Emptied
+    /// when full, as markup made at run time (a <see cref="MarkupString"/>) need not repeat.
+    /// </summary>
+    private readonly Dictionary<string, Element> _markup = new Dictionary<string, Element>();
+    private const int MarkupKept = 256;
     private readonly UiDispatcher _dispatcher = new UiDispatcher();
     private readonly Document _document;
 
@@ -66,17 +75,23 @@ public sealed class DomRenderer : Renderer
     {
         public Node Dom;
         public Logical Parent;
-        public readonly List<Logical> Children = new List<Logical>();
+        public List<Logical> Children;                                  // null while it has none: every text node and most leaves
+        public int Index;                                               // where it was among Parent's children when last set; see IndexIn
         public int Component;                                           // the component whose render made it
         public Dictionary<string, EventBinding> Events;                 // an element's events, by attribute name ("onclick")
         public string Reference;                                        // an element's @ref id
+
+        public int Count => Children?.Count ?? 0;
     }
 
     /// <summary>What an element's event attribute asks: its current handler (0 for none) and the event's flags.</summary>
-    private sealed class EventBinding
+    private sealed class EventBinding(DomRenderer renderer, Element element, Logical node)
     {
         public ulong Handler;
         public bool PreventDefault, StopPropagation;
+
+        /// <summary>The engine's listener: one delegate on the binding, no closure.</summary>
+        public void Raise(UiEventArgs e) => renderer.Dispatch(e, element, node, this);
     }
 
     public override Dispatcher Dispatcher => _dispatcher;
@@ -141,19 +156,28 @@ public sealed class DomRenderer : Renderer
     private void Apply(in RenderBatch batch, RenderTreeDiff diff, Logical component)
     {
         RenderTreeFrame[] frames = batch.ReferenceFrames.Array;
+        RenderTreeEdit[] edits = diff.Edits.Array;
+        int end = diff.Edits.Offset + diff.Edits.Count;
         Logical parent = component;
-        List<(int To, Logical Node)> moves = null;
-        for (int e = 0; e < diff.Edits.Count; e++)
+        for (int e = diff.Edits.Offset; e < end; e++)
         {
-            RenderTreeEdit edit = diff.Edits[e];
+            ref RenderTreeEdit edit = ref edits[e];
             int index = edit.SiblingIndex;
             switch (edit.Type)
             {
                 case RenderTreeEditType.PrependFrame:
-                    InsertFrame(parent, index, frames, edit.ReferenceFrameIndex, diff.ComponentId);
+                    if (e + 1 < end && edits[e + 1].Type == RenderTreeEditType.PrependFrame)
+                        e = InsertRun(parent, edits, e, end, frames, diff.ComponentId);
+                    else
+                        InsertFrame(parent, index, frames, edit.ReferenceFrameIndex, diff.ComponentId);
                     break;
                 case RenderTreeEditType.RemoveFrame:
-                    Remove(parent, index);
+                    // A run of removals at one index (a list emptied or cut) is one range: removing each alone moves the rest each time.
+                    int count = 1;
+                    while (e + count < end && edits[e + count].Type == RenderTreeEditType.RemoveFrame && edits[e + count].SiblingIndex == index)
+                        count++;
+                    Remove(parent, index, count);
+                    e += count - 1;
                     break;
                 case RenderTreeEditType.SetAttribute:
                     SetAttribute(parent.Children[index], frames[edit.ReferenceFrameIndex]);
@@ -165,7 +189,7 @@ public sealed class DomRenderer : Renderer
                     ((TextNode)parent.Children[index].Dom).Data = frames[edit.ReferenceFrameIndex].TextContent;
                     break;
                 case RenderTreeEditType.UpdateMarkup:
-                    Remove(parent, index);
+                    Remove(parent, index, 1);
                     InsertFrame(parent, index, frames, edit.ReferenceFrameIndex, diff.ComponentId);
                     break;
                 case RenderTreeEditType.StepIn:
@@ -175,19 +199,60 @@ public sealed class DomRenderer : Renderer
                     parent = parent.Parent;
                     break;
                 case RenderTreeEditType.PermutationListEntry:
-                    (moves ??= new List<(int, Logical)>()).Add((edit.MoveToSiblingIndex, parent.Children[index]));
+                    _moves.Add((edit.MoveToSiblingIndex, parent.Children[index]));
                     break;
                 case RenderTreeEditType.PermutationListEnd:
-                    // Every moved child taken out, then put back at its new index, lowest first.
-                    foreach ((_, Logical node) in moves)
-                        Detach(parent, node);
-                    moves.Sort(static (a, b) => a.To.CompareTo(b.To));
-                    foreach ((int to, Logical node) in moves)
-                        Insert(parent, to, node);
-                    moves.Clear();
+                    Permute(parent);
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Applies the insertions from <paramref name="e"/> that follow one another (each at the index after the last's
+    /// children) as one range: inserting each alone moves the siblings after it each time, which is quadratic for a list
+    /// filled at its start. Returns the last edit applied.
+    /// </summary>
+    private int InsertRun(Logical parent, RenderTreeEdit[] edits, int e, int end, RenderTreeFrame[] frames, int component)
+    {
+        int index = edits[e].SiblingIndex;
+        List<Logical> run = _run.Children;
+        try
+        {
+            for (; e < end && edits[e].Type == RenderTreeEditType.PrependFrame && edits[e].SiblingIndex == index + run.Count; e++)
+                InsertFrame(_run, run.Count, frames, edits[e].ReferenceFrameIndex, component);
+            (parent.Children ??= new List<Logical>(run.Count)).InsertRange(index, run);
+            foreach (Logical node in run)
+                node.Parent = parent;
+            // Last first: each goes before what follows it, which is in the DOM by then.
+            for (int i = run.Count - 1; i >= 0; i--)
+            {
+                run[i].Index = index + i;
+                Attach(run[i], index + i);
+            }
+        }
+        finally
+        {
+            run.Clear();                                    // also after a failed edit, so the next run starts empty
+        }
+        return e - 1;
+    }
+
+    /// <summary>Puts each of <see cref="_moves"/> at its new index among <paramref name="parent"/>'s children: the entries are a permutation of their indices.</summary>
+    private void Permute(Logical parent)
+    {
+        foreach ((_, Logical node) in _moves)
+            RemoveDom(node);
+        foreach ((int to, Logical node) in _moves)
+        {
+            parent.Children[to] = node;
+            node.Index = to;
+        }
+        // Last first: each goes before what follows it, which is in the DOM by then.
+        _moves.Sort(static (a, b) => b.To.CompareTo(a.To));
+        foreach ((int to, Logical node) in _moves)
+            Attach(node, to);
+        _moves.Clear();
     }
 
     /// <summary>Inserts the frame at <paramref name="frameIndex"/> as logical children of <paramref name="parent"/> from <paramref name="index"/>; returns how many.</summary>
@@ -202,6 +267,13 @@ public sealed class DomRenderer : Renderer
                 int end = frameIndex + frame.ElementSubtreeLength, child = frameIndex + 1;
                 for (; child < end && frames[child].FrameType == RenderTreeFrameType.Attribute; child++)
                     SetAttribute(element, frames[child]);
+                if (child < end)
+                {
+                    int count = 0;                                      // a region's children counted as one: the list grows if they are more
+                    for (int i = child; i < end; i += Subtree(frames[i]))
+                        count++;
+                    element.Children = new List<Logical>(count);
+                }
                 Insert(parent, index, element);
                 InsertRange(element, 0, frames, child, end, component);
                 return 1;
@@ -236,34 +308,55 @@ public sealed class DomRenderer : Renderer
         for (int i = start; i < end; i += Subtree(frames[i]))
             inserted += InsertFrame(parent, index + inserted, frames, i, component);
         return inserted;
-
-        static int Subtree(in RenderTreeFrame frame) => frame.FrameType switch
-        {
-            RenderTreeFrameType.Element => frame.ElementSubtreeLength,
-            RenderTreeFrameType.Component => frame.ComponentSubtreeLength,
-            RenderTreeFrameType.Region => frame.RegionSubtreeLength,
-            _ => 1,
-        };
     }
+
+    private static int Subtree(in RenderTreeFrame frame) => frame.FrameType switch
+    {
+        RenderTreeFrameType.Element => frame.ElementSubtreeLength,
+        RenderTreeFrameType.Component => frame.ComponentSubtreeLength,
+        RenderTreeFrameType.Region => frame.RegionSubtreeLength,
+        _ => 1,
+    };
 
     /// <summary>A markup frame (Razor's static HTML) as the nodes it describes; as text if it does not parse.</summary>
     private Logical Markup(string markup, int component)
     {
-        var node = new Logical { Component = component };
-        var diagnostics = new Diagnostics();
-        Element parsed = MarkupParser.ParseFragment(markup, "(razor markup)", _document, diagnostics);
-        if (parsed == null)
+        var node = new Logical { Component = component, Children = new List<Logical>() };
+        if (!_markup.TryGetValue(markup, out Element parsed))
         {
-            Console.WriteLine($"razor: markup not parsed, shown as text: {diagnostics[diagnostics.Count - 1]}");
-            node.Children.Add(new Logical { Dom = _document.CreateText(markup), Parent = node, Component = component });
-            return node;
+            var diagnostics = new Diagnostics();
+            parsed = MarkupParser.ParseFragment(markup, "(razor markup)", _document, diagnostics);
+            if (parsed == null)
+            {
+                Console.WriteLine($"razor: markup not parsed, shown as text: {diagnostics[diagnostics.Count - 1]}");
+                node.Children.Add(new Logical { Dom = _document.CreateText(markup), Parent = node, Component = component });
+                return node;
+            }
+            if (_markup.Count == MarkupKept)
+                _markup.Clear();
+            _markup[markup] = parsed;
         }
-        while (parsed.FirstChild is { } child)
-        {
-            parsed.RemoveChild(child);
-            node.Children.Add(new Logical { Dom = child, Parent = node, Component = component });
-        }
+        for (Node child = parsed.FirstChild; child != null; child = child.NextSibling)
+            node.Children.Add(new Logical { Dom = Copy(child), Parent = node, Index = node.Children.Count, Component = component });
         return node;
+    }
+
+    private Node Copy(Node node)
+    {
+        switch (node)
+        {
+            case Element element:
+                Element copy = _document.CreateElement(element.Tag);
+                for (int i = 0; i < element.AttributeCount; i++)
+                    copy.SetAttribute(element.AttributeName(i), element.AttributeValue(i));
+                for (Node child = element.FirstChild; child != null; child = child.NextSibling)
+                    copy.AppendChild(Copy(child));
+                return copy;
+            case TextNode text:
+                return _document.CreateText(text.Data);
+            default:
+                return _document.CreateComment(((Comment)node).Data);
+        }
     }
 
     // ---- the logical tree onto the DOM ----
@@ -271,67 +364,125 @@ public sealed class DomRenderer : Renderer
     /// <summary>Puts <paramref name="child"/> at <paramref name="index"/> among <paramref name="parent"/>'s children, and its DOM nodes where that falls in the DOM.</summary>
     private static void Insert(Logical parent, int index, Logical child)
     {
-        parent.Children.Insert(index, child);
+        (parent.Children ??= new List<Logical>()).Insert(index, child);
         child.Parent = parent;
-        Attach(child);
+        child.Index = index;
+        Attach(child, index);
     }
 
-    private static void Attach(Logical node)
+    /// <summary>Puts the DOM nodes of <paramref name="node"/>, the child at <paramref name="index"/> of its parent, into the DOM.</summary>
+    private static void Attach(Logical node, int index)
     {
         if (node.Dom == null)
         {
             // Last first: each child goes before what follows it, which is in the DOM by then.
-            for (int i = node.Children.Count - 1; i >= 0; i--)
-                Attach(node.Children[i]);
+            for (int i = node.Count - 1; i >= 0; i--)
+                Attach(node.Children[i], i);
             return;
         }
         Logical host = node.Parent;
-        while (host.Dom == null)
+        while (host != null && host.Dom == null)
             host = host.Parent;
-        ((ParentNode)host.Dom).InsertBefore(node.Dom, NextDom(node));
+        if (host == null)
+            return;                                         // under InsertRun's nodes, which are attached once in place
+        var dom = (ParentNode)host.Dom;
+        dom.InsertBefore(node.Dom, NextDom(dom, node.Parent, index));
     }
 
-    /// <summary>The DOM node that follows <paramref name="node"/>'s in logical order within its DOM parent; null at the end.</summary>
-    private static Node NextDom(Logical node)
+    /// <summary>
+    /// The DOM node that follows, within <paramref name="host"/>, the place of the child at <paramref name="index"/> of
+    /// <paramref name="parent"/> in logical order; null at the end.
+    /// </summary>
+    /// <remarks>
+    /// Looked for behind first: when the nearest DOM node before the place is in the DOM, what follows it there follows the
+    /// place. Siblings that have no DOM node yet are passed over on the way, and there are many of them ahead while a batch
+    /// renders a list of new components in order (each component's content comes in a diff of its own), few behind. A node
+    /// behind not in the DOM (moved, or attached last first) sends the search ahead, where everything found is in the DOM.
+    /// </remarks>
+    private static Node NextDom(ParentNode host, Logical parent, int index)
     {
-        for (Logical current = node; current.Parent != null; current = current.Parent)
+        if (PreviousDom(parent, index) is { } previous && previous.Parent == host)
+            return previous.NextSibling;
+        for (;;)
         {
-            List<Logical> siblings = current.Parent.Children;
-            for (int i = siblings.IndexOf(current) + 1; i < siblings.Count; i++)
+            for (int i = index + 1; i < parent.Count; i++)
             {
-                if (FirstDom(siblings[i]) is { } found)
+                if (FirstDom(parent.Children[i]) is { } found)
                     return found;
             }
-            if (current.Parent.Dom != null)
+            if (parent.Dom != null || parent.Parent == null)
                 return null;                                // the end of the DOM parent
+            index = IndexIn(parent);
+            parent = parent.Parent;
         }
-        return null;
+    }
+
+    /// <summary>The last DOM node before the place of the child at <paramref name="index"/> of <paramref name="parent"/> within their DOM parent, in logical order; null if none.</summary>
+    private static Node PreviousDom(Logical parent, int index)
+    {
+        for (;;)
+        {
+            for (int i = index - 1; i >= 0; i--)
+            {
+                if (LastDom(parent.Children[i]) is { } found)
+                    return found;
+            }
+            if (parent.Dom != null || parent.Parent == null)
+                return null;
+            index = IndexIn(parent);
+            parent = parent.Parent;
+        }
     }
 
     private static Node FirstDom(Logical node)
     {
         if (node.Dom != null)
             return node.Dom;
-        foreach (Logical child in node.Children)
+        for (int i = 0; i < node.Count; i++)
         {
-            if (FirstDom(child) is { } found)
+            if (FirstDom(node.Children[i]) is { } found)
                 return found;
         }
         return null;
     }
 
-    private void Remove(Logical parent, int index)
+    private static Node LastDom(Logical node)
     {
-        Logical node = parent.Children[index];
-        Detach(parent, node);
-        Forget(node);
+        if (node.Dom != null)
+            return node.Dom;
+        for (int i = node.Count - 1; i >= 0; i--)
+        {
+            if (LastDom(node.Children[i]) is { } found)
+                return found;
+        }
+        return null;
     }
 
-    /// <summary>Takes <paramref name="node"/> out of the logical tree and its DOM nodes out of the DOM.</summary>
-    private static void Detach(Logical parent, Logical node)
+    /// <summary>
+    /// <paramref name="node"/>'s index among its parent's children. Inserts and removes before it leave <see cref="Logical.Index"/>
+    /// stale without renumbering what follows; a stale one renumbers all the siblings at once, so a run of lookups after an
+    /// edit costs one pass, not one search each.
+    /// </summary>
+    private static int IndexIn(Logical node)
     {
-        parent.Children.Remove(node);
-        RemoveDom(node);
+        List<Logical> siblings = node.Parent.Children;
+        if (node.Index < siblings.Count && siblings[node.Index] == node)
+            return node.Index;
+        for (int i = 0; i < siblings.Count; i++)
+            siblings[i].Index = i;
+        return node.Index;
+    }
+
+    /// <summary>Takes <paramref name="count"/> children of <paramref name="parent"/> from <paramref name="index"/> out of the logical tree, and their DOM nodes out of the DOM.</summary>
+    private void Remove(Logical parent, int index, int count)
+    {
+        for (int i = index; i < index + count; i++)
+        {
+            Logical node = parent.Children[i];
+            RemoveDom(node);
+            Forget(node);
+        }
+        parent.Children.RemoveRange(index, count);
     }
 
     private static void RemoveDom(Logical node)
@@ -340,8 +491,8 @@ public sealed class DomRenderer : Renderer
             node.Dom.Parent?.RemoveChild(node.Dom);
         else
         {
-            foreach (Logical child in node.Children)
-                RemoveDom(child);
+            for (int i = 0; i < node.Count; i++)
+                RemoveDom(node.Children[i]);
         }
     }
 
@@ -356,8 +507,8 @@ public sealed class DomRenderer : Renderer
             foreach (EventBinding binding in node.Events.Values)
                 binding.Handler = 0;
         }
-        foreach (Logical child in node.Children)
-            Forget(child);
+        for (int i = 0; i < node.Count; i++)
+            Forget(node.Children[i]);
     }
 
     // ---- attributes and events ----
@@ -374,12 +525,12 @@ public sealed class DomRenderer : Renderer
         object value = frame.AttributeValue;
         if (name.StartsWith(PreventDefaultPrefix, StringComparison.Ordinal))
         {
-            Binding(node, element, name.Substring(PreventDefaultPrefix.Length)).PreventDefault = value is true;
+            Binding(node, element, name, PreventDefaultPrefix.Length).PreventDefault = value is true;
             return;
         }
         if (name.StartsWith(StopPropagationPrefix, StringComparison.Ordinal))
         {
-            Binding(node, element, name.Substring(StopPropagationPrefix.Length)).StopPropagation = value is true;
+            Binding(node, element, name, StopPropagationPrefix.Length).StopPropagation = value is true;
             return;
         }
         if (value is null or false)
@@ -417,16 +568,19 @@ public sealed class DomRenderer : Renderer
     }
 
     /// <summary>The element's binding for the event attribute <paramref name="name"/> (<c>onclick</c>), listening from its first use.</summary>
-    private EventBinding Binding(Logical node, Element element, string name)
+    /// <param name="name">The attribute's name from <paramref name="start"/> on: a flag's attribute ends with the event's.</param>
+    private EventBinding Binding(Logical node, Element element, string name, int start = 0)
     {
-        if ((node.Events ??= new Dictionary<string, EventBinding>()).TryGetValue(name, out EventBinding binding))
+        node.Events ??= new Dictionary<string, EventBinding>();
+        if (node.Events.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name.AsSpan(start), out EventBinding binding))
             return binding;
-        binding = new EventBinding();
-        node.Events[name] = binding;
-        if (EventTypeOf(name) is { } type)
-            element.AddEventListener(type, e => Dispatch(e, element, node, binding));
+        string key = start == 0 ? name : name.Substring(start);
+        binding = new EventBinding(this, element, node);
+        node.Events[key] = binding;
+        if (EventTypeOf(key) is { } type)
+            element.AddEventListener(type, binding.Raise);
         else
-            Console.WriteLine($"razor: the event '{name}' is not one the engine raises; ignored");
+            Console.WriteLine($"razor: the event '{key}' is not one the engine raises; ignored");
         return binding;
     }
 

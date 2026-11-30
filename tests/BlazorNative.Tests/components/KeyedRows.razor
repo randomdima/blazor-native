@@ -1,0 +1,43 @@
+@* DomRenderer's list edits (Performance-Plan.md P7): a keyed list between static rows, its rows elements or components. *@
+<ul id="rows">
+    <li class="head">first</li>
+    @foreach (int key in keys)
+    {
+        if (Rows == RowKind.Element)
+        {
+            <li @key="key" @onclick="() => Clicked = key">Row @key</li>
+        }
+        else
+        {
+            <KeyedRow @key="key" Key="key" Hidden="hidden.Contains(key)" Pair="Rows == RowKind.ComponentPair" />
+        }
+    }
+    <li class="tail">last</li>
+</ul>
+
+@code {
+    public enum RowKind { Element, Component, ComponentPair }
+
+    [Parameter] public RowKind Rows { get; set; }
+    [Parameter] public Action<KeyedRows> Ready { get; set; }
+
+    private List<int> keys = [];
+    private HashSet<int> hidden = [];
+
+    /// <summary>The key of the row last clicked; -1 for none.</summary>
+    public int Clicked { get; private set; } = -1;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+            Ready?.Invoke(this);
+    }
+
+    /// <summary>Renders <paramref name="rows"/> in order, the components of <paramref name="hide"/> rendering nothing.</summary>
+    public Task Show(IEnumerable<int> rows, IEnumerable<int> hide = null) => InvokeAsync(() =>
+    {
+        keys = rows.ToList();
+        hidden = hide == null ? [] : hide.ToHashSet();
+        StateHasChanged();
+    });
+}
