@@ -19,7 +19,8 @@ public class PaintTests
     {
         (Document document, LayoutEngine engine) = LayoutTests.Layout(page);
         var list = new DisplayList();
-        new Painter(engine).Paint(list);
+        // The whole page: what the viewport cannot show is in the snapshots too. CullingTests draw the culled lists the same.
+        new Painter(engine) { Culls = false }.Paint(list);
         return (document, engine, list);
     }
 

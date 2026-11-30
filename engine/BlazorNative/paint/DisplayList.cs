@@ -103,8 +103,8 @@ namespace BlazorNative.Paint
     }
 
     /// <summary>
-    /// A stacking context's commands, [<see cref="Start"/>, <see cref="End"/>) of the list, its nested contexts' included.
-    /// U3 rebuilds the partitions whose paint is dirty and splices them back.
+    /// A stacking context's commands, [<see cref="Start"/>, <see cref="End"/>) of the list, its nested contexts' included;
+    /// none for a context the viewport cannot show. Not spliced: a repaint writes the list anew (Performance-Plan.md P15).
     /// </summary>
     public readonly record struct DisplayPartition(Element Element, int Parent, int Start, int End);
 
@@ -187,7 +187,10 @@ namespace BlazorNative.Paint
         }
 
         /// <summary>The topmost region holding pixel (<paramref name="x"/>, <paramref name="y"/>); no element when none does.</summary>
-        /// <remarks>Clips are rectangles here: a rounded clip's corners still hit.</remarks>
+        /// <remarks>
+        /// Clips are rectangles here: a rounded clip's corners still hit. The painter leaves out what the viewport cannot show
+        /// (Painter.Culls), so a point outside the viewport may find nothing where the page has something.
+        /// </remarks>
         public HitResult HitTest(int x, int y)
         {
             for (int i = HitRegions.Count - 1; i >= 0; i--)

@@ -13,7 +13,7 @@ using BlazorNative.Text;
 using BlazorNative.Vulkan;
 using BlazorNative.App;
 
-// htmlview PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--mailbox]:
+// htmlview PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]:
 // shows a markup file full screen (UI-Engine-Plan.md §4.11), drawing a frame only when something changed: the page, or
 // the screen's size. SECONDS (before or after PATH) 0, the default, runs until the app is stopped; --hold ignores the
 // stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's bn-viewport.
@@ -22,14 +22,15 @@ using BlazorNative.App;
 // steady frames: the page painted and presented N more times, with what each costs the app thread and allocates, and the
 // GPU's time per frame, whole and by kind of command. --changes N measures a paint-only and a layout change N times each,
 // and a text change when the element's first child is text, with each stage's cost and the GPU's, on the element with id
-// --target ID (default: the one under the viewport's middle).
+// --target ID (default: the one under the viewport's middle), scrolled into view first. --whole paints what the viewport
+// cannot show too, as before Performance-Plan.md P15, for comparing.
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 const string App = "htmlview";
 UiStartup.Mark("runtime");
 ViewerOptions options = ViewerOptions.Parse(args, out string error);
 if (options == null)
 {
-    Console.WriteLine($"{App}: {error}; usage: {App} PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--mailbox]");
+    Console.WriteLine($"{App}: {error}; usage: {App} PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]");
     return 2;
 }
 if (!File.Exists(options.Path))
@@ -48,6 +49,7 @@ var clock = Stopwatch.StartNew();
 var text = TextPort.Load(options.Fonts);
 UiStartup.Mark("fonts");
 var page = new UiPage(options.Path, text, new GlyphCache(text));
+page.View.Culls = !options.Whole;
 UiStartup.Mark("page");
 foreach (Diagnostic diagnostic in page.Diagnostics)
     Console.WriteLine($"{App}: {diagnostic}");
@@ -152,7 +154,7 @@ internal sealed class ViewerOptions
     public string Path;
     public int Seconds, Frames, Changes;
     public (int Width, int Height)? Size;
-    public bool Offscreen, Check, Hold, Mailbox;
+    public bool Offscreen, Check, Hold, Mailbox, Whole;
     public string Dump, Device, Target;
     public string Fonts = UiHost.DefaultFonts;
 
@@ -177,6 +179,9 @@ internal sealed class ViewerOptions
                     break;
                 case "--mailbox":
                     options.Mailbox = true;
+                    break;
+                case "--whole":
+                    options.Whole = true;
                     break;
                 case "--size" when UiPage.ParseSize(value) is { } size:
                     options.Size = size;

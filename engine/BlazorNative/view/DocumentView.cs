@@ -25,7 +25,10 @@ namespace BlazorNative
     /// layout-affecting change or a new size asks for it, and paint when anything changed. A frame with nothing dirty
     /// costs a look at the document's flags.
     /// </summary>
-    /// <remarks>Painting is whole: measurements decide whether partitions are repainted and spliced instead (§8).</remarks>
+    /// <remarks>
+    /// Painting is whole but for what the viewport cannot show, and classifies only the boxes of what changed between
+    /// layouts (Performance-Plan.md P15); partitions are not spliced.
+    /// </remarks>
     public sealed class DocumentView
     {
         private readonly Document document;
@@ -63,6 +66,16 @@ namespace BlazorNative
             get => _painter.TransparentCanvas;
             set => _painter.TransparentCanvas = value;
         }
+
+        /// <summary>Paint leaves out what the viewport cannot show (<see cref="Painter.Culls"/>); off for comparing with whole lists.</summary>
+        public bool Culls
+        {
+            get => _painter.Culls;
+            set => _painter.Culls = value;
+        }
+
+        /// <summary>The boxes the last paint classified (<see cref="Painter.BoxesClassified"/>).</summary>
+        public int BoxesClassified => _painter.BoxesClassified;
 
         /// <summary>The last <see cref="Update"/>'s stage times, in milliseconds (0 for a stage that did not run).</summary>
         public double StyleMilliseconds { get; private set; }
@@ -116,7 +129,10 @@ namespace BlazorNative
             LayoutMilliseconds = change == ViewChange.LaidOut ? Milliseconds(styled, laidOut) : 0;
             LayoutBytes = change == ViewChange.LaidOut ? laidOutAllocated - styledAllocated : 0;
             _painter.Paint(List);
-            document.ClearFlags(NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty);
+            if (change == ViewChange.LaidOut)
+                document.ClearFlags(NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty);
+            else
+                document.ClearMarked(NodeFlags.PaintDirty, NodeFlags.ChildPaintDirty);
             PaintMilliseconds = Milliseconds(laidOut, Stopwatch.GetTimestamp());
             PaintBytes = GC.GetAllocatedBytesForCurrentThread() - laidOutAllocated;
             return change;

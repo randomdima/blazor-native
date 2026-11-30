@@ -214,12 +214,18 @@ public class RenderTests(ITestOutputHelper output)
 
     internal static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
 
-    /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
+    /// <summary><paramref name="list"/>'s frame, alpha kept.</summary>
+    internal static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images) => Frame(device, list, images, out _, alpha: true);
+
     private static uint[] Frame(UiDevice device, DocumentView view, out int quads, bool alpha = false, bool strips = true)
+        => Frame(device, view.List, view.Layout.Images, out quads, alpha, strips);
+
+    /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
+    private static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, out int quads, bool alpha = false, bool strips = true)
     {
-        using var renderer = new UiRenderer(device, Glyphs.Value, view.Layout.Images) { DrawsRingsAsStrips = strips };
-        renderer.SetDisplayList(view.List);
-        using var offscreen = new UiOffscreen(device, view.List.Width, view.List.Height);
+        using var renderer = new UiRenderer(device, Glyphs.Value, images) { DrawsRingsAsStrips = strips };
+        renderer.SetDisplayList(list);
+        using var offscreen = new UiOffscreen(device, list.Width, list.Height);
         uint[] pixels = offscreen.Render(renderer).ToArray();
         quads = renderer.QuadCount;
         if (alpha)

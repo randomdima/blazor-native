@@ -109,6 +109,28 @@ namespace BlazorNative.Dom
             }
         }
 
+        /// <summary>
+        /// Clears <paramref name="flags"/> on the nodes <see cref="Node.MarkDirty"/> set them on, following <paramref name="childFlag"/>
+        /// down from this node: a stage that ran over what was marked.
+        /// </summary>
+        /// <remarks>Not after a parse's appends, which mark nodes without the path (<see cref="AppendParsed"/>).</remarks>
+        internal void ClearMarked(NodeFlags flags, NodeFlags childFlag)
+        {
+            bool children = (Flags & childFlag) != 0;
+            Flags &= ~(flags | childFlag);
+            if (!children)
+                return;
+            for (Node child = FirstChild; child != null; child = child.NextSibling)
+            {
+                if ((child.Flags & (flags | childFlag)) == 0)
+                    continue;
+                if (child is ParentNode parent)
+                    parent.ClearMarked(flags, childFlag);
+                else
+                    child.Flags &= ~(flags | childFlag);
+            }
+        }
+
         public Node FirstChild { get; private set; }
         public Node LastChild { get; private set; }
 

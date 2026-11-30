@@ -102,7 +102,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - **Computed styles are typed and shared.** Elements with equal styles share one computed style, as Blink and Servo do.
 - **Selector matching is indexed** by id, class and tag, and matched right to left.
 - **Layout is incremental:** dirty flags up the tree, cached results keyed by the constraints they were computed under. A change to one element re-lays out only what depends on it. (Not yet: Tech-Debt S51.)
-- **The display list is rebuilt only for damaged subtrees,** from pooled storage. Nothing allocates per frame once warm.
+- **The display list is rebuilt only for damaged subtrees,** from pooled storage. Nothing allocates per frame once warm. (In part: a repaint writes the whole list, but only what the viewport can show, and between layouts classifies only the boxes of what changed; partitions are not spliced: Performance-Plan.md P15, Tech-Debt S50.)
 
 ### 3.3 Rendering on Vulkan
 

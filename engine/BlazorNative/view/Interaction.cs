@@ -385,6 +385,9 @@ namespace BlazorNative
             _caretSince = Clock();
         }
 
+        /// <summary>Layout units to the nearest pixel, as the painter snaps.</summary>
+        private static int Snap(int units) => (units + Layout.LayoutUnits.PerPixel / 2) >> 6;
+
         private int PositionAt(FormControl control, int x, int y)
         {
             Layout.LayoutBox box = view.Layout.BoxFor(control.Element);
@@ -394,6 +397,9 @@ namespace BlazorNative
                 if (region.Element == control.Element && region.Part == HitPart.Box)
                     painted = region.Rect;
             }
+            // Scrolled out of the viewport since the press, so not painted: where it would be.
+            if (painted == null && view.TryGetClientRect(control.Element, out Layout.LayoutRect client))
+                painted = new PixelRect(Snap(client.X), Snap(client.Y), Snap(client.X + client.Width) - Snap(client.X), Snap(client.Y + client.Height) - Snap(client.Y));
             if (box == null || painted == null || box.Children.Count == 0 || box.Children[0].Placeholder)
                 return control.Value.Length;
             (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? view.Scroll.Offset(control.Element) : (control.ScrollX, 0);

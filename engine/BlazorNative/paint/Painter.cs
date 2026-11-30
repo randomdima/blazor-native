@@ -67,6 +67,20 @@ namespace BlazorNative.Paint
         /// </summary>
         public bool TransparentCanvas { get; set; }
 
+        /// <summary>
+        /// Leaves out what the viewport and the overflow clips around it cannot show (Performance-Plan.md P15): a subtree
+        /// whose ink (<see cref="LayoutBox.InkLeft"/>) misses them, a text fragment or an inline box's piece that does. The
+        /// renderer culls the same way, so the frame is the same; hit regions are kept for every point of the viewport.
+        /// </summary>
+        /// <remarks>Each scroll repaints (Interaction-Plan.md U3.3), so what scrolling reveals is painted when it does.</remarks>
+        public bool Culls { get; set; } = true;
+
+        /// <summary>The boxes the last <see cref="Paint"/> classified: all of them after a layout, else those of the elements marked for paint.</summary>
+        public int BoxesClassified { get; private set; }
+
+        // The layout pass whose boxes are classified; another pass recycled them.
+        private int _classifiedPass = -1;
+
         public void Paint(DisplayList list)
         {
             _list = list;
@@ -76,7 +90,16 @@ namespace BlazorNative.Paint
             LayoutBox root = layout.Root;
             _canvasSource = CanvasSource(root);
             uint canvas = _canvasSource != null ? ColorOf(_canvasSource.Style, _canvasSource.Style.BackgroundColor) : 0;
-            Classify(root);
+            BoxesClassified = 0;
+            if (layout.Pass != _classifiedPass)
+            {
+                Classify(root);
+                _classifiedPass = layout.Pass;
+            }
+            else if (root.Element != null)
+                Reclassify(root.Element);
+            _culls.Clear();
+            _cull = Culls ? new Cull(0, 0, list.Width * LayoutUnits.PerPixel, list.Height * LayoutUnits.PerPixel) : Cull.Everything;
             int partition = list.BeginPartition(root.Element, -1);
             if (Alpha(canvas) != 0 || !TransparentCanvas)
                 list.FillRect(new PixelRect(0, 0, list.Width, list.Height), default, Alpha(canvas) == 0 ? 0xFFFFFFFF : canvas);
@@ -106,11 +129,83 @@ namespace BlazorNative.Paint
 
         // ---- stacking contexts and layers ----
 
-        private const byte Positioned = 1, StackingContext = 2, Atomic = 4, Clipping = 8, Decorated = 16, Translucent = 32, Transformed = 64;
+        // HoldsLayers: a descendant is a layer, which the stacking context collects from inside the box.
+        private const byte Positioned = 1, StackingContext = 2, Atomic = 4, Clipping = 8, Decorated = 16, Translucent = 32, Transformed = 64, HoldsLayers = 128;
 
-        /// <summary>Reads what painting needs of each box's style once, into its flags.</summary>
-        private static void Classify(LayoutBox box)
+        /// <summary>Every box's flags and ink, after a layout; the box's ink.</summary>
+        private Ink Classify(LayoutBox box)
         {
+            ClassifyOwn(box);
+            Ink ink = OwnInk(box);
+            bool held = false;
+            foreach (LayoutBox child in box.Children)
+            {
+                Ink childInk = Classify(child);
+                bool layered = Layered(child);
+                held |= layered;
+                ink = ink.Union(Contribution(box, child, childInk, layered));
+            }
+            if (held)
+                box.PaintFlags |= HoldsLayers;
+            SetInk(box, ink);
+            return ink;
+        }
+
+        /// <summary>
+        /// Classifies again, between layouts, the boxes of the elements marked for paint since the last paint, found along
+        /// the marks' path from <paramref name="element"/>, and grows their ancestors' ink to hold theirs. Every element whose
+        /// style changed is marked (StyleEngine), as is what changes a select's list or a field's caret.
+        /// </summary>
+        private void Reclassify(Element element)
+        {
+            NodeFlags flags = element.Flags;
+            if ((flags & NodeFlags.PaintDirty) != 0)
+                ReclassifyBoxesOf(element);
+            if ((flags & NodeFlags.ChildPaintDirty) == 0)
+                return;
+            for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                if ((child.Flags & (NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty)) != 0)
+                    Reclassify(child);
+            }
+        }
+
+        private void ReclassifyBoxesOf(Element element)
+        {
+            // An inline element has no box of its own to look up: its boxes are inside its nearest ancestor's.
+            LayoutBox from = layout.BoxFor(element);
+            for (Element a = element.Parent as Element; from == null && a != null; a = a.Parent as Element)
+                from = layout.BoxFor(a);
+            ReclassifyIn(from ?? layout.Root, element);
+        }
+
+        private void ReclassifyIn(LayoutBox box, Element element)
+        {
+            if (box.Element == element)
+            {
+                byte held = (byte)(box.PaintFlags & HoldsLayers);
+                ClassifyOwn(box);
+                box.PaintFlags |= held;
+                SetInk(box, InkOf(box).Union(OwnInk(box)));
+                for (LayoutBox child = box, parent = box.Parent; parent != null && Contribute(parent, child); child = parent, parent = parent.Parent)
+                {
+                }
+            }
+            foreach (LayoutBox child in box.Children)
+            {
+                if (child.Element == null || child.Element == element || child.Kind == BoxKind.Inline)
+                    ReclassifyIn(child, element);
+            }
+        }
+
+        /// <summary>
+        /// Reads what painting needs of the box's style once, into its flags. They read only the box's own non-inherited
+        /// values and its parent's display: a child taking an animated parent's inherited group whole follows it unrestyled
+        /// and unmarked (Engineering-Notes.md), so whether a decoration shows (visibility, currentcolor) is read as it is painted.
+        /// </summary>
+        private void ClassifyOwn(LayoutBox box)
+        {
+            BoxesClassified++;
             byte flags = 0;
             if (box.Element != null)
             {
@@ -132,28 +227,152 @@ namespace BlazorNative.Paint
                 }
                 if (box.Kind == BoxKind.InlineBlock || flexItem)
                     flags |= Atomic;
-                if (style.Visibility.Keyword != CssKeywords.Hidden
-                    && ((ColorOf(style, style.BackgroundColor) & 0xFF) != 0 || style.BackgroundImage.Kind == CssValueKind.LinearGradient
-                        || style.BoxShadow.Kind == CssValueKind.Shadow
-                        || style.BorderTopWidth.Number + style.BorderRightWidth.Number
-                           + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0))
+                if (MayShow(style.BackgroundColor) || style.BackgroundImage.Kind == CssValueKind.LinearGradient
+                    || style.BoxShadow.Kind == CssValueKind.Shadow
+                    || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0)
                     flags |= Decorated;
+                if (box.Control == ControlKind.TextField && box.Element.Control is { } field)
+                    Reveal(box, field);
             }
             else if (box.Kind == BoxKind.InlineBlock || (box.Parent?.Element != null && box.Parent.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex))
                 flags |= Atomic;
             box.PaintFlags = flags;
-            foreach (LayoutBox child in box.Children)
-                Classify(child);
+
+            static bool MayShow(CompactValue color) => color.IsKeyword(CssKeywords.Currentcolor) || (color.Kind == CssValueKind.Color && Alpha(color.Rgba) != 0);
         }
+
+        // ---- ink: what a box can paint, for culling ----
+
+        /// <summary>Bounds in layout units. Sentinels far past any page, so they survive offsets: nothing, and what is not bounded here.</summary>
+        private readonly record struct Ink(int Left, int Top, int Right, int Bottom)
+        {
+            public const int Far = 1 << 29;
+            public static readonly Ink Empty = new Ink(Far, Far, -Far, -Far);
+            public static readonly Ink Unbounded = new Ink(-Far, -Far, Far, Far);
+
+            public bool IsEmpty => Left > Right;
+            public bool IsUnbounded => this == Unbounded;
+
+            public Ink Union(Ink other)
+                => IsUnbounded || other.IsUnbounded ? Unbounded : other.IsEmpty ? this : IsEmpty ? other
+                    : new Ink(Math.Min(Left, other.Left), Math.Min(Top, other.Top), Math.Max(Right, other.Right), Math.Max(Bottom, other.Bottom));
+
+            public Ink Offset(int x, int y) => IsEmpty || IsUnbounded ? this : new Ink(Left + x, Top + y, Right + x, Bottom + y);
+
+            public static Ink Of(LayoutRect r, int outset = 0) => new Ink(r.X - outset, r.Y - outset, r.X + r.Width + outset, r.Y + r.Height + outset);
+        }
+
+        private static Ink InkOf(LayoutBox box) => new Ink(box.InkLeft, box.InkTop, box.InkRight, box.InkBottom);
+
+        private static void SetInk(LayoutBox box, Ink ink) => (box.InkLeft, box.InkTop, box.InkRight, box.InkBottom) = (ink.Left, ink.Top, ink.Right, ink.Bottom);
+
+        /// <summary>
+        /// What the box paints itself: its border box with its outer shadows and outline; an inline box's pieces with theirs;
+        /// a text run's fragments. Unbounded through a transform, and for an open select, whose list goes over the page.
+        /// </summary>
+        private static Ink OwnInk(LayoutBox box)
+        {
+            if ((box.PaintFlags & Transformed) != 0 || (box.Control == ControlKind.Select && box.Element.Control is { Open: true }))
+                return Ink.Unbounded;
+            Ink ink = Ink.Empty;
+            switch (box.Kind)
+            {
+                case BoxKind.Text:
+                    foreach (TextFragment fragment in box.Fragments)
+                        ink = ink.Union(Ink.Of(fragment.Rect));
+                    return ink;
+                case BoxKind.Inline:
+                    int pieceReach = PieceReach(box);
+                    foreach (LayoutRect piece in box.Pieces)
+                        ink = ink.Union(Ink.Of(piece, pieceReach));
+                    return ink;
+            }
+            ink = Ink.Of(new LayoutRect(0, 0, box.Width, box.Height), box.Element != null ? Reach(box.Style) : 0);
+            foreach (TextFragment ellipsis in box.Ellipses)
+                ink = ink.Union(Ink.Of(ellipsis.Rect));
+            return ink;
+        }
+
+        /// <summary>How far a box's outer shadows and outline can reach past its border box, in layout units.</summary>
+        private static int Reach(ComputedStyle style)
+        {
+            float reach = 0;
+            if (style.BoxShadow.Kind == CssValueKind.Shadow && style.BoxShadow.Data is ShadowList shadows)
+            {
+                // Shadows(): the shape moved and spread, blurred 3σ + 1 px further (σ half the blur), rounded out.
+                foreach (BoxShadow shadow in shadows.Shadows)
+                {
+                    if (!shadow.Inset)
+                        reach = Math.Max(reach, Math.Max(Math.Abs(shadow.OffsetX.Number), Math.Abs(shadow.OffsetY.Number)) + Math.Max(0, shadow.Spread.Number) + 1.5f * shadow.Blur.Number + 2);
+                }
+            }
+            if (style.OutlineStyle.Keyword != CssKeywords.None)
+                reach = Math.Max(reach, style.OutlineWidth.Number + style.OutlineOffset.Number);
+            return (int)MathF.Ceiling(reach) * LayoutUnits.PerPixel;
+        }
+
+        /// <summary>How far an inline box paints past each of its pieces: a marker's bullet sits by the font's ascent, not the piece's height.</summary>
+        private static int PieceReach(LayoutBox box)
+            => box.Generated == PseudoElement.Marker ? Math.Max(Reach(box.Style), (int)MathF.Ceiling(2 * box.Style.FontSize) * LayoutUnits.PerPixel) : Reach(box.Style);
+
+        /// <summary>Whether the box is a layer or holds one: what its stacking context collects from inside its parent.</summary>
+        private static bool Layered(LayoutBox box) => (box.PaintFlags & (Positioned | StackingContext | HoldsLayers)) != 0;
+
+        /// <summary>What <paramref name="child"/>, of ink <paramref name="ink"/>, can paint, where its parent paints it from.</summary>
+        private static Ink Contribution(LayoutBox parent, LayoutBox child, Ink ink, bool layered)
+        {
+            if (Clips(parent))
+                return layered ? Ink.Unbounded : Ink.Empty;                 // inside the clip, moved by the scroll offset; an absolute box may escape both
+            if (parent.Control == ControlKind.TextField)
+                return Ink.Unbounded;                                        // moved by the field's scroll
+            if (child.Kind is BoxKind.Inline or BoxKind.Text)
+                return ink;                                                  // placed from its container, as the parent is
+            if (IsPositioned(child) && child.Style.Position.Keyword is CssKeywords.Fixed or CssKeywords.Sticky)
+                return Ink.Unbounded;                                        // placed by the viewport, or by its scroller's offset
+            return ink.Offset(child.X + child.RelativeX, child.Y + child.RelativeY);
+        }
+
+        /// <summary>Adds what <paramref name="child"/> can paint to its parent's ink, and its layers to the parent's flag; whether either grew.</summary>
+        private static bool Contribute(LayoutBox parent, LayoutBox child)
+        {
+            bool layered = Layered(child);
+            byte flags = layered ? (byte)(parent.PaintFlags | HoldsLayers) : parent.PaintFlags;
+            Ink before = InkOf(parent), after = before.Union(Contribution(parent, child, InkOf(child), layered));
+            if (flags == parent.PaintFlags && after == before)
+                return false;
+            parent.PaintFlags = flags;
+            SetInk(parent, after);
+            return true;
+        }
+
+        // ---- culling ----
+
+        /// <summary>
+        /// Where what is painted now can show, in layout units in the painter's coordinates: the viewport within the overflow
+        /// clips pushed since the innermost transform, as the renderer clips (its commands' rectangles are tested the same way).
+        /// </summary>
+        private readonly record struct Cull(int Left, int Top, int Right, int Bottom)
+        {
+            public static readonly Cull Everything = new Cull(-(1 << 30), -(1 << 30), 1 << 30, 1 << 30);
+
+            // A pixel of slack: painting snaps edges to pixels, which moves them by up to half of one.
+            public bool Shows(int left, int top, int right, int bottom)
+                => right > Left - LayoutUnits.PerPixel && left < Right + LayoutUnits.PerPixel && bottom > Top - LayoutUnits.PerPixel && top < Bottom + LayoutUnits.PerPixel;
+
+            public bool Shows(LayoutRect r, int x, int y) => Shows(x + r.X, y + r.Y, x + r.X + r.Width, y + r.Y + r.Height);
+        }
+
+        private Cull _cull = Cull.Everything;
+        private readonly List<Cull> _culls = new List<Cull>();
+
+        /// <summary>Whether anything <paramref name="box"/> paints, from (<paramref name="x"/>, <paramref name="y"/>), can show.</summary>
+        private bool Shows(LayoutBox box, int x, int y) => _cull.Shows(x + box.InkLeft, y + box.InkTop, x + box.InkRight, y + box.InkBottom);
 
         /// <summary>Where <paramref name="box"/>'s content goes, the box being at (<paramref name="x"/>, <paramref name="y"/>): moved back by its scroll offset.</summary>
         private (int X, int Y) Content(LayoutBox box, int x, int y)
         {
             if (box.Control == ControlKind.TextField && box.Element.Control is { } field)
-            {
-                Reveal(box, field);
                 return (x - field.ScrollX * LayoutUnits.PerPixel, y);
-            }
             if (scroll == null || box.Element == null || box == layout.Root || (box.PaintFlags & Clipping) == 0)
                 return (x, y);
             (int sx, int sy) = scroll.Offset(box.Element);
@@ -188,6 +407,8 @@ namespace BlazorNative.Paint
                 Affine own = Affine.Of((TransformList)box.Style.Transform.Data, ((ValueList)box.Style.TransformOrigin.Data).Items,
                     Snap(x), Snap(y), Snap(x + box.Width) - Snap(x), Snap(y + box.Height) - Snap(y));
                 _list.PushTransform(_list.CurrentTransform.Then(own));
+                _culls.Add(_cull);
+                _cull = Cull.Everything;        // in the transform's coordinates: only the clips pushed inside it are known there
             }
             float opacity = Opacity(box);
             if (opacity < 1)
@@ -210,7 +431,7 @@ namespace BlazorNative.Paint
             PaintBlockBackgrounds(box, contentX, contentY);
             PaintForeground(box, contentX, contentY);
             if (clipped)
-                _list.PopClip();
+                PopOverflowClip();
             for (int i = first; i < first + count; i++)
             {
                 if (_layers[i].Z >= 0)
@@ -226,7 +447,11 @@ namespace BlazorNative.Paint
             if (opacity < 1)
                 _list.PopLayer();
             if (transformed)
+            {
                 _list.PopTransform();
+                _cull = _culls[^1];
+                _culls.RemoveAt(_culls.Count - 1);
+            }
             if (stackingContext)
                 _list.EndPartition(partition);
         }
@@ -237,6 +462,8 @@ namespace BlazorNative.Paint
         /// </summary>
         private void CollectLayers(LayoutBox box, int x, int y, int containerX, int containerY, int first)
         {
+            if ((box.PaintFlags & HoldsLayers) == 0)
+                return;
             foreach (LayoutBox child in box.Children)
             {
                 if (child.Kind is BoxKind.Inline or BoxKind.Text)
@@ -277,6 +504,8 @@ namespace BlazorNative.Paint
         /// <summary>Paints a layer inside the overflow clips that apply to it between it and its stacking context.</summary>
         private void PaintLayer(Layer layer, LayoutBox context, int partition)
         {
+            if (!Shows(layer.Box, layer.X, layer.Y))
+                return;
             int first = _clips.Count;
             int position = layer.Box.Style.Position.Keyword;
             if (position != CssKeywords.Fixed)
@@ -307,7 +536,7 @@ namespace BlazorNative.Paint
             _clips.RemoveRange(first, count);
             PaintContext(layer.Box, layer.X, layer.Y, partition, IsStackingContext(layer.Box));
             for (int i = 0; i < count; i++)
-                _list.PopClip();
+                PopOverflowClip();
         }
 
         // ---- flow phases ----
@@ -322,12 +551,14 @@ namespace BlazorNative.Paint
                 if (child.Kind is BoxKind.Inline or BoxKind.Text || IsLayer(child) || IsAtomic(child))
                     continue;
                 int cx = x + child.X + child.RelativeX, cy = y + child.Y + child.RelativeY;
+                if (!Shows(child, cx, cy))
+                    continue;
                 Decorate(child, cx, cy);
                 bool clipped = PushOverflowClip(child, cx, cy);
                 (int contentX, int contentY) = Content(child, cx, cy);
                 PaintBlockBackgrounds(child, contentX, contentY);
                 if (clipped)
-                    _list.PopClip();
+                    PopOverflowClip();
             }
         }
 
@@ -347,7 +578,10 @@ namespace BlazorNative.Paint
                 if (box.HasEllipses && Visible(box.Style))
                 {
                     foreach (TextFragment ellipsis in box.Ellipses)
-                        PaintText(box.Style, ellipsis, x, y);
+                    {
+                        if (_cull.Shows(ellipsis.Rect, x, y))
+                            PaintText(box.Style, ellipsis, x, y);
+                    }
                 }
                 return;
             }
@@ -356,6 +590,8 @@ namespace BlazorNative.Paint
                 if (IsLayer(child))
                     continue;
                 int cx = x + child.X + child.RelativeX, cy = y + child.Y + child.RelativeY;
+                if (!Shows(child, cx, cy))
+                    continue;
                 if (IsAtomic(child))
                 {
                     PaintAtomic(child, cx, cy);
@@ -365,7 +601,7 @@ namespace BlazorNative.Paint
                 (int contentX, int contentY) = Content(child, cx, cy);
                 PaintForeground(child, contentX, contentY);
                 if (clipped)
-                    _list.PopClip();
+                    PopOverflowClip();
             }
         }
 
@@ -388,7 +624,7 @@ namespace BlazorNative.Paint
                             for (int f = 0; f < child.Fragments.Length; f++)
                             {
                                 TextFragment fragment = child.Fragments[f];
-                                if (fragment.Hidden)
+                                if (fragment.Hidden || !_cull.Shows(fragment.Rect, x, y))
                                     continue;
                                 if (editing is { HasSelection: true } && !child.Placeholder)
                                     Highlight(fragment, editing.SelectionStart, editing.SelectionEnd, x, y);
@@ -407,12 +643,17 @@ namespace BlazorNative.Paint
                         break;
                     case BoxKind.Inline:
                     {
+                        if (!Shows(child, x, y))
+                            break;
                         float opacity = Opacity(child);
                         if (opacity < 1)
                             _list.PushLayer(opacity);
                         bool hittable = Hittable(child.Style);
+                        int outset = PieceReach(child);
                         foreach (LayoutRect rect in child.Pieces)
                         {
+                            if (!_cull.Shows(x + rect.X - outset, y + rect.Y - outset, x + rect.X + rect.Width + outset, y + rect.Y + rect.Height + outset))
+                                continue;
                             if (hittable)
                                 _list.AddHitRegion(Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height), child.Element);
                             Outline(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
@@ -427,8 +668,9 @@ namespace BlazorNative.Paint
                         break;
                     }
                     default:
-                        if (!IsLayer(child) && !child.HiddenByEllipsis)
-                            PaintAtomic(child, x + child.X + child.RelativeX, y + child.Y + child.RelativeY);
+                        int cx = x + child.X + child.RelativeX, cy = y + child.Y + child.RelativeY;
+                        if (!IsLayer(child) && !child.HiddenByEllipsis && Shows(child, cx, cy))
+                            PaintAtomic(child, cx, cy);
                         break;
                 }
             }
@@ -878,9 +1120,23 @@ namespace BlazorNative.Paint
                 Shrink(outer.TopLeft, left, top), Shrink(outer.TopRight, right, top),
                 Shrink(outer.BottomRight, right, bottom), Shrink(outer.BottomLeft, left, bottom));
             _list.PushClip(padding, inner);
+            _culls.Add(_cull);
+            if (Culls)
+            {
+                const int Unit = LayoutUnits.PerPixel;
+                _cull = new Cull(Math.Max(_cull.Left, padding.X * Unit), Math.Max(_cull.Top, padding.Y * Unit),
+                    Math.Min(_cull.Right, padding.Right * Unit), Math.Min(_cull.Bottom, padding.Bottom * Unit));
+            }
             return true;
 
             static CornerRadius Shrink(CornerRadius r, float x, float y) => new CornerRadius(Math.Max(0, r.X - x), Math.Max(0, r.Y - y));
+        }
+
+        private void PopOverflowClip()
+        {
+            _list.PopClip();
+            _cull = _culls[^1];
+            _culls.RemoveAt(_culls.Count - 1);
         }
 
         /// <summary>The border radii for a box <paramref name="width"/> × <paramref name="height"/> px, scaled down together where adjacent ones would overlap (§5.5).</summary>

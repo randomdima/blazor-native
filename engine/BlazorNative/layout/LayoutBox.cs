@@ -121,6 +121,7 @@ namespace BlazorNative.Layout
             IntrinsicWidth = IntrinsicHeight = 0;
             HintWidth = HintHeight = -1;
             PaintFlags = 0;
+            InkLeft = InkTop = InkRight = InkBottom = 0;
             RelativeX = RelativeY = 0;
             Memo = default;
         }
@@ -161,6 +162,7 @@ namespace BlazorNative.Layout
             ImageId = Garbage;
             IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
             PaintFlags = 0xFF;
+            InkLeft = InkTop = InkRight = InkBottom = Garbage;
             RelativeX = RelativeY = Garbage;
             Memo = new LayoutMemo
             {
@@ -296,8 +298,15 @@ namespace BlazorNative.Layout
         internal int IntrinsicWidth, IntrinsicHeight;
         internal int HintWidth, HintHeight;
 
-        /// <summary>The painter's classification of the box, set at the start of each paint (Paint.Painter's flags).</summary>
+        /// <summary>The painter's classification of the box (Paint.Painter's flags): set for every box after a layout, then for the boxes of elements whose paint changed.</summary>
         internal byte PaintFlags;
+
+        /// <summary>
+        /// The painter's bounds of all that painting the box and its subtree can touch, in layout units from where the box is
+        /// painted (its border box's corner; an inline box's or a text run's container's), so it can leave out what no
+        /// scroller shows (Performance-Plan.md P15). Only grows between layouts.
+        /// </summary>
+        internal int InkLeft, InkTop, InkRight, InkBottom;
 
         /// <summary>The offset relative positioning adds to where flow put the box.</summary>
         internal int RelativeX, RelativeY;

@@ -259,7 +259,7 @@ public sealed class UiPage
     /// <summary>
     /// The change paths (Interaction-Plan.md U3.0): the element under the viewport's middle gets a paint-only change (its
     /// background), a layout change (its left padding) and, when its first child is text, a text change (Performance-Plan.md
-    /// P13: a row of a long list), <paramref name="changes"/> times each after as many to warm up;
+    /// P13: a row of a long list), <paramref name="changes"/> times each after as many to warm up, the element scrolled into view first when it is out of it;
     /// what each stage and the frame cost per change, and what a change allocates on this thread. Then the paint-only change
     /// made by a click handler (Components-Plan.md §4.6): a press and release over the element, dispatched to a listener on
     /// it, which toggles the background as a class whose rule sets a colour would.
@@ -269,6 +269,13 @@ public sealed class UiPage
         Element target = targetId != null ? FindById(_document.DocumentElement, _atoms.Intern(targetId))
             : _view.List.HitTest(width / 2, height / 2).Element;
         target ??= _document.DocumentElement;
+        // Changes are measured where they show: paint leaves out what the viewport cannot show (Performance-Plan.md P15).
+        (int scrolledX, int scrolledY) = _view.Scroll.Offset(_document.DocumentElement);
+        if (_view.TryGetClientRect(target, out Layout.LayoutRect client) && (client.Y >= height * 64 || client.Y + client.Height <= 0))
+        {
+            Interaction.ScrollIntoView(target, start: true);
+            Render(renderer, width, height);
+        }
         int styleAttribute = _atoms.Intern("style");
         string original = target.GetAttribute(styleAttribute);
         var text = target.FirstChild as TextNode;
@@ -293,6 +300,12 @@ public sealed class UiPage
             int styled = 0, hits = 0, changed = 0;
             ViewChange seen = ViewChange.None;
             var gpu = new GpuTimes(renderer, changes);
+            WarmUp(i =>
+            {
+                Change(kind, i % 2);
+                Render(renderer, width, height);
+                frame();
+            });
             for (int i = 0; i < 2 * changes; i++)
             {
                 bool measured = i >= changes;
@@ -323,7 +336,8 @@ public sealed class UiPage
                 seen = _view.LayoutMilliseconds > 0 ? ViewChange.LaidOut : ViewChange.Repainted;
             }
             Console.WriteLine($"{app}: {names[kind]} change on {ElementName(target)} over {changes} ({seen}): style {style / changes:F3} ms, layout {layout / changes:F3} ms, " +
-                $"paint {paint / changes:F3} ms, instances {instances / changes:F3} ms, frame {present / changes:F3} ms, {allocated / changes} B allocated per change");
+                $"paint {paint / changes:F3} ms, instances {instances / changes:F3} ms, frame {present / changes:F3} ms, {allocated / changes} B allocated per change; " +
+                $"painted {_view.List.Commands.Count} commands, {_view.BoxesClassified} boxes classified");
             Console.WriteLine($"{app}:   GPU per change's frame: {gpu.Summary()}");
             Console.WriteLine($"{app}:   allocated per change: style {styleBytes / changes} B, layout {layoutBytes / changes} B, paint {paintBytes / changes} B, " +
                 $"instances {instancesBytes / changes} B, the rest (the attribute, the frame) {(allocated - styleBytes - layoutBytes - paintBytes - instancesBytes) / changes} B" +
@@ -347,14 +361,26 @@ public sealed class UiPage
             target.SetAttribute(styleAttribute, original);
         else
             target.RemoveAttribute(styleAttribute);
+        _view.Scroll.ScrollTo(_document.DocumentElement, scrolledX, scrolledY);
         Render(renderer, width, height);
+    }
+
+    /// <summary>
+    /// Repeats <paramref name="step"/> for half a second before a measurement: by then the code it runs is compiled at its
+    /// last tier, which a fixed count of steps does not ensure once they are fast (Performance-Plan.md P15).
+    /// </summary>
+    private static void WarmUp(Action<int> step)
+    {
+        long until = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+        for (int i = 0; Stopwatch.GetTimestamp() < until; i++)
+            step(i);
     }
 
     private void MeasureClicks(UiRenderer renderer, int width, int height, Func<double> frame, int changes, Element target, string original, string[] variant, string app)
     {
-        Layout.LayoutRect box = _layout.BoxOf(target);
-        (int scrollX, int scrollY) = _view.Scroll.Offset(_document.DocumentElement);
-        int x = (box.X + box.Width / 2) / 64 - scrollX, y = (box.Y + box.Height / 2) / 64 - scrollY;
+        _view.TryGetClientRect(target, out Layout.LayoutRect box);
+        // Its middle, or the nearest point of the viewport: hit regions are kept for the viewport only.
+        int x = Math.Clamp((box.X + box.Width / 2) / 64, 0, width - 1), y = Math.Clamp((box.Y + box.Height / 2) / 64, 0, height - 1);
         Element hit = _view.List.HitTest(x, y).Element;
         if (hit == null || !(hit == target || IsInside(hit, target)))
         {
@@ -374,6 +400,13 @@ public sealed class UiPage
         double dispatch = 0, update = 0, present = 0;
         long allocated = 0;
         ViewChange seen = ViewChange.None;
+        WarmUp(_ =>
+        {
+            interaction.PointerDown(Interaction.PrimaryButton, x, y);
+            interaction.PointerUp(Interaction.PrimaryButton, x, y);
+            Render(renderer, width, height);
+            frame();
+        });
         for (int i = 0; i < 2 * changes; i++)
         {
             bool measured = i >= changes;
