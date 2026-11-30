@@ -134,9 +134,23 @@ namespace BlazorNative.Dom
             ElementState next = on ? State | state : State & ~state;
             if (next == State)
                 return false;
+            bool was = (State & TransientStates) != 0, now = (next & TransientStates) != 0;
             State = next;
+            if (now && !was)
+                Document.TransientStateEntered(this);
+            else if (was && !now)
+                Document.TransientStateLeft(this);
             return true;
         }
+
+        /// <summary>
+        /// The states the pointer and the focus give, which few elements have at once: the chains from the hovered, pressed
+        /// and focused elements up to the root. The document keeps those that have one (<see cref="Document.InTransientState"/>).
+        /// </summary>
+        internal const ElementState TransientStates = ElementState.Hover | ElementState.Active | ElementState.Focus | ElementState.FocusVisible | ElementState.FocusWithin;
+
+        /// <summary>Clears <see cref="TransientStates"/> without telling anyone: for an element the document no longer holds.</summary>
+        internal void ForgetTransientStates() => State &= ~TransientStates;
 
         public int AttributeCount => _count;
         public int AttributeName(int index) => _names[index];

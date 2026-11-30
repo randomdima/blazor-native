@@ -46,9 +46,71 @@ namespace BlazorNative.Style
     /// <summary>
     /// <see cref="States"/> are tested on an element matching compound <see cref="Compound"/> of <see cref="Selector"/>
     /// (the selector itself or a functional pseudo-class's argument): a change of them on an element that can match that
-    /// compound reaches <see cref="Scope"/> around it.
+    /// compound reaches <see cref="Scope"/> around it; where that is siblings, only those <see cref="Siblings"/> names when
+    /// it names any.
     /// </summary>
-    internal readonly record struct StateTest(Selector Selector, int Compound, ElementState States, Invalidation Scope);
+    internal readonly record struct StateTest(Selector Selector, int Compound, ElementState States, Invalidation Scope, SiblingTarget Siblings);
+
+    /// <summary>
+    /// The siblings a change reaches through sibling combinators, as a compound they must be able to match (Performance-Plan.md
+    /// P20): the one ending the run of sibling combinators towards the subject. <see cref="Self"/>: that compound is the
+    /// subject's, so such a sibling restyles alone, else with its subtree. No <see cref="Selector"/>: every sibling in reach.
+    /// </summary>
+    internal readonly record struct SiblingTarget(Selector Selector, int Compound, bool Self);
+
+    /// <summary>
+    /// The state tests bucketed by their compound's most selective key, as <see cref="RuleBuckets"/> buckets rules: a state
+    /// change on an element looks only at the tests its id, classes and tag can match, and those with no key.
+    /// </summary>
+    internal sealed class StateTestBuckets
+    {
+        private readonly StateTest[][] _byId, _byClass, _byTag;
+
+        public StateTestBuckets(List<StateTest> tests)
+        {
+            var ids = new Dictionary<int, List<StateTest>>();
+            var classes = new Dictionary<int, List<StateTest>>();
+            var tags = new Dictionary<int, List<StateTest>>();
+            var universal = new List<StateTest>();
+            foreach (StateTest test in tests)
+            {
+                SimpleSelector? key = Selector.KeyOf(test.Selector.Compound(test.Compound));
+                Dictionary<int, List<StateTest>> bucket = key?.Kind switch
+                {
+                    SimpleSelectorKind.Id => ids,
+                    SimpleSelectorKind.Class => classes,
+                    SimpleSelectorKind.Type => tags,
+                    _ => null,
+                };
+                if (bucket == null)
+                    universal.Add(test);
+                else if (bucket.TryGetValue(key.Value.Atom, out List<StateTest> list))
+                    list.Add(test);
+                else
+                    bucket[key.Value.Atom] = [test];
+            }
+            (_byId, _byClass, _byTag, Universal) = (ToArray(ids), ToArray(classes), ToArray(tags), universal.ToArray());
+        }
+
+        public StateTest[] Universal { get; }
+
+        public ReadOnlySpan<StateTest> ById(int atom) => Bucket(_byId, atom);
+        public ReadOnlySpan<StateTest> ByClass(int atom) => Bucket(_byClass, atom);
+        public ReadOnlySpan<StateTest> ByTag(int atom) => Bucket(_byTag, atom);
+
+        private static ReadOnlySpan<StateTest> Bucket(StateTest[][] buckets, int atom) => (uint)atom < (uint)buckets.Length ? buckets[atom] : default;
+
+        private static StateTest[][] ToArray(Dictionary<int, List<StateTest>> buckets)
+        {
+            int size = 0;
+            foreach (int atom in buckets.Keys)
+                size = Math.Max(size, atom + 1);
+            var result = new StateTest[size][];
+            foreach ((int atom, List<StateTest> list) in buckets)
+                result[atom] = list.ToArray();
+            return result;
+        }
+    }
 
     /// <summary>
     /// Rules bucketed by their subject's most selective key (UI-Engine-Plan.md §4.5): arrays indexed by atom for ids,
@@ -156,7 +218,7 @@ namespace BlazorNative.Style
             After.Complete();
             Invalidation.Complete();
             Entries = all.ToArray();
-            StateTests = states.ToArray();
+            StateTests = new StateTestBuckets(states);
         }
 
         public RuleEntry[] Entries { get; }
@@ -167,7 +229,7 @@ namespace BlazorNative.Style
         public RuleBuckets After { get; } = new RuleBuckets();
 
         /// <summary>Every compound that tests an element state: the invalidation index for state changes (Interaction-Plan.md §4.2).</summary>
-        public StateTest[] StateTests { get; }
+        public StateTestBuckets StateTests { get; }
 
         /// <summary>What a class, id or attribute change restyles (Performance-Plan.md P3).</summary>
         public StyleInvalidation Invalidation { get; }

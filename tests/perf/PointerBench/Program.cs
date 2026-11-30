@@ -16,8 +16,10 @@ using UiDemo;
 // host runs it: the pointer's input and Razor's event (render and diff, the edits applied), then the update (style,
 // split into its phases, layout, paint), the instances and the frame (record, submit, wait), with the GPU's time, each
 // with its bytes and the collector's pauses. Then, per count, the arrows eased (a transition of their transform, added
-// by the bench's own rule) after a move in pure CSS: MOVES frames of the transitions running. The engine's diagnostics
-// are on unless BLAZOR_NATIVE_DIAGNOSTICS says; POINTERBENCH_TYPED=0 substitutes every var() as text
+// by the bench's own rule) after a move in pure CSS: MOVES frames of the transitions running. First (P20), the demo's
+// startup to the scenario, cold, what the hover zones' elements cost while shown, and a zone change with one arrow, with
+// sibling combinators by state on and off. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says;
+// POINTERBENCH_TYPED=0 substitutes every var() as text
 // (StyleEngine.UseTypedSubstitution, P19's A/B); POINTERBENCH_INPLACE=0 repaints for a transform-only change
 // (DocumentView.TransformsInPlace, P18's A/B).
 const string App = "pointerbench";
@@ -29,8 +31,10 @@ string fonts = Array.IndexOf(args, "--fonts") is var f and >= 0 && f + 1 < args.
 fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
 
 (var text, var glyphs) = UiHost.LoadText(fonts);
+long startup = Stopwatch.GetTimestamp();
 string html = DemoShell.Html.Replace("</style>", $".{Eased} .ptrarrow {{ transition: transform 300ms linear; }}\n</style>", StringComparison.Ordinal);
 var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), html, text, glyphs);
+long parsed = Stopwatch.GetTimestamp();
 using ServiceProvider services = new ServiceCollection().AddUiComponents().BuildServiceProvider();
 using var razor = new DomRenderer(page.Document, services) { Interaction = page.Interaction };
 Task rendered = razor.AddComponentAsync<DemoRoot>(page.Document.GetElementById("app"));
@@ -70,11 +74,70 @@ void Activate(string id)
 }
 
 Frame();
+long firstFrame = Stopwatch.GetTimestamp();
 input.Focus(Id("tabs"), visible: true);
 Press(UiKey.Other, '7');                                            // the Tests tab
 Frame();
+long testsTab = Stopwatch.GetTimestamp();
 Activate("scenario-pointer");
+long scenario = Stopwatch.GetTimestamp();
+Console.WriteLine($"{App}: startup, cold, {TestPointer.ZoneColumns} x {TestPointer.ZoneRows} zones: the page and its sheet {Ms(startup, parsed):F0} ms, " +
+    $"the demo rendered and its first frame {Ms(parsed, firstFrame):F0} ms, the Tests tab opened {Ms(firstFrame, testsTab):F0} ms, the pointer scenario opened {Ms(testsTab, scenario):F0} ms");
+MeasureZonesShown();
+if (!Build(1))
+    return 1;
+// The zones alone: with one arrow a move is the zone change, the hover's invalidation (in input) and the field's restyle
+// against every column's and row's rule; with UseSiblingsByState off, matching walks the earlier zones and every later
+// zone restyles, as before P20.
+Activate("ptr-css");
+foreach (bool byState in new[] { true, false })
+{
+    view.Style.UseSiblingsByState = byState;
+    Measure(1, false, $"zones by state {(byState ? "on" : "off")}");
+}
+view.Style.UseSiblingsByState = true;
 foreach (int count in new[] { 10_000, 100_000 })
+{
+    if (!Build(count))
+        return 1;
+    foreach (bool inline in new[] { false, true })
+    {
+        Activate(inline ? "ptr-inline" : "ptr-css");
+        Measure(count, inline);
+    }
+    MeasureEased(count);
+}
+return 0;
+
+// What the zones' elements cost while shown, warm: the scenario opened again, and a layout change beside them (the hint's
+// margin), each the median of 8.
+void MeasureZonesShown()
+{
+    var (opened, layout, paint) = (new List<double>(), new List<double>(), new List<double>());
+    int styleAtom = page.Document.Atoms.Intern("style");
+    for (int i = 0; i < 8; i++)
+    {
+        Activate("scenario-paint");
+        long start = Stopwatch.GetTimestamp();
+        Activate("scenario-pointer");
+        opened.Add(Ms(start, Stopwatch.GetTimestamp()));
+        Id("ptr-hint").SetAttribute(styleAtom, i % 2 == 0 ? "margin-top: 1px" : "margin-top: 2px");
+        Frame();
+        layout.Add(view.LayoutMilliseconds);
+        paint.Add(view.PaintMilliseconds);
+    }
+    Id("ptr-hint").RemoveAttribute(styleAtom);
+    Frame();
+    Console.WriteLine($"{App}: the zones shown, warm: the pointer scenario opened {Median(opened):F1} ms; a layout change beside them: layout {Median(layout):F2} ms, paint {Median(paint):F2} ms");
+
+    static double Median(List<double> values)
+    {
+        values.Sort();
+        return values[values.Count / 2];
+    }
+}
+
+bool Build(int count)
 {
     Element field = Id("ptr-count");
     input.Focus(field, visible: true);
@@ -86,19 +149,11 @@ foreach (int count in new[] { 10_000, 100_000 })
     Press(UiKey.Enter);
     Frame();
     Frame();
-    if (!Id("ptr-grid").TextContent.StartsWith(count.ToString("N0", CultureInfo.InvariantCulture) + " arrows", StringComparison.Ordinal))
-    {
-        Console.WriteLine($"{App}: the field was not built with {count} arrows");
-        return 1;
-    }
-    foreach (bool inline in new[] { false, true })
-    {
-        Activate(inline ? "ptr-inline" : "ptr-css");
-        Measure(count, inline);
-    }
-    MeasureEased(count);
+    if (Id("ptr-grid").TextContent.StartsWith(count.ToString("N0", CultureInfo.InvariantCulture) + " arrows", StringComparison.Ordinal))
+        return true;
+    Console.WriteLine($"{App}: the field was not built with {count} arrows");
+    return false;
 }
-return 0;
 
 // A move eases every arrow toward its new turn; each frame after it is the transitions' alone, on a clock of the bench's.
 void MeasureEased(int count)
@@ -154,7 +209,7 @@ void MeasureEased(int count)
         $"{bytes / n:N0} B; {transformed} of {n} in place, {rewritten / n:N0} transforms rewritten; frame (record, submit, wait) {frame / n:F2} ms; GPU {gpu.Summary()}");
 }
 
-void Measure(int count, bool inline)
+void Measure(int count, bool inline, string label = null)
 {
     input.Focus(Id("ptrarea"), visible: true);                      // scrolled into view
     Frame();
@@ -176,7 +231,7 @@ void Measure(int count, bool inline)
         Move(Point(move++), sums);
         gpu.Take();
     }
-    sums.Report($"{(inline ? "inline styles" : "pure CSS")}, {count:N0} arrows", moves, gpu);
+    sums.Report($"{(inline ? "inline styles" : "pure CSS")}, {count:N0} arrow{(count == 1 ? "" : "s")}{(label == null ? "" : ", " + label)}", moves, gpu);
 }
 
 void Move((int X, int Y) point, Sums sums)

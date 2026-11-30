@@ -66,11 +66,34 @@ namespace BlazorNative.Style
         /// </summary>
         public bool Narrow { get; set; } = true;
 
+        /// <summary>Marks only the siblings a <see cref="SiblingTarget"/> can match; off, every sibling in reach. Set by the style engine.</summary>
+        public bool NarrowSiblings { get; set; } = true;
+
         /// <summary>Indexes <paramref name="selector"/>'s names, and adds a test to <paramref name="states"/> for each compound that tests a state.</summary>
         public void Add(Selector selector, List<StateTest> states)
         {
             for (int compound = 0; compound < selector.CompoundCount; compound++)
-                AddCompound(selector, compound, Position(selector, compound), selector, compound, states);
+            {
+                Invalidation scope = Position(selector, compound);
+                AddCompound(selector, compound, scope, selector, compound, SiblingsReached(selector, compound, scope, subject: true), states);
+            }
+        }
+
+        private static bool IsSiblings(Invalidation scope) => scope is Invalidation.NextSibling or Invalidation.LaterSiblings;
+
+        /// <summary>
+        /// The siblings compound <paramref name="compound"/>, at <paramref name="scope"/> from its selector's subject, reaches:
+        /// those that can match the compound ending its run of sibling combinators towards the subject. Restyled alone when
+        /// that is the subject's compound and the selector is matched against the subject (<paramref name="subject"/>).
+        /// </summary>
+        private static SiblingTarget SiblingsReached(Selector selector, int compound, Invalidation scope, bool subject)
+        {
+            if (!IsSiblings(scope))
+                return default;
+            int end = compound;
+            while (end > 0 && selector.Combinators[end - 1] is Combinator.NextSibling or Combinator.SubsequentSibling)
+                end--;
+            return new SiblingTarget(selector, end, Self: subject && end == 0);
         }
 
         /// <summary>Freezes the index into arrays by atom.</summary>
@@ -103,9 +126,10 @@ namespace BlazorNative.Style
         /// <paramref name="scope"/> from; a state it tests is invalidated only on an element that can match compound
         /// <paramref name="filterCompound"/> of <paramref name="filter"/>: the outermost compound matched against the same
         /// element (an argument of one compound is matched against its compound's element; one that relates other elements,
-        /// against its own).
+        /// against its own). <paramref name="siblings"/>: the siblings that a state change reaches when
+        /// <paramref name="scope"/> is siblings.
         /// </summary>
-        private void AddCompound(Selector selector, int compound, Invalidation scope, Selector filter, int filterCompound, List<StateTest> states)
+        private void AddCompound(Selector selector, int compound, Invalidation scope, Selector filter, int filterCompound, SiblingTarget siblings, List<StateTest> states)
         {
             ElementState tested = ElementState.None;
             foreach (SimpleSelector simple in selector.Compound(compound))
@@ -139,13 +163,25 @@ namespace BlazorNative.Style
                     for (int c = 0; c < argument.CompoundCount; c++)
                     {
                         // Siblings are counted against an nth's S; another compound of an argument relates another element.
-                        Invalidation inner = nth ? scope | Invalidation.Subtree | Invalidation.AllSiblings : Compose(Position(argument, c), scope);
-                        AddCompound(argument, c, inner, relatesOthers ? argument : filter, relatesOthers ? c : filterCompound, states);
+                        Invalidation position = Position(argument, c);
+                        Invalidation inner = nth ? scope | Invalidation.Subtree | Invalidation.AllSiblings : Compose(position, scope);
+                        AddCompound(argument, c, inner, relatesOthers ? argument : filter, relatesOthers ? c : filterCompound, nth ? default : ArgumentSiblings(argument, c, position, scope), states);
                     }
                 }
             }
             if (tested != ElementState.None)
-                states.Add(new StateTest(filter, filterCompound, tested, scope));
+                states.Add(new StateTest(filter, filterCompound, tested, scope, siblings));
+
+            // Whom an argument's compound at position from the argument's subject reaches among the siblings, the argument
+            // being matched at outer from the subject: the outer siblings where the compound is the argument's subject or
+            // both are siblings (one run); the argument's own where only it is (the outer element itself, or one with its
+            // subtree); none past an nth's S (outer then has AllSiblings, and no target).
+            SiblingTarget ArgumentSiblings(Selector argument, int c, Invalidation position, Invalidation outer)
+            {
+                if (position == Invalidation.Self || (IsSiblings(position) && IsSiblings(outer)))
+                    return siblings;
+                return IsSiblings(position) && outer is Invalidation.Self or Invalidation.Subtree ? SiblingsReached(argument, c, position, subject: outer == Invalidation.Self) : default;
+            }
         }
 
         /// <summary>
@@ -239,6 +275,26 @@ namespace BlazorNative.Style
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// As <see cref="Mark(Element, Invalidation)"/>, with the siblings in reach marked only where they can match
+        /// <paramref name="siblings"/>'s compound, its state tests taken as true (Performance-Plan.md P20). One that cannot
+        /// now, but could after a change of its own (a class, an insert before it), is marked by that change.
+        /// </summary>
+        public void Mark(Element element, Invalidation scope, in SiblingTarget siblings)
+        {
+            if (siblings.Selector == null || !Narrow || !NarrowSiblings)
+            {
+                Mark(element, scope);
+                return;
+            }
+            NodeFlags flag = siblings.Self ? NodeFlags.SelfStyleDirty : NodeFlags.StyleDirty;
+            for (Element sibling = element.NextElementSibling; sibling != null; sibling = scope == Invalidation.LaterSiblings ? sibling.NextElementSibling : null)
+            {
+                if (siblings.Selector.MatchesCompoundIgnoringState(siblings.Compound, sibling))
+                    sibling.MarkDirty(flag);
+            }
         }
 
         /// <summary>Marks the elements <paramref name="scope"/> names around <paramref name="element"/> for restyle or layout.</summary>

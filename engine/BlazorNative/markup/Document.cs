@@ -55,6 +55,46 @@ namespace BlazorNative.Dom
 
         internal Action<Element, ElementState> StateObserver { get; set; }
 
+        /// <summary>
+        /// The elements with one of <see cref="Element.TransientStates"/>, kept by <see cref="Element.SetState"/>: the
+        /// candidates of a <c>~</c> whose left compound needs one (Performance-Plan.md P20), instead of every earlier sibling.
+        /// </summary>
+        /// <remarks>
+        /// Removing an element clears none of its states, so one removed while hovered or focused stays listed. Past a bound,
+        /// those no longer connected are dropped and lose their transient states (<see cref="ForgetDisconnected"/>), as
+        /// interaction forgets them once removed; an element removed and inserted again in between keeps them.
+        /// </remarks>
+        internal List<Element> InTransientState { get; } = new List<Element>();
+
+        private int _forgetDisconnectedAt = 64;
+
+        /// <summary>Whether a <c>~</c> whose left compound needs a transient state looks its candidates up in <see cref="InTransientState"/>; set by the style engine.</summary>
+        internal bool SiblingsByState { get; set; } = true;
+
+        internal void TransientStateEntered(Element element)
+        {
+            if (InTransientState.Count >= _forgetDisconnectedAt)
+                ForgetDisconnected();
+            InTransientState.Add(element);
+        }
+
+        internal void TransientStateLeft(Element element) => InTransientState.Remove(element);
+
+        private void ForgetDisconnected()
+        {
+            List<Element> listed = InTransientState;
+            int kept = 0;
+            for (int i = 0; i < listed.Count; i++)
+            {
+                if (listed[i].IsConnected)
+                    listed[kept++] = listed[i];
+                else
+                    listed[i].ForgetTransientStates();
+            }
+            listed.RemoveRange(kept, listed.Count - kept);
+            _forgetDisconnectedAt = Math.Max(64, 2 * kept);
+        }
+
         /// <summary>How many event listeners the document's elements have: dispatch skips the path when there are none.</summary>
         internal int ListenerCount { get; set; }
 

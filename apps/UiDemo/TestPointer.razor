@@ -1,6 +1,6 @@
 @* Styles that follow a cursor over an area, two ways. Pure CSS: no C# runs on a move. A grid of invisible zones lies over
-   the area (PointerZones), and while one is hovered a generated rule sets the cursor, the zone's centre as fractions of
-   the area, on the field through ~ (DemoShell); each arrow carries its own middle (--x, --y, set once when the field is
+   the area (PointerZones), and while one is hovered its column's and its row's generated rules set the cursor, the zone's
+   centre as fractions of the area, on the field through ~ (DemoShell); each arrow carries its own middle (--x, --y, set once when the field is
    built) and turns toward the cursor by atan2(), and the dot moves by calc(). Inline styles: C# computes each arrow's
    turn toward the pointer, or a virtual cursor the arrow keys move, into its style attribute. Either way a move restyles
    and repaints and lays nothing out. The field of arrows fills the area without scrolling, in a grid of square cells as
@@ -38,7 +38,7 @@
         <div class="ptrdot" id="ptrdot"></div>
     </div>
 </div>
-<p class="muted ptrhint" id="ptr-hint">Arrows 1 to @Cells(MaxCount), each a real element that every move restyles: 100,000 take most of a second a move and a million several seconds, pure CSS somewhat longer than inline styles, as each arrow's atan2() is parsed again from text (Tech-Debt S60). @(inline
+<p class="muted ptrhint" id="ptr-hint">Arrows 1 to @Cells(MaxCount), each a real element that every move restyles: 100,000 take about half a second a move in pure CSS and a quarter by inline styles, a million several seconds. @(inline
     ? "Point at the area, or focus it and use the arrow keys (Shift: further); Escape, or the pointer leaving, puts everything back."
     : "Point at the area: the cursor snaps to the centre of the zone under it. The arrow keys do nothing here, as CSS cannot see a cursor that only C# knows; the pointer leaving puts everything back.")</p>
 
@@ -46,12 +46,15 @@
     public const int MaxCount = 1_000_000;
     private const int Step = 10, LongStep = 40;
 
-    /// <summary>The hover zones of pure CSS mode, across and down the area: the cursor's resolution there.</summary>
+    /// <summary>The hover zones of pure CSS mode, across and down the area: the cursor's resolution there, 8–10 px a zone.</summary>
     /// <remarks>
-    /// Each zone has a rule whose subject is the field, and matching ~ walks back over the earlier siblings (Tech-Debt
-    /// S56), so restyling the field tests up to zones² compounds: about 0.7 ms a move here, 11 ms at 64 × 24.
+    /// The field is restyled through a rule per column and per row (DemoShell), whose ~ the engine matches against the
+    /// hovered elements, not every earlier zone, and a zone change restyles the field, not the later zones
+    /// (Performance-Plan.md P20): about 0.1 ms of style and input a move (from 9 ms walking; 200 ms with a rule per zone).
+    /// What 6,144 zones cost is their elements: opening the scenario 66–85 ms warm (13 ms at 32 × 12), and up to 4.4 ms
+    /// of layout and 5 ms of paint whenever the Tests tab lays out with them shown (1.4 and 0.8 ms at 32 × 12).
     /// </remarks>
-    public const int ZoneColumns = 32, ZoneRows = 12;
+    public const int ZoneColumns = 128, ZoneRows = 48;
 
     /// <summary>
     /// The length in pixels the stylesheet lays an arrow out at (.ptrarrow), its shaft and head in whole pixels, and the side

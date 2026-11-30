@@ -112,7 +112,15 @@ namespace BlazorNative.Css
             AncestorAtoms = ancestorAtoms;
             PseudoElement = pseudoElement;
             Specificity = ComputeSpecificity(simples) + (pseudoElement != PseudoElement.None ? 1 : 0);     // a pseudo-element counts as a type
+            for (int c = 1; c < Math.Min(CompoundCount, 64); c++)
+            {
+                if (combinators[c - 1] == Combinator.SubsequentSibling && NeedsTransientState(Compound(c)))
+                    _candidatesInState |= 1UL << c;
+            }
         }
+
+        // Bit c: compound c, left of a ~, needs a transient state, so its candidates are looked up (EarlierSiblingInStateMatches).
+        private readonly ulong _candidatesInState;
 
         /// <summary>The pseudo-element the selector styles; <see cref="Matches"/> tells whether its originating element matches.</summary>
         public PseudoElement PseudoElement { get; }
@@ -227,20 +235,20 @@ namespace BlazorNative.Css
         public ReadOnlySpan<SimpleSelector> Compound(int index) => Simples.AsSpan(CompoundStarts[index], CompoundStarts[index + 1] - CompoundStarts[index]);
 
         /// <summary>The subject's most selective test for bucketing: an id, else a class, else a type; null for a subject with none.</summary>
-        public SimpleSelector? SubjectKey
+        public SimpleSelector? SubjectKey => KeyOf(Compound(0));
+
+        /// <summary>A compound's most selective test that an element must pass itself: an id, else a class, else a type; null for none.</summary>
+        internal static SimpleSelector? KeyOf(ReadOnlySpan<SimpleSelector> compound)
         {
-            get
+            SimpleSelector? best = null;
+            foreach (SimpleSelector simple in compound)
             {
-                SimpleSelector? best = null;
-                foreach (SimpleSelector simple in Compound(0))
-                {
-                    int rank = simple.Kind switch { SimpleSelectorKind.Id => 3, SimpleSelectorKind.Class => 2, SimpleSelectorKind.Type => 1, _ => 0 };
-                    int bestRank = best?.Kind switch { SimpleSelectorKind.Id => 3, SimpleSelectorKind.Class => 2, SimpleSelectorKind.Type => 1, _ => 0 };
-                    if (rank > bestRank)
-                        best = simple;
-                }
-                return best;
+                int rank = simple.Kind switch { SimpleSelectorKind.Id => 3, SimpleSelectorKind.Class => 2, SimpleSelectorKind.Type => 1, _ => 0 };
+                int bestRank = best?.Kind switch { SimpleSelectorKind.Id => 3, SimpleSelectorKind.Class => 2, SimpleSelectorKind.Type => 1, _ => 0 };
+                if (rank > bestRank)
+                    best = simple;
             }
+            return best;
         }
 
         /// <remarks>
@@ -325,6 +333,12 @@ namespace BlazorNative.Css
                 case Combinator.NextSibling:
                     return element.PreviousElementSibling is Element previous && MatchesFrom(compound + 1, previous);
                 default:
+                    if (compound + 1 < 64 && (_candidatesInState & 1UL << (compound + 1)) != 0 && element.Document.SiblingsByState)
+                    {
+                        int position = element.Positions.Position;
+                        if (element.Document.InTransientState.Count < position - 1)
+                            return EarlierSiblingInStateMatches(compound + 1, element, position);
+                    }
                     for (Element sibling = element.PreviousElementSibling; sibling != null; sibling = sibling.PreviousElementSibling)
                     {
                         if (MatchesFrom(compound + 1, sibling))
@@ -332,6 +346,39 @@ namespace BlazorNative.Css
                     }
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Whether an earlier sibling of <paramref name="element"/> matches from <paramref name="compound"/>, which needs a
+        /// transient state (Performance-Plan.md P20): only the few elements in one can, so they are tried instead of every
+        /// earlier sibling. The caller walks instead where the element has fewer earlier siblings than there are of those.
+        /// </summary>
+        private bool EarlierSiblingInStateMatches(int compound, Element element, int position)
+        {
+            ParentNode parent = element.Parent;
+            foreach (Element candidate in element.Document.InTransientState)
+            {
+                if (candidate.Parent == parent && candidate.Positions.Position < position && MatchesFrom(compound, candidate))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether every element matching <paramref name="compound"/> has one of <see cref="Element.TransientStates"/>: it
+        /// tests one of them, or is <c>:is()</c> or <c>:where()</c> of selectors whose subjects all do.
+        /// </summary>
+        private static bool NeedsTransientState(ReadOnlySpan<SimpleSelector> compound)
+        {
+            foreach (SimpleSelector simple in compound)
+            {
+                if (simple.Kind == SimpleSelectorKind.State && simple.Atom != 0 && ((ElementState)simple.Atom & ~Element.TransientStates) == 0)
+                    return true;
+                if (simple.Kind is SimpleSelectorKind.Is or SimpleSelectorKind.Where && simple.Arguments is { Length: > 0 } arguments
+                    && Array.TrueForAll(arguments, argument => NeedsTransientState(argument.Compound(0))))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>The element states the compound tests (its interactive pseudo-classes), those inside its functional pseudo-classes too.</summary>

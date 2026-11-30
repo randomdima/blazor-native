@@ -550,4 +550,213 @@ public class InvalidationTests
                 engine.StateChanged(element, state);
         }
     }
+
+    /// <summary>
+    /// Sibling combinators by state (Performance-Plan.md P20): a state in a <c>~</c> or <c>+</c> left compound, reaching
+    /// the subject's siblings, an ancestor's siblings, through <c>:is()</c> and <c>:where()</c> of one compound or of
+    /// several (matched at the subject, at an ancestor and at a sibling), past another sibling compound, with a state on
+    /// the subject too, inside an nth's S, and states the engine keeps no list of (<c>:checked</c>, <c>:target</c>), on a
+    /// list long enough that its later items look their candidates up.
+    /// </summary>
+    private static string SiblingStatePage()
+    {
+        string[] kinds = ["a", "b", "x", "a b", "z", "w", "b", "y", "p", "q", "f", "r", "b", "a", "x", "w", "b"];
+        var items = new System.Text.StringBuilder();
+        for (int i = 0; i < 45; i++)
+        {
+            string kind = kinds[i % kinds.Length];
+            items.Append(kind switch
+            {
+                "b" or "a b" => $"<div class=\"{kind}\"><span class=\"c\">{i}</span></div>",
+                "y" => $"<div class=\"y\"><span class=\"inner\">{i}</span></div>",
+                "f" => $"<div class=\"f\"><span class=\"g\">{i}</span></div>",
+                "w" => $"<div class=\"w\"><span><span class=\"d\">{i}</span></span></div>",
+                "z" => $"<div class=\"z\"><p class=\"c\">{i}</p></div>",
+                _ => $"<div class=\"{kind}\">{i}</div>",
+            });
+        }
+        return $$"""
+            <!DOCTYPE html>
+            <html><head><style>
+            .a:hover ~ .b { color: #aa0000; }
+            .a:hover + .b { margin-left: 2px; }
+            .a:focus ~ .b { padding-left: 3px; }
+            .a:focus-visible ~ .q { padding-top: 2px; }
+            .a:active ~ .x ~ .b { letter-spacing: 1px; }
+            :is(.a:hover, .y:focus-within) ~ .b { border-left: 1px solid; }
+            :where(:hover) ~ .z { width: 33px; }
+            .a:hover ~ .b .c { text-decoration: underline; }
+            .a:hover ~ .w .d { margin-top: 3px; }
+            :is(.a:focus ~ .w) .d { padding-right: 1px; }
+            .a:hover ~ .b::after { content: "h"; }
+            .a:hover ~ :is(.b, .z) > .c { font-style: italic; }
+            .p:hover ~ .q:hover { font-weight: bold; }
+            .a:checked ~ .b { opacity: 0.5; }
+            .x:target ~ .b { padding-bottom: 2px; }
+            .a:not(:hover) ~ .z { height: 7px; }
+            .r:is(.a:hover ~ *) { margin-right: 4px; }
+            :is(.a:hover ~ .b) .c { margin-top: 1px; }
+            :is(.a:hover + .x) ~ .b { margin-bottom: 1px; }
+            .b:nth-child(odd of .a:hover) { background-color: #eeeeee; }
+            .a:hover ~ .f { --k: 3px; }
+            .g { width: var(--k, 1px); }
+            </style></head>
+            <body>
+            <div id="list">{{items}}</div>
+            <div id="other"><div class="a">o</div><div class="b"><span class="c">o</span></div><div class="z">o</div></div>
+            </body></html>
+            """;
+    }
+
+    /// <summary>The full restyle with the candidates looked up by state equals the one walking every earlier sibling.</summary>
+    private static void AssertSameAsTheWalk(Document document, StyleEngine engine, string change)
+    {
+        engine.RestyleAll(document);
+        engine.Style(document);
+        var byState = Snapshot(document);
+        engine.UseSiblingsByState = false;
+        engine.RestyleAll(document);
+        engine.Style(document);
+        var walked = Snapshot(document);
+        engine.UseSiblingsByState = true;
+        engine.RestyleAll(document);
+        engine.Style(document);
+        for (int i = 0; i < walked.Count; i++)
+        {
+            Assert.True(Same(byState[i].Style, walked[i].Style), $"{change}: {byState[i].Path}: {Differences(byState[i].Style, walked[i].Style)} (by state, walked)");
+            Assert.True(Same(byState[i].After, walked[i].After), $"{change}: {byState[i].Path}::after: {Differences(byState[i].After, walked[i].After)} (by state, walked)");
+        }
+    }
+
+    /// <summary>
+    /// States moved as interaction moves them (the hover and active chains, the focus with its focus-within chain) over
+    /// every element in turn, each with the others held elsewhere; a hovered element removed and put back. After each,
+    /// the incremental restyle equals a full one, and a full one by state equals one walking the siblings.
+    /// </summary>
+    [Fact]
+    public void StatesThroughSiblingCombinatorsRestyleWhatAFullRestyleWouldAndMatchAsTheWalkDoes()
+    {
+        (Document document, StyleEngine engine, _) = Load(SiblingStatePage(), "siblings.html", 800, 600);
+        var elements = StyleTests.Elements(document.DocumentElement!, "html:0").ToList();
+        Element hovered = null, active = null, focused = null;
+        Element list = HitTestTests.ById(document, "list");
+        foreach ((string path, Element element) in elements)
+        {
+            hovered = Chain(hovered, element, ElementState.Hover);
+            Check($"{path} hovered");
+        }
+        foreach ((string path, Element element) in elements)
+        {
+            focused = Focus(focused, element);
+            Check($"{path} focused");
+        }
+        hovered = Chain(hovered, Children(list).ElementAt(12), ElementState.Hover);
+        foreach ((string path, Element element) in elements.Where((_, i) => i % 3 == 0))
+        {
+            active = Chain(active, element, ElementState.Active);
+            Check($"{path} active, the 13th item hovered");
+        }
+        foreach (int i in new[] { 0, 3, 12, 30 })
+        {
+            Element item = Children(list).ElementAt(i);
+            if (item.SetState(ElementState.Checked, true))
+                engine.StateChanged(item, ElementState.Checked);
+            Check($"item {i} checked");
+        }
+
+        // Removed while hovered, an element keeps its state and stays listed; put back later, it is found again.
+        Element removed = Children(list).ElementAt(12);
+        Assert.True((removed.State & ElementState.Hover) != 0);
+        list.RemoveChild(removed);
+        Check("the hovered 13th item removed");
+        list.InsertBefore(removed, Children(list).ElementAt(30));
+        Check("the hovered item put back after the 30th");
+        hovered = Chain(hovered, Children(list).ElementAt(1), ElementState.Hover);
+        Check("the second item hovered");
+
+        void Check(string change)
+        {
+            AssertEqualsFullRestyle(document, engine, change);
+            AssertSameAsTheWalk(document, engine, change);
+        }
+
+        Element Chain(Element current, Element next, ElementState state)
+        {
+            var before = Ancestry(current);
+            var after = Ancestry(next);
+            foreach (Element e in before.Except(after))
+            {
+                if (e.SetState(state, false))
+                    engine.StateChanged(e, state);
+            }
+            foreach (Element e in after)
+            {
+                if (e.SetState(state, true))
+                    engine.StateChanged(e, state);
+            }
+            return next;
+        }
+
+        Element Focus(Element current, Element next)
+        {
+            if (current != null && current.SetState(ElementState.Focus | ElementState.FocusVisible, false))
+                engine.StateChanged(current, ElementState.Focus | ElementState.FocusVisible);
+            Chain(current, next, ElementState.FocusWithin);
+            if (next.SetState(ElementState.Focus | ElementState.FocusVisible, true))
+                engine.StateChanged(next, ElementState.Focus | ElementState.FocusVisible);
+            return next;
+        }
+
+        static List<Element> Ancestry(Element element)
+        {
+            var chain = new List<Element>();
+            for (; element != null; element = element.Parent as Element)
+                chain.Add(element);
+            return chain;
+        }
+    }
+
+    /// <summary>
+    /// UiDemo's hover zones in small (Performance-Plan.md P20): a rule per column and per row reaching the field through
+    /// <c>~</c>. A zone change restyles the field and what takes its custom properties, and the zone after a <c>+</c>,
+    /// not every later zone; with sibling combinators by state off, every later zone and its subtree.
+    /// </summary>
+    [Fact]
+    public void AZoneChangeRestylesOnlyTheSiblingsItsRulesCanMatch()
+    {
+        var page = new System.Text.StringBuilder("<!DOCTYPE html><html><head><style>.g { width: var(--x, 1px); } .zone:hover + .zone { color: #aa0000; }\n");
+        for (int c = 0; c < 20; c++)
+            page.Append($".c{c}:hover ~ .field {{ --x: {c}px; }}\n");
+        for (int r = 0; r < 10; r++)
+            page.Append($".r{r}:hover ~ .field {{ --y: {r}px; }}\n");
+        page.Append("</style></head><body><div id=\"area\">");
+        for (int r = 0; r < 10; r++)
+        {
+            for (int c = 0; c < 20; c++)
+                page.Append($"<div class=\"zone c{c} r{r}\"><span></span></div>");
+        }
+        page.Append("<div class=\"field\"><div class=\"g\"></div><div class=\"g\"></div></div></div></body></html>");
+        foreach (bool byState in new[] { true, false })
+        {
+            (Document document, StyleEngine engine, _) = Load(page.ToString(), "zones.html", 800, 600);
+            engine.UseSiblingsByState = byState;
+            engine.Style(document);
+            Element area = HitTestTests.ById(document, "area"), field = Children(area).Last();
+            Element zone = Children(area).ElementAt(23), next = Children(area).ElementAt(24);
+            if (zone.SetState(ElementState.Hover, true))
+                engine.StateChanged(zone, ElementState.Hover);
+            int restyled = AssertEqualsFullRestyle(document, engine, "zone 23 hovered");
+            Assert.Equal(3, field.FirstElementChild!.Style!.Width.Number);
+            if (byState)
+                Assert.Equal(2 + 1 + 2, restyled);                                 // the next zone and its child (color inherits), the field and its two children
+            else
+                Assert.True(restyled > 2 * (200 - 24), $"{restyled} restyled walking");
+        }
+    }
+
+    private static IEnumerable<Element> Children(Element parent)
+    {
+        for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+            yield return child;
+    }
 }

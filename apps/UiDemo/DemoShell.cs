@@ -8,8 +8,10 @@ public static class DemoShell
     public static readonly string Html = Page.Replace("/* pointer zones */", PointerZoneRules());
 
     /// <summary>
-    /// The pointer area's hover zones (<see cref="PointerZones"/>): each zone's place over the area, and the cursor it sets
-    /// on the field while hovered, its centre as fractions of the area (--zx, --zy).
+    /// The pointer area's hover zones (<see cref="PointerZones"/>), by column (.pzcC) and by row (.pzrR): each column's and
+    /// row's place over the area, and the cursor's coordinate it sets on the field while one of its zones is hovered, its
+    /// centre as a fraction of the area (--zx, --zy). A zone has its column's class and its row's, so both rules reach the
+    /// field: columns + rows rules each way, not columns × rows.
     /// </summary>
     /// <remarks>
     /// In the stylesheet rather than a style element the component renders: the host reads the page's sheets once. Each
@@ -21,13 +23,15 @@ public static class DemoShell
         const int columns = TestPointer.ZoneColumns, rows = TestPointer.ZoneRows;
         var rules = new StringBuilder();
         rules.Append(FormattableString.Invariant($".pz {{ position: absolute; width: calc({100.0 / columns:0.#####}% + 1px); height: calc({100.0 / rows:0.#####}% + 1px); margin: -1px 0 0 -1px; }}\n"));
+        for (int c = 0; c < columns; c++)
+        {
+            rules.Append(FormattableString.Invariant($".pzc{c} {{ left: {100.0 * c / columns:0.#####}%; }}\n"));
+            rules.Append(FormattableString.Invariant($".pzc{c}:hover ~ .ptrfield {{ --zx: {(c + 0.5) / columns:0.######}; }}\n"));
+        }
         for (int r = 0; r < rows; r++)
         {
-            for (int c = 0; c < columns; c++)
-            {
-                rules.Append(FormattableString.Invariant($".pz{c}-{r} {{ left: {100.0 * c / columns:0.#####}%; top: {100.0 * r / rows:0.#####}%; }}\n"));
-                rules.Append(FormattableString.Invariant($".pz{c}-{r}:hover ~ .ptrfield {{ --zx: {(c + 0.5) / columns:0.######}; --zy: {(r + 0.5) / rows:0.######}; }}\n"));
-            }
+            rules.Append(FormattableString.Invariant($".pzr{r} {{ top: {100.0 * r / rows:0.#####}%; }}\n"));
+            rules.Append(FormattableString.Invariant($".pzr{r}:hover ~ .ptrfield {{ --zy: {(r + 0.5) / rows:0.######}; }}\n"));
         }
         return rules.ToString();
     }

@@ -156,6 +156,15 @@ namespace BlazorNative.Style
         public bool UseNarrowInvalidation { get; set; } = true;
 
         /// <summary>
+        /// Sibling combinators by state (Performance-Plan.md P20): a <c>~</c> whose left compound needs a hover, active or
+        /// focus state is matched against the few elements in one (<c>Document.InTransientState</c>), and a state change
+        /// reached through sibling combinators restyles only the siblings that can match the compound it reaches
+        /// (<see cref="SiblingTarget"/>). Off, every earlier sibling is tried and every sibling in reach restyled, as before;
+        /// for A/B measurements and tests.
+        /// </summary>
+        public bool UseSiblingsByState { get; set; } = true;
+
+        /// <summary>
         /// Keeps the elements whose restyle or animation frame changed only their transform (<see cref="StyleChange.Transform"/>)
         /// in <see cref="TransformsChanged"/>, unmarked, for a view that rewrites their matrices without painting
         /// (Performance-Plan.md P18). Off, they are marked for paint as any paint-only change is.
@@ -307,13 +316,24 @@ namespace BlazorNative.Style
         /// </summary>
         public void StateChanged(Element element, ElementState changed)
         {
-            foreach (StateTest test in _rules.StateTests)
+            StateTestBuckets tests = _rules.StateTests;
+            StateChanged(element, changed, tests.Universal);
+            if (element.Id != AtomTable.None)
+                StateChanged(element, changed, tests.ById(element.Id));
+            foreach (int atom in element.Classes)
+                StateChanged(element, changed, tests.ByClass(atom));
+            StateChanged(element, changed, tests.ByTag(element.Tag));
+        }
+
+        private void StateChanged(Element element, ElementState changed, ReadOnlySpan<StateTest> tests)
+        {
+            foreach (ref readonly StateTest test in tests)
             {
                 if ((test.States & changed) == 0)
                     continue;
                 if (!test.Selector.MatchesCompoundIgnoringState(test.Compound, element))
                     continue;
-                _rules.Invalidation.Mark(element, test.Scope);
+                _rules.Invalidation.Mark(element, test.Scope, test.Siblings);
             }
         }
 
@@ -388,6 +408,7 @@ namespace BlazorNative.Style
             document.SiblingReach = _rules.SiblingReach;
             document.StyleInvalidation = _rules.Invalidation;
             _rules.Invalidation.Narrow = UseNarrowInvalidation;
+            document.SiblingsByState = _rules.Invalidation.NarrowSiblings = UseSiblingsByState;
         }
 
         /// <summary>Which children a restyled element's new style restyles.</summary>

@@ -1,6 +1,7 @@
 @* The pointer area's hover zones for its pure CSS mode: a fixed grid of TestPointer.ZoneColumns × ZoneRows invisible boxes
-   over the area, before the field among the area's children. The stylesheet places each (DemoShell's generated .pzC-R
-   rules) and, while one is hovered, sets the cursor on the field through ~. Without parameters, it renders once. *@
+   over the area, before the field among the area's children, each with its column's class and its row's. The stylesheet
+   places each (DemoShell's generated .pzcC and .pzrR rules) and, while one is hovered, sets the cursor on the field
+   through ~. Without parameters, it renders once. *@
 @foreach (string zone in Classes)
 {
     <div class="@zone"></div>
@@ -15,7 +16,7 @@
         for (int r = 0, i = 0; r < TestPointer.ZoneRows; r++)
         {
             for (int c = 0; c < TestPointer.ZoneColumns; c++)
-                classes[i++] = $"pz pz{c}-{r}";
+                classes[i++] = $"pz pzc{c} pzr{r}";
         }
         return classes;
     }

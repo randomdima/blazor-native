@@ -183,4 +183,126 @@ public class SelectorTests
         Assert.Null(Parse(selector, diagnostics));
         Assert.Equal(message, Assert.Single(Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString())));
     }
+
+    /// <summary>
+    /// Sibling combinators by state (Performance-Plan.md P20): a <c>~</c> whose left compound needs a hover, active or
+    /// focus state, looking its candidates up among the elements in one, matches every element as walking every earlier
+    /// sibling does: with those elements few, or more than an element's earlier siblings (it walks), in another parent,
+    /// removed from the document, and with states the document keeps no list of.
+    /// </summary>
+    [Fact]
+    public void SiblingCombinatorsByStateMatchAsTheWalkDoes()
+    {
+        string[] kinds = ["a", "b", "x", "z", "a z", "b"];
+        Document document = MarkupParser.Parse("<html><body><div id=\"l\">"
+            + string.Concat(Enumerable.Range(0, 40).Select(i => $"<div class=\"{kinds[i % kinds.Length]}\"><span class=\"c\">{i}</span></div>"))
+            + "</div><div id=\"m\"><div class=\"a\"></div><div class=\"b\"></div></div></body></html>", "siblings.html", _atoms, new Diagnostics())!;
+        Selector[] selectors = Parse(".a:hover ~ .b, .a:hover + .b, .a:focus ~ .b, .a:focus-visible ~ *, :is(.a:hover) ~ .b, :where(:hover, :focus-within) ~ .b, "
+            + ".a:hover ~ .b .c, .a:active ~ .x ~ .b, .a:hover ~ .b:hover, :hover ~ *, .a:hover:not(.z) ~ .b, :not(:hover) ~ .b, :is(.a:hover, .x) ~ .b, "
+            + ".a:checked ~ .b, :is(.a:hover ~ .x) ~ .b");
+        Element l = document.GetElementById("l")!, m = document.GetElementById("m")!;
+        List<Element> items = Children(l), elements = All(document.DocumentElement!);
+
+        Compare("no state");
+        Set(ElementState.Hover, Chain(items[0]));
+        Compare("the first item hovered");
+        Set(ElementState.Hover, Chain(items[24]));
+        Set(ElementState.Focus | ElementState.FocusVisible, [items[30]]);
+        Set(ElementState.FocusWithin, Chain(items[30]));
+        Compare("the 25th hovered, the 31st focused");
+        Set(ElementState.Active, Chain(items[18]));
+        Compare("the 19th active");
+        Set(ElementState.Hover, items.Where(e => e.HasClass(_atoms.Find("a"))).ToList());
+        Compare("every .a hovered");
+        Set(ElementState.Hover, Chain(Children(m)[^1]));
+        Compare("in another parent");
+        Set(ElementState.Hover, Chain(items[12]));
+        l.RemoveChild(items[12]);
+        Compare("the hovered 13th removed");
+        l.AppendChild(items[12]);
+        Compare("and put back last");
+        Set(ElementState.Checked, [items[6], items[30]]);
+        Compare("two checked");
+
+        void Compare(string state)
+        {
+            foreach (Selector selector in selectors)
+            {
+                foreach (Element element in elements)
+                {
+                    document.SiblingsByState = false;
+                    bool walked = selector.Matches(element);
+                    document.SiblingsByState = true;
+                    Assert.True(walked == selector.Matches(element), $"{state}: {selector.Simples[0]} on {element.TextContent}: walked {walked}");
+                }
+            }
+        }
+
+        void Set(ElementState state, List<Element> on)
+        {
+            foreach (Element element in elements)
+                element.SetState(state, on.Contains(element));
+        }
+
+        static List<Element> Chain(Element element)
+        {
+            var chain = new List<Element>();
+            for (; element != null; element = element.Parent as Element)
+                chain.Add(element);
+            return chain;
+        }
+
+        static List<Element> Children(Element parent)
+        {
+            var children = new List<Element>();
+            for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+                children.Add(child);
+            return children;
+        }
+
+        static List<Element> All(Element root)
+        {
+            var all = new List<Element> { root };
+            for (int i = 0; i < all.Count; i++)
+                all.AddRange(Children(all[i]));
+            return all;
+        }
+    }
+
+    /// <summary>
+    /// The document lists the elements in a hover, active or focus state. Removed, an element keeps its state and stays
+    /// listed, until the list reaches its bound: then those not connected are dropped and lose those states, and one put
+    /// back in the document before that keeps its own.
+    /// </summary>
+    [Fact]
+    public void ElementsRemovedInAStateAreForgottenPastABound()
+    {
+        Element body = _document.DocumentElement!.FirstElementChild!;
+        var made = Enumerable.Range(0, 40).Select(_ => _document.CreateElement(KnownAtoms.Div)).ToList();
+        foreach (Element element in made)
+        {
+            body.AppendChild(element);
+            element.SetState(ElementState.Hover | ElementState.Focus, true);
+            element.SetState(ElementState.Checked, true);
+        }
+        Assert.Equal(40, _document.InTransientState.Count);
+        made[0].SetState(ElementState.Focus, false);
+        Assert.Equal(40, _document.InTransientState.Count);                 // still hovered
+        made[0].SetState(ElementState.Hover, false);
+        Assert.Equal(39, _document.InTransientState.Count);
+        foreach (Element element in made.Skip(1))
+            body.RemoveChild(element);
+        body.AppendChild(made[1]);
+        Assert.Equal(39, _document.InTransientState.Count);
+
+        var more = Enumerable.Range(0, 30).Select(_ => _document.CreateElement(KnownAtoms.Div)).ToList();
+        foreach (Element element in more)
+        {
+            body.AppendChild(element);
+            element.SetState(ElementState.Hover, true);
+        }
+        Assert.Equal(1 + 30, _document.InTransientState.Count);              // the one put back and the new; the other 38 dropped at 64
+        Assert.Equal(ElementState.Hover | ElementState.Focus | ElementState.Checked, made[1].State);
+        Assert.All(made.Skip(2), element => Assert.Equal(ElementState.Checked, element.State));
+    }
 }

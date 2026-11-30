@@ -629,14 +629,14 @@ public class UiDemoTests
     /// <summary>
     /// Pure CSS (Performance-Plan.md P19): a move to another zone restyles every arrow, which turns by var()s inside
     /// atan2(). Typed, each arrow evaluates its transform without text, its ::after keeps its style, and style allocates
-    /// at most 400 B an element restyled (266 B measured): the arrow's custom properties, its style, groups and transform.
-    /// As text 618 B, since moves between two zones bring back texts whose parse is kept; at 100,000 arrows every text is
-    /// new, about 9 KB an arrow (P17).
+    /// at most 800 B an arrow (668 B measured): its custom properties, its style, groups and transform. As text 1,556 B,
+    /// since moves between two zones bring back texts whose parse is kept; at 100,000 arrows every text is new, about
+    /// 9 KB an arrow (P17). Per arrow, not per element restyled: until P20 a zone change restyled every later zone too.
     /// </summary>
     [Fact]
     public void APureCssMoveAllocatesWithinItsBoundPerArrow()
     {
-        var perElement = new long[2];
+        var perArrow = new long[2];
         foreach (bool typed in new[] { false, true })
         {
             using var demo = new Demo();
@@ -657,7 +657,7 @@ public class UiDemoTests
             Assert.Equal(typed, engine.TypedSubstitutions - substituted >= demo.Class("ptrarrow").Count());
             if (typed)
                 Assert.Same(after, arrow.AfterStyle);
-            perElement[typed ? 1 : 0] = bytes / restyled;
+            perArrow[typed ? 1 : 0] = bytes / demo.Class("ptrarrow").Count();
 
             (long Bytes, int Restyled) Move(int column, int row)
             {
@@ -669,7 +669,7 @@ public class UiDemoTests
                 return (bytes + demo.View.StyleBytes, restyled + demo.View.ElementsRestyled);
             }
         }
-        Assert.True(perElement[1] <= 400, $"style allocated {perElement[1]:N0} B an element restyled typed, {perElement[0]:N0} B as text");
+        Assert.True(perArrow[1] <= 800, $"style allocated {perArrow[1]:N0} B an arrow typed, {perArrow[0]:N0} B as text");
     }
 
     [Fact]
