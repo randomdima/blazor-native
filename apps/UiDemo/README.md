@@ -25,6 +25,8 @@ The Tests tab holds the scenarios the engine's performance work was tested and m
 
 Each control's change is measured as it is drawn. The box above the scenario shows what it cost: Razor's handling of the event (the components it rendered again and the edits it made to the page), then the engine's time for style, layout and paint, the elements restyled, the boxes laid out and painted, and the memory allocated. While the pointer moves, the box shows the last move once the pointer rests.
 
+The figures come from the engine's diagnostics, which are off in every app unless turned on. uidemo turns them on in the first line of `Program.cs` (`PerformanceDiagnostics.Enable()`). Without that line, the box says what is missing instead of showing figures. Diagnostics can also be turned on from outside the app: set the `BlazorNative.Diagnostics` switch in the project's runtime config (`<RuntimeHostConfigurationOption Include="BlazorNative.Diagnostics" Value="true" />` in the project file), or set the environment variable `BLAZOR_NATIVE_DIAGNOSTICS=1`. Measuring costs a little time on every change, so an app you ship should leave them off.
+
 ## Requirements
 
 - **The .NET 11 runtimes.** Install both:

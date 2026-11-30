@@ -23,7 +23,8 @@ using BlazorNative.App;
 // GPU's time per frame, whole and by kind of command. --changes N measures a paint-only and a layout change N times each,
 // and a text change when the element's first child is text, with each stage's cost and the GPU's, on the element with id
 // --target ID (default: the one under the viewport's middle), scrolled into view first. --whole paints what the viewport
-// cannot show too, as before Performance-Plan.md P15, for comparing.
+// cannot show too, as before Performance-Plan.md P15, for comparing. --frames and --changes turn the engine's
+// diagnostics on (PerformanceDiagnostics) unless they are set either way.
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 const string App = "htmlview";
 UiStartup.Mark("runtime");
@@ -33,6 +34,8 @@ if (options == null)
     Console.WriteLine($"{App}: {error}; usage: {App} PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]");
     return 2;
 }
+if (options.Frames > 0 || options.Changes > 0)
+    PerformanceDiagnostics.EnableUnlessConfigured();                // they report bytes and counters; BLAZOR_NATIVE_DIAGNOSTICS=0 measures without
 if (!File.Exists(options.Path))
 {
     Console.WriteLine($"{App}: {options.Path}: no such file");

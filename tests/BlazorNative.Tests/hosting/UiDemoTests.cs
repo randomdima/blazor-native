@@ -10,7 +10,7 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class UiDemoTests
 {
-    private sealed class Demo : IDisposable
+    internal sealed class Demo : IDisposable
     {
         public readonly Document Document;
         public readonly DocumentView View;

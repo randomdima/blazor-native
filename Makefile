@@ -112,7 +112,8 @@ ui-reference-check:
 # razortasks' 1,000-row bench, and one row's text changed in its list at 10,000 rows with the frame (P13); each stage's
 # time, bytes and counters; last, htmlview's cold first frame again as a release has it, ReadyToRun (P9). Printed and
 # kept as .tmp/perf/<time>-<commit>.txt.
-# Times move ±15% between runs (Engineering-Notes.md); bytes are exact.
+# Times move ±15% between runs (Engineering-Notes.md); bytes are exact. The engine's diagnostics are on for every run
+# (PerformanceDiagnostics); PERF_DIAGNOSTICS=0 measures the same runs without them, for an A/B of their cost.
 PERF_DIR := .tmp/perf
 PERF_OFFSCREEN = --offscreen --size 1280x800 --device llvmpipe
 PERF_PAGE = $(PERF_DIR)/spike-page.html $(PERF_OFFSCREEN)
@@ -120,6 +121,8 @@ PERF_ROWS = $(PERF_DIR)/rows-10000.html $(PERF_OFFSCREEN)
 PERF_HTMLVIEW = dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_PAGE)
 PERF_READY_TO_RUN := $(BUILD)/perf/htmlview-$(RID)
 perf: SHELL := /bin/bash
+PERF_DIAGNOSTICS ?= 1
+perf: export BLAZOR_NATIVE_DIAGNOSTICS = $(PERF_DIAGNOSTICS)
 perf:
 	dotnet build BlazorNative.slnx -c Release --nologo -v q
 	dotnet build tests/spikes/u1-html/HtmlSpike -c Release --nologo -v q

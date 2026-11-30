@@ -74,7 +74,7 @@ namespace BlazorNative
             set => _painter.Culls = value;
         }
 
-        /// <summary>The boxes the last paint classified (<see cref="Painter.BoxesClassified"/>).</summary>
+        /// <summary>The boxes the last paint classified (<see cref="Painter.BoxesClassified"/>); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int BoxesClassified => _painter.BoxesClassified;
 
         /// <summary>The last <see cref="Update"/>'s stage times, in milliseconds (0 for a stage that did not run).</summary>
@@ -82,30 +82,39 @@ namespace BlazorNative
         public double LayoutMilliseconds { get; private set; }
         public double PaintMilliseconds { get; private set; }
 
-        /// <summary>The last <see cref="Update"/>'s stage allocations on this thread, in bytes, over the same spans as the times.</summary>
+        /// <summary>The last <see cref="Update"/>'s stage allocations on this thread, in bytes, over the same spans as the times; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public long StyleBytes { get; private set; }
         public long LayoutBytes { get; private set; }
         public long PaintBytes { get; private set; }
 
-        /// <summary>What the last <see cref="Update"/> redid; <see cref="LayoutEngine.Counters"/> are its layout's only when <see cref="ViewChange.LaidOut"/>.</summary>
+        /// <summary>
+        /// What the last <see cref="Update"/> redid; <see cref="LayoutEngine.Counters"/> are its layout's only when <see cref="ViewChange.LaidOut"/>.
+        /// <see cref="ViewChange.None"/> without <see cref="PerformanceDiagnostics"/>: <see cref="Update"/> returns it.
+        /// </summary>
         public ViewChange LastChange { get; private set; }
 
-        /// <summary>The elements the last <see cref="Update"/>'s style stage restyled (<see cref="StyleEngine.ElementsStyled"/> over it).</summary>
+        /// <summary>The elements the last <see cref="Update"/>'s style stage restyled (<see cref="StyleEngine.ElementsStyled"/> over it); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int ElementsRestyled { get; private set; }
 
         /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size.</summary>
         public ViewChange Update(float width, float height)
         {
-            LastChange = Run(width, height);
-            return LastChange;
+            ViewChange change = Run(width, height);
+            if (PerformanceDiagnostics.Enabled)
+                LastChange = change;
+            return change;
         }
 
         private ViewChange Run(float width, float height)
         {
             StyleMilliseconds = LayoutMilliseconds = PaintMilliseconds = 0;
-            StyleBytes = LayoutBytes = PaintBytes = 0;
-            ElementsRestyled = 0;
-            int styledBefore = style.ElementsStyled;
+            int styledBefore = 0;
+            if (PerformanceDiagnostics.Enabled)
+            {
+                StyleBytes = LayoutBytes = PaintBytes = 0;
+                ElementsRestyled = 0;
+                styledBefore = style.ElementsStyled;
+            }
             bool resized = width != _width || height != _height;
             if (resized)
             {
@@ -116,14 +125,18 @@ namespace BlazorNative
                 Animations.Apply();                     // this frame's values, marking what they change
             if (!resized && (document.Flags & NodeFlags.AnyDirty) == 0)
                 return ViewChange.None;                 // a new size lays out again even when it restyles nothing
-            long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
+            bool measured = PerformanceDiagnostics.Enabled;
+            long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             style.Style(document);
             if ((document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0)
                 style.Style(document);                  // descendants of an element whose inherited values animate
-            long styled = Stopwatch.GetTimestamp(), styledAllocated = GC.GetAllocatedBytesForCurrentThread();
+            long styled = Stopwatch.GetTimestamp(), styledAllocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             StyleMilliseconds = Milliseconds(start, styled);
-            StyleBytes = styledAllocated - allocated;
-            ElementsRestyled = style.ElementsStyled - styledBefore;
+            if (measured)
+            {
+                StyleBytes = styledAllocated - allocated;
+                ElementsRestyled = style.ElementsStyled - styledBefore;
+            }
             ViewChange change;
             if (resized || (document.Flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0)
             {
@@ -140,16 +153,18 @@ namespace BlazorNative
             else
                 return ViewChange.None;                 // restyled to the same values
             _boxStylesVersion = StylesVersion;
-            long laidOut = Stopwatch.GetTimestamp(), laidOutAllocated = GC.GetAllocatedBytesForCurrentThread();
+            long laidOut = Stopwatch.GetTimestamp(), laidOutAllocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             LayoutMilliseconds = change == ViewChange.LaidOut ? Milliseconds(styled, laidOut) : 0;
-            LayoutBytes = change == ViewChange.LaidOut ? laidOutAllocated - styledAllocated : 0;
+            if (measured && change == ViewChange.LaidOut)
+                LayoutBytes = laidOutAllocated - styledAllocated;
             _painter.Paint(List);
             if (change == ViewChange.LaidOut)
                 document.ClearFlags(NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty);
             else
                 document.ClearMarked(NodeFlags.PaintDirty, NodeFlags.ChildPaintDirty);
             PaintMilliseconds = Milliseconds(laidOut, Stopwatch.GetTimestamp());
-            PaintBytes = GC.GetAllocatedBytesForCurrentThread() - laidOutAllocated;
+            if (measured)
+                PaintBytes = GC.GetAllocatedBytesForCurrentThread() - laidOutAllocated;
             return change;
         }
 

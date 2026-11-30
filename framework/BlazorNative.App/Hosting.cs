@@ -100,21 +100,27 @@ public sealed class UiPage
     /// <summary>The size the page asks to be seen at (its bn-viewport), if any.</summary>
     public (int Width, int Height)? Viewport { get; }
 
-    /// <summary>Brings the renderer up to date with the page at this size; false when nothing changed. <paramref name="app"/>: print what each stage cost.</summary>
+    /// <summary>
+    /// Brings the renderer up to date with the page at this size; false when nothing changed. <paramref name="app"/>: print
+    /// what each stage cost, with its bytes and counters when <see cref="PerformanceDiagnostics"/> are on.
+    /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)
     {
         ViewChange change = _view.Update(width, height);
         if (change == ViewChange.None)
             return false;
-        long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
+        bool measured = PerformanceDiagnostics.Enabled;
+        long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
         renderer.SetDisplayList(_view.List);
         renderer.BuildInstances();
         LastInstancesMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        LastInstancesBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        if (measured)
+            LastInstancesBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
         if (app != null)
-        {
             Console.WriteLine($"{app}: style {_view.StyleMilliseconds:F2} ms, layout {_view.LayoutMilliseconds:F2} ms, paint {_view.PaintMilliseconds:F2} ms " +
                 $"({_view.List.Commands.Count} commands), instances {LastInstancesMilliseconds:F2} ms ({renderer.QuadCount} quads, {renderer.GlyphCount} glyphs, {renderer.ImageCount} images, {renderer.BatchCount} draws)");
+        if (app != null && measured)
+        {
             Console.WriteLine($"{app}:   allocated: style {_view.StyleBytes} B, layout {_view.LayoutBytes} B, paint {_view.PaintBytes} B, instances {LastInstancesBytes} B");
             Console.WriteLine($"{app}:   style: {_view.Style.ElementsStyled} elements styled, {_view.Style.CacheHits} from the shared-style cache, {_view.Style.ElementsChanged} changed " +
                 $"(the animator allocated {_view.Style.RestyledBytes} B)");
@@ -135,7 +141,7 @@ public sealed class UiPage
         => Presented?.Invoke(new FrameCosts(_view.StyleMilliseconds, _view.LayoutMilliseconds, _view.PaintMilliseconds, LastInstancesMilliseconds, frameMilliseconds));
     public double LastInstancesMilliseconds { get; private set; }
 
-    /// <summary>What the last <see cref="Render"/>'s instance rebuild allocated on this thread, in bytes.</summary>
+    /// <summary>What the last <see cref="Render"/>'s instance rebuild allocated on this thread, in bytes; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
     public long LastInstancesBytes { get; private set; }
 
     /// <summary>

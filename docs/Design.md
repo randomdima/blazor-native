@@ -102,6 +102,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - **Computed styles are typed and shared.** Elements with equal styles share one computed style, as Blink and Servo do.
 - **Selector matching is indexed** by id, class and tag, and matched right to left.
 - **Layout is incremental:** dirty flags up the tree, cached results keyed by the constraints they were computed under. A change to one element re-lays out only what depends on it. (Not yet: Tech-Debt S51.)
+- **Diagnostics cost nothing when off.** A measurement (bytes allocated per stage, counters, what an event cost Razor) runs only with `PerformanceDiagnostics` on, a `static readonly` read once per process that the JIT folds; off, its readers give 0 and the path is the one that ran before it was added. Off is the default everywhere; only an explicit setting turns it on (Engineering-Notes.md, Measuring). Stage times and the host's frame timings are not diagnostics: they predate them, a `Stopwatch` read per stage, and `UiPage.Presented` and `BLAZOR_NATIVE_METRICS` report them.
 - **The display list is rebuilt only for damaged subtrees,** from pooled storage. Nothing allocates per frame once warm. (In part: a repaint writes the whole list, but only what the viewport can show, and between layouts classifies only the boxes of what changed; partitions are not spliced: Performance-Plan.md P15, Tech-Debt S50.)
 
 ### 3.3 Rendering on Vulkan

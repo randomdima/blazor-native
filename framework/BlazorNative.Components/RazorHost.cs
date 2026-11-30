@@ -12,7 +12,7 @@ public static class RazorHost
     /// <summary>
     /// Renders <typeparamref name="T"/> into the element <paramref name="containerId"/> of the <paramref name="shell"/>
     /// markup and runs it full screen for <paramref name="seconds"/> (0: until stopped). It prints, as <paramref name="app"/>, what
-    /// the first render cost, and at the end what the last event cost; returns the host's exit code.
+    /// the first render cost, and at the end what the last event cost (with <see cref="PerformanceDiagnostics"/> on); returns the host's exit code.
     /// <paramref name="configureServices"/> adds what the components inject (the host's services they use);
     /// <paramref name="started"/> sees the page once the components rendered into it (to watch its frames).
     /// </summary>
@@ -48,7 +48,8 @@ public static class RazorHost
         started?.Invoke(page);
         UiStartup.Mark("components");
         int code = UiHost.Run(app, page, seconds);
-        Console.WriteLine($"{app}: last event {renderer.LastEventMilliseconds:F3} ms, {renderer.LastEventAllocated} B allocated (handler, re-render, diff, DOM edits)");
+        if (PerformanceDiagnostics.Enabled)
+            Console.WriteLine($"{app}: last event {renderer.LastEventMilliseconds:F3} ms, {renderer.LastEventAllocated} B allocated (handler, re-render, diff, DOM edits)");
         return code;
     }
 }

@@ -96,7 +96,7 @@ public sealed class DomRenderer : Renderer
 
     public override Dispatcher Dispatcher => _dispatcher;
 
-    /// <summary>The last event's cost to the UI thread: the handler, Razor's re-render and diff, and the DOM edits.</summary>
+    /// <summary>The last event's cost to the UI thread: the handler, Razor's re-render and diff, and the DOM edits; these four are 0 without <see cref="PerformanceDiagnostics"/>.</summary>
     public double LastEventMilliseconds { get; private set; }
     public long LastEventAllocated { get; private set; }
 
@@ -150,27 +150,17 @@ public sealed class DomRenderer : Renderer
 
     protected override Task UpdateDisplayAsync(in RenderBatch batch)
     {
-        _componentsRendered += batch.UpdatedComponents.Count;
+        if (PerformanceDiagnostics.Enabled)
+            _componentsRendered += batch.UpdatedComponents.Count;
         for (int i = 0; i < batch.UpdatedComponents.Count; i++)
         {
             RenderTreeDiff diff = batch.UpdatedComponents.Array[i];
-            CountEdits(diff);
             if (Component(diff.ComponentId) is { } component)
                 Apply(batch, diff, component);
         }
         for (int i = 0; i < batch.DisposedComponentIDs.Count; i++)
             _components[batch.DisposedComponentIDs.Array[i]] = null;
         return Task.CompletedTask;
-    }
-
-    private void CountEdits(RenderTreeDiff diff)
-    {
-        RenderTreeEdit[] edits = diff.Edits.Array;
-        for (int e = diff.Edits.Offset; e < diff.Edits.Offset + diff.Edits.Count; e++)
-        {
-            if (edits[e].Type is not (RenderTreeEditType.StepIn or RenderTreeEditType.StepOut or RenderTreeEditType.PermutationListEnd))
-                _edits++;
-        }
     }
 
     private Logical Component(int id) => id < _components.Count ? _components[id] : null;
@@ -193,7 +183,7 @@ public sealed class DomRenderer : Renderer
         for (int e = diff.Edits.Offset; e < end; e++)
         {
             ref RenderTreeEdit edit = ref edits[e];
-            int index = edit.SiblingIndex;
+            int index = edit.SiblingIndex, first = e;
             switch (edit.Type)
             {
                 case RenderTreeEditType.PrependFrame:
@@ -236,6 +226,9 @@ public sealed class DomRenderer : Renderer
                     Permute(parent);
                     break;
             }
+            // A run applied at once (inserts, removals) is its edits each.
+            if (PerformanceDiagnostics.Enabled && edit.Type is not (RenderTreeEditType.StepIn or RenderTreeEditType.StepOut or RenderTreeEditType.PermutationListEnd))
+                _edits += e - first + 1;
         }
     }
 
@@ -644,7 +637,8 @@ public sealed class DomRenderer : Renderer
         if (binding.Handler == 0)
             return;
         (EventArgs args, EventFieldInfo field) = Arguments(e, element, node);
-        long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
+        bool measured = PerformanceDiagnostics.Enabled;
+        long start = measured ? Stopwatch.GetTimestamp() : 0, allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
         int rendered = _componentsRendered, edited = _edits;
         UiEventArgs outer = _dispatching;
         _dispatching = e;
@@ -658,10 +652,13 @@ public sealed class DomRenderer : Renderer
         {
             _dispatching = outer;
         }
-        LastEventMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        LastEventAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        LastEventComponentsRendered = _componentsRendered - rendered;
-        LastEventEdits = _edits - edited;
+        if (measured)
+        {
+            LastEventMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            LastEventAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            LastEventComponentsRendered = _componentsRendered - rendered;
+            LastEventEdits = _edits - edited;
+        }
         if (handled.IsFaulted)
             HandleException(handled.Exception);
     }

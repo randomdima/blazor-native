@@ -7,9 +7,9 @@ namespace BlazorNative.Layout
     public readonly record struct PerBoxCounts(int Boxes, int Total, int Most, int Repeated);
 
     /// <summary>
-    /// What the last layout pass did, for measuring (Performance-Plan.md P0). The totals cost an increment each and are
-    /// always kept; <see cref="PerBox"/> also counts each box apart, which costs a dictionary entry per box and is for a
-    /// measurement's extra pass only.
+    /// What the last layout pass did, for measuring (Performance-Plan.md P0). Kept only with <see cref="PerformanceDiagnostics"/>
+    /// on, else all 0: the totals cost an increment each; <see cref="PerBox"/> also counts each box apart, which costs a
+    /// dictionary entry per box and is for a measurement's extra pass only.
     /// </summary>
     public sealed class LayoutCounters
     {
@@ -71,7 +71,11 @@ namespace BlazorNative.Layout
 
         internal void Allocated(long build, long flow, long place) => (BuildBytes, FlowBytes, PlaceBytes) = (build, flow, place);
 
-        internal void Adopted() => Boxes++;
+        internal void Adopted()
+        {
+            if (PerformanceDiagnostics.Enabled)
+                Boxes++;
+        }
 
         /// <summary>With <see cref="PerBox"/> on, counts the laid-out tree's lists and fragments.</summary>
         internal void CountLists(LayoutBox box)
@@ -87,10 +91,16 @@ namespace BlazorNative.Layout
                 CountLists(child);
         }
 
-        internal void Dropped(int boxes) => WhitespaceDropped += boxes;
+        internal void Dropped(int boxes)
+        {
+            if (PerformanceDiagnostics.Enabled)
+                WhitespaceDropped += boxes;
+        }
 
         internal void LaidOut(LayoutBox box)
         {
+            if (!PerformanceDiagnostics.Enabled)
+                return;
             Layouts++;
             if (_perBox != null)
             {
@@ -101,6 +111,8 @@ namespace BlazorNative.Layout
 
         internal void Measured(LayoutBox box)
         {
+            if (!PerformanceDiagnostics.Enabled)
+                return;
             Measures++;
             if (_perBox != null)
             {
@@ -111,6 +123,8 @@ namespace BlazorNative.Layout
 
         internal void Deferred(LayoutBox box)
         {
+            if (!PerformanceDiagnostics.Enabled)
+                return;
             Deferrals++;
             if (_perBox != null)
             {

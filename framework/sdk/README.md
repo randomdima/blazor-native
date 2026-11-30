@@ -27,6 +27,8 @@ dotnet run
 
 `dotnet run -- 10` closes the app after 10 seconds. To stop it earlier, close the window or press Ctrl+C.
 
+The Tests tab shows what each change cost. Those figures come from the engine's diagnostics, which uidemo turns on in the first line of `Program.cs`. They are off in every other app unless you turn them on: remove that line when you copy this project for your own app.
+
 If something the app needs is missing, the app says what is missing and how to install it, then stops. To list everything it found, set `BLAZOR_NATIVE_CHECK=1` before starting it (`BLAZOR_NATIVE_CHECK=1 dotnet run` on Linux; `set BLAZOR_NATIVE_CHECK=1` first on Windows).
 
 ## Starting your own app

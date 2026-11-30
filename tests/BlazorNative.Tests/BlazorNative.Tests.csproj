@@ -16,6 +16,10 @@
     <ProjectReference Include="../../apps/UiDemo/UiDemo.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The engine's diagnostics, for the tests that assert its figures; PerformanceDiagnosticsTests checks them off. -->
+    <RuntimeHostConfigurationOption Include="BlazorNative.Diagnostics" Value="true" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The U1 spike's page, for the layout-allocation bound (Performance-Plan.md P4). -->
     <Compile Include="../spikes/u1-html/HtmlSpike/Corpus.cs" Link="support/Corpus.cs" />
   </ItemGroup>

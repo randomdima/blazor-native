@@ -124,10 +124,10 @@ namespace BlazorNative.Style
         public int SelectorsRejectedByFilter { get; private set; }
         public int CacheHits { get; private set; }
 
-        /// <summary>Restyled elements whose style changed, each passed to <see cref="Restyled"/>.</summary>
+        /// <summary>Restyled elements whose style changed, each passed to <see cref="Restyled"/>; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int ElementsChanged { get; private set; }
 
-        /// <summary>What <see cref="Restyled"/> (the animator) allocated on this thread, in bytes, over every call (Performance-Plan.md P0).</summary>
+        /// <summary>What <see cref="Restyled"/> (the animator) allocated on this thread, in bytes, over every call (Performance-Plan.md P0); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public long RestyledBytes { get; private set; }
 
         /// <summary>
@@ -313,6 +313,14 @@ namespace BlazorNative.Style
         /// <summary>Groups some of whose properties inherit: a child's style reads them from its parent's.</summary>
         private static readonly int InheritingGroups = AllGroups & ~NonInheritedGroups;
 
+        private void MeasureRestyled(Element element, ComputedStyle before)
+        {
+            ElementsChanged++;
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            Restyled(element, before, element.Style);
+            RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+        }
+
         private void Visit(Element element, ComputedStyle parent, ChildRestyle fromParent)
         {
             NodeFlags flags = element.Flags;
@@ -337,10 +345,10 @@ namespace BlazorNative.Style
                     change = generated;
                 if (change != StyleChange.None && Restyled != null)
                 {
-                    ElementsChanged++;
-                    long allocated = GC.GetAllocatedBytesForCurrentThread();
-                    Restyled(element, before, element.Style);
-                    RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+                    if (PerformanceDiagnostics.Enabled)
+                        MeasureRestyled(element, before);
+                    else
+                        Restyled(element, before, element.Style);
                 }
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);

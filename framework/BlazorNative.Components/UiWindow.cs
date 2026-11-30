@@ -94,20 +94,21 @@ public sealed class UiWindow
 
     /// <summary>
     /// What the page's last update cost (Performance-Plan.md P0): each stage's time and allocation, and how much it
-    /// restyled, laid out and painted; all 0 when it found nothing to do. Reading it allocates nothing.
+    /// restyled, laid out and painted; all 0 when it found nothing to do, and always without
+    /// <see cref="PerformanceDiagnostics"/>. Reading it allocates nothing.
     /// </summary>
     /// <remarks>
     /// A change is brought up to date after the frame callbacks of the frame it waits for, so a callback asked for from that
     /// frame's callback, a frame later, reads its update. A component that shows the figures must not ask for a frame as it
     /// does: its own re-render is an update too, which it would then show instead.
     /// </remarks>
-    public UiUpdateCosts LastUpdate => Renderer?.Interaction?.View is { } view ? UiUpdateCosts.Of(view) : default;
+    public UiUpdateCosts LastUpdate => PerformanceDiagnostics.Enabled && Renderer?.Interaction?.View is { } view ? UiUpdateCosts.Of(view) : default;
 
     /// <summary>
     /// What the last event a component handled cost before any update: the handler, Razor's renders and diffs, the DOM edits.
-    /// An event no component listens to is not one.
+    /// An event no component listens to is not one. Default without <see cref="PerformanceDiagnostics"/>.
     /// </summary>
-    public UiEventCosts LastEvent => Renderer is { } r
+    public UiEventCosts LastEvent => PerformanceDiagnostics.Enabled && Renderer is { } r
         ? new UiEventCosts(r.LastEventMilliseconds, r.LastEventAllocated, r.LastEventComponentsRendered, r.LastEventEdits)
         : default;
 

@@ -75,7 +75,7 @@ namespace BlazorNative.Paint
         /// <remarks>Each scroll repaints (Interaction-Plan.md U3.3), so what scrolling reveals is painted when it does.</remarks>
         public bool Culls { get; set; } = true;
 
-        /// <summary>The boxes the last <see cref="Paint"/> classified: all of them after a layout, else those of the elements marked for paint.</summary>
+        /// <summary>The boxes the last <see cref="Paint"/> classified: all of them after a layout, else those of the elements marked for paint; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int BoxesClassified { get; private set; }
 
         // The layout pass whose boxes are classified; another pass recycled them.
@@ -90,7 +90,8 @@ namespace BlazorNative.Paint
             LayoutBox root = layout.Root;
             _canvasSource = CanvasSource(root);
             uint canvas = _canvasSource != null ? ColorOf(_canvasSource.Style, _canvasSource.Style.BackgroundColor) : 0;
-            BoxesClassified = 0;
+            if (PerformanceDiagnostics.Enabled)
+                BoxesClassified = 0;
             if (layout.Pass != _classifiedPass)
             {
                 Classify(root);
@@ -205,7 +206,8 @@ namespace BlazorNative.Paint
         /// </summary>
         private void ClassifyOwn(LayoutBox box)
         {
-            BoxesClassified++;
+            if (PerformanceDiagnostics.Enabled)
+                BoxesClassified++;
             byte flags = 0;
             if (box.Element != null)
             {

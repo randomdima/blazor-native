@@ -1,10 +1,16 @@
 @* What the last change cost: the event's handler with Razor's renders and DOM edits, then the engine's update (style, layout
    and paint), their allocations, and how much each did. Only this component renders again to show them, so showing them
-   restyles and lays out a few figures, unmeasured. *@
+   restyles and lays out a few figures, unmeasured. With the engine's diagnostics off, a note says how to turn them on. *@
 @using System.Globalization
 @using BlazorNative
 @using BlazorNative.Components
 <div class="costs" id="costs">
+@if (!PerformanceDiagnostics.Enabled)
+{
+    <div class="costhead" id="cost-off"><span class="label">No figures:</span> the engine's diagnostics are off. Turn them on with <b>PerformanceDiagnostics.Enable()</b> first in Program.cs, the runtimeconfig switch <b>@PerformanceDiagnostics.SwitchName</b>, or <b>@(PerformanceDiagnostics.EnvironmentVariable)=1</b>.</div>
+}
+else
+{
     <div class="costhead"><span class="label">Last change:</span> <b id="cost-change">@(change ?? "none yet: use a control below")</b></div>
     @if (change != null)
     {
@@ -18,6 +24,7 @@
         <div class="cost"><span class="label">Allocated</span><span class="costfig" id="cost-bytes">@Bytes(c.StyleBytes + c.LayoutBytes + c.PaintBytes)</span>
             <span class="muted">style @Bytes(c.StyleBytes), layout @Bytes(c.LayoutBytes), paint @Bytes(c.PaintBytes)</span></div>
     }
+}
 </div>
 
 @code {
