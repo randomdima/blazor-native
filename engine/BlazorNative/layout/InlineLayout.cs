@@ -258,6 +258,7 @@ namespace BlazorNative.Layout
             bool preserveBreaks = preserveSpaces || whiteSpace == CssKeywords.PreLine;
             Item item = NewItem(ItemKind.Text, run, _text.Length, _text.Length);
             string data = run.Text.Data;
+            int transform = run.Style.TextTransform.Keyword;
             for (int i = 0; i < data.Length; i++)
             {
                 char c = data[i];
@@ -282,11 +283,36 @@ namespace BlazorNative.Layout
                     afterSpace = true;
                 }
                 else
+                {
                     afterSpace = false;
+                    if (transform != CssKeywords.None)
+                        c = Transform(c, transform);
+                }
                 _text.Append(c);
                 _sourceOffsets.Add(i);
             }
             Close(item);
+        }
+
+        /// <summary>
+        /// text-transform on one character (CSS Text 3 §2.1), by the invariant culture's case mapping, one character for one
+        /// (ß stays ß, where CSS makes SS). capitalize raises the first letter of each word: one after anything but a letter,
+        /// a digit or an apostrophe, in the processed text so far, across elements.
+        /// </summary>
+        private char Transform(char c, int transform)
+        {
+            switch (transform)
+            {
+                case CssKeywords.Uppercase:
+                    return char.ToUpperInvariant(c);
+                case CssKeywords.Lowercase:
+                    return char.ToLowerInvariant(c);
+                case CssKeywords.Capitalize:
+                    char before = _text.Length > 0 ? _text[^1] : ' ';
+                    return char.IsLetterOrDigit(before) || before is '\'' or '\u2019' ? c : char.ToUpperInvariant(c);
+                default:
+                    return c;
+            }
         }
 
         private void Close(Item item)
@@ -381,6 +407,25 @@ namespace BlazorNative.Layout
             }
         }
 
+        /// <summary>
+        /// letter-spacing after every character and word-spacing after each space (CSS Text 3 §8), added to the glyphs'
+        /// advances and to the advances before each character (<paramref name="prefix"/>, not yet summed).
+        /// </summary>
+        private void Spacing(Item item, TextGlyph[] glyphs, Span<float> prefix)
+        {
+            CompactValue letters = item.Style.LetterSpacing, words = item.Style.WordSpacing;
+            float letter = letters.Kind == CssValueKind.Length ? letters.Number : 0, word = words.Kind == CssValueKind.Length ? words.Number : 0;
+            if (letter == 0 && word == 0)
+                return;
+            for (int g = 0; g < glyphs.Length; g++)
+            {
+                int position = item.Start + glyphs[g].Cluster;
+                float extra = letter + (_text[position] is ' ' or '\u00A0' ? word : 0);
+                glyphs[g] = glyphs[g] with { Advance = glyphs[g].Advance + extra };
+                prefix[glyphs[g].Cluster + 1] += extra;
+            }
+        }
+
         /// <summary>The item's glyphs out of a run shaped from <paramref name="runStart"/>: clusters made its own, and the advance before each of its characters.</summary>
         private void TakeGlyphs(Item item, int runStart)
         {
@@ -404,6 +449,7 @@ namespace BlazorNative.Layout
                 glyphs[count++] = glyph with { Cluster = glyph.Cluster - from };
                 prefix[glyph.Cluster - from + 1] += glyph.Advance;
             }
+            Spacing(item, glyphs, prefix);
             for (int i = 1; i < prefix.Length; i++)
                 prefix[i] += prefix[i - 1];
             (item.Glyphs, item.Prefix, item.PrefixStart) = (glyphs, _prefix, _prefixUsed);
@@ -442,8 +488,12 @@ namespace BlazorNative.Layout
             }
             List<Placed> line = _line;
             int y = 0, start = SkipSpaces(0, text), breakIndex = 0;
+            // text-indent (CSS Text 3 §8.1): the first line only, shorter by it and starting that far in.
+            int indent = BlockLayout.Resolve(box.Style.TextIndent, available) ?? 0;
+            bool first = true;
             while (start < text.Length || (start == text.Length && HasEdgesAt(start) && y == 0))
             {
+                int lineAvailable = first ? available - indent : available;
                 int end = -1;
                 // The opportunities after the start, then the text's end; without wrapping only forced breaks and the end count.
                 for (int b = breakIndex; b <= _breaks.Count; b++)
@@ -453,7 +503,7 @@ namespace BlazorNative.Layout
                         continue;
                     if (!wrap && !mandatory)
                         continue;
-                    if (wrap && end >= 0 && Width(start, position, text, trimTrailing: true) > available)
+                    if (wrap && end >= 0 && Width(start, position, text, trimTrailing: true) > lineAvailable)
                         break;
                     end = position;
                     if (mandatory)
@@ -465,10 +515,11 @@ namespace BlazorNative.Layout
                     breakIndex++;
                 Line(line, start, end, text);
                 int lineWidth = TrimTrailingSpaces(line, text);
-                int height = PlaceLine(box, line, y, Offset(box, available, lineWidth));
-                if (lineWidth > available && Ellipsizes(box))
-                    Ellipsize(box, line, available);
+                int height = PlaceLine(box, line, y, (first ? indent : 0) + Offset(box, lineAvailable, lineWidth));
+                if (lineWidth > lineAvailable && Ellipsizes(box))
+                    Ellipsize(box, line, lineAvailable);
                 y += height;
+                first = false;
                 start = SkipSpaces(end, text);
                 if (end == text.Length)
                     break;

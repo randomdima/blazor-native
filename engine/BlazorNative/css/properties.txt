@@ -66,6 +66,10 @@ outline-offset | not | outline | length | 0 | paint
 color | inherited | text | color | black | paint
 text-align | inherited | text | keyword: start end left right center justify | start
 white-space | inherited | text | keyword: normal pre nowrap pre-wrap pre-line break-spaces | normal
+# Text processing and spacing (CSS Text 3 §2.1, §8): change the glyphs or their advances, so layout.
+text-transform | inherited | text | keyword: none uppercase lowercase capitalize | none
+letter-spacing word-spacing | inherited | text | spacing | normal
+text-indent | inherited | text | length-percentage | 0
 text-decoration-line | not | decoration | decoration-line | none | paint
 text-decoration-color | not | decoration | color | currentcolor | paint
 font-family | inherited | font | font-family | Liberation Sans

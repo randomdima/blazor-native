@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x600">
+<title>Text transform and spacing</title>
+<style>
+/* text-transform, letter-spacing, word-spacing and text-indent (Tech-Debt E10): upper, lower and capitalised text across
+   an element's edge, spacing in px and em and negative, spacing on wrapped lines, and indents in px, percent and negative. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+p { margin: 0 0 10px 0; width: 400px; }
+.upper { text-transform: uppercase; }
+.lower { text-transform: lowercase; }
+.cap { text-transform: capitalize; }
+.wide { letter-spacing: 2px; }
+.em { letter-spacing: 0.1em; }
+.tight { letter-spacing: -0.5px; }
+.words { word-spacing: 6px; }
+.indent { text-indent: 24px; }
+.percent { text-indent: 10%; }
+.hang { text-indent: -16px; padding-left: 16px; width: 384px; }
+.label { background: #f1f5f9; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; font-weight: bold; color: #64748b; }
+</style>
+</head>
+<body>
+<p class="upper">Uppercase text, with <span>a span</span> inside</p>
+<p class="lower">LOWERCASE Text With CAPITALS</p>
+<p class="cap">capitalize each word, even after-hyphens, but don't break apostrophes</p>
+<p class="wide">Letters two pixels apart</p>
+<p class="em">Letters a tenth of an em apart</p>
+<p class="tight">Letters drawn half a pixel closer together</p>
+<p class="words">Words six pixels further apart than usual</p>
+<p class="wide words">Both letter and word spacing on a paragraph long enough to wrap onto a second line here</p>
+<p class="indent">An indented first line, in a paragraph long enough to wrap so the second line starts at the edge</p>
+<p class="percent">Indented by ten percent of the paragraph's width</p>
+<p class="hang">A hanging indent: the first line starts left of the rest, which the padding moves in to line up</p>
+<p class="label">Section label</p>
+</body>
+</html>

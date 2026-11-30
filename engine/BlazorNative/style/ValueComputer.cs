@@ -76,6 +76,8 @@ namespace BlazorNative.Style
                     return CssValue.FromNumber(Weight(value, parent?[CssProperty.FontWeight].Number ?? 400));
                 case CssProperty.LineHeight when value.Kind == CssValueKind.Percentage:
                     return CssValue.Length(context.FontSize * value.Number / 100, CssUnit.Px);
+                case CssProperty.WordSpacing when value.IsKeyword(CssKeywords.Normal):
+                    return CssValue.Length(0, CssUnit.Px);         // word-spacing's normal is 0 (CSS Text 3 §8.1); letter-spacing keeps normal
                 case CssProperty.LineHeight when value.Kind == CssValueKind.Sum:
                     return CssValue.Length(value.Number + context.FontSize * value.Percent / 100, CssUnit.Px);
                 case CssProperty.BorderTopWidth or CssProperty.BorderRightWidth or CssProperty.BorderBottomWidth or CssProperty.BorderLeftWidth or CssProperty.OutlineWidth:
