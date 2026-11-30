@@ -48,6 +48,7 @@ What Chromium does, as matched by the engine:
 
 ## Code gotchas
 
+- A computed `calc()` that mixes a length and a percentage is a `Sum`: px in the compact value's number, the percentage as a 24-bit fixed point (ten-thousandths) in the keyword's and unit's bits, so groups stay 8 bytes a value and compare by memory. `BlockLayout.Resolve` adds the basis's share; an indefinite basis makes it auto, as a percentage.
 - A C# lambda that captures a parameter allocates its closure at the method's entry, whether or not the lambda runs: keep such lambdas out of hot methods.
 - Razor: `Renderer.ElementReferenceContext` is a settable property, not a virtual one: `DomRenderer` sets it in its constructor, and every `@ref` it captures carries it.
 - Razor: the BL0016 analyser ("JS interop call is not guarded") flags an `IJSRuntime` implementation's own methods; `UiJSRuntime` suppresses it for its class.

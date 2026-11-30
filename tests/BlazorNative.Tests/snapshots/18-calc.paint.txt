@@ -1,0 +1,22 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+rect 16,16 568x18 #bfdbfeff
+rect 16,42 332x18 #bfdbfeff
+rect 16,68 168x18 #bfdbfeff
+rect 16,94 192x18 #bfdbfeff
+rect 16,120 140x18 #bfdbfeff
+rect 60,146 220x18 #bfdbfeff
+rect 16,302 608x30 #fecacaff
+rect 16,172 145x18 #fde68aff
+rect 171,172 144x18 #fde68aff
+rect 325,172 145x18 #fde68aff
+rect 480,172 144x18 #fde68aff
+glyphs 16,211 255x20 font Liberation Sans 400 18px #111827ff baseline 227: 55@16 72@25 91@35 87@44 3@49 68@54 3@64 79@69 76@73 87@77 87@82 79@87 72@91 3@101 79@106 68@110 85@120 74@126 72@136 85@146 3@152 87@157 75@162 68@172 81@182 3@192 76@197 87@201 86@206 3@215 83@220 68@230 85@240 72@246 81@256 87@266.25
+rect 16,250 146x18 #bbf7d0ff radii 6
+rect 170,250 146x18 #bbf7d0ff radii 6
+rect 324,250 146x18 #bbf7d0ff radii 6
+transform matrix(1, 0, 0, 1, 50, 0)
+  rect 16,276 120x18 #bfdbfeff
+end transform
+partition 0 html [0,19)
+partition 1 div [16,19) in 0

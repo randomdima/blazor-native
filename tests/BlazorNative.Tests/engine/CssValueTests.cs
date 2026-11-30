@@ -28,6 +28,8 @@ public class CssValueTests
         CssValueKind.Keyword => _atoms.Name(value.Keyword),
         CssValueKind.FontFamilies => string.Join(",", ((FontFamily[])value.Data!).Select(f => f.IsGeneric ? "<" + f.Name + ">" : f.Name)),
         CssValueKind.LinearGradient => Gradient((LinearGradient)value.Data!),
+        CssValueKind.Sum => $"{value.Number}px+{value.Percent}%",
+        CssValueKind.Calc => "calc",
         CssValueKind.Content => string.Join("+", ((ContentList)value.Data!).Parts.Select(p => p.Attribute != AtomTable.None ? $"attr({_atoms.Name(p.Attribute)})" : $"'{p.Text}'")),
         CssValueKind.Shadow => string.Join(",", ((ShadowList)value.Data!).Shadows.Select(s =>
             $"{(s.Inset ? "inset " : "")}{Show(s.OffsetX)} {Show(s.OffsetY)} {Show(s.Blur)} {Show(s.Spread)} {Show(s.Color)}")),
@@ -74,6 +76,10 @@ public class CssValueTests
                 "background-image=lg(45deg|#ff0000ff 0px|#ff0000ff 20px|#0000ffff)")]
     [InlineData("background-image: linear-gradient(to top left, red, blue)", "background-image=lg(TopLeft|#ff0000ff|#0000ffff)")]
     [InlineData("box-shadow: 1px 2px", "box-shadow=1px 2px 0px 0px currentcolor")]
+    [InlineData("width: calc(100px * 3 / 2); height: calc(50% - 50%); line-height: calc(1.5 * 2)", "width=150px height=0px line-height=3")]
+    [InlineData("width: calc(100% - 40px); left: calc((100% + 10px) / 2)", "width=-40px+100% left=5px+50%")]
+    [InlineData("width: min(200px, 10px * 30); max-width: clamp(10px, 5px, 20px)", "width=200px max-width=10px")]
+    [InlineData("width: calc(50% + 2em); margin-left: max(1rem, 2px)", "width=calc margin-left=calc")]
     [InlineData("content: \"\\201C\" attr(data-tip) \")\"", "content='“'+attr(data-tip)+')'")]
     [InlineData("content: none", "content=none")]
     [InlineData("box-shadow: red 0 -2px 4px, inset 1em 0 0 3px rgba(0, 0, 0, 0.5)", "box-shadow=0px -2px 4px 0px #ff0000ff,inset 1em 0px 0px 3px #00000080")]
@@ -132,6 +138,11 @@ public class CssValueTests
     [InlineData("box-shadow: 1px", "style:1:13: warning: invalid value for 'box-shadow': a shadow needs at least its two offsets; ignored")]
     [InlineData("box-shadow: 1px 2px, , 3px 4px", "style:1:22: warning: invalid value for 'box-shadow': a shadow is missing; ignored")]
     [InlineData("content: counter(n)", "style:1:10: warning: invalid value for 'content': content is strings and attr(name), or normal or none (counters, quotes and images are not supported); ignored")]
+    [InlineData("width: calc(10px * 2px)", "style:1:8: warning: invalid value for 'width': the math function's types do not fit together (a length times a length, a division by a length, a number plus a length); ignored")]
+    [InlineData("width: calc(10px -5px)", "style:1:18: warning: invalid value for 'width': unexpected in 'calc()'; ignored")]
+    [InlineData("width: min(50%, 100px)", "style:1:8: warning: invalid value for 'width': min(), max() and clamp() of percentages are not supported; ignored")]
+    [InlineData("width: calc(1 + 2)", "style:1:8: warning: invalid value for 'width': the math function must come to a length or percentage here; ignored")]
+    [InlineData("border-top-width: calc(10%)", "style:1:19: warning: invalid value for 'border-top-width': the math function must come to a length here; ignored")]
     [InlineData("text-shadow: none", "style:1:1: warning: 'text-shadow' is not a property the engine supports (UI-Plan.md §4.5); ignored")]
     [InlineData("color: #12345", "style:1:8: warning: invalid value for 'color': a hex colour has 3, 4, 6 or 8 digits; ignored")]
     [InlineData("margin: 1px 2px 3px 4px 5px", "style:1:25: warning: invalid value for 'margin': one to four values; ignored")]

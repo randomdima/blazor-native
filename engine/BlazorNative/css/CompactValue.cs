@@ -23,7 +23,19 @@ namespace BlazorNative.Css
             Unit = value.Unit;
             _keyword = value.Keyword == AtomTable.None ? NoKeyword : (ushort)value.Keyword;
             _number = value.Kind == CssValueKind.Color ? BitConverter.UInt32BitsToSingle(value.Rgba) : value.Number;
+            if (value.Kind == CssValueKind.Sum)
+            {
+                // A sum's percentage in the keyword's and the unit's 24 bits: ten-thousandths of a percent, ±838%.
+                int fixedPercent = Math.Clamp((int)MathF.Round(value.Percent * PercentScale), -(1 << 23), (1 << 23) - 1);
+                _keyword = (ushort)(fixedPercent & 0xFFFF);
+                Unit = (CssUnit)(byte)(fixedPercent >> 16);
+            }
         }
+
+        private const float PercentScale = 10000;
+
+        /// <summary>A <see cref="CssValueKind.Sum"/>'s percentage (to a ten-thousandth of a percent); 0 for any other value.</summary>
+        public float Percent => Kind == CssValueKind.Sum ? (((_keyword | (byte)Unit << 16) << 8) >> 8) / PercentScale : 0;
 
         public CssValueKind Kind { get; }
         public CssUnit Unit { get; }
@@ -42,6 +54,7 @@ namespace BlazorNative.Css
             CssValueKind.Percentage => CssValue.Percentage(_number),
             CssValueKind.Number => CssValue.FromNumber(_number),
             CssValueKind.Color => CssValue.Color(Rgba),
+            CssValueKind.Sum => CssValue.Sum(_number, Percent),
             CssValueKind.LinearGradient => CssValue.Gradient((LinearGradient)data),
             CssValueKind.FontFamilies => CssValue.Families((FontFamily[])data),
             CssValueKind.Initial => CssValue.Initial,

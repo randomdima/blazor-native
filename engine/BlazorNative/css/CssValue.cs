@@ -38,6 +38,15 @@ namespace BlazorNative.Css
 
         /// <summary>A <c>content</c> other than none or normal: a <see cref="ContentList"/> in <see cref="CssValue.Data"/>.</summary>
         Content,
+
+        /// <summary>A math function with relative lengths, as declared: a <see cref="CalcNode"/> in <see cref="CssValue.Data"/>, resolved at the computed-value step.</summary>
+        Calc,
+
+        /// <summary>
+        /// A length plus a percentage, what <c>calc()</c> mixing them comes to: <see cref="CssValue.Number"/> px plus
+        /// <see cref="CssValue.Percent"/>% of the property's basis, added at layout.
+        /// </summary>
+        Sum,
     }
 
     /// <summary>One part of <c>content</c>: a string, or <c>attr()</c> of the attribute whose atom is <see cref="Attribute"/>.</summary>
@@ -181,6 +190,18 @@ namespace BlazorNative.Css
         public static CssValue Transform(TransformList transform) => new CssValue(CssValueKind.Transform, data: transform);
         public static CssValue Shadows(ShadowList shadows) => new CssValue(CssValueKind.Shadow, data: shadows);
         public static CssValue Contents(ContentList content) => new CssValue(CssValueKind.Content, data: content);
+        public static CssValue Expression(CalcNode node) => new CssValue(CssValueKind.Calc, data: node);
+        public static CssValue Sum(float pixels, float percent) => new CssValue(CssValueKind.Sum, pixels, rgba: BitConverter.SingleToUInt32Bits(percent));
+
+        /// <summary>A <see cref="CssValueKind.Sum"/>'s percentage.</summary>
+        public float Percent => Kind == CssValueKind.Sum ? BitConverter.UInt32BitsToSingle(Rgba) : 0;
+
+        /// <summary>A math function's result as the value it stands for: a number, a length, a percentage, or a sum of the last two.</summary>
+        public static CssValue Of(CalcResult result)
+            => result.IsNumber ? FromNumber(result.Value)
+                : result.Percent == 0 ? Length(result.Value, CssUnit.Px)
+                : result.Value == 0 ? Percentage(result.Percent)
+                : Sum(result.Value, result.Percent);
 
         public bool IsKeyword(int atom) => Kind == CssValueKind.Keyword && Keyword == atom;
 

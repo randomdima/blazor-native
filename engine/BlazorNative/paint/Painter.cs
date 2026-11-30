@@ -806,9 +806,12 @@ namespace BlazorNative.Paint
         {
             CornerRadius Corner(CompactValue value)
             {
-                return value.Kind == CssValueKind.Percentage
-                    ? new CornerRadius(width * value.Number / 100, height * value.Number / 100)
-                    : new CornerRadius(value.Number, value.Number);
+                return value.Kind switch
+                {
+                    CssValueKind.Percentage => new CornerRadius(width * value.Number / 100, height * value.Number / 100),
+                    CssValueKind.Sum => new CornerRadius(value.Number + width * value.Percent / 100, value.Number + height * value.Percent / 100),
+                    _ => new CornerRadius(value.Number, value.Number),
+                };
             }
             CornerRadius tl = Corner(style.BorderTopLeftRadius), tr = Corner(style.BorderTopRightRadius);
             CornerRadius br = Corner(style.BorderBottomRightRadius), bl = Corner(style.BorderBottomLeftRadius);

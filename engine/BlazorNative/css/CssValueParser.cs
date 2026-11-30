@@ -391,6 +391,8 @@ namespace BlazorNative.Css
         private bool Number(int token, out CssValue value)
         {
             value = default;
+            if (IsMathFunction(token))
+                return MathFunction(token, MathType.Number, out value);
             if (_tokens[token].Kind != CssTokenKind.Number)
                 return Fail(token, "a number was expected");
             value = CssValue.FromNumber((float)_tokens[token].Number);
@@ -720,6 +722,8 @@ namespace BlazorNative.Css
         {
             value = default;
             CssToken t = _tokens[token];
+            if (IsMathFunction(token))
+                return MathFunction(token, percentage ? MathType.LengthPercentage : MathType.Length, out value);
             if (!negative && t.Kind is CssTokenKind.Number or CssTokenKind.Dimension or CssTokenKind.Percentage && t.Number < 0)
                 return Fail(token, "a negative value is not allowed here");
             switch (t.Kind)
@@ -747,6 +751,194 @@ namespace BlazorNative.Css
             }
         }
 
+        // ---- math functions (CSS Values 4 §10) ----
+
+        private enum MathType : byte
+        {
+            Number,
+            Length,
+            LengthPercentage,
+        }
+
+        private bool IsMathFunction(int token)
+        {
+            if (_tokens[token].Kind != CssTokenKind.Function)
+                return false;
+            ReadOnlySpan<char> name = _syntax.Value(token);
+            return name.Equals("calc", StringComparison.OrdinalIgnoreCase) || name.Equals("min", StringComparison.OrdinalIgnoreCase)
+                   || name.Equals("max", StringComparison.OrdinalIgnoreCase) || name.Equals("clamp", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// <c>calc()</c>, <c>min()</c>, <c>max()</c> or <c>clamp()</c> at <paramref name="token"/>, which must come to
+        /// <paramref name="type"/>: folded into a number, length, percentage or sum when it holds no relative length, else
+        /// kept for the computed-value step. Percentages compared by min(), max() or clamp() are not supported.
+        /// </summary>
+        private bool MathFunction(int token, MathType type, out CssValue value)
+        {
+            value = default;
+            int end = _syntax.SkipComponentValue(token, _tokens.Length);
+            int i = token;
+            CalcNode node = MathCall(ref i, end);
+            if (node == null)
+                return false;
+            if (node.ComparesPercentages)
+                return Fail(token, "min(), max() and clamp() of percentages are not supported");
+            if (node.Evaluate(_ => 1) is not { } shape)
+                return Fail(token, "the math function's types do not fit together (a length times a length, a division by a length, a number plus a length)");
+            bool fits = type switch
+            {
+                MathType.Number => shape.IsNumber,
+                MathType.Length => !shape.IsNumber && shape.Percent == 0 && !HasPercentageLeaf(node),
+                _ => !shape.IsNumber,
+            };
+            if (!fits)
+                return Fail(token, type == MathType.Number ? "the math function must come to a number here" : type == MathType.Length ? "the math function must come to a length here" : "the math function must come to a length or percentage here");
+            value = node.HasRelativeLengths ? CssValue.Expression(node) : CssValue.Of(node.Evaluate(leaf => leaf.Number).Value);
+            return true;
+
+            static bool HasPercentageLeaf(CalcNode n) => n.Op == CalcOp.Value ? n.Leaf.Kind == CssValueKind.Percentage : Array.Exists(n.Arguments, HasPercentageLeaf);
+        }
+
+        /// <summary>A math function at <paramref name="i"/> (its arguments up to its ')'); <paramref name="i"/> ends after it.</summary>
+        private CalcNode MathCall(ref int i, int end)
+        {
+            string name = _syntax.Value(i).ToString().ToLowerInvariant();
+            int close = _syntax.SkipComponentValue(i, end) - 1;
+            if (_tokens[close].Kind != CssTokenKind.RightParenthesis)
+            {
+                Fail(i, $"'{name}(' is not closed");
+                return null;
+            }
+            var arguments = new List<CalcNode>();
+            int at = i + 1;
+            while (true)
+            {
+                CalcNode argument = MathSum(ref at, close);
+                if (argument == null)
+                    return null;
+                arguments.Add(argument);
+                SkipSpaces(ref at, close);
+                if (at >= close)
+                    break;
+                if (_tokens[at].Kind != CssTokenKind.Comma || name == "calc")
+                {
+                    Fail(at, $"unexpected in '{name}()'");
+                    return null;
+                }
+                at++;
+            }
+            i = close + 1;
+            if (name == "calc")
+                return arguments[0];
+            if (name == "clamp" && arguments.Count != 3)
+            {
+                Fail(i - 1, "clamp() takes three arguments");
+                return null;
+            }
+            return new CalcNode(name switch { "min" => CalcOp.Min, "max" => CalcOp.Max, _ => CalcOp.Clamp }, default, arguments.ToArray());
+        }
+
+        private void SkipSpaces(ref int i, int end)
+        {
+            while (i < end && _tokens[i].Kind == CssTokenKind.Whitespace)
+                i++;
+        }
+
+        /// <summary>Terms joined by + and - (which CSS wants white space around).</summary>
+        private CalcNode MathSum(ref int i, int end)
+        {
+            CalcNode left = MathProduct(ref i, end);
+            while (left != null)
+            {
+                int before = i;
+                SkipSpaces(ref i, end);
+                if (i >= end || _tokens[i].Kind != CssTokenKind.Delim || _tokens[i].Delim is not ('+' or '-'))
+                {
+                    i = before;
+                    break;
+                }
+                if (i == before || i + 1 >= end || _tokens[i + 1].Kind != CssTokenKind.Whitespace)
+                {
+                    Fail(i, "+ and - need white space on both sides in a math function");
+                    return null;
+                }
+                CalcOp op = _tokens[i].Delim == '+' ? CalcOp.Add : CalcOp.Subtract;
+                i++;
+                CalcNode right = MathProduct(ref i, end);
+                left = right == null ? null : new CalcNode(op, default, [left, right]);
+            }
+            return left;
+        }
+
+        /// <summary>Factors joined by * and /.</summary>
+        private CalcNode MathProduct(ref int i, int end)
+        {
+            CalcNode left = MathFactor(ref i, end);
+            while (left != null)
+            {
+                int before = i;
+                SkipSpaces(ref i, end);
+                if (i >= end || _tokens[i].Kind != CssTokenKind.Delim || _tokens[i].Delim is not ('*' or '/'))
+                {
+                    i = before;
+                    break;
+                }
+                CalcOp op = _tokens[i].Delim == '*' ? CalcOp.Multiply : CalcOp.Divide;
+                i++;
+                CalcNode right = MathFactor(ref i, end);
+                left = right == null ? null : new CalcNode(op, default, [left, right]);
+            }
+            return left;
+        }
+
+        /// <summary>A number, length or percentage, a parenthesised sum, or a nested math function.</summary>
+        private CalcNode MathFactor(ref int i, int end)
+        {
+            SkipSpaces(ref i, end);
+            if (i >= end)
+            {
+                Fail(Math.Min(i, _tokens.Length - 1), "a value is missing in a math function");
+                return null;
+            }
+            CssToken t = _tokens[i];
+            switch (t.Kind)
+            {
+                case CssTokenKind.Number:
+                    i++;
+                    return new CalcNode(CalcOp.Value, CssValue.FromNumber((float)t.Number), null);
+                case CssTokenKind.Percentage:
+                    i++;
+                    return new CalcNode(CalcOp.Value, CssValue.Percentage((float)t.Number), null);
+                case CssTokenKind.Dimension:
+                    if (!Dimension(i, negative: true, percentage: false, out CssValue length))
+                        return null;
+                    i++;
+                    return new CalcNode(CalcOp.Value, length, null);
+                case CssTokenKind.LeftParenthesis:
+                {
+                    int close = _syntax.SkipComponentValue(i, end) - 1;
+                    int inside = i + 1;
+                    CalcNode sum = MathSum(ref inside, close);
+                    SkipSpaces(ref inside, close);
+                    if (sum == null)
+                        return null;
+                    if (inside != close)
+                    {
+                        Fail(inside, "unexpected in a parenthesised math expression");
+                        return null;
+                    }
+                    i = close + 1;
+                    return sum;
+                }
+                case CssTokenKind.Function when IsMathFunction(i):
+                    return MathCall(ref i, end);
+                default:
+                    Fail(i, "a number, length, percentage or math function was expected");
+                    return null;
+            }
+        }
+
         private bool Integer(int token, out CssValue value)
         {
             value = default;
@@ -759,6 +951,8 @@ namespace BlazorNative.Css
         private bool NonNegativeNumber(int token, out CssValue value)
         {
             value = default;
+            if (IsMathFunction(token))
+                return MathFunction(token, MathType.Number, out value);
             if (_tokens[token].Kind != CssTokenKind.Number)
                 return Fail(token, "a number was expected");
             if (_tokens[token].Number < 0)

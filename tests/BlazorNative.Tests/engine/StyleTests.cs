@@ -108,7 +108,7 @@ internal static class ChromiumFormat
             case CssProperty.Transform when value.Data is TransformList list:
             {
                 // Chromium writes the functions composed, without the origin, as a matrix; percentages need the box (not compared).
-                if (list.Functions.Any(f => f.Arguments.Any(a => a.Kind == CssValueKind.Percentage)))
+                if (list.Functions.Any(f => f.Arguments.Any(a => a.Kind is CssValueKind.Percentage or CssValueKind.Sum)))
                     return null;
                 Paint.Affine m = Paint.Affine.Of(list, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0);
                 return $"matrix({string.Join(", ", new[] { m.A, m.B, m.C, m.D, m.E, m.F }.Select(v => Number(MathF.Abs(v) < 1e-6f ? 0 : v)))})";

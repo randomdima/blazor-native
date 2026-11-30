@@ -34,6 +34,7 @@ What apps and component libraries commonly need and the engine lacks (Design.md 
 | E6 | `engine/BlazorNative.Text/FontSet.cs` | No font fallback: a character none of the vendored Liberation faces holds (emoji, CJK, most symbols) draws nothing. No system fonts are used. | A fallback chain through fontconfig's directories on Linux (Cross-Platform-Plan.md §7, fonts); colour emoji later. | M | Any |
 | E7 | `engine/BlazorNative/view/Interaction.cs`, `FormControl` | No composition (preedit): input methods cannot type CJK or compose text in place; the platforms send committed text only (W6, W22). | Composition in the engine (a preedit range drawn underlined), then `text-input-v3` on Wayland. | M | Later |
 | E8 | the engine | No accessibility tree: screen readers see nothing (a non-goal for now, Design.md §1). | An accessibility tree from roles and labels, bridged to AT-SPI on Linux, when the non-goal is lifted. | L | Later |
+| E9 | `engine/BlazorNative/css/CssValueParser.cs`, `CssCalc.cs` | Math functions (`calc()`, `min()`, `max()`, `clamp()`, in since 2026-11-30) are read for lengths, percentages and numbers only: not in colours, angles or times. `min()`, `max()` and `clamp()` cannot compare percentages, as the computed value keeps only a length plus a percentage; such a declaration is dropped with a diagnostic. A computed sum's percentage keeps four decimal places. Transitions between math values flip halfway. | Keep the expression to layout for compared percentages; angles and times. | S | Any |
 
 
 ## Platforms and hosting

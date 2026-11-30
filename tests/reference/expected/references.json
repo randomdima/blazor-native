@@ -214,6 +214,16 @@
         640,
         400
       ]
+    },
+    "18-calc": {
+      "geometry_sha256": "82f295f8e8e8109812f8b2000d8aaa97fbc3ec6424bfb89d625e3c60769a6ea8",
+      "nodes": 25,
+      "png_sha256": "ad7f66e9985db044860b82824d67b594f0dc78cc5d4564f206b92a77ad6d4903",
+      "style_sha256": "fde251ae599534b6279efff218668ad09cef1f4cfd90a68094f17ab7588c29ba",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

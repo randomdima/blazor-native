@@ -1,0 +1,31 @@
+{
+  "page": "18-calc",
+  "viewport": [640, 400],
+  "nodes": [
+    {"path": "html:0", "tag": "html", "box": [0, 0, 640, 348]},
+    {"path": "html:0>head:0", "tag": "head", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>meta:0", "tag": "meta", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>title:0", "tag": "title", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>style:0", "tag": "style", "box": [0, 0, 0, 0]},
+    {"path": "html:0>body:0", "tag": "body", "box": [16, 16, 608, 316]},
+    {"path": "html:0>body:0>div:0", "tag": "div", "box": [16, 16, 568, 18]},
+    {"path": "html:0>body:0>div:1", "tag": "div", "box": [16, 42, 332, 18]},
+    {"path": "html:0>body:0>div:2", "tag": "div", "box": [16, 68, 168, 18]},
+    {"path": "html:0>body:0>div:3", "tag": "div", "box": [16, 94, 192, 18]},
+    {"path": "html:0>body:0>div:4", "tag": "div", "box": [16, 120, 140, 18]},
+    {"path": "html:0>body:0>div:5", "tag": "div", "box": [60, 146, 220, 18]},
+    {"path": "html:0>body:0>div:6", "tag": "div", "box": [16, 172, 608, 21]},
+    {"path": "html:0>body:0>div:6>div:0", "tag": "div", "box": [16, 172, 144.5, 18]},
+    {"path": "html:0>body:0>div:6>div:1", "tag": "div", "box": [170.5, 172, 144.5, 18]},
+    {"path": "html:0>body:0>div:6>div:2", "tag": "div", "box": [325, 172, 144.5, 18]},
+    {"path": "html:0>body:0>div:6>div:3", "tag": "div", "box": [479.5, 172, 144.5, 18]},
+    {"path": "html:0>body:0>p:0", "tag": "p", "box": [16, 211, 608, 21]},
+    {"path": "html:0>body:0>p:0>#text:0", "text": "Text a little larger than its parent", "lines": [[16, 211, 255.140625, 20]]},
+    {"path": "html:0>body:0>div:7", "tag": "div", "box": [16, 250, 608, 18]},
+    {"path": "html:0>body:0>div:7>div:0", "tag": "div", "box": [16, 250, 146, 18]},
+    {"path": "html:0>body:0>div:7>div:1", "tag": "div", "box": [170, 250, 146, 18]},
+    {"path": "html:0>body:0>div:7>div:2", "tag": "div", "box": [324, 250, 146, 18]},
+    {"path": "html:0>body:0>div:8", "tag": "div", "box": [16, 276, 120, 18]},
+    {"path": "html:0>body:0>div:9", "tag": "div", "box": [16, 302, 608, 30]}
+  ]
+}

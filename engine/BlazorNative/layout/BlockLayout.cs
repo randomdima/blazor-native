@@ -12,23 +12,21 @@ namespace BlazorNative.Layout
     internal sealed class BlockLayout(LayoutEngine engine)
     {
         /// <summary>A value of the style in layout units: a length, or a percentage of <paramref name="basis"/> (-1 when the basis is indefinite: the value is then null).</summary>
-        public static int? Resolve(CompactValue value, int basis)
-        {
-            if (value.Kind == CssValueKind.Length)
-                return LayoutUnits.FromPixels(value.Number);
-            if (value.Kind == CssValueKind.Percentage && basis >= 0)
-                return LayoutUnits.FromPixels(LayoutUnits.ToPixels(basis) * value.Number / 100);
-            return null;
-        }
+        /// <summary>
+        /// A length, a percentage of <paramref name="basis"/>, or a calc() sum of both, in layout units; null for anything
+        /// else, and for a percentage when the basis is indefinite (-1), where it behaves as auto.
+        /// </summary>
+        public static int? Resolve(CompactValue value, int basis) => Resolve(value.Kind, value.Number, value.Percent, basis);
 
-        public static int? Resolve(CssValue value, int basis)
+        public static int? Resolve(CssValue value, int basis) => Resolve(value.Kind, value.Number, value.Percent, basis);
+
+        private static int? Resolve(CssValueKind kind, float number, float percent, int basis) => kind switch
         {
-            if (value.Kind == CssValueKind.Length)
-                return LayoutUnits.FromPixels(value.Number);
-            if (value.Kind == CssValueKind.Percentage && basis >= 0)
-                return LayoutUnits.FromPixels(LayoutUnits.ToPixels(basis) * value.Number / 100);
-            return null;
-        }
+            CssValueKind.Length => LayoutUnits.FromPixels(number),
+            CssValueKind.Percentage when basis >= 0 => LayoutUnits.FromPixels(LayoutUnits.ToPixels(basis) * number / 100),
+            CssValueKind.Sum when basis >= 0 => LayoutUnits.FromPixels(number + LayoutUnits.ToPixels(basis) * percent / 100),
+            _ => null,
+        };
 
         /// <summary>Margins, borders and padding; percentages of padding and margin refer to the containing block's width.</summary>
         public static void BoxModel(LayoutBox box, int containingWidth)

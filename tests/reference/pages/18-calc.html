@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Math functions</title>
+<style>
+/* calc(), min(), max() and clamp() (Tech-Debt E9): a width mixing a percentage and a length, relative units inside,
+   products and quotients, nested functions, and math in padding, margins, font size, a gap, a radius, a flex basis
+   and a translation. */
+:root { --pad: 6px; }
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+.bar { height: 18px; margin-bottom: 8px; background: #bfdbfe; }
+.a { width: calc(100% - 40px); }
+.b { width: calc(50% + 2em); }
+.c { width: calc(100px * 3 / 2); padding-left: calc(1rem + 2px); }
+.d { width: min(200px, 30vw); }
+.e { width: max(120px, 10em); }
+.f { width: clamp(100px, 50vw, 220px); margin-left: calc(10vw - 20px); }
+.g { width: calc((100% - 3 * 10px) / 4); display: inline-block; margin-right: 10px; height: 18px; background: #fde68a; }
+.h { font-size: calc(1em + 4px); }
+.i { display: flex; gap: calc(2px * 4); }
+.i > div { flex: 0 0 calc(25% - 6px); height: 18px; background: #bbf7d0; border-radius: calc(4px + 2px); }
+.j { width: 120px; transform: translateX(calc(50% - 10px)); }
+.k { width: calc(100% - var(--pad) * 4); padding: var(--pad) calc(var(--pad) * 2); background: #fecaca; }
+</style>
+</head>
+<body>
+<div class="bar a"></div>
+<div class="bar b"></div>
+<div class="bar c"></div>
+<div class="bar d"></div>
+<div class="bar e"></div>
+<div class="bar f"></div>
+<div style="margin-bottom: 8px"><div class="g"></div><div class="g"></div><div class="g"></div><div class="g" style="margin-right: 0"></div></div>
+<p class="h">Text a little larger than its parent</p>
+<div class="i"><div></div><div></div><div></div></div>
+<div class="bar j" style="margin-top: 8px"></div>
+<div class="bar k"></div>
+</body>
+</html>

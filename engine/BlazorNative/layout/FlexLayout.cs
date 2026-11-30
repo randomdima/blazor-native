@@ -273,7 +273,7 @@ namespace BlazorNative.Layout
                 return size == null ? null : borderBox ? Math.Max(0, size.Value - item.MainBorderPadding) : size;
             }
             CompactValue basis = style.FlexBasis;
-            int? baseSize = basis.Kind is CssValueKind.Length or CssValueKind.Percentage ? Inner(basis) : null;
+            int? baseSize = basis.Kind is CssValueKind.Length or CssValueKind.Percentage or CssValueKind.Sum ? Inner(basis) : null;
             baseSize ??= basis.IsKeyword(CssKeywords.Auto) ? Inner((row ? style.Width : style.Height)) : null;
             item.Base = baseSize ?? ContentMainSize(box, row, contentWidth);
 

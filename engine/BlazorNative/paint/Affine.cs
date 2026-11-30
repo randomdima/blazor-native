@@ -70,7 +70,12 @@ namespace BlazorNative.Paint
             };
         }
 
-        /// <summary>A length in px, or a percentage of <paramref name="basis"/>.</summary>
-        private static float Resolve(CssValue value, float basis) => value.Kind == CssValueKind.Percentage ? basis * value.Number / 100 : value.Number;
+        /// <summary>A length in px, a percentage of <paramref name="basis"/>, or a calc() sum of both.</summary>
+        private static float Resolve(CssValue value, float basis) => value.Kind switch
+        {
+            CssValueKind.Percentage => basis * value.Number / 100,
+            CssValueKind.Sum => value.Number + basis * value.Percent / 100,
+            _ => value.Number,
+        };
     }
 }
