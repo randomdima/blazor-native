@@ -178,6 +178,9 @@ namespace BlazorNative.Vulkan
         /// <summary>The window's new size, for a surface that leaves it to the swapchain; taken at the next <see cref="CheckResized"/> or present.</summary>
         public void Resize(int width, int height) => _presenter.RequestedExtent = new VkExtent2D(width, height);
 
+        /// <summary>Whether the last present reached the surface: not when the swapchain had to be made anew instead.</summary>
+        public bool LastShown { get; private set; }
+
         /// <summary>Whether the last present read its frame back.</summary>
         public bool FrameRead { get; private set; }
 
@@ -209,6 +212,7 @@ namespace BlazorNative.Vulkan
                 }
                 ScreenPresenter.FrameTimes times = _presenter.Present(_scene, readBack ? _readBack : null);
                 FrameRead = readBack && times.Drawn;
+                LastShown = times.Shown;
                 Resized = times.Recreated;
                 _recreatedInPresent |= times.Recreated;
                 LastAcquireMilliseconds = times.Acquire;

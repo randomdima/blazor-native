@@ -109,7 +109,10 @@ public static class UiHost
             : !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? "Wayland"
             : !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) ? "X11" : null;
 
-    /// <summary>How long a frame callback waits for its frame when nothing else asks for one: a 60 Hz display's interval.</summary>
+    /// <summary>
+    /// How long a frame callback waits for its frame when nothing else asks for one and no frame is waiting for the display
+    /// (else that frame's signal paces it): a 60 Hz display's interval.
+    /// </summary>
     private const int DisplayIntervalMilliseconds = 16;
 
     /// <summary>How long the loop waits for input when nothing else asks for a frame: an idle page wakes four times a second.</summary>
@@ -118,18 +121,19 @@ public static class UiHost
     /// <summary>
     /// How long a pass of the loop waits for input, in milliseconds: until the caret blinks (<paramref name="blink"/>, -1
     /// for none) or the idle wait ends; on a <paramref name="visible"/> screen while something animates, until a frame can
-    /// show something new (<see cref="Animation.Animations.NextFrameMilliseconds"/>: 0 while a value moves, paced by
-    /// presentation then), so a delay or a value that does not move waits rather than spins (Performance-Plan.md P1); a
-    /// display interval at most when the page <paramref name="wantsFrame"/>.
+    /// show something new (<see cref="Animation.Animations.NextFrameMilliseconds"/>: 0 while a value moves), so a delay or
+    /// a value that does not move waits rather than spins (Performance-Plan.md P1); a display interval at most when the page
+    /// <paramref name="wantsFrame"/>. A frame wanted sooner than the display can take one waits for the display
+    /// (<paramref name="displayWait"/>, <see cref="UiPlatform.FrameWaitMilliseconds"/>; its signal ends the wait early).
     /// </summary>
-    internal static int PassWait(DocumentView view, int blink, bool visible, bool wantsFrame)
+    internal static int PassWait(DocumentView view, int blink, bool visible, bool wantsFrame, int displayWait = 0)
     {
         int wait = blink >= 0 ? Math.Min(IdleWaitMilliseconds, blink) : IdleWaitMilliseconds;
         if (visible)
             wait = Math.Min(wait, view.Animations.NextFrameMilliseconds);
         if (wantsFrame)
             wait = Math.Min(wait, DisplayIntervalMilliseconds);
-        return wait;
+        return Math.Max(wait, displayWait);
     }
 
     /// <summary>The size a window opens at: the page's bn-viewport, else 1280×800.</summary>
@@ -205,7 +209,7 @@ public static class UiHost
         frame?.Render(renderer);
         page.Render(renderer, width, height, app);
         pointer.Settle();
-        double cost = screen.Present(readBack);
+        double cost = Present(platform, screen, readBack);
         Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {SinceStart()}");
         UiMetrics.FirstFrame(app);
         afterFirstFrame?.Invoke(page);
@@ -222,10 +226,14 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int wait = PassWait(page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true);
+                int wait = PassWait(page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true, platform.FrameWaitMilliseconds);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();
+                // The display has not taken the last frame (Performance-Plan.md P8): input went to the page, the frame and
+                // its frame callbacks wait for it.
+                if (platform.FrameWaitMilliseconds > 0)
+                    continue;
                 page.BeforeFrame?.Invoke();
                 if (pointer.TakeNavigation() is { } navigation && (navigation.Href != null ? session.Follow(navigation.Href) : session.Go(navigation.Steps)) is { } next)
                 {
@@ -251,7 +259,7 @@ public static class UiHost
                     pointer.OldestInput = 0;                            // input that changed nothing is shown by no frame
                     continue;
                 }
-                screen.Present();
+                Present(platform, screen);
                 long presented = Stopwatch.GetTimestamp();
                 page.OnPresented(Stopwatch.GetElapsedTime(frameStart, presented).TotalMilliseconds);
                 frames++;
@@ -269,6 +277,15 @@ public static class UiHost
             pointer.Detach();
             Report(app, clock, frames, loopAllocated, warmFrames, timings);
         }
+    }
+
+    /// <summary>Presents a frame, telling the platform before and after so it can pace the next by the display; the app thread's milliseconds.</summary>
+    private static double Present(UiPlatform platform, UiScreen screen, bool readBack = false)
+    {
+        platform.Presenting();
+        double cost = screen.Present(readBack);
+        platform.Presented(screen.LastShown);
+        return cost;
     }
 
     /// <summary>

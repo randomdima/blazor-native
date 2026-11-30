@@ -527,8 +527,11 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     }
 
     /// <summary>What a frame cost the app's thread: waiting for an image, then recording, submitting and the present call, in milliseconds.</summary>
-    /// <remarks>Not <see cref="Drawn"/> when the swapchain was out of date: it was recreated instead.</remarks>
-    public readonly record struct FrameTimes(long AcquiredAt, double Acquire, double Record, double Submit, double Present, bool Recreated, bool Drawn = true);
+    /// <remarks>
+    /// Not <see cref="Drawn"/> when the swapchain was out of date at the acquire: it was recreated instead. Not
+    /// <see cref="Shown"/> when it was not drawn, or the present found it out of date (and so did not reach the surface).
+    /// </remarks>
+    public readonly record struct FrameTimes(long AcquiredAt, double Acquire, double Record, double Submit, double Present, bool Recreated, bool Drawn = true, bool Shown = true);
 
     /// <summary>
     /// Draws one frame of <paramref name="scene"/> and presents it; with <paramref name="readBack"/>, also copies the
@@ -540,7 +543,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         if (_swapchain == VkSwapchainKHR.Null)
         {
             CreateSwapchain(VkSwapchainKHR.Null);
-            return new FrameTimes(System.Diagnostics.Stopwatch.GetTimestamp(), 0, 0, 0, 0, Recreated: _swapchain != VkSwapchainKHR.Null, Drawn: false);
+            return new FrameTimes(System.Diagnostics.Stopwatch.GetTimestamp(), 0, 0, 0, 0, Recreated: _swapchain != VkSwapchainKHR.Null, Drawn: false, Shown: false);
         }
         int slot = _frame++ % FramesInFlight;
         VkFence inFlight = _inFlight[slot];
@@ -552,7 +555,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         if (acquired == VkResult.ErrorOutOfDateKHR)
         {
             CreateSwapchain(_swapchain);
-            return new FrameTimes(acquiredAt, 0, 0, 0, 0, Recreated: true, Drawn: false);
+            return new FrameTimes(acquiredAt, 0, 0, 0, 0, Recreated: true, Drawn: false, Shown: false);
         }
         if (acquired != VkResult.SuboptimalKHR)
             Gpu.Check(acquired, "vkAcquireNextImageKHR");
@@ -611,7 +614,8 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             Gpu.Check(presented, "vkQueuePresentKHR");
         if (recreate)
             CreateSwapchain(_swapchain);
-        return new FrameTimes(acquiredAt, Milliseconds(start, acquiredAt), Milliseconds(acquiredAt, recorded), Milliseconds(recorded, submitted), Milliseconds(submitted, done), recreate);
+        return new FrameTimes(acquiredAt, Milliseconds(start, acquiredAt), Milliseconds(acquiredAt, recorded), Milliseconds(recorded, submitted), Milliseconds(submitted, done), recreate,
+            Shown: presented != VkResult.ErrorOutOfDateKHR);
     }
 
     public void Dispose()

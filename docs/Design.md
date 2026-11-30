@@ -107,7 +107,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 ### 3.3 Rendering on Vulkan
 
 - **Render on change.** There is no frame loop. A change to the document asks for a frame; a running transition or animation keeps asking until it ends; an idle screen submits and presents nothing.
-- **Show when ready.** A frame is shown as soon as it is ready, capped at the display's rate, instead of queuing two frames in FIFO order. Continuous motion uses mailbox presentation. (os.net paces presents with its own timer, since virtio-gpu has no vertical blank; its S41.)
+- **Show when ready.** A frame is shown as soon as it is ready, capped at the display's rate, instead of queuing two frames in FIFO order. Continuous motion uses mailbox presentation. Where mailbox alone would draw past the display's rate, the platform paces the host by the display's own signal (`UiPlatform.FrameWaitMilliseconds`): on Wayland a frame callback asked for with each frame, with a fallback so a hidden window never blocks (Performance-Plan.md P8). (os.net paces presents with its own timer, since virtio-gpu has no vertical blank; its S41.)
 - **A retained GPU scene.** Instance data lives in mapped buffers, and only the entries of changed nodes are rewritten. Command buffers are recorded again only when the structure changes.
 - **Few pipelines with analytic coverage.** Rectangles and rounded rectangles with borders, glyphs, images and gradients, each anti-aliased by distance in its fragment shader rather than by multisampling. A frame is a handful of draws.
 - **Damage.** Redraw only the damaged rectangles over a persistent target, and pass the damage on to the display where the platform supports it. (Not yet: Tech-Debt S50.)

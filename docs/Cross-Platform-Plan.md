@@ -237,7 +237,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Windows testing:** a Windows machine, a VM, or Wine on this host (needs installation, so approval), and whether a Windows CI runner is wanted.
 - **The engine API's shape:** decided in X3 (§9): extension methods on `ElementReference` and an injected `UiWindow`, reading live.
 - **The `IJSRuntime` shim** (§3.2 B): decided in X3 (§9): Blazor's `FocusAsync` only.
-- **Frame pacing per platform,** by measurement.
+- **Frame pacing per platform,** by measurement. Wayland's decided in Performance-Plan.md P8 (§8 there): MAILBOX, paced by frame callbacks with a fallback.
 - **Fonts:** vendored only, or system fonts as a fallback for missing glyphs (fontconfig on Linux, the system font directory on Windows).
 - **How a run is started:** a `make` target per app, a generic launcher, or `dotnet run`.
 - **Shipping beyond the repo:** framework-dependent, self-contained, single-file, or trimmed/NativeAOT (Razor's reflection needs care). After X5.
@@ -390,7 +390,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
   - `Focus` follows HTML's focusing steps: only a focusable, rendered element takes it; it is scrolled into view unless `preventScroll`; `:focus-visible` shows for text controls, and otherwise unless the pointer was the last input.
   - `GetBoundingClientRect` is viewport-relative: moved by the scrollers around the element as painting moves it, and not by the viewport's scroll for a fixed box. Transforms are not applied (Tech-Debt W23).
   - A removed element, or a reference never captured, gives an empty result and changes nothing.
-  - A frame callback runs in `DomRenderer.Pump`, before the frame is brought up to date; while one waits, the host waits at most 16 ms (`UiPage.WantsFrame`) though nothing else changed (W23).
+  - A frame callback runs in `DomRenderer.Pump`, before the frame is brought up to date; while one waits, the host waits at most 16 ms (`UiPage.WantsFrame`) though nothing else changed (W23). Since Performance-Plan.md P8, on Wayland, it waits for the display instead while the previous frame's frame callback is outstanding.
   - `Title` reaches the platform at the next frame (`UiPlatform.SetTitle`; Wayland's `set_title`), and the frame the app draws shows it.
 - **uidemo uses it:** the dialog takes the focus as it opens (Blazor's `FocusAsync`) and gives it back to its opener as it closes (`Focus`); the window's title names the tab shown.
 - **Proven:** `ElementApiTests` covers each call of §8: focus and blur with their events, Blazor's `FocusAsync` and another interop call failing, scrolling into view through two nested scrollers and by the least scroll, measures after a viewport scroll, for a fixed box and after a pending change, removed elements, selection, frame callbacks once per frame and cancelled, and the window's size, title and clipboard. `UiDemoTests` checks the dialog's focus and the title; `PlatformTests` that a new title redraws the frame. uidemo runs in a Wayland window and stops at once on SIGTERM. The title in the window was not looked at: there is no screenshot tool here.

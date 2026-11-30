@@ -1,6 +1,6 @@
 namespace BlazorNative.Platform.Wayland;
 
-/// <summary>What evdev buttons (linux/input-event-codes.h) and cursors mean to Wayland; keysyms are <see cref="Keysyms"/>.</summary>
+/// <summary>What evdev buttons (linux/input-event-codes.h), cursors and event times mean to Wayland; keysyms are <see cref="Keysyms"/>.</summary>
 internal static class WaylandKeys
 {
     /// <summary>The DOM's number for an evdev button (BTN_LEFT…); -1 for one the engine has none for.</summary>
@@ -37,4 +37,24 @@ internal static class WaylandKeys
 
     /// <summary>Wayland's axis values per wheel notch (the compositor's for a wheel; smooth scrolling accumulates them).</summary>
     public const double AxisPerNotch = 10;
+
+    /// <summary>How old an event's time may say it is before it is taken for another clock than ours: then the event is dated when dispatched.</summary>
+    public const int MaxEventAgeMilliseconds = 1000;
+
+    /// <summary>
+    /// When an input event with Wayland's <paramref name="eventMilliseconds"/> happened, in <see cref="System.Diagnostics.Stopwatch"/>
+    /// ticks (<paramref name="frequency"/> a second), given <paramref name="now"/> in them; <paramref name="now"/> when its
+    /// time is in the future or older than <see cref="MaxEventAgeMilliseconds"/>.
+    /// </summary>
+    /// <remarks>
+    /// The protocol leaves the times' base undefined; compositors (Mutter, KWin, wlroots) take CLOCK_MONOTONIC in
+    /// milliseconds, which <see cref="System.Diagnostics.Stopwatch"/> reads on Linux. The times are 32-bit, so they wrap
+    /// every 49.7 days: the age is taken modulo 2³².
+    /// </remarks>
+    public static long TimestampOf(uint eventMilliseconds, long now, long frequency)
+    {
+        long ticksPerMillisecond = frequency / 1000;
+        uint age = unchecked((uint)(now / ticksPerMillisecond) - eventMilliseconds);
+        return age <= MaxEventAgeMilliseconds ? now - age * ticksPerMillisecond : now;
+    }
 }

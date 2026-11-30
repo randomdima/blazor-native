@@ -10,7 +10,8 @@ namespace BlazorNative.Platform.Wayland;
 /// A Wayland window (Cross-Platform-Plan.md X1): an xdg-shell toplevel whose <c>wl_surface</c> Vulkan presents to, sized by
 /// the compositor's configures; the first seat's pointer and keyboard (keymaps through xkbcommon, repeat done here from
 /// <c>repeat_info</c>); cursor shapes where cursor-shape-v1 is offered; server-side decorations where xdg-decoration is,
-/// else <see cref="DrawsNoFrame"/> and the app draws them, moving and resizing through xdg_toplevel.
+/// else <see cref="DrawsNoFrame"/> and the app draws them, moving and resizing through xdg_toplevel. Presented with
+/// MAILBOX and paced by frame callbacks (<see cref="FrameWaitMilliseconds"/>).
 /// Every event is dispatched on the UI thread, inside <see cref="Wait"/> (or <see cref="Open"/>'s round trips); listeners
 /// reach the one platform of the process through a static.
 /// </summary>
@@ -33,6 +34,10 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private uint _pressSerial;
     private IUiInputSink _sink;
 
+    private static WlInterface* s_callbackInterface;
+    private readonly FramePacer _pacer = new FramePacer();
+    private void* _frameCallback;
+
     private int _pointerX, _pointerY;
     private bool _inside;
     private uint _enterSerial;
@@ -40,6 +45,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private int _discreteX, _discreteY;
     private bool _hasDiscrete;
     private double _axisX, _axisY;
+    private uint _axisTime;
 
     private XkbKeyboard _xkb;
     private readonly HashSet<uint> _held = new HashSet<uint>();        // keys down, released to the page when the keyboard leaves
@@ -53,8 +59,33 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override (int Width, int Height) Size => _size;
 
-    /// <summary>Mesa's FIFO waits for the compositor's frame callbacks, which a hidden window never gets: MAILBOX does not block.</summary>
+    /// <summary>
+    /// Mesa's FIFO waits for the compositor's frame callbacks where the compositor has no fifo-v1, and a hidden window gets
+    /// none: MAILBOX never blocks. Frames are paced by frame callbacks of the platform's own instead (<see cref="Presenting"/>).
+    /// </summary>
     public override bool PrefersMailbox => true;
+
+    /// <summary>Until the frame callback asked for with the last frame comes, or <see cref="FramePacer.FallbackMilliseconds"/> pass without it.</summary>
+    public override int FrameWaitMilliseconds => _pacer.Wait(Environment.TickCount64);
+
+    /// <remarks>
+    /// Mesa's WSI attaches and commits the surface inside vkQueuePresentKHR, through its own wrapper of this
+    /// <c>wl_surface</c>; a <c>frame</c> request sent here, on the same thread just before, is in that commit's state
+    /// (Engineering-Notes.md, Platforms).
+    /// </remarks>
+    public override void Presenting()
+    {
+        if (_surface == null || !_pacer.Presenting(Environment.TickCount64))
+            return;
+        _frameCallback = Wl.Request(_surface, 3, s_callbackInterface, [0]);     // frame
+        Listen(_frameCallback, s_frameListener);
+    }
+
+    public override void Presented(bool shown)
+    {
+        if (!shown)
+            _pacer.NotShown();
+    }
 
     public override bool DrawsNoFrame => !_serverFrame;
 
@@ -83,6 +114,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         if (_display == null)
             return $"no display: cannot connect to the Wayland display {Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")}";
         s_current = this;
+        s_callbackInterface = Wl.Core("wl_callback");
         _fd = Wl.DisplayGetFd(_display);
         _wakeFd = Libc.EventFd(0, Libc.EfdCloexec | Libc.EfdNonblock);
         _size = (width, height);
@@ -210,6 +242,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (_display != null)
         {
+            if (_frameCallback != null)
+                Wl.ProxyDestroy(_frameCallback);
+            _frameCallback = null;
             Wl.Destroy(_shapeDevice, 0);
             Wl.Destroy(_decoration, 0);
             Wl.Destroy(_toplevel, 0);
@@ -318,16 +353,16 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     }
 
     /// <summary>A key by its XKB keycode (evdev's plus 8), as the keymap's current state reads it.</summary>
-    private void DeliverKey(uint keycode, bool down)
+    private void DeliverKey(uint keycode, bool down, long happened)
     {
         if (_sink == null)
             return;
         (UiKey key, UiModifiers modifiers, int text) = _xkb.Translate(keycode, down);
-        _sink.Taken(Stopwatch.GetTimestamp());
+        _sink.Taken(happened);
         _sink.Key(key, modifiers, text, down);
     }
 
-    private void Key(uint key, bool pressed)
+    private void Key(uint key, bool pressed, uint time)
     {
         if (_xkb == null)
             return;
@@ -336,7 +371,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             _held.Add(keycode);
         else
             _held.Remove(keycode);
-        DeliverKey(keycode, pressed);
+        DeliverKey(keycode, pressed, EventTime(time));
         if (pressed && _repeatRate > 0 && _xkb.Repeats(keycode))
             (_repeatKey, _repeatNext) = (keycode, Environment.TickCount64 + _repeatDelay);
         else if (!pressed && keycode == _repeatKey)
@@ -347,9 +382,12 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (_repeatKey == 0 || Environment.TickCount64 < _repeatNext)
             return;
-        DeliverKey(_repeatKey, down: true);
+        DeliverKey(_repeatKey, down: true, Stopwatch.GetTimestamp());
         _repeatNext = Environment.TickCount64 + 1000 / _repeatRate;
     }
+
+    /// <summary>When an event with Wayland's time happened, in <see cref="Stopwatch"/> ticks (Tech-Debt W7).</summary>
+    private static long EventTime(uint time) => WaylandKeys.TimestampOf(time, Stopwatch.GetTimestamp(), Stopwatch.Frequency);
 
     private void PointerFrame()
     {
@@ -363,7 +401,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         }
         if (notchesX != 0 || notchesY != 0)
         {
-            _sink?.Taken(Stopwatch.GetTimestamp());
+            _sink?.Taken(EventTime(_axisTime));
             _sink?.Wheel(notchesX, notchesY, _pointerX, _pointerY);
             // Smooth scrolling keeps what is short of a notch for the next frame; a wheel's notches are whole.
             _axisX = _hasDiscrete ? 0 : _axisX - notchesX * WaylandKeys.AxisPerNotch;
@@ -400,6 +438,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         (delegate* unmanaged<void*, void*, uint, void>)&OnPointerAxisSource,
         (delegate* unmanaged<void*, void*, uint, uint, void>)&OnPointerAxisStop,
         (delegate* unmanaged<void*, void*, uint, int, void>)&OnPointerAxisDiscrete);
+
+    private static readonly void** s_frameListener = Listener((delegate* unmanaged<void*, void*, uint, void>)&OnFrameDone);
 
     private static readonly void** s_keyboardListener = Listener(
         (delegate* unmanaged<void*, void*, uint, int, uint, void>)&OnKeymap,
@@ -455,6 +495,16 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     }
 
     [UnmanagedCallersOnly]
+    private static void OnFrameDone(void* data, void* callback, uint time)
+    {
+        Wl.ProxyDestroy(callback);                          // the compositor destroys its side with the event
+        if (s_current is not { } platform || callback != platform._frameCallback)
+            return;
+        platform._frameCallback = null;
+        platform._pacer.Signalled();
+    }
+
+    [UnmanagedCallersOnly]
     private static void OnClose(void* data, void* toplevel) => s_current?.RequestStop();
 
     [UnmanagedCallersOnly]
@@ -498,7 +548,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         if (s_current is not { } platform)
             return;
         (platform._pointerX, platform._pointerY) = (x >> 8, y >> 8);
-        platform._sink?.Taken(Stopwatch.GetTimestamp());
+        platform._sink?.Taken(EventTime(time));
         platform._sink?.PointerMove(x >> 8, y >> 8);
     }
 
@@ -510,7 +560,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             return;
         if (state == 1)
             platform._pressSerial = serial;                 // a move or resize the press starts names it
-        platform._sink?.Taken(Stopwatch.GetTimestamp());
+        platform._sink?.Taken(EventTime(time));
         platform._sink?.PointerButton(dom, state == 1, platform._pointerX, platform._pointerY);
     }
 
@@ -519,6 +569,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (s_current is not { } platform)
             return;
+        platform._axisTime = time;
         if (axis == 0)
             platform._axisY += value / 256.0;
         else
@@ -574,12 +625,12 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         s_current._repeatKey = 0;
         // Keys still down when the keyboard leaves are released to the page: it would not hear of them again.
         foreach (uint keycode in s_current._held)
-            s_current.DeliverKey(keycode, down: false);
+            s_current.DeliverKey(keycode, down: false, Stopwatch.GetTimestamp());
         s_current._held.Clear();
     }
 
     [UnmanagedCallersOnly]
-    private static void OnKey(void* data, void* keyboard, uint serial, uint time, uint key, uint state) => s_current?.Key(key, state == 1);
+    private static void OnKey(void* data, void* keyboard, uint serial, uint time, uint key, uint state) => s_current?.Key(key, state == 1, time);
 
     [UnmanagedCallersOnly]
     private static void OnModifiers(void* data, void* keyboard, uint serial, uint depressed, uint latched, uint locked, uint group)

@@ -79,7 +79,7 @@ public enum UiEdges
 /// </summary>
 public interface IUiInputSink
 {
-    /// <summary>When the input delivered next was taken, in <see cref="System.Diagnostics.Stopwatch"/> ticks: its latency's start.</summary>
+    /// <summary>When the input delivered next happened (else was taken), in <see cref="System.Diagnostics.Stopwatch"/> ticks: its latency's start.</summary>
     void Taken(long timestamp);
 
     void PointerMove(int x, int y);
@@ -132,6 +132,25 @@ public abstract class UiPlatform : IDisposable
 
     /// <summary>Whether to present without waiting for the display (MAILBOX), so a hidden window never blocks the UI thread.</summary>
     public virtual bool PrefersMailbox => false;
+
+    /// <summary>
+    /// Milliseconds until the display can take another frame: the host draws none before, though it takes input. 0 when it
+    /// can now, and always on a platform the present mode paces (the default).
+    /// </summary>
+    public virtual int FrameWaitMilliseconds => 0;
+
+    /// <summary>
+    /// The host is about to present a frame: a platform that paces by the display asks it here for its signal (Wayland's
+    /// frame callback, which must be on the surface before the present commits it).
+    /// </summary>
+    public virtual void Presenting()
+    {
+    }
+
+    /// <summary>The present after <see cref="Presenting"/> returned; <paramref name="shown"/> false when it showed nothing (the swapchain was made anew).</summary>
+    public virtual void Presented(bool shown)
+    {
+    }
 
     /// <summary>The app is asked to stop: its window was closed, or it was signalled.</summary>
     public virtual CancellationToken Stopping => _stop.Token;
