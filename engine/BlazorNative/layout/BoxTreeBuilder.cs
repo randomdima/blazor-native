@@ -11,11 +11,12 @@ namespace BlazorNative.Layout
     /// box, none makes nothing; a block container holds blocks or inline content, never both, so mixed children have
     /// their inline runs wrapped in anonymous blocks, and an anonymous block of collapsible white space alone is dropped.
     /// </summary>
-    internal sealed class BoxTreeBuilder(Diagnostics diagnostics, ImageStore images)
+    internal sealed class BoxTreeBuilder(Diagnostics diagnostics, ImageStore images, LayoutCounters counters)
     {
         public LayoutBox Build(Element root)
         {
             var box = new LayoutBox(BoxKind.Block, root, root.Style);
+            counters.Adopted();
             AddChildren(box, root);
             return box;
         }
@@ -75,7 +76,7 @@ namespace BlazorNative.Layout
         /// A box's children in place: an inline box takes them as they are, a flex container as items, and a block container
         /// either blocks or inline content, its inline runs among blocks wrapped in anonymous blocks.
         /// </summary>
-        private static void Arrange(LayoutBox box, List<LayoutBox> children, bool flexContainer)
+        private void Arrange(LayoutBox box, List<LayoutBox> children, bool flexContainer)
         {
             if (box.Kind == BoxKind.Inline)
             {
@@ -98,6 +99,8 @@ namespace BlazorNative.Layout
                         box.InlineContent = true;
                     Adopt(box, children);
                 }
+                else
+                    counters.Dropped(children.Count);
                 return;
             }
             // Blocks among inline content: each run of inline-level boxes goes into an anonymous block container.
@@ -120,7 +123,7 @@ namespace BlazorNative.Layout
         /// numbered marker holds its counter's text; a bullet (disc, circle, square) holds nothing, as Chromium paints it
         /// as a shape. Inline layout hangs an outside one before the line's start.
         /// </summary>
-        private static LayoutBox Marker(Element item)
+        private LayoutBox Marker(Element item)
         {
             ComputedStyle style = item.MarkerStyle;
             var box = new LayoutBox(BoxKind.Inline, item, style) { Generated = PseudoElement.Marker };
@@ -189,7 +192,7 @@ namespace BlazorNative.Layout
         /// The box of an element's <c>::before</c> or <c>::after</c> (CSS Generated Content 3): its display's kind (blockified
         /// in a flex container), holding its content's text; laid out as a child of the element, never the element's box.
         /// </summary>
-        private static LayoutBox Generated(Element element, ComputedStyle style, PseudoElement which, bool flexItem)
+        private LayoutBox Generated(Element element, ComputedStyle style, PseudoElement which, bool flexItem)
         {
             int display = style.Display.Keyword;
             BoxKind kind = display switch
@@ -231,7 +234,7 @@ namespace BlazorNative.Layout
         /// so the line keeps its height); a select's is its chosen option's label; a checkbox or radio button has none, its
         /// mark is painted.
         /// </summary>
-        private static void Control(LayoutBox box, FormControl control)
+        private void Control(LayoutBox box, FormControl control)
         {
             if (box.Kind == BoxKind.Inline)
                 box.Kind = BoxKind.InlineBlock;
@@ -262,7 +265,7 @@ namespace BlazorNative.Layout
         /// A flex container's items (CSS Flexbox §4): each child box is one, and each run of text between them is wrapped in
         /// an anonymous item; a run of collapsible white space alone makes none.
         /// </summary>
-        private static void AddFlexItems(LayoutBox box, List<LayoutBox> children)
+        private void AddFlexItems(LayoutBox box, List<LayoutBox> children)
         {
             var run = new List<LayoutBox>();
             foreach (LayoutBox child in children)
@@ -281,25 +284,30 @@ namespace BlazorNative.Layout
         /// <summary>A block box, whatever its content: blocks, or lines of inline content.</summary>
         private static bool IsBlockLevel(LayoutBox box) => box.Kind is BoxKind.Block or BoxKind.InlineContainer;
 
-        private static void Flush(LayoutBox box, List<LayoutBox> run)
+        private void Flush(LayoutBox box, List<LayoutBox> run)
         {
-            if (run.Count > 0 && !AllCollapsibleWhitespace(run))
+            if (run.Count == 0)
+                return;
+            if (!AllCollapsibleWhitespace(run))
             {
                 var anonymous = new LayoutBox(BoxKind.InlineContainer, null, box.Style);
                 Adopt(anonymous, run);
                 Adopt(box, anonymous);
             }
+            else
+                counters.Dropped(run.Count);
             run.Clear();
         }
 
-        private static void Adopt(LayoutBox parent, List<LayoutBox> children)
+        private void Adopt(LayoutBox parent, List<LayoutBox> children)
         {
             foreach (LayoutBox child in children)
                 Adopt(parent, child);
         }
 
-        private static void Adopt(LayoutBox parent, LayoutBox child)
+        private void Adopt(LayoutBox parent, LayoutBox child)
         {
+            counters.Adopted();
             child.Parent = parent;
             parent.Children.Add(child);
         }

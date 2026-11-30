@@ -18,7 +18,11 @@ namespace BlazorNative.Layout
         public bool IsOutOfFlow(LayoutBox box)
             => box.Element != null && box.Style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed;
 
-        public void Defer(LayoutBox box) => _deferred.Enqueue(box);
+        public void Defer(LayoutBox box)
+        {
+            engine.Counters.Deferred(box);
+            _deferred.Enqueue(box);
+        }
 
         /// <summary>Lays out every deferred box, in tree order; boxes deferred while doing so (positioned inside positioned) follow.</summary>
         public void LayoutDeferred()

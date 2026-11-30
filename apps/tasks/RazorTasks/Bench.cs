@@ -56,6 +56,8 @@ public static class Bench
         var razorUpdate = new double[changes];
         var directUpdate = new double[changes];
         long razorAllocated = 0, directAllocated = 0;
+        long styleBytes = 0, layoutBytes = 0, paintBytes = 0, buildBytes = 0, flowBytes = 0, placeBytes = 0;
+        int styled = 0, hits = 0;
         for (int i = 0; i < 2 * changes; i++)
         {
             int row = i * 37 % Rows, slot = i - changes;
@@ -67,6 +69,7 @@ public static class Bench
             long updated = Stopwatch.GetTimestamp(), between = GC.GetAllocatedBytesForCurrentThread();
             cells[row].Data = next;
             long set = Stopwatch.GetTimestamp();
+            (int styledBefore, int hitsBefore) = (view.Style.ElementsStyled, view.Style.CacheHits);
             view.Update(1280, 800);
             long done = Stopwatch.GetTimestamp(), after = GC.GetAllocatedBytesForCurrentThread();
             if (slot < 0)
@@ -76,9 +79,25 @@ public static class Bench
             directUpdate[slot] = Milliseconds(set, done);
             razorAllocated += between - before;
             directAllocated += after - between;
+            styleBytes += view.StyleBytes;
+            layoutBytes += view.LayoutBytes;
+            paintBytes += view.PaintBytes;
+            buildBytes += view.Layout.Counters.BuildBytes;
+            flowBytes += view.Layout.Counters.FlowBytes;
+            placeBytes += view.Layout.Counters.PlaceBytes;
+            styled += view.Style.ElementsStyled - styledBefore;
+            hits += view.Style.CacheHits - hitsBefore;
         }
         Console.WriteLine($"{app}: bench: one of {Rows} rows changed, over {changes}: Razor (re-render, diff, edits) median {Median(razor):F3} ms, then update median {Median(razorUpdate):F3} ms, " +
             $"{razorAllocated / changes} B allocated per change; direct API update median {Median(directUpdate):F3} ms, {directAllocated / changes} B allocated per change");
+        Console.WriteLine($"{app}: bench: direct API update, allocated per change: style {styleBytes / changes} B, layout {layoutBytes / changes} B " +
+            $"(box tree {buildBytes / changes} B, flow {flowBytes / changes} B, placing {placeBytes / changes} B), paint {paintBytes / changes} B; " +
+            $"{styled / changes} elements restyled, {hits / changes} from the shared-style cache");
+        view.Layout.Counters.PerBox = true;                                         // one more change, each box counted apart
+        cells[0].Data = "Row counted";
+        view.Update(1280, 800);
+        Console.WriteLine($"{app}: bench: layout per change: {UiPage.LayoutCountersText(view.Layout.Counters)}");
+        view.Layout.Counters.PerBox = false;
         return 0;
     }
 

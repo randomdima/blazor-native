@@ -45,6 +45,8 @@ What Chromium does, as matched by the engine:
 ## Measuring
 
 - `htmlview PAGE --frames N` (steady frames), `--changes N --target ID` (a paint-only and a layout change, each stage's cost); `razortasks --bench N [FONTDIR]`; `BLAZOR_NATIVE_METRICS=S` prints a performance line every S seconds.
+- `make perf` runs the Performance plan's set (Performance-Plan.md §9 P0) in Release on lavapipe and keeps it as `.tmp/perf/<time>-<commit>[-dirty].txt`: each stage's time and bytes, the style counters (elements restyled, shared-style cache hits, the animator's bytes) and `LayoutEngine.Counters` (boxes, dropped white-space boxes, layouts and measurements per box). Bytes are exact run to run; compare them, and times only as ranges.
+- Per-box layout counts (`LayoutCounters.PerBox`) cost a dictionary: they run in an extra pass after the measured ones, whose bytes they would skew.
 - The spike (`tests/spikes/u1-html`): `htmlspike 4 25 parse|style`, `htmlspike 4 25 layout FONTDIR`, and `htmlspike 4 1 page PATH` writes its 2,852-element page.
 - Compare A and B inside one process: host load moves timings by ±15% between runs.
 - Budgets adopted with the user: style ≤ 5 ms, restyle ≤ 0.15 ms and layout ≤ 5 ms on the spike's page (U1); a paint-only change ≤ 2 ms and a layout change ≤ 8 ms per frame (U3).

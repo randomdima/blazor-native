@@ -18,7 +18,7 @@ A review of the engine on 2026-11-30 (style, layout and text, paint, render, int
 
 What it shows:
 
-- **A steady frame keeps the rule** (16 B). Changes do not: a layout change allocates megabytes whatever its size (Tech-Debt S51), and a paint-only change on a leaf still allocates 158 KB.
+- **A steady frame keeps the rule** (16 B). Changes do not: a layout change allocates megabytes whatever its size (Tech-Debt S51), and a paint-only change on a panel of 178 elements (`section#p4`, not a leaf) still allocates 158 KB, all of it in style (P0).
 - **Restyle is by subtree** (`StyleEngine.Visit` forces every descendant of a dirty element), so a change on a container costs the container's whole subtree.
 - **The host loop breaks "no work when nothing changes"** in cases no test covers (§2, P1).
 
@@ -39,7 +39,7 @@ What it shows:
 
 **Per change, style:**
 
-- Every restyled element allocates an animation record and two closures before it checks for anything to animate (`Animations.OnRestyled`). That is about 400 B per element, likely most of a full restyle's allocation.
+- Every element whose style changed allocates an animation record and two closures before the animator checks for anything to animate (`Animations.OnRestyled`): 392 B per element. P0 measured it as 30% of the first load's style allocation (1.12 of 3.71 MB), but not most of a restyle's: only elements whose style changed reach it, one per change on the measured pages. A subtree restyle's ~850 B per element comes from the cascade's misses (P0).
 - Every list item allocates a new marker style on each restyle.
 - The cascade walks every declaration three times: custom, important and normal. `var()` substitution allocates per cache miss. `CustomProperties.With` copies both arrays per declaration, which is quadratic in a root's variables.
 - A resize restyles the whole document even when no `@media` flips and nothing uses viewport units.
@@ -51,18 +51,19 @@ What it shows:
 
 **Per change, layout:**
 
-- The box tree is rebuilt from scratch (S51). The allocation splits roughly as follows (from the code, to be confirmed by P0):
+- The box tree is rebuilt from scratch (S51). The allocation splits as follows, measured by P0 on the spike page's layout change (5.59 MB) and razortasks' row change (3.74 MB):
 
-  | Source | Share |
-  |---|---|
-  | Boxes and their child lists | ~45% |
-  | Fragment and piece lists created lazily on boxes that never use them, plus fresh arrays on those that do | ~20% |
-  | A second copy of every text node's fragments in page coordinates | ~13% |
-  | A string and a glyph array per inline container | ~7% |
-  | Whitespace-only text nodes that get a box before being dropped | the rest |
+  | Source | Spike page | razortasks |
+  |---|---|---|
+  | Building the box tree: boxes, their child lists, the builder's lists | 38% | 51% |
+  | Laying out: fragment and piece lists and their arrays, inline strings and glyph arrays, flex items, again for each repeated layout | 53% | 34% |
+  | Placing: the element and fragment maps, a second copy of every text node's fragments in page coordinates | 9% | 15% |
+
+  - Lazy lists: 56% of the fragment, piece and ellipsis lists made stay empty (3,806 of 6,836), but as empty objects they weigh about 2%. Most of the cost is the arrays behind the lists that are used.
+  - White-space-only text nodes that get a box before being dropped: none on either bench page, whose markup has no white space between elements. Hand-written pages drop 8–27 per page, as many as the boxes they keep (`01-boxes.html`: 14 dropped, 13 kept).
 
 - Shaping and line breaking are cached by text (`TextPort`); measuring is not.
-  - A flex item has its intrinsic widths computed twice, then is laid out twice more. A column item does a full layout for each intrinsic width. Nesting compounds this, and an absolutely positioned descendant is queued and laid out once per repeat.
+  - A flex item has its intrinsic widths computed twice, then is laid out twice more. A column item does a full layout for each intrinsic width. Nesting compounds this, and an absolutely positioned descendant is queued and laid out once per repeat. P0 confirmed it on the spike page: block-level boxes are laid out 1.76 times each per pass, 40% of them more than once and one 32 times; boxes measured are measured 2.28 times each, one 24 times. The bench pages have no positioned boxes, so the repeated queueing is unmeasured.
   - `OuterIntrinsicWidths` writes the box model into the box it measures, so a cached measurement would leave stale margins. This must be fixed before anything is cached.
 - Numbered list markers count their previous siblings, which is quadratic in a list's length. Line breaking rescans the line's items per candidate break, which is quadratic in the spans of rich text.
 
@@ -86,7 +87,7 @@ What it shows:
 - **Times do not regress:** each stage measures before and after, on the same machine and in the same process where it can (A/B switches, as `StyleEngine.UseMatchedPropertiesCache` does).
 - **Correctness is unchanged:** reference geometry, display-list snapshots and rendered frames pass as they are. `IncrementalTests` (a changed page against a fresh full pass) guards everything that reuses state across passes.
 
-Targets are set by P0's numbers, not guessed here. Proposed shape: a leaf's paint-only change under 16 KB; a leaf's layout change under 5% of today's bytes after P5; the first load not slower.
+Targets are set by P0's numbers (§9), not guessed here: a paint-only change on an element under 16 KB; a layout change under 5% of today's bytes after P5; the first load not slower.
 
 ## 3. Options and recommendations
 
@@ -197,13 +198,65 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 
 ## 8. Open decisions
 
-- The targets' exact numbers (P0, from the baseline).
+- The targets' exact numbers: proposed in P0 (§9), to be confirmed by the user.
 - The mechanism for the loop's wait during animations: the next sample time, a fixed 16 ms, or the display's pace once P8 lands (P1).
 - How a rule records that it sees past its subject, and how attribute names that selectors test are collected (P3).
 - Whether box recycling pools per type or reuses the previous tree in place by DOM node (P5). The second leads towards S51 option A.
-- Where measurements live: htmlview's options, a `make` target, or a bench project (P0).
+- Where measurements live: decided in P0, `make perf` over htmlview's and razortasks' own options (§9).
 - Whether `ITextPort` stays an interface on the inline path (P6, by measurement).
 
 ## 9. Results
 
 (Each stage adds its result here: what was done, what was found, before and after.)
+
+**P0 result (done, 2026-11-30).** The plan's measurements run as one command, with each stage's bytes and the counters that test §1.1. No behaviour changed.
+
+- **`make perf`** builds in Release, writes the spike's page to `.tmp/perf/spike-page.html`, and runs, off screen on lavapipe at 1280×800:
+  - htmlview `--frames 200 --changes 50` on `body` (the element under the viewport's middle);
+  - htmlview `--changes 50 --target p4`;
+  - razortasks `--bench 200`.
+
+  It prints them and keeps them as `.tmp/perf/<time>-<commit>.txt`. A dirty tree's runs are named `-dirty`, so a stage's before and after sit side by side. (§8's open decision: a `make` target over htmlview's and razortasks' own options; no bench project.)
+- **Bytes per stage:**
+  - `DocumentView.StyleBytes`, `LayoutBytes` and `PaintBytes`, and `UiPage.LastInstancesBytes`, over the same spans as their milliseconds;
+  - `LayoutCounters.BuildBytes`, `FlowBytes` and `PlaceBytes`, which split layout into building the box tree, laying it out and placing it in the page.
+
+  htmlview prints them for the first load and per change, with what the change allocated outside the stages (the attribute, the frame). razortasks prints the direct API's split.
+- **Counters,** each an increment where it is counted:
+  - `LayoutEngine.Counters`: boxes, white-space text boxes made and dropped, block-level layouts, intrinsic measurements and out-of-flow deferrals per pass. With `PerBox` on, which costs a dictionary and is used only in an extra pass after the measured ones, it also counts each box apart (average, most, how many more than once) and the lazy lists made and left empty.
+  - `StyleEngine.ElementsChanged`, and `RestyledBytes`: what the animator's `Restyled` callback allocated. `ElementsStyled` and `CacheHits` were already there.
+- **Baseline confirmed** (three runs, times as their range; bytes are exact and the same in every run):
+
+  | Case | Style | Layout | Paint | Allocated | Of which |
+  |---|---|---|---|---|---|
+  | First load (cold) | 34.5–38.0 ms | 64.4–70.6 ms | 10.4–11.9 ms | 16.0 MB | style 3.71 MB, layout 7.19 MB, paint 3.66 MB, instances 1.44 MB |
+  | Steady frame (instances, record, submit, wait) | — | — | — | 2.03–2.23 ms, 14–18 B | — |
+  | Paint-only change on `body` | 4.72–4.78 ms | 0 | 0.74–0.82 ms | 2,417,400 B | all style: 2,849 elements restyled, 58 from the cache |
+  | Layout change on `body` | 5.25–5.43 ms | 6.32–6.49 ms | 0.68–0.70 ms | 8,006,772 B | style 2,417,268 B, layout 5,589,504 B |
+  | Paint-only change on `section#p4` | 0.48–0.51 ms | 0 | 0.74–0.82 ms | 158,300 B | all style: 178 elements restyled, 2 from the cache |
+  | Layout change on `section#p4` | 0.32–0.34 ms | 5.13–5.38 ms | 0.65–0.69 ms | 5,747,608 B | style 158,104 B, layout 5,589,504 B |
+  | razortasks: one of 1,000 rows' text, direct API | — | 1.69–1.70 ms (update) | — | 3,739,521 B | all layout; the Razor path 3,763,552 B |
+
+- **Found:**
+  - **Paint and instances allocate nothing per change.** Every byte of a paint-only change is style; a layout change adds layout's. The rest (the attribute, the frame) is 0–21 B.
+  - **A restyle costs ~850 B per element restyled** (body 849 B, `p4` 889 B), and restyle is by subtree. `section#p4` is a panel of 178 elements, not a leaf, as §1 had it.
+  - **The animator is not most of a restyle** (§1.1 corrected). It allocates 392 B per element whose style changed: 1.12 MB of the first load's 3.71 MB of style (30%), but 280–392 B per change, as only the changed element reaches it.
+  - **The shared-style cache hits 2%** on the spike page (61 of 2,853 on the first load), whose generated markup gives nearly every element its own random class, so matched rules rarely repeat. Hand-written reference pages hit 6–47% (`01-boxes` 1 of 17, `08-states` 5 of 18, `12-selectors` 25 of 53, `21-lists` 14 of 41). So a restyle's ~850 B is mostly the cascade's misses: the style, its groups and custom properties, and the cache's key. P2 splits it.
+  - **A layout change's bytes do not depend on the change** (S51): 5,589,504 B whether on `body` or `p4`. Of it, 38% builds the box tree (6,102 boxes, ~350 B each), 53% lays it out and 9% places it. On razortasks it is 51%, 34% and 15%. §1.1's split was corrected with these numbers.
+  - **Flex re-measurement is confirmed.** Of 3,072 block-level boxes, each is laid out 1.76 times per pass on average, 1,214 more than once, one 32 times. 1,694 boxes are measured 2.28 times each, one 24 times. razortasks' list lays each of its 2,005 blocks out once and measures none.
+  - **Lazy lists:** 3,806 of the 6,836 fragment, piece and ellipsis lists made stay empty: about 120 KB (2%) as objects. The rest of their share is the arrays of the lists that are used.
+  - **White-space boxes are page-dependent:** none on the spike page, 1 in razortasks, but on hand-written pages 8–27 a page, up to as many as the boxes kept.
+  - **Unmeasured here:** positioned boxes queued per repeat (neither bench page has any; `04-panel` defers 2), gradients and sticky boxes in paint (none on the spike page).
+- **Targets for the later stages** (§2, §8), on `make perf`'s numbers. Bytes are gates; times must not regress past the ranges above:
+
+  | Stage | Target |
+  |---|---|
+  | P1 | Steady frames 0 B through `UiRenderer`, with gradients, sticky boxes, the window frame and an animation (a test). htmlview's loop at most its 14–18 B (`UiOffscreen`). |
+  | P2 | First load's style ≤ 2.5 MB (from 3.71; the animator's 1.12 MB gone). A restyle ≤ 450 B per element restyled (from ~850), bounded by a test. |
+  | P3 | A paint-only change on `section#p4` or `body` restyles 1 element and allocates ≤ 16 KB (from 158 KB and 2.42 MB). |
+  | P4 | A layout change ≤ 4.5 MB on the spike page (from 5.59 MB), each trim measured on its own. |
+  | P5 | A layout change ≤ 5% of today's: ≤ 280 KB on the spike page, ≤ 190 KB for razortasks' row. |
+  | P6 | ≤ 1.1 layouts and ≤ 1 measurement per box per pass on the spike page (from 1.76 and 2.28). A layout change on `body` ≤ 5 ms (the U1 budget; 6.3–6.5 ms now). First load not slower. |
+  | P7 | 10,000 inserted rows linear: the bench's time per row flat between 1,000 and 10,000. |
+
+- **Checks:** `make test` passes (659, 1 skipped). Only the UI host's reporting changed, nothing a window shows, so no app was run in a window.

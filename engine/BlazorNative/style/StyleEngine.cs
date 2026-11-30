@@ -108,6 +108,12 @@ namespace BlazorNative.Style
         public int SelectorsRejectedByFilter { get; private set; }
         public int CacheHits { get; private set; }
 
+        /// <summary>Restyled elements whose style changed, each passed to <see cref="Restyled"/>.</summary>
+        public int ElementsChanged { get; private set; }
+
+        /// <summary>What <see cref="Restyled"/> (the animator) allocated on this thread, in bytes, over every call (Performance-Plan.md P0).</summary>
+        public long RestyledBytes { get; private set; }
+
         /// <summary>
         /// A new viewport: vw and vh change, so every cached style goes and the whole document is restyled; the rules come
         /// anew when an <c>@media</c> starts or stops matching.
@@ -253,8 +259,13 @@ namespace BlazorNative.Style
                 StyleChange generated = GeneratedStyles(element);
                 if (generated > change)
                     change = generated;
-                if (change != StyleChange.None)
-                    Restyled?.Invoke(element, before, element.Style);
+                if (change != StyleChange.None && Restyled != null)
+                {
+                    ElementsChanged++;
+                    long allocated = GC.GetAllocatedBytesForCurrentThread();
+                    Restyled(element, before, element.Style);
+                    RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+                }
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)

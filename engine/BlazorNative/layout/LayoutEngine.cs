@@ -39,6 +39,9 @@ namespace BlazorNative.Layout
         internal FlexLayout Flex { get; }
 
         public LayoutBox Root { get; private set; }
+
+        /// <summary>What the last <see cref="Layout"/> did (Performance-Plan.md P0).</summary>
+        public LayoutCounters Counters { get; } = new LayoutCounters();
         public int ViewportWidth { get; private set; }
         public int ViewportHeight { get; private set; }
 
@@ -49,12 +52,18 @@ namespace BlazorNative.Layout
             _boxes.Clear();
             _fragments.Clear();
             _principal.Clear();
-            Root = new BoxTreeBuilder(Diagnostics, Images).Build(document.DocumentElement);
+            Counters.Reset();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            Root = new BoxTreeBuilder(Diagnostics, Images, Counters).Build(document.DocumentElement);
+            long built = GC.GetAllocatedBytesForCurrentThread();
             Positioned.Begin();
             Block.Layout(Root, ViewportWidth, ViewportHeight);
             Positioned.LayoutDeferred();
+            long flowed = GC.GetAllocatedBytesForCurrentThread();
             Place(Root, 0, 0);
             PlaceSticky(Root);
+            Counters.Allocated(built - start, flowed - built, GC.GetAllocatedBytesForCurrentThread() - flowed);
+            Counters.CountLists(Root);
             document.ClearFlags(NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty);
         }
 

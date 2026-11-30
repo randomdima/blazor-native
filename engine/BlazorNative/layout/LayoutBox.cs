@@ -110,6 +110,25 @@ namespace BlazorNative.Layout
 
         internal void ClearEllipses() => _ellipses?.Clear();
 
+        /// <summary>The lazy lists made, how many of them stayed empty, and the text fragments, without making any (Performance-Plan.md P0's counters).</summary>
+        internal (int Made, int Empty, int Fragments) LazyLists()
+        {
+            int made = 0, empty = 0;
+            Count(_fragments?.Count);
+            Count(_pieces?.Count);
+            Count(_ellipses?.Count);
+            return (made, empty, _fragments?.Count ?? 0);
+
+            void Count(int? count)
+            {
+                if (count == null)
+                    return;
+                made++;
+                if (count == 0)
+                    empty++;
+            }
+        }
+
         internal bool HasEllipses => _ellipses is { Count: > 0 };
 
         /// <summary>An atomic inline text-overflow cut away: laid out, not painted.</summary>

@@ -41,6 +41,7 @@ Needs the .NET 11 SDK, `glslc` (shaderc) and Python 3; the tests draw on lavapip
 | `make android APP=UiDemo` | An APK of one app (needs the android workload and SDK). |
 | `make pack` | The packages, in `build/packages`. |
 | `make ui-reference`, `make ui-reference-check` | Renders the reference pages in Chromium, or checks them for drift. |
+| `make perf` | The Performance plan's measurements on lavapipe, kept in `.tmp/perf`. |
 
 How to work here (stages, gates, rules, where knowledge goes): [CLAUDE.md](CLAUDE.md).
 

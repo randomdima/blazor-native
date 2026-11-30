@@ -5,7 +5,7 @@ CONFIG ?= Release
 BUILD := build
 VERSION := $(shell sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Directory.Build.props)-$(shell sed -n 's:.*<VersionSuffix>\(.*\)</VersionSuffix>.*:\1:p' Directory.Build.props)
 
-.PHONY: all build test window release sdk android pack ui-reference ui-reference-check clean
+.PHONY: all build test window release sdk android pack ui-reference ui-reference-check perf clean
 
 all: build
 
@@ -92,6 +92,23 @@ ui-reference:
 
 ui-reference-check:
 	python3 -I tests/tools/ui_reference.py check $(PAGES)
+
+# The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release: the U1
+# spike's page (2,852 elements) with htmlview's steady frames and its changes on body and on a leaf (section#p4), then
+# razortasks' 1,000-row bench; each stage's time, bytes and counters. Printed and kept as .tmp/perf/<time>-<commit>.txt.
+# Times move ±15% between runs (Engineering-Notes.md); bytes are exact.
+PERF_DIR := .tmp/perf
+PERF_HTMLVIEW = dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_DIR)/spike-page.html --offscreen --size 1280x800 --device llvmpipe
+perf: SHELL := /bin/bash
+perf:
+	dotnet build BlazorNative.slnx -c Release --nologo -v q
+	dotnet build tests/spikes/u1-html/HtmlSpike -c Release --nologo -v q
+	mkdir -p $(PERF_DIR)
+	dotnet run --project tests/spikes/u1-html/HtmlSpike -c Release --no-build -- 4 1 page $(PERF_DIR)/spike-page.html
+	set -o pipefail; run=$(PERF_DIR)/$$(date +%Y%m%d-%H%M%S)-$$(git describe --always --dirty).txt; \
+	{ $(PERF_HTMLVIEW) --frames 200 --changes 50 && $(PERF_HTMLVIEW) --changes 50 --target p4 \
+		&& dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench 200; } 2>&1 | grep -v '^WARNING: radv' | tee $$run && \
+	echo "perf: $$run"
 
 clean:
 	rm -rf $(BUILD)

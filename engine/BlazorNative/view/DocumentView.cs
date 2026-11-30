@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using BlazorNative.Css;
 using BlazorNative.Dom;
@@ -68,10 +69,16 @@ namespace BlazorNative
         public double LayoutMilliseconds { get; private set; }
         public double PaintMilliseconds { get; private set; }
 
+        /// <summary>The last <see cref="Update"/>'s stage allocations on this thread, in bytes, over the same spans as the times.</summary>
+        public long StyleBytes { get; private set; }
+        public long LayoutBytes { get; private set; }
+        public long PaintBytes { get; private set; }
+
         /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size.</summary>
         public ViewChange Update(float width, float height)
         {
             StyleMilliseconds = LayoutMilliseconds = PaintMilliseconds = 0;
+            StyleBytes = LayoutBytes = PaintBytes = 0;
             bool resized = width != _width || height != _height;
             if (resized)
             {
@@ -82,12 +89,13 @@ namespace BlazorNative
                 Animations.Apply();                     // this frame's values, marking what they change
             if ((document.Flags & NodeFlags.AnyDirty) == 0)
                 return ViewChange.None;
-            long start = Stopwatch.GetTimestamp();
+            long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
             style.Style(document);
             if ((document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0)
                 style.Style(document);                  // descendants of an element whose inherited values animate
-            long styled = Stopwatch.GetTimestamp();
+            long styled = Stopwatch.GetTimestamp(), styledAllocated = GC.GetAllocatedBytesForCurrentThread();
             StyleMilliseconds = Milliseconds(start, styled);
+            StyleBytes = styledAllocated - allocated;
             ViewChange change;
             if (resized || (document.Flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0)
             {
@@ -102,11 +110,13 @@ namespace BlazorNative
             }
             else
                 return ViewChange.None;                 // restyled to the same values
-            long laidOut = Stopwatch.GetTimestamp();
+            long laidOut = Stopwatch.GetTimestamp(), laidOutAllocated = GC.GetAllocatedBytesForCurrentThread();
             LayoutMilliseconds = change == ViewChange.LaidOut ? Milliseconds(styled, laidOut) : 0;
+            LayoutBytes = change == ViewChange.LaidOut ? laidOutAllocated - styledAllocated : 0;
             _painter.Paint(List);
             document.ClearFlags(NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty);
             PaintMilliseconds = Milliseconds(laidOut, Stopwatch.GetTimestamp());
+            PaintBytes = GC.GetAllocatedBytesForCurrentThread() - laidOutAllocated;
             return change;
         }
 

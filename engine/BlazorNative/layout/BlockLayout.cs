@@ -118,6 +118,7 @@ namespace BlazorNative.Layout
         /// </summary>
         private void LayoutContentAndHeight(LayoutBox box, int content, int containingHeight, int forcedHeight)
         {
+            engine.Counters.LaidOut(box);
             ComputedStyle style = box.Style;
             int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
             int definite = forcedHeight >= 0 ? forcedHeight - vertical : DefiniteHeight(box, containingHeight);
@@ -335,6 +336,7 @@ namespace BlazorNative.Layout
         /// </summary>
         public (int Min, int Max) IntrinsicContentWidths(LayoutBox box)
         {
+            engine.Counters.Measured(box);
             if (box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
             {
                 int width = ControlWidth(box);

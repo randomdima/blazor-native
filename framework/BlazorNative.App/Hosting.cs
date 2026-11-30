@@ -100,12 +100,19 @@ public sealed class UiPage
         ViewChange change = _view.Update(width, height);
         if (change == ViewChange.None)
             return false;
-        long start = Stopwatch.GetTimestamp();
+        long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
         renderer.SetDisplayList(_view.List);
         LastInstancesMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        LastInstancesBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
         if (app != null)
+        {
             Console.WriteLine($"{app}: style {_view.StyleMilliseconds:F2} ms, layout {_view.LayoutMilliseconds:F2} ms, paint {_view.PaintMilliseconds:F2} ms " +
                 $"({_view.List.Commands.Count} commands), instances {LastInstancesMilliseconds:F2} ms ({renderer.QuadCount} quads, {renderer.GlyphCount} glyphs, {renderer.ImageCount} images, {renderer.BatchCount} draws)");
+            Console.WriteLine($"{app}:   allocated: style {_view.StyleBytes} B, layout {_view.LayoutBytes} B, paint {_view.PaintBytes} B, instances {LastInstancesBytes} B");
+            Console.WriteLine($"{app}:   style: {_view.Style.ElementsStyled} elements styled, {_view.Style.CacheHits} from the shared-style cache, {_view.Style.ElementsChanged} changed " +
+                $"(the animator allocated {_view.Style.RestyledBytes} B)");
+            Console.WriteLine($"{app}:   layout: {LayoutCountersText(_layout.Counters)}");
+        }
         return true;
     }
 
@@ -120,6 +127,26 @@ public sealed class UiPage
     internal void OnPresented(double frameMilliseconds)
         => Presented?.Invoke(new FrameCosts(_view.StyleMilliseconds, _view.LayoutMilliseconds, _view.PaintMilliseconds, LastInstancesMilliseconds, frameMilliseconds));
     public double LastInstancesMilliseconds { get; private set; }
+
+    /// <summary>What the last <see cref="Render"/>'s instance rebuild allocated on this thread, in bytes.</summary>
+    public long LastInstancesBytes { get; private set; }
+
+    /// <summary>
+    /// A layout pass's counters (Performance-Plan.md P0) as one line: with its allocations, or with per-box counts when they
+    /// were kept, whose dictionary would skew the allocations.
+    /// </summary>
+    public static string LayoutCountersText(LayoutCounters counters)
+    {
+        string text = $"{counters.Boxes} boxes ({counters.WhitespaceDropped} white-space text boxes made and dropped), " +
+            $"{counters.Layouts} layouts, {counters.Measures} intrinsic measurements, {counters.Deferrals} out-of-flow deferrals";
+        if (!counters.PerBox)
+            return text + $"; allocated: box tree {counters.BuildBytes} B, flow {counters.FlowBytes} B, placing {counters.PlaceBytes} B";
+        return text + $"; per box: {PerBox(counters.LayoutsPerBox, "laid out")}; {PerBox(counters.MeasuresPerBox, "measured")}; {PerBox(counters.DeferralsPerBox, "deferred")}; " +
+            $"{counters.ListsMade} fragment, piece and ellipsis lists made, {counters.ListsEmpty} of them empty; {counters.TextFragments} text fragments";
+
+        static string PerBox(PerBoxCounts c, string what)
+            => c.Boxes == 0 ? $"none {what}" : $"{c.Boxes} {what} {(double)c.Total / c.Boxes:F2} times each, at most {c.Most}, {c.Repeated} more than once";
+    }
 
     /// <summary>
     /// Steady frames: the page painted again into its display list, the renderer's instances rebuilt and a frame
@@ -199,15 +226,18 @@ public sealed class UiPage
         string original = target.GetAttribute(styleAttribute);
         string[][] variants = [["background-color: #fedcba", "background-color: #abcdef"], ["padding-left: 1px", "padding-left: 2px"]];
         string[] names = ["paint-only", "layout"];
+        StyleEngine styleEngine = _view.Style;
         for (int kind = 0; kind < variants.Length; kind++)
         {
             double style = 0, layout = 0, paint = 0, instances = 0, present = 0;
-            long allocated = 0;
+            long allocated = 0, styleBytes = 0, layoutBytes = 0, paintBytes = 0, instancesBytes = 0, restyledBytes = 0, buildBytes = 0, flowBytes = 0, placeBytes = 0;
+            int styled = 0, hits = 0, changed = 0;
             ViewChange seen = ViewChange.None;
             for (int i = 0; i < 2 * changes; i++)
             {
                 bool measured = i >= changes;
                 long before = GC.GetAllocatedBytesForCurrentThread();
+                (int styledBefore, int hitsBefore, int changedBefore, long restyledBefore) = (styleEngine.ElementsStyled, styleEngine.CacheHits, styleEngine.ElementsChanged, styleEngine.RestyledBytes);
                 target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variants[kind][i % 2]);
                 Render(renderer, width, height);
                 double shown = frame();
@@ -219,10 +249,34 @@ public sealed class UiPage
                 paint += _view.PaintMilliseconds;
                 instances += LastInstancesMilliseconds;
                 present += shown;
+                styleBytes += _view.StyleBytes;
+                layoutBytes += _view.LayoutBytes;
+                paintBytes += _view.PaintBytes;
+                instancesBytes += LastInstancesBytes;
+                styled += styleEngine.ElementsStyled - styledBefore;
+                hits += styleEngine.CacheHits - hitsBefore;
+                changed += styleEngine.ElementsChanged - changedBefore;
+                restyledBytes += styleEngine.RestyledBytes - restyledBefore;
+                if (_view.LayoutMilliseconds > 0)
+                    (buildBytes, flowBytes, placeBytes) = (buildBytes + _layout.Counters.BuildBytes, flowBytes + _layout.Counters.FlowBytes, placeBytes + _layout.Counters.PlaceBytes);
                 seen = _view.LayoutMilliseconds > 0 ? ViewChange.LaidOut : ViewChange.Repainted;
             }
             Console.WriteLine($"{app}: {names[kind]} change on {ElementName(target)} over {changes} ({seen}): style {style / changes:F3} ms, layout {layout / changes:F3} ms, " +
                 $"paint {paint / changes:F3} ms, instances {instances / changes:F3} ms, frame {present / changes:F3} ms, {allocated / changes} B allocated per change");
+            Console.WriteLine($"{app}:   allocated per change: style {styleBytes / changes} B, layout {layoutBytes / changes} B, paint {paintBytes / changes} B, " +
+                $"instances {instancesBytes / changes} B, the rest (the attribute, the frame) {(allocated - styleBytes - layoutBytes - paintBytes - instancesBytes) / changes} B" +
+                (seen == ViewChange.LaidOut ? $"; layout's: box tree {buildBytes / changes} B, flow {flowBytes / changes} B, placing {placeBytes / changes} B" : ""));
+            Console.WriteLine($"{app}:   style per change: {styled / changes} elements restyled, {hits / changes} from the shared-style cache, {changed / changes} changed " +
+                $"(the animator allocated {restyledBytes / changes} B)");
+            if (seen == ViewChange.LaidOut)
+            {
+                // One more change with each box counted apart: its dictionary would weigh on the measured ones.
+                _layout.Counters.PerBox = true;
+                target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variants[kind][0]);
+                Render(renderer, width, height);
+                Console.WriteLine($"{app}:   layout per change: {LayoutCountersText(_layout.Counters)}");
+                _layout.Counters.PerBox = false;
+            }
         }
         MeasureClicks(renderer, width, height, frame, changes, target, original, variants[0], app);
         if (original != null)
