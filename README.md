@@ -43,6 +43,8 @@ Needs the .NET 11 SDK, `glslc` (shaderc) and Python 3; the tests draw on lavapip
 | `make ui-reference`, `make ui-reference-check` | Renders the reference pages in Chromium, or checks them for drift. |
 | `make perf` | The Performance plan's measurements on lavapipe, kept in `.tmp/perf`. |
 
+In VS Code ([.vscode/launch.json](.vscode/launch.json)), the default profile `UiDemo (release)` builds UiDemo optimised, as shipped, with symbols, and starts it under the debugger; `UiDemo (debug)` builds it in Debug.
+
 How to work here (stages, gates, rules, where knowledge goes): [CLAUDE.md](CLAUDE.md).
 
 ## Packages

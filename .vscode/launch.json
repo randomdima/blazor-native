@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "UiDemo (release)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build UiDemo (release)",
+      "program": "${workspaceFolder}/build/bin/UiDemo/Release/net11.0/uidemo.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": false
+    },
+    {
+      "name": "UiDemo (debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build UiDemo (debug)",
+      "program": "${workspaceFolder}/build/bin/UiDemo/Debug/net11.0/uidemo.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "justMyCode": true
+    }
+  ]
+}

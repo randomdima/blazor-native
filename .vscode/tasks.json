@@ -1,0 +1,38 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // UiDemo.csproj sets DebugType none and Optimize true for its shipped build; a debug session needs symbols.
+      "label": "build UiDemo (debug)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/apps/UiDemo/UiDemo.csproj",
+        "-c", "Debug",
+        "-p:DebugType=portable",
+        "-p:Optimize=false",
+        "--nologo",
+        "-v", "q"
+      ],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      // Optimised as shipped; portable symbols only so stack traces and the debugger can name methods.
+      "label": "build UiDemo (release)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/apps/UiDemo/UiDemo.csproj",
+        "-c", "Release",
+        "-p:DebugType=portable",
+        "--nologo",
+        "-v", "q"
+      ],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}
