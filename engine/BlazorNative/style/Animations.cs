@@ -302,6 +302,8 @@ namespace BlazorNative.Animation
         {
             ComputedStyle shown = animated.Shown;
             bool layout = false, paint = false, inherited = false;
+            bool hadTransform = shown.Transform.Kind == CssValueKind.Transform;
+            _paintBesidesTransform = false;
             // Every animated property starts from the cascade's value; animations, then transitions, write over it.
             for (int a = animated.Animations.Count - 1; a >= 0; a--)
             {
@@ -327,7 +329,10 @@ namespace BlazorNative.Animation
             }
             if (!layout && !paint)
                 return;
-            element.MarkDirty(layout ? NodeFlags.LayoutDirty | NodeFlags.PaintDirty : NodeFlags.PaintDirty);
+            if (!layout && !_paintBesidesTransform && hadTransform && shown.Transform.Kind == CssValueKind.Transform)
+                _style.TransformChanged(element);
+            else
+                element.MarkDirty(layout ? NodeFlags.LayoutDirty | NodeFlags.PaintDirty : NodeFlags.PaintDirty);
             // Children computing from an inherited value, or taking a non-inherited one with inherit (S54), follow the frame.
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
             {
@@ -344,12 +349,18 @@ namespace BlazorNative.Animation
         /// </summary>
         private static long DelayEnd(long start, float delaySeconds, long now) => Math.Max(start + (long)MathF.Ceiling(delaySeconds * 1000), now + 1);
 
-        private static void Mark(bool changed, CssProperty property, ref bool layout, ref bool paint, ref bool inherited)
+        // A paint-only property but transform and transform-origin moved in the element being written (StyleChange.Transform).
+        private bool _paintBesidesTransform;
+
+        private void Mark(bool changed, CssProperty property, ref bool layout, ref bool paint, ref bool inherited)
         {
             if (!changed)
                 return;
             if (CssProperties.IsPaintOnly(property))
+            {
                 paint = true;
+                _paintBesidesTransform |= property is not (CssProperty.Transform or CssProperty.TransformOrigin);
+            }
             else
                 layout = true;
             inherited |= CssProperties.IsInherited(property);
@@ -537,7 +548,7 @@ namespace BlazorNative.Animation
         }
 
         /// <summary>An animation not applying now (in its delay without backwards fill, or ended): its properties back to the cascade's values.</summary>
-        private static void Reset(Animated animated, Running running, ref bool layout, ref bool paint, ref bool inherited)
+        private void Reset(Animated animated, Running running, ref bool layout, ref bool paint, ref bool inherited)
         {
             foreach (Keyframe frame in running.Keyframes.Frames)
             {

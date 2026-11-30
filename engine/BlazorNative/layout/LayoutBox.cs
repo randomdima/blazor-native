@@ -122,6 +122,7 @@ namespace BlazorNative.Layout
             HintWidth = HintHeight = -1;
             PaintFlags = 0;
             InkLeft = InkTop = InkRight = InkBottom = 0;
+            TransformEntry = -1;
             RelativeX = RelativeY = 0;
             Memo = default;
         }
@@ -163,6 +164,7 @@ namespace BlazorNative.Layout
             IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
             PaintFlags = 0xFF;
             InkLeft = InkTop = InkRight = InkBottom = Garbage;
+            TransformEntry = Garbage;
             RelativeX = RelativeY = Garbage;
             Memo = new LayoutMemo
             {
@@ -307,6 +309,12 @@ namespace BlazorNative.Layout
         /// scroller shows (Performance-Plan.md P15). Only grows between layouts.
         /// </summary>
         internal int InkLeft, InkTop, InkRight, InkBottom;
+
+        /// <summary>
+        /// The painter's entry for the box's transform in the last list it painted (<c>DisplayList.Transforms</c>), which a
+        /// change of its transform alone rewrites (Performance-Plan.md P18); the painter checks it is the box's before use.
+        /// </summary>
+        internal int TransformEntry = -1;
 
         /// <summary>The offset relative positioning adds to where flow put the box.</summary>
         internal int RelativeX, RelativeY;

@@ -155,6 +155,53 @@ namespace BlazorNative.Style
         /// </summary>
         public bool UseNarrowInvalidation { get; set; } = true;
 
+        /// <summary>
+        /// Keeps the elements whose restyle or animation frame changed only their transform (<see cref="StyleChange.Transform"/>)
+        /// in <see cref="TransformsChanged"/>, unmarked, for a view that rewrites their matrices without painting
+        /// (Performance-Plan.md P18). Off, they are marked for paint as any paint-only change is.
+        /// </summary>
+        public bool KeepsTransformChanges
+        {
+            get => _keepsTransformChanges;
+            set
+            {
+                _keepsTransformChanges = value;
+                if (value)
+                    return;
+                foreach (Element element in TransformsChanged)
+                    element.MarkDirty(NodeFlags.PaintDirty);
+                ClearTransformChanges();
+            }
+        }
+
+        private bool _keepsTransformChanges;
+
+        /// <summary>
+        /// The elements kept by <see cref="KeepsTransformChanges"/>, each flagged <see cref="NodeFlags.TransformChanged"/> and
+        /// here once, until their consumer clears them (<see cref="ClearTransformChanges"/>).
+        /// </summary>
+        /// <remarks>An element whose flags were reset meanwhile (inserted again) may be here twice.</remarks>
+        internal List<Element> TransformsChanged { get; } = new List<Element>();
+
+        /// <summary>An element's transform alone changed: kept, or marked for paint.</summary>
+        internal void TransformChanged(Element element)
+        {
+            if (!_keepsTransformChanges)
+                element.MarkDirty(NodeFlags.PaintDirty);
+            else if ((element.Flags & NodeFlags.TransformChanged) == 0)
+            {
+                element.Flags |= NodeFlags.TransformChanged;
+                TransformsChanged.Add(element);
+            }
+        }
+
+        internal void ClearTransformChanges()
+        {
+            foreach (Element element in TransformsChanged)
+                element.Flags &= ~NodeFlags.TransformChanged;
+            TransformsChanged.Clear();
+        }
+
         public int ElementsStyled { get; private set; }
         public int SelectorsMatched { get; private set; }
         public int SelectorsRejectedByFilter { get; private set; }
@@ -389,6 +436,8 @@ namespace BlazorNative.Style
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
                 StyleChange generated = GeneratedStyles(element);
+                if (generated == StyleChange.Transform)
+                    generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
                     change = generated;
                 if (change != StyleChange.None && Restyled != null)
@@ -402,6 +451,8 @@ namespace BlazorNative.Style
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)
                     element.MarkDirty(NodeFlags.PaintDirty);
+                else if (change == StyleChange.Transform)
+                    TransformChanged(element);
                 if (change > LastChange)
                     LastChange = change;
                 toChildren = subtree ? ChildRestyle.Subtrees : ChildrenAffected(before, element.Style);     // the shown style, the animator's

@@ -155,6 +155,9 @@ namespace BlazorNative.Vulkan
         // the clip stack's depth where it was pushed: clips inside a transform are in its coordinates.
         private readonly List<TransformInstance> _transformInstances = new List<TransformInstance>();
         private readonly List<int> _transformStack = new List<int>();
+
+        // Per entry of _transformInstances: glyph runs are drawn with it innermost, so its matrix may place them (ScaledText).
+        private readonly List<bool> _transformHoldsText = new List<bool>();
         private readonly List<DisplayTransform> _transformsInForce = new List<DisplayTransform>();
 
         private GpuImage _atlas;
@@ -170,6 +173,10 @@ namespace BlazorNative.Vulkan
         private bool _pageChanged, _frameChanged;
         private int _builtGeneration = -1;
         private InstanceCounts _frameEnd;
+
+        // The page's list as its instances were built: which list, painted when, and its transforms rewritten how often since.
+        private DisplayList _builtList;
+        private int _builtPainted, _builtTransformsRewritten;
         private UiDrawKinds _drawn = UiDrawKinds.All;
         private bool _strips = true;
 
@@ -304,6 +311,12 @@ namespace BlazorNative.Vulkan
         public int ImageCount => _imageInstances.Count;
         public int BatchCount => _batches.Count;
 
+        /// <summary>
+        /// The transform entries the last build rewrote in place, the instances kept (the page's list changed only in its
+        /// matrices, Performance-Plan.md P18); -1 when it built the instances anew.
+        /// </summary>
+        public int TransformsRewritten { get; private set; } = -1;
+
         /// <summary>Changes with every list given: a screen shows a new frame only when it did.</summary>
         public int Version { get; private set; }
 
@@ -378,6 +391,14 @@ namespace BlazorNative.Vulkan
         {
             if (!_pageChanged && !_frameChanged)
                 return;
+            if (!_frameChanged && _builtGeneration == _glyphs.Generation && _list != null && _list == _builtList && _list.Painted == _builtPainted
+                && _list.TransformsRewritten != _builtTransformsRewritten && RewriteTransforms(_list))
+            {
+                (_builtTransformsRewritten, _pageChanged) = (_list.TransformsRewritten, false);
+                Version++;
+                return;
+            }
+            TransformsRewritten = -1;
             bool whole = _frameChanged || _builtGeneration != _glyphs.Generation;
             int generation;
             do
@@ -391,7 +412,9 @@ namespace BlazorNative.Vulkan
                     _stops.Clear();
                     _batches.Clear();
                     _transformInstances.Clear();
+                    _transformHoldsText.Clear();
                     _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
+                    _transformHoldsText.Add(false);
                     if (_windowFrame != null)
                         Build(_windowFrame);
                     _pageBatch = _batches.Count;
@@ -404,6 +427,7 @@ namespace BlazorNative.Vulkan
                     Truncate(_imageInstances, _frameEnd.Images);
                     Truncate(_stops, _frameEnd.Stops);
                     Truncate(_transformInstances, _frameEnd.Transforms);
+                    Truncate(_transformHoldsText, _frameEnd.Transforms);
                     Truncate(_batches, _pageBatch);
                 }
                 if (_list != null)
@@ -412,10 +436,39 @@ namespace BlazorNative.Vulkan
             }
             while (generation != _glyphs.Generation);
             (_builtGeneration, _pageChanged, _frameChanged) = (generation, false, false);
+            (_builtList, _builtPainted, _builtTransformsRewritten) = (_list, _list?.Painted ?? 0, _list?.TransformsRewritten ?? 0);
             UploadImages();
             Version++;
 
             static void Truncate<T>(List<T> list, int count) => list.RemoveRange(count, list.Count - count);
+        }
+
+        /// <summary>
+        /// Rewrites the page's transform entries whose matrix <paramref name="list"/> changed, its other instances kept; false,
+        /// and the instances to be built anew, when the entries do not match the list's or a changed one places text.
+        /// </summary>
+        private bool RewriteTransforms(DisplayList list)
+        {
+            int offset = _frameEnd.Transforms;
+            if (_transformInstances.Count - offset != list.Transforms.Count)
+                return false;
+            Span<TransformInstance> entries = CollectionsMarshal.AsSpan(_transformInstances).Slice(offset);
+            int rewritten = 0;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                DisplayTransform transform = list.Transforms[i];
+                Affine m = transform.Matrix;
+                ref TransformInstance entry = ref entries[i];
+                if (entry.A == m.A && entry.B == m.B && entry.C == m.C && entry.D == m.D && entry.E == m.E && entry.F == m.F)
+                    continue;
+                // Text under a uniform scale is placed through the matrix when its instances are built.
+                if (_transformHoldsText[offset + i] && (ScalesUniformly(new Affine(entry.A, entry.B, entry.C, entry.D, entry.E, entry.F)) || ScalesUniformly(m)))
+                    return false;
+                entry = TransformInstance.Of(m, transform.Outer);
+                rewritten++;
+            }
+            TransformsRewritten = rewritten;
+            return true;
         }
 
         /// <summary>Where the window frame's instances end and the page's begin, in each instance list.</summary>
@@ -518,6 +571,8 @@ namespace BlazorNative.Vulkan
                         if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || !Draws(command.Kind))
                             break;
                         GlyphRun run = list.Runs[command.Index];
+                        if (transform != 0)
+                            _transformHoldsText[transform] = true;
                         if (transform != 0 && ScaledText(_transformsInForce[^1], run, list, clip, opacity))
                             break;
                         foreach (PlacedGlyph glyph in list.GlyphsOf(run))
@@ -566,6 +621,7 @@ namespace BlazorNative.Vulkan
                         // What follows is in the transform's coordinates: its clips start afresh, the target's go with the entry.
                         DisplayTransform t = list.Transforms[command.Index];
                         _transformInstances.Add(TransformInstance.Of(t.Matrix, t.Outer));
+                        _transformHoldsText.Add(false);
                         _transformStack.Add(_transformInstances.Count - 1);
                         _transformsInForce.Add(t);
                         _clips.Add((-(1 << 24), -(1 << 24), 1 << 24, 1 << 24));
@@ -588,7 +644,7 @@ namespace BlazorNative.Vulkan
         private bool ScaledText(DisplayTransform transform, GlyphRun run, DisplayList list, (int X0, int Y0, int X1, int Y1) clip, float opacity)
         {
             Affine m = transform.Matrix;
-            if (MathF.Abs(m.B) > 1e-6f || MathF.Abs(m.C) > 1e-6f || MathF.Abs(m.A - m.D) > 1e-6f || m.A <= 0)
+            if (!ScalesUniformly(m))
                 return false;
             // The local clip mapped to the target, within the clip the transform was pushed under.
             PixelRect outer = transform.Outer;
@@ -613,6 +669,9 @@ namespace BlazorNative.Vulkan
             }
             return true;
         }
+
+        /// <summary>Only scales uniformly and translates: what <see cref="ScaledText"/> rasterises text at its scale under.</summary>
+        private static bool ScalesUniformly(Affine m) => !(MathF.Abs(m.B) > 1e-6f || MathF.Abs(m.C) > 1e-6f || MathF.Abs(m.A - m.D) > 1e-6f || m.A <= 0);
 
         private void AddQuad(in QuadInstance quad)
         {

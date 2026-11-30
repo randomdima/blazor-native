@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using BlazorNative.Css;
 using BlazorNative.Dom;
@@ -13,6 +14,12 @@ namespace BlazorNative
     {
         /// <summary>Nothing was dirty: the display list is as it was.</summary>
         None,
+
+        /// <summary>
+        /// Restyled, and only transforms changed: the display list's matrices were rewritten in place, nothing painted
+        /// (Performance-Plan.md P18).
+        /// </summary>
+        Transformed,
 
         /// <summary>Restyled and painted again, layout kept: only paint-only properties changed.</summary>
         Repainted,
@@ -41,6 +48,7 @@ namespace BlazorNative
         {
             (this.document, this.style, this.layout) = (document, style, layout);
             document.StateObserver = style.StateChanged;
+            style.KeepsTransformChanges = true;
             Scroll = new ScrollState(document, layout);
             Animations = new Animation.Animations(style);
             _painter = new Painter(layout, Scroll);
@@ -74,8 +82,26 @@ namespace BlazorNative
             set => _painter.Culls = value;
         }
 
+        /// <summary>
+        /// A restyle or animation frame that changes nothing but transforms (<see cref="StyleChange.Transform"/>) rewrites the
+        /// list's matrices in place (<see cref="ViewChange.Transformed"/>) instead of painting (Performance-Plan.md P18). Off,
+        /// it paints as any paint-only change does; for A/B measurements and tests.
+        /// </summary>
+        /// <remarks>
+        /// Layout boxes keep their style objects until the next repaint refreshes them, so another painter of <see cref="Layout"/>
+        /// calls <see cref="LayoutEngine.RefreshStyles"/> first.
+        /// </remarks>
+        public bool TransformsInPlace
+        {
+            get => style.KeepsTransformChanges;
+            set => style.KeepsTransformChanges = value;
+        }
+
         /// <summary>The boxes the last paint classified (<see cref="Painter.BoxesClassified"/>); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int BoxesClassified => _painter.BoxesClassified;
+
+        /// <summary>The list's transforms the last <see cref="ViewChange.Transformed"/> update rewrote (<see cref="Painter.TransformsRewritten"/>); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
+        public int TransformsRewritten => _painter.TransformsRewritten;
 
         /// <summary>The last <see cref="Update"/>'s stage times, in milliseconds (0 for a stage that did not run).</summary>
         public double StyleMilliseconds { get; private set; }
@@ -123,7 +149,8 @@ namespace BlazorNative
             }
             if (Animations.Count > 0)
                 Animations.Apply();                     // this frame's values, marking what they change
-            if (!resized && (document.Flags & NodeFlags.AnyDirty) == 0)
+            List<Element> transformed = style.TransformsChanged;
+            if (!resized && (document.Flags & NodeFlags.AnyDirty) == 0 && transformed.Count == 0)
                 return ViewChange.None;                 // a new size lays out again even when it restyles nothing
             bool measured = PerformanceDiagnostics.Enabled;
             long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
@@ -146,21 +173,43 @@ namespace BlazorNative
             }
             else if ((document.Flags & (NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty)) != 0)
             {
-                if (StylesVersion != _boxStylesVersion)
-                    layout.RefreshStyles();             // not for a scroll or the caret: no style was replaced
+                RefreshStyles();
                 change = ViewChange.Repainted;
             }
+            else if (transformed.Count > 0)
+                change = ViewChange.Transformed;
             else
                 return ViewChange.None;                 // restyled to the same values
-            _boxStylesVersion = StylesVersion;
             long laidOut = Stopwatch.GetTimestamp(), laidOutAllocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             LayoutMilliseconds = change == ViewChange.LaidOut ? Milliseconds(styled, laidOut) : 0;
             if (measured && change == ViewChange.LaidOut)
                 LayoutBytes = laidOutAllocated - styledAllocated;
-            _painter.Paint(List);
+            bool rewrote = false;
+            if (change == ViewChange.Transformed)
+            {
+                // Boxes keep the style objects they had (touching each costs a cache miss): the next repaint refreshes them.
+                int rewritten = _painter.RewriteTransforms(List, transformed);
+                rewrote = rewritten >= 0;
+                if (rewritten < 0)
+                {
+                    RefreshStyles();
+                    change = ViewChange.Repainted;
+                }
+                else if (rewritten == 0)
+                    change = ViewChange.None;
+            }
+            if (change is ViewChange.LaidOut or ViewChange.Repainted)
+            {
+                _boxStylesVersion = StylesVersion;
+                _painter.Paint(List);
+            }
+            if (rewrote)
+                transformed.Clear();                    // their flags cleared as they were rewritten
+            else if (transformed.Count > 0)
+                style.ClearTransformChanges();
             if (change == ViewChange.LaidOut)
                 document.ClearFlags(NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty);
-            else
+            else if (change == ViewChange.Repainted)
                 document.ClearMarked(NodeFlags.PaintDirty, NodeFlags.ChildPaintDirty);
             PaintMilliseconds = Milliseconds(laidOut, Stopwatch.GetTimestamp());
             if (measured)
@@ -224,6 +273,12 @@ namespace BlazorNative
         private int StylesVersion => style.ElementsStyled + Animations.StylesReplaced;
 
         private int _boxStylesVersion = -1;
+
+        private void RefreshStyles()
+        {
+            if (StylesVersion != _boxStylesVersion)
+                layout.RefreshStyles();                 // not for a scroll or the caret: no style was replaced
+        }
 
         private static double Milliseconds(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
     }

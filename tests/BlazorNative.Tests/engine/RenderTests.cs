@@ -30,7 +30,7 @@ public class RenderTests(ITestOutputHelper output)
     /// <summary>The same device kept to Vulkan 1.1: a render pass and 1.1's barriers.</summary>
     internal static readonly Lazy<UiDevice> Vulkan11 = new(() => UiDevice.Create("ui-tests", surface: null, preferredDevice: "llvmpipe", vulkan13: false));
 
-    private static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
+    internal static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
 
     /// <summary>The frame of <paramref name="page"/>, or null when there is no Vulkan.</summary>
     internal (uint[] Pixels, int Width, int Height)? Render(string page)

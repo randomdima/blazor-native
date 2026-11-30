@@ -79,6 +79,57 @@ public class FrameCostTests
     }
 
     /// <summary>
+    /// Frames of transform animations alone, under the window frame (Performance-Plan.md P18): each rewrites the page's
+    /// matrices in the list and the renderer's entries after the frame's, painting nothing and allocating nothing once warm.
+    /// </summary>
+    [Fact]
+    public void TransformAnimationsRewriteTheirMatricesInPlaceAndAllocateNothing()
+    {
+        (UiDevice device, _) = RenderTests.Device.Value;
+        if (device == null)
+            return;
+        using var platform = new PlatformTests.FramelessPlatform();
+        var text = (TextPort)TextPorts.Vendored;
+        var glyphs = new GlyphCache(text);
+        var page = new UiPage("test.html", """
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; font-family: sans-serif; font-size: 14px; }
+            @keyframes spin { to { transform: rotate(360deg) } }
+            @keyframes slide { from { transform: translateX(0) } to { transform: translateX(60px) skewX(10deg) } }
+            .spin { width: 40px; height: 40px; margin: 10px; background-color: #336699; animation: spin 3s linear infinite; }
+            .slide { width: 60px; padding: 4px; border: 2px solid #993366; animation: slide 2s linear infinite; }
+            </style></head>
+            <body><div class="spin"><div class="slide">text inside</div></div><div class="spin"></div></body></html>
+            """, text, glyphs);
+        long now = 0;
+        page.View.Animations.Clock = () => now;
+        var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
+        using var renderer = new UiRenderer(device, glyphs);
+        frame.Layout();
+        frame.Render(renderer);
+        page.Render(renderer, frame.Content.Width, frame.Content.Height);
+        using var target = new UiOffscreen(device, frame.Surface.Width, frame.Surface.Height);
+        int painted = page.List.Painted, inPlace = 0;
+        long before = 0;
+        for (int i = 0; i <= 120; i++)
+        {
+            if (i == 61)
+                before = GC.GetAllocatedBytesForCurrentThread();
+            now += 16;
+            frame.Layout();
+            frame.Render(renderer);                             // the first pass gives the frame's list anew: every instance built
+            page.Render(renderer, frame.Content.Width, frame.Content.Height);
+            inPlace += i > 0 && renderer.TransformsRewritten == 3 ? 1 : 0;      // both spinners and the slide inside the first
+            target.Render(renderer);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(120, inPlace);
+        Assert.Equal(painted, page.List.Painted);
+        Assert.Equal(3, page.List.Transforms.Count);
+    }
+
+    /// <summary>
     /// The host's loop as it waits (<see cref="UiHost.PassWait"/>): a pass that drew a frame took a 60 Hz display's
     /// interval, one that drew nothing took its wait. A loop that spins never moves the clock.
     /// </summary>

@@ -25,6 +25,12 @@ namespace BlazorNative.Dom
         /// </summary>
         SelfStyleDirty = 64,
 
+        /// <summary>
+        /// The element's transform alone changed, and it waits in <c>StyleEngine.TransformsChanged</c> for its matrix to be
+        /// rewritten in place (Performance-Plan.md P18): not a stage's flag, so not in <see cref="AnyDirty"/>.
+        /// </summary>
+        TransformChanged = 128,
+
         /// <summary>Every flag that asks a stage to run.</summary>
         AnyDirty = StyleDirty | SelfStyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
     }

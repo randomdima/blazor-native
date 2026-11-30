@@ -57,6 +57,12 @@ namespace BlazorNative.Style
     {
         None,
 
+        /// <summary>
+        /// Only <c>transform</c> and <c>transform-origin</c>, with a transform before and after: the display list stands but for
+        /// its matrices (Performance-Plan.md P18).
+        /// </summary>
+        Transform,
+
         /// <summary>Only properties marked "paint" in properties.txt: layout's results stand.</summary>
         Paint,
 
@@ -176,22 +182,34 @@ namespace BlazorNative.Style
             if (ReferenceEquals(before, after))
                 return StyleChange.None;
             StyleChange change = StyleChange.None;
+            bool besidesTransform = false;
             for (int group = 0; group < after.Groups.Length; group++)
             {
                 StyleGroup old = before.Groups[group], current = after.Groups[group];
                 if (ReferenceEquals(old, current))
                     continue;
-                ulong paintOnly = CssProperties.PaintOnlyMask((CssGroup)group);
+                ulong paintOnly = CssProperties.PaintOnlyMask((CssGroup)group), transform = TransformSlots(group);
                 for (int slot = 0; slot < current.Values.Length; slot++)
                 {
                     if (old.SameSlot(current, slot))
                         continue;
                     if ((paintOnly >> slot & 1) == 0)
                         return StyleChange.Layout;
+                    besidesTransform |= (transform >> slot & 1) == 0;
                     change = StyleChange.Paint;
                 }
             }
+            // To or from none makes or loses a stacking context: paint.
+            if (change == StyleChange.Paint && !besidesTransform
+                && before.Transform.Kind == CssValueKind.Transform && after.Transform.Kind == CssValueKind.Transform)
+                return StyleChange.Transform;
             return change;
         }
+
+        private static readonly int TransformGroup = (int)CssProperties.Group(CssProperty.Transform);
+        private static readonly ulong TransformMask = 1UL << CssProperties.Slot(CssProperty.Transform) | 1UL << CssProperties.Slot(CssProperty.TransformOrigin);
+
+        /// <summary>A bit per slot of group <paramref name="group"/> holding <c>transform</c> or <c>transform-origin</c>.</summary>
+        private static ulong TransformSlots(int group) => group == TransformGroup ? TransformMask : 0;
     }
 }

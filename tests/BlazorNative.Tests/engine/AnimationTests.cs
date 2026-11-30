@@ -346,20 +346,20 @@ public class AnimationTests
             view.Update(400, 300);
         }
         long before = GC.GetAllocatedBytesForCurrentThread();
-        int repainted = 0;
+        int transformed = 0;
         for (int i = 0; i < 20; i++)
         {
             now += 16;
-            repainted += view.Update(400, 300) == ViewChange.Repainted ? 1 : 0;
+            transformed += view.Update(400, 300) == ViewChange.Transformed ? 1 : 0;
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(20, repainted);
+        Assert.Equal(20, transformed);
         float x = ((TransformList)Id(document, "slide").Style![CssProperty.Transform].Data!).Functions[0].Arguments[0].Number;
         Assert.Equal(40f * (70 * 16 % 2000) / 2000, x, 2);                     // from none: translateX(0) scale(1)
     }
 
     [Fact]
-    public void ATransformTransitionsFunctionByFunctionAndOnlyRepaints()
+    public void ATransformTransitionsFunctionByFunctionAndOnlyRewritesItsMatrix()
     {
         long now = 0;
         (Document document, DocumentView view) = HitTestTests.Page("""
@@ -371,7 +371,7 @@ public class AnimationTests
         slide.SetAttribute(document.Atoms.Intern("class"), "on");
         view.Update(400, 300);
         now += 500;
-        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Assert.Equal(ViewChange.Transformed, view.Update(400, 300));      // a frame of the running transition (Performance-Plan.md P18)
         TransformFunction[] functions = ((TransformList)slide.Style![CssProperty.Transform].Data!).Functions;
         Assert.Equal(50, functions[0].Arguments[0].Number);            // none to the list: from its identity
         Assert.Equal(45, functions[1].Arguments[0].Number);
@@ -394,14 +394,14 @@ public class AnimationTests
             view.Update(400, 300);
         }
         long before = GC.GetAllocatedBytesForCurrentThread();
-        int repainted = 0;
+        int transformed = 0;
         for (int i = 0; i < 20; i++)
         {
             now += 16;
-            repainted += view.Update(400, 300) == ViewChange.Repainted ? 1 : 0;     // no assertion inside: xunit's comparer allocates
+            transformed += view.Update(400, 300) == ViewChange.Transformed ? 1 : 0;     // no assertion inside: xunit's comparer allocates
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(20, repainted);
+        Assert.Equal(20, transformed);
         float angle = ((TransformList)Id(document, "spin").Style![CssProperty.Transform].Data!).Functions[0].Arguments[0].Number;
         Assert.Equal(360f * (220 * 16 % 2000) / 2000, angle, 2);
     }

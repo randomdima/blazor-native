@@ -20,9 +20,8 @@ namespace BlazorNative.Paint
         /// <remarks>In double, as Chromium works: in float, an angle from atan2() came out a unit off in the sixth digit.</remarks>
         public static Affine Rotation(float degrees)
         {
-            double radians = degrees * (Math.PI / 180);
-            float cos = (float)Math.Cos(radians), sin = (float)Math.Sin(radians);
-            return new Affine(cos, sin, -sin, cos, 0, 0);
+            (double sin, double cos) = Math.SinCos(degrees * (Math.PI / 180));
+            return new Affine((float)cos, (float)sin, -(float)sin, (float)cos, 0, 0);
         }
 
         /// <summary>skew(x, y) (CSS Transforms 1 §13): x leans the vertical lines, y the horizontal ones.</summary>

@@ -163,8 +163,20 @@ namespace BlazorNative.Paint
         public int Width { get; internal set; }
         public int Height { get; internal set; }
 
+        /// <summary>Moves with every <see cref="Clear"/>: instances built from the list stand while it has not moved.</summary>
+        public int Painted { get; private set; }
+
+        /// <summary>
+        /// Moves each time matrices of <see cref="Transforms"/> are rewritten in place, the rest of the list kept
+        /// (Performance-Plan.md P18): a renderer whose instances are this <see cref="Painted"/>'s rewrites its entries.
+        /// </summary>
+        public int TransformsRewritten { get; private set; }
+
+        internal void TransformsWereRewritten() => TransformsRewritten++;
+
         public void Clear()
         {
+            Painted++;
             Commands.Clear();
             Partitions.Clear();
             Borders.Clear();

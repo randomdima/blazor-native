@@ -15,17 +15,22 @@ using UiDemo;
 // styles (the same points), MOVES moves each (10 by default) after a second of them to warm up. Each move is split as the
 // host runs it: the pointer's input and Razor's event (render and diff, the edits applied), then the update (style,
 // split into its phases, layout, paint), the instances and the frame (record, submit, wait), with the GPU's time, each
-// with its bytes and the collector's pauses. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says;
-// POINTERBENCH_TYPED=0 substitutes every var() as text (StyleEngine.UseTypedSubstitution, P19's A/B).
+// with its bytes and the collector's pauses. Then, per count, the arrows eased (a transition of their transform, added
+// by the bench's own rule) after a move in pure CSS: MOVES frames of the transitions running. The engine's diagnostics
+// are on unless BLAZOR_NATIVE_DIAGNOSTICS says; POINTERBENCH_TYPED=0 substitutes every var() as text
+// (StyleEngine.UseTypedSubstitution, P19's A/B); POINTERBENCH_INPLACE=0 repaints for a transform-only change
+// (DocumentView.TransformsInPlace, P18's A/B).
 const string App = "pointerbench";
 const int Width = 1280, Height = 800;
+const string Eased = "bench-eased";
 PerformanceDiagnostics.EnableUnlessConfigured();
 int moves = args.Length > 0 && int.TryParse(args[0], out int m) && m > 0 ? m : 10;
 string fonts = Array.IndexOf(args, "--fonts") is var f and >= 0 && f + 1 < args.Length ? args[f + 1] : null;
 fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
 
 (var text, var glyphs) = UiHost.LoadText(fonts);
-var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), DemoShell.Html, text, glyphs);
+string html = DemoShell.Html.Replace("</style>", $".{Eased} .ptrarrow {{ transition: transform 300ms linear; }}\n</style>", StringComparison.Ordinal);
+var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), html, text, glyphs);
 using ServiceProvider services = new ServiceCollection().AddUiComponents().BuildServiceProvider();
 using var razor = new DomRenderer(page.Document, services) { Interaction = page.Interaction };
 Task rendered = razor.AddComponentAsync<DemoRoot>(page.Document.GetElementById("app"));
@@ -40,7 +45,9 @@ using var target = new UiOffscreen(device, Width, Height);
 Interaction input = page.Interaction;
 DocumentView view = page.View;
 view.Style.UseTypedSubstitution = Environment.GetEnvironmentVariable("POINTERBENCH_TYPED") != "0";
-Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, typed var() {(view.Style.UseTypedSubstitution ? "on" : "off")}");
+view.TransformsInPlace = Environment.GetEnvironmentVariable("POINTERBENCH_INPLACE") != "0";
+Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, " +
+    $"typed var() {(view.Style.UseTypedSubstitution ? "on" : "off")}, transforms in place {(view.TransformsInPlace ? "on" : "off")}");
 
 void Frame()
 {
@@ -89,8 +96,63 @@ foreach (int count in new[] { 10_000, 100_000 })
         Activate(inline ? "ptr-inline" : "ptr-css");
         Measure(count, inline);
     }
+    MeasureEased(count);
 }
 return 0;
+
+// A move eases every arrow toward its new turn; each frame after it is the transitions' alone, on a clock of the bench's.
+void MeasureEased(int count)
+{
+    Activate("ptr-css");
+    Element root = page.Document.DocumentElement;
+    int classAtom = page.Document.Atoms.Intern("class");
+    root.SetAttribute(classAtom, Eased);
+    input.Focus(Id("ptrarea"), visible: true);
+    Frame();
+    view.TryGetClientRect(Id("ptrfield"), out LayoutRect box);
+    Func<long> clock = view.Animations.Clock;
+    long now = clock();
+    view.Animations.Clock = () => now;
+    int zone = 0;
+    (int X, int Y) Zone() => ((int)(box.X / 64.0 + (zone * 7 % TestPointer.ZoneColumns + 0.5) / TestPointer.ZoneColumns * box.Width / 64.0),
+        (int)(box.Y / 64.0 + (zone * 5 % TestPointer.ZoneRows + 0.5) / TestPointer.ZoneRows * box.Height / 64.0));
+    double update = 0, style = 0, paint = 0, instances = 0, frame = 0;
+    long bytes = 0;
+    int rewritten = 0, transformed = 0, n = 0;
+    var gpu = new GpuTimes(renderer, 2 * moves);
+    for (int round = 0; round < 3; round++)
+    {
+        zone++;
+        input.PointerMove(Zone().X, Zone().Y);
+        Frame();                                                    // the move: its restyle starts the transitions
+        for (int i = 0; i < moves; i++)
+        {
+            now += 16;
+            long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+            page.Render(renderer, Width, Height);
+            long updated = Stopwatch.GetTimestamp();
+            target.Render(renderer);
+            long drawn = Stopwatch.GetTimestamp();
+            if (round == 0)
+                continue;                                           // warming up
+            n++;
+            gpu.Take();
+            update += Ms(start, updated) - page.LastInstancesMilliseconds;
+            (style, paint, instances, frame) = (style + view.StyleMilliseconds, paint + view.PaintMilliseconds, instances + page.LastInstancesMilliseconds, frame + Ms(updated, drawn));
+            bytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+            rewritten += view.TransformsRewritten;
+            transformed += view.LastChange == ViewChange.Transformed ? 1 : 0;
+        }
+        now += 1000;
+        Frame();                                                    // the transitions end
+    }
+    view.Animations.Clock = clock;
+    root.RemoveAttribute(classAtom);
+    Frame();
+    Console.WriteLine($"{App}: eased arrows (transition: transform 300ms), {count:N0} arrows, a frame of the transitions over {n}: update {update / n:F2} ms " +
+        $"(the animator's values and style {(update - paint) / n:F2} ms, of which style {style / n:F2} ms; paint {paint / n:F2} ms), instances {instances / n:F2} ms, " +
+        $"{bytes / n:N0} B; {transformed} of {n} in place, {rewritten / n:N0} transforms rewritten; frame (record, submit, wait) {frame / n:F2} ms; GPU {gpu.Summary()}");
+}
 
 void Measure(int count, bool inline)
 {
@@ -141,6 +203,7 @@ void Move((int X, int Y) point, Sums sums)
         view.StyleMilliseconds, view.StyleBytes, view.ElementsRestyled, (view.Style.CacheHits - sharedBefore.cacheHits, view.Style.StyleAttributesShared - sharedBefore.attributesShared, view.Style.TypedSubstitutions - sharedBefore.typed), phases,
         view.LayoutMilliseconds, view.PaintMilliseconds, view.PaintBytes, view.List.Commands.Count, view.BoxesClassified,
         page.LastInstancesMilliseconds, page.LastInstancesBytes, renderer.QuadCount,
+        (view.LastChange == ViewChange.Transformed, view.TransformsRewritten, renderer.TransformsRewritten >= 0),
         Ms(moved, updated) - view.StyleMilliseconds - view.LayoutMilliseconds - view.PaintMilliseconds - page.LastInstancesMilliseconds, Ms(updated, drawn));
 }
 
@@ -149,18 +212,20 @@ static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequen
 /// <summary>A run of moves' figures, summed; reported per move.</summary>
 internal sealed class Sums
 {
-    private readonly List<double> _totals = new List<double>();
+    private readonly List<double> _totals = new List<double>(), _paintAndInstances = new List<double>();
     private double _gc, _input, _style, _layout, _paint, _instances, _between, _frame;
     private long _bytes, _inputBytes, _styleBytes, _paintBytes, _instancesBytes;
-    private int _collections, _restyled, _cacheHits, _attributesShared, _typed, _commands, _classified, _quads;
+    private int _collections, _restyled, _cacheHits, _attributesShared, _typed, _commands, _classified, _quads, _inPlace, _rewritten, _rendererInPlace;
     private RazorCosts _razor;
     private StylePhases _phases;
 
     public void Add(double total, long bytes, double gc, int collections, double input, long inputBytes, RazorCosts razor,
         double style, long styleBytes, int restyled, (int CacheHits, int AttributesShared, int Typed) shared, StylePhases phases, double layout, double paint, long paintBytes, int commands, int classified,
-        double instances, long instancesBytes, int quads, double between, double frame)
+        double instances, long instancesBytes, int quads, (bool InPlace, int Rewritten, bool RendererInPlace) transforms, double between, double frame)
     {
+        (_inPlace, _rewritten, _rendererInPlace) = (_inPlace + (transforms.InPlace ? 1 : 0), _rewritten + transforms.Rewritten, _rendererInPlace + (transforms.RendererInPlace ? 1 : 0));
         _totals.Add(total);
+        _paintAndInstances.Add(paint + instances);
         (_bytes, _gc, _collections, _input, _inputBytes) = (_bytes + bytes, _gc + gc, _collections + collections, _input + input, _inputBytes + inputBytes);
         _razor += razor;
         (_style, _styleBytes, _restyled) = (_style + style, _styleBytes + styleBytes, _restyled + restyled);
@@ -174,6 +239,7 @@ internal sealed class Sums
     {
         const string App = "pointerbench";
         _totals.Sort();
+        _paintAndInstances.Sort();
         double razorOwn = _razor.Milliseconds - _razor.ApplyMilliseconds;
         long razorOwnBytes = _razor.Bytes - _razor.ApplyBytes;
         PhaseCost values = _phases.Values - _phases.Substitution;
@@ -188,8 +254,9 @@ internal sealed class Sums
             $"cascade {_phases.Cascade.Milliseconds / n:F2} ms ({Bytes(_phases.Cascade.Bytes / n)}), custom properties {_phases.CustomProperties.Milliseconds / n:F2} ms ({Bytes(_phases.CustomProperties.Bytes / n)}), " +
             $"var() substituted {_phases.Substitution.Count / n:N0}, {_typed / n:N0} typed ({_phases.Substitution.Milliseconds / n:F2} ms, {Bytes(_phases.Substitution.Bytes / n)}), " +
             $"computing values besides {values.Milliseconds / n:F2} ms ({Bytes(values.Bytes / n)}), the rest {(_style - phased) / n:F2} ms ({Bytes((_styleBytes - phasedBytes) / n)})");
-        Console.WriteLine($"{App}:   layout {_layout / n:F2} ms; paint {_paint / n:F2} ms, {Bytes(_paintBytes / n)}, {_commands:N0} commands, {_classified:N0} boxes classified; " +
-            $"instances {_instances / n:F2} ms, {Bytes(_instancesBytes / n)}, {_quads:N0} quads; between the stages (boxes given their new styles) {_between / n:F2} ms; frame (record, submit, wait) {_frame / n:F2} ms; GPU {gpu.Summary()}");
+        Console.WriteLine($"{App}:   layout {_layout / n:F2} ms; paint {_paint / n:F2} ms, {Bytes(_paintBytes / n)}, {_commands:N0} commands, {_classified:N0} boxes classified, " +
+            $"{_inPlace} of {n} moves' transforms rewritten in place ({_rewritten / n:N0} a move; {_rendererInPlace} in place in the renderer); " +
+            $"instances {_instances / n:F2} ms, {Bytes(_instancesBytes / n)}, {_quads:N0} quads (paint and instances: median {_paintAndInstances[n / 2]:F2} ms); between the stages (boxes given their new styles) {_between / n:F2} ms; frame (record, submit, wait) {_frame / n:F2} ms; GPU {gpu.Summary()}");
 
         string Mean(double sum) => (sum / n).ToString("F2", CultureInfo.InvariantCulture);
     }

@@ -14,8 +14,8 @@ namespace BlazorNative.Tests;
 internal static class BoxTreeDump
 {
     // The shape is the dump's own; styles are objects of each view's engine, compared through the display list; the memo
-    // is a pass's cache, stamped with the pass, not a result.
-    private static readonly HashSet<string> Structural = ["<Parent>k__BackingField", "<Children>k__BackingField", "<Style>k__BackingField", "Memo"];
+    // is a pass's cache, stamped with the pass, not a result; a transform's entry is the last painter's, checked by it.
+    private static readonly HashSet<string> Structural = ["<Parent>k__BackingField", "<Children>k__BackingField", "<Style>k__BackingField", "Memo", "TransformEntry"];
 
     internal static readonly FieldInfo[] Fields = typeof(LayoutBox).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
         .OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();

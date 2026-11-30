@@ -81,17 +81,43 @@ namespace BlazorNative.Paint
         // The layout pass whose boxes are classified; another pass recycled them.
         private int _classifiedPass = -1;
 
+        /// <summary>What rewriting an entry of the list's transforms needs: the entry it composes with (-1: none), the box's own matrix and snapped border box.</summary>
+        private struct TransformSource
+        {
+            public int Parent;
+            public Affine Own;
+            public PixelRect Border;
+            public LayoutBox Box;
+
+            /// <summary>The box's element when the box is its principal one (not a pseudo-element's): what a rewrite reads.</summary>
+            public Element Element;
+            public int Stamp;
+        }
+
+        // Per entry of the last list painted; the entries open while painting, innermost last.
+        private readonly List<TransformSource> _transformSources = new List<TransformSource>();
+        private readonly List<int> _openTransforms = new List<int>();
+        private DisplayList _painted;
+        private int _paintedVersion, _rewriteStamp;
+        private bool _boxPaintedTwice;
+
+        /// <summary>The entries the last <see cref="RewriteTransforms"/> rewrote; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
+        public int TransformsRewritten { get; private set; }
+
         public void Paint(DisplayList list)
         {
             _list = list;
             list.Clear();
+            _transformSources.Clear();
+            _openTransforms.Clear();
+            _boxPaintedTwice = false;
             list.Width = Snap(layout.ViewportWidth);
             list.Height = Snap(layout.ViewportHeight);
             LayoutBox root = layout.Root;
             _canvasSource = CanvasSource(root);
             uint canvas = _canvasSource != null ? ColorOf(_canvasSource.Style, _canvasSource.Style.BackgroundColor) : 0;
             if (PerformanceDiagnostics.Enabled)
-                BoxesClassified = 0;
+                (BoxesClassified, TransformsRewritten) = (0, 0);
             if (layout.Pass != _classifiedPass)
             {
                 Classify(root);
@@ -113,7 +139,101 @@ namespace BlazorNative.Paint
             list.EndPartition(partition);
             _list = null;
             (_canvasSource, _openList) = (null, null);      // boxes are valid only until the next layout recycles them
+            (_painted, _paintedVersion) = (list, list.Painted);
         }
+
+        /// <summary>
+        /// Rewrites the matrices of <paramref name="elements"/>' transforms, and of every transform inside them, in the list
+        /// the last <see cref="Paint"/> wrote, from the elements' current styles, without painting (Performance-Plan.md P18):
+        /// what a repaint would write when nothing but transforms changed (<see cref="StyleChange.Transform"/>). Returns the
+        /// entries rewritten, every element's <see cref="NodeFlags.TransformChanged"/> cleared; or -1 when that cannot stand
+        /// for a repaint: the list was written since, a layout ran, or an element's transform is not one entry of it.
+        /// </summary>
+        /// <remarks>
+        /// Nothing else in the list depends on a matrix: a transformed box's ink is unbounded and culling starts again
+        /// inside it, clips inside are in its coordinates, and an open select's list is painted outside every transform.
+        /// </remarks>
+        public int RewriteTransforms(DisplayList list, List<Element> elements)
+        {
+            if (list != _painted || list.Painted != _paintedVersion || layout.Pass != _classifiedPass || _boxPaintedTwice)
+                return -1;
+            Span<TransformSource> sources = CollectionsMarshal.AsSpan(_transformSources);
+            int stamp = ++_rewriteStamp, first = sources.Length;
+            if (elements.Count >= sources.Length / 8)
+            {
+                // Many: the entries scanned in order for their flagged elements, sparing a lookup each (Performance-Plan.md P18).
+                int found = 0;
+                for (int i = 0; i < sources.Length; i++)
+                {
+                    if (sources[i].Element is not { } element || (element.Flags & NodeFlags.TransformChanged) == 0)
+                        continue;
+                    found++;
+                    if (!Reread(sources, i, stamp))
+                        return -1;
+                    if (sources[i].Stamp == stamp)
+                        first = Math.Min(first, i);
+                }
+                if (found != elements.Count)
+                    return -1;                          // one has no entry, or is in the list twice
+            }
+            else
+            {
+                foreach (Element element in elements)
+                {
+                    LayoutBox box = layout.BoxFor(element);
+                    if (box == null || (uint)box.TransformEntry >= (uint)sources.Length || sources[box.TransformEntry].Box != box)
+                        return -1;
+                    if (!Reread(sources, box.TransformEntry, stamp))
+                        return -1;
+                    if (sources[box.TransformEntry].Stamp == stamp)
+                        first = Math.Min(first, box.TransformEntry);
+                }
+            }
+            // An entry follows every entry it composes with.
+            Span<DisplayTransform> table = CollectionsMarshal.AsSpan(list.Transforms);
+            int rewritten = 0;
+            for (int i = first; i < sources.Length; i++)
+            {
+                ref TransformSource source = ref sources[i];
+                if (source.Stamp != stamp && (source.Parent < 0 || sources[source.Parent].Stamp != stamp))
+                    continue;
+                source.Stamp = stamp;
+                Affine outer = source.Parent < 0 ? Affine.Identity : table[source.Parent].Matrix;
+                table[i] = new DisplayTransform(outer.Then(source.Own), table[i].Outer);
+                rewritten++;
+            }
+            if (rewritten > 0)
+                list.TransformsWereRewritten();
+            if (PerformanceDiagnostics.Enabled)
+                (BoxesClassified, TransformsRewritten) = (0, rewritten);
+            return rewritten;
+        }
+
+        /// <summary>
+        /// Entry <paramref name="i"/>'s own matrix from its box's element's style now, stamped when it moved, the element's
+        /// <see cref="NodeFlags.TransformChanged"/> cleared; false when the element has no transform.
+        /// </summary>
+        private static bool Reread(Span<TransformSource> sources, int i, int stamp)
+        {
+            ref TransformSource source = ref sources[i];
+            Element element = source.Element;
+            element.Flags &= ~NodeFlags.TransformChanged;
+            ComputedStyle style = element.Style;
+            StyleGroup group = style.Groups[TransformGroup];
+            if (group.Objects?[TransformSlot] is not TransformList)
+                return false;
+            Affine own = Own(group, source.Border);
+            if (own != source.Own)
+                (source.Own, source.Stamp) = (own, stamp);
+            return true;
+        }
+
+        private static readonly int TransformGroup = (int)CssProperties.Group(CssProperty.Transform), TransformSlot = CssProperties.Slot(CssProperty.Transform),
+            OriginSlot = CssProperties.Slot(CssProperty.TransformOrigin);
+
+        /// <summary>A box's own matrix from its style's transform group (read directly: P18 reads it for every arrow of a move).</summary>
+        private static Affine Own(StyleGroup group, PixelRect border)
+            => Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, border.X, border.Y, border.Width, border.Height);
 
         /// <summary>The box whose background paints the canvas (CSS Backgrounds 3 §2.11.2): the root's, else the body's.</summary>
         private static LayoutBox CanvasSource(LayoutBox root)
@@ -406,8 +526,15 @@ namespace BlazorNative.Paint
             bool transformed = (box.PaintFlags & Transformed) != 0;
             if (transformed)
             {
-                Affine own = Affine.Of((TransformList)box.Style.Transform.Data, ((ValueList)box.Style.TransformOrigin.Data).Items,
-                    Snap(x), Snap(y), Snap(x + box.Width) - Snap(x), Snap(y + box.Height) - Snap(y));
+                var border = new PixelRect(Snap(x), Snap(y), Snap(x + box.Width) - Snap(x), Snap(y + box.Height) - Snap(y));
+                Affine own = Own(box.Style.Groups[TransformGroup], border);
+                int entry = _transformSources.Count;
+                _boxPaintedTwice |= (uint)box.TransformEntry < (uint)entry && _transformSources[box.TransformEntry].Box == box;
+                box.TransformEntry = entry;
+                _transformSources.Add(new TransformSource { Parent = _openTransforms.Count > 0 ? _openTransforms[^1] : -1, Own = own, Border = border, Box = box,
+                    Element = box.Generated == PseudoElement.None ? box.Element : null,
+                });
+                _openTransforms.Add(entry);
                 _list.PushTransform(_list.CurrentTransform.Then(own));
                 _culls.Add(_cull);
                 _cull = Cull.Everything;        // in the transform's coordinates: only the clips pushed inside it are known there
@@ -450,6 +577,7 @@ namespace BlazorNative.Paint
                 _list.PopLayer();
             if (transformed)
             {
+                _openTransforms.RemoveAt(_openTransforms.Count - 1);
                 _list.PopTransform();
                 _cull = _culls[^1];
                 _culls.RemoveAt(_culls.Count - 1);
