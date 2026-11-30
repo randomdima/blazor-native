@@ -109,9 +109,10 @@ ui-reference-check:
 
 # The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release: the U1
 # spike's page (2,852 elements) with htmlview's steady frames and its changes on body and on a leaf (section#p4), then
-# razortasks' 1,000-row bench, and one row's text changed in its list at 10,000 rows with the frame (P13); each stage's
-# time, bytes and counters; last, htmlview's cold first frame again as a release has it, ReadyToRun (P9). Printed and
-# kept as .tmp/perf/<time>-<commit>.txt.
+# razortasks' 1,000-row bench, one row's text changed in its list at 10,000 rows with the frame (P13), and UiDemo's
+# pointer scenario at 10,000 and 100,000 arrows by pure CSS and by inline styles, each move split by stage (P17); each
+# stage's time, bytes and counters; last, htmlview's cold first frame again as a release has it, ReadyToRun (P9). Printed
+# and kept as .tmp/perf/<time>-<commit>.txt.
 # Times move ±15% between runs (Engineering-Notes.md); bytes are exact. The engine's diagnostics are on for every run
 # (PerformanceDiagnostics); PERF_DIAGNOSTICS=0 measures the same runs without them, for an A/B of their cost.
 PERF_DIR := .tmp/perf
@@ -135,6 +136,7 @@ perf:
 	{ $(PERF_HTMLVIEW) --frames 200 --changes 50 && $(PERF_HTMLVIEW) --changes 50 --target p4 \
 		&& dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench 200 \
 		&& dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_ROWS) --changes 50 --target row \
+		&& dotnet run --project tests/perf/PointerBench -c Release --no-build -- 10 \
 		&& echo "htmlview, ReadyToRun ($(RID)):" && dotnet $(PERF_READY_TO_RUN)/htmlview.dll $(PERF_PAGE); } 2>&1 | grep -v '^WARNING: radv' | tee $$run && \
 	echo "perf: $$run"
 

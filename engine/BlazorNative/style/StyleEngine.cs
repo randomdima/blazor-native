@@ -130,6 +130,11 @@ namespace BlazorNative.Style
         /// <summary>What <see cref="Restyled"/> (the animator) allocated on this thread, in bytes, over every call (Performance-Plan.md P0); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public long RestyledBytes { get; private set; }
 
+        private PhaseCost _matching, _attributeParsing, _cascade, _custom, _values, _substitution;
+
+        /// <summary>Each phase's time and bytes since the engine started (Performance-Plan.md P17); all 0 without <see cref="PerformanceDiagnostics"/>.</summary>
+        public StylePhases Phases => new StylePhases(_matching, _attributeParsing, _cascade, _custom, _values, _substitution);
+
         /// <summary>
         /// A new viewport. The rules come anew when an <c>@media</c> starts or stops matching; then, or when a sheet or a
         /// style attribute has a viewport unit anywhere, every cached style goes and the whole document is restyled.
@@ -485,6 +490,7 @@ namespace BlazorNative.Style
 
         private void Match(Element element, RuleBuckets rules)
         {
+            PhaseStart start = PhaseStart.Now();
             _matched.Clear();
             if (element.Id != AtomTable.None)
                 Collect(rules.ById(element.Id), element);
@@ -493,6 +499,8 @@ namespace BlazorNative.Style
             Collect(rules.ByTag(element.Tag), element);
             Collect(rules.Universal, element);
             SortMatched();
+            if (PerformanceDiagnostics.Enabled)
+                _matching = _matching.Add(start);
         }
 
         /// <summary>Few matches per element: an insertion sort into cascade order, stable for equal priorities.</summary>
@@ -626,10 +634,13 @@ namespace BlazorNative.Style
                 return [];
             if (!ReferenceEquals(text, element.StyleAttributeText))
             {
+                PhaseStart start = PhaseStart.Now();
                 string source = (element.Document.Source ?? "(document)") + " style attribute";
                 element.StyleAttributeDeclarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics, out bool viewportUnits);
                 element.StyleAttributeText = text;
                 _attributesUseViewportUnits |= viewportUnits;
+                if (PerformanceDiagnostics.Enabled)
+                    _attributeParsing = _attributeParsing.Add(start);
             }
             return element.StyleAttributeDeclarations;
         }
@@ -640,6 +651,7 @@ namespace BlazorNative.Style
         /// </summary>
         private void Cascade(CssDeclaration[] inline)
         {
+            PhaseStart start = PhaseStart.Now();
             Array.Clear(_declaredState);
             _declaredGroups = 0;
             foreach (RuleEntry entry in _matched)
@@ -659,6 +671,8 @@ namespace BlazorNative.Style
                 if (entry.Origin == CssOrigin.UserAgent && entry.HasImportant)
                     Apply(entry.Rule.Declarations, important: true);
             }
+            if (PerformanceDiagnostics.Enabled)
+                _cascade = _cascade.Add(start);
         }
 
         private void Apply(CssDeclaration[] declarations, bool important)
@@ -679,6 +693,15 @@ namespace BlazorNative.Style
         /// when it equals either, and allocated once otherwise.
         /// </summary>
         private CustomProperties CascadeCustom(ComputedStyle parent, CssDeclaration[] inline, CustomProperties previous)
+        {
+            PhaseStart start = PhaseStart.Now();
+            CustomProperties custom = MergedCustom(parent, inline, previous);
+            if (PerformanceDiagnostics.Enabled)
+                _custom = _custom.Add(start);
+            return custom;
+        }
+
+        private CustomProperties MergedCustom(ComputedStyle parent, CssDeclaration[] inline, CustomProperties previous)
         {
             CustomProperties inherited = parent?.Custom ?? CustomProperties.Empty;
             bool rules = false, important = false;
@@ -773,6 +796,15 @@ namespace BlazorNative.Style
         // ---- computed values ----
 
         private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous)
+        {
+            PhaseStart start = PhaseStart.Now();
+            ComputedStyle style = Values(parent, custom, isRoot, previous);
+            if (PerformanceDiagnostics.Enabled)
+                _values = _values.Add(start);
+            return style;
+        }
+
+        private ComputedStyle Values(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous)
         {
             // Groups the cascade left alone are taken whole: an inherited group from the parent, a non-inherited one as
             // initial. Values are worked out only for the rest: groups with declarations, every group at the root, the
@@ -957,6 +989,15 @@ namespace BlazorNative.Style
         /// than the sets of custom properties it comes from.
         /// </remarks>
         private CssValue Substitute(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)
+        {
+            PhaseStart start = PhaseStart.Now();
+            CssValue value = Substituted(property, unresolved, custom);
+            if (PerformanceDiagnostics.Enabled)
+                _substitution = _substitution.Add(start);
+            return value;
+        }
+
+        private CssValue Substituted(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)
         {
             var key = new SubstitutionKey(unresolved, custom, property);
             if (_resolved.TryGetValue(key, out CssValue value))

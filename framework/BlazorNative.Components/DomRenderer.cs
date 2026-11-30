@@ -106,8 +106,18 @@ public sealed class DomRenderer : Renderer
     /// <summary>The DOM edits the last event's renders made: nodes inserted, removed or moved, attributes set or removed, texts changed.</summary>
     public int LastEventEdits { get; private set; }
 
-    private int _componentsRendered, _edits;
+    private int _componentsRendered, _edits, _events;
+    private long _eventTicks, _eventBytes, _applyTicks, _applyBytes;
     private UiEventArgs _dispatching;
+
+    /// <summary>
+    /// Every event's cost since the renderer started, summed as <see cref="LastEventMilliseconds"/> and the others are for
+    /// one, with what applying the renders' edits to the DOM took of it (Performance-Plan.md P17); a reader takes the
+    /// difference of two readings. All 0 without <see cref="PerformanceDiagnostics"/>.
+    /// </summary>
+    public RazorCosts Totals => new RazorCosts(_events, Milliseconds(_eventTicks), _eventBytes, _componentsRendered, _edits, Milliseconds(_applyTicks), _applyBytes);
+
+    private static double Milliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
     /// <summary>
     /// Cancels the engine's default action for the event a handler is running for, as the DOM's <c>preventDefault()</c> in the
@@ -150,7 +160,9 @@ public sealed class DomRenderer : Renderer
 
     protected override Task UpdateDisplayAsync(in RenderBatch batch)
     {
-        if (PerformanceDiagnostics.Enabled)
+        bool measured = PerformanceDiagnostics.Enabled;
+        long start = measured ? Stopwatch.GetTimestamp() : 0, allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
+        if (measured)
             _componentsRendered += batch.UpdatedComponents.Count;
         for (int i = 0; i < batch.UpdatedComponents.Count; i++)
         {
@@ -160,6 +172,11 @@ public sealed class DomRenderer : Renderer
         }
         for (int i = 0; i < batch.DisposedComponentIDs.Count; i++)
             _components[batch.DisposedComponentIDs.Array[i]] = null;
+        if (measured)
+        {
+            _applyTicks += Stopwatch.GetTimestamp() - start;
+            _applyBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+        }
         return Task.CompletedTask;
     }
 
@@ -654,8 +671,10 @@ public sealed class DomRenderer : Renderer
         }
         if (measured)
         {
-            LastEventMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            long ticks = Stopwatch.GetTimestamp() - start;
+            LastEventMilliseconds = Milliseconds(ticks);
             LastEventAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            (_events, _eventTicks, _eventBytes) = (_events + 1, _eventTicks + ticks, _eventBytes + LastEventAllocated);
             LastEventComponentsRendered = _componentsRendered - rendered;
             LastEventEdits = _edits - edited;
         }

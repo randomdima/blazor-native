@@ -113,6 +113,7 @@ public class PerformanceDiagnosticsTests
         [
             "StyleBytes", "LayoutBytes", "PaintBytes", "ElementsRestyled", "LastChange", "Counters.Boxes", "Counters.Layouts",
             "Counters.BuildBytes", "ElementsChanged", "RestyledBytes", "BoxesClassified", "LastEventEdits", "LastEventComponentsRendered", "LastEventAllocated",
+            "Phases.Matching", "Phases.Values", "Totals.Events", "Totals.ApplyMilliseconds",
         ];
 
         /// <summary>Layout and paint allocate nothing once warm (Performance-Plan.md P4, P5): 0 even when measured.</summary>
@@ -149,6 +150,7 @@ public class PerformanceDiagnosticsTests
                 view.StyleBytes, view.LayoutBytes, view.PaintBytes, view.ElementsRestyled, (long)view.LastChange, view.Layout.Counters.Boxes,
                 view.Layout.Counters.Layouts, view.Layout.Counters.BuildBytes, view.Style.ElementsChanged, view.Style.RestyledBytes, view.BoxesClassified,
                 razor.LastEventEdits, razor.LastEventComponentsRendered, razor.LastEventAllocated,
+                view.Style.Phases.Matching.Ticks, view.Style.Phases.Values.Ticks, razor.Totals.Events, (long)Math.Ceiling(razor.Totals.ApplyMilliseconds),
             ];
         }
 

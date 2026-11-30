@@ -1,0 +1,193 @@
+using System.Diagnostics;
+using System.Globalization;
+using BlazorNative;
+using BlazorNative.App;
+using BlazorNative.Components;
+using BlazorNative.Dom;
+using BlazorNative.Layout;
+using BlazorNative.Style;
+using BlazorNative.Vulkan;
+using Microsoft.Extensions.DependencyInjection;
+using UiDemo;
+
+// pointerbench [MOVES] [--fonts DIR] (Performance-Plan.md P17): UiDemo's pointer scenario off screen on lavapipe at
+// 1280x800, at 10,000 and 100,000 arrows, by pure CSS (the pointer moved from hover zone to hover zone) and by inline
+// styles (the same points), MOVES moves each (10 by default) after a second of them to warm up. Each move is split as the
+// host runs it: the pointer's input and Razor's event (render and diff, the edits applied), then the update (style,
+// split into its phases, layout, paint), the instances and the frame (record, submit, wait), with the GPU's time, each
+// with its bytes and the collector's pauses. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says.
+const string App = "pointerbench";
+const int Width = 1280, Height = 800;
+PerformanceDiagnostics.EnableUnlessConfigured();
+int moves = args.Length > 0 && int.TryParse(args[0], out int m) && m > 0 ? m : 10;
+string fonts = Array.IndexOf(args, "--fonts") is var f and >= 0 && f + 1 < args.Length ? args[f + 1] : null;
+fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
+
+(var text, var glyphs) = UiHost.LoadText(fonts);
+var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), DemoShell.Html, text, glyphs);
+using ServiceProvider services = new ServiceCollection().AddUiComponents().BuildServiceProvider();
+using var razor = new DomRenderer(page.Document, services) { Interaction = page.Interaction };
+Task rendered = razor.AddComponentAsync<DemoRoot>(page.Document.GetElementById("app"));
+if (rendered.IsFaulted)
+{
+    Console.WriteLine($"{App}: the demo did not render: {rendered.Exception.InnerException}");
+    return 1;
+}
+using UiDevice device = UiDevice.Create(App, screen: false, "llvmpipe");
+using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+using var target = new UiOffscreen(device, Width, Height);
+Interaction input = page.Interaction;
+DocumentView view = page.View;
+Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}");
+
+void Frame()
+{
+    razor.Pump();
+    page.Render(renderer, Width, Height);
+    target.Render(renderer);
+}
+Element Id(string id) => page.Document.GetElementById(id) ?? throw new InvalidOperationException("no #" + id);
+void Press(UiKey key, int character = 0)
+{
+    input.KeyDown(key, UiModifiers.None, character);
+    input.KeyUp(key, UiModifiers.None);
+}
+void Activate(string id)
+{
+    input.Focus(Id(id), visible: true);
+    Press(UiKey.Enter);
+    Frame();
+    Frame();
+}
+
+Frame();
+input.Focus(Id("tabs"), visible: true);
+Press(UiKey.Other, '7');                                            // the Tests tab
+Frame();
+Activate("scenario-pointer");
+foreach (int count in new[] { 10_000, 100_000 })
+{
+    Element field = Id("ptr-count");
+    input.Focus(field, visible: true);
+    Press(UiKey.End);
+    while (field.Control.Value.Length > 0)
+        Press(UiKey.Backspace);
+    foreach (char c in count.ToString(CultureInfo.InvariantCulture))
+        input.KeyDown(UiKey.Other, UiModifiers.None, c);
+    Press(UiKey.Enter);
+    Frame();
+    Frame();
+    if (!Id("ptr-grid").TextContent.StartsWith(count.ToString("N0", CultureInfo.InvariantCulture) + " arrows", StringComparison.Ordinal))
+    {
+        Console.WriteLine($"{App}: the field was not built with {count} arrows");
+        return 1;
+    }
+    foreach (bool inline in new[] { false, true })
+    {
+        Activate(inline ? "ptr-inline" : "ptr-css");
+        Measure(count, inline);
+    }
+}
+return 0;
+
+void Measure(int count, bool inline)
+{
+    input.Focus(Id("ptrarea"), visible: true);                      // scrolled into view
+    Frame();
+    view.TryGetClientRect(Id("ptrfield"), out LayoutRect box);
+    // Zone centres, each move to another zone: inline styles move to the same points.
+    (int X, int Y) Point(int i)
+    {
+        int c = (i * 7 + 3) % TestPointer.ZoneColumns, r = (i * 5 + 1) % TestPointer.ZoneRows;
+        return ((int)(box.X / 64.0 + (c + 0.5) / TestPointer.ZoneColumns * box.Width / 64.0), (int)(box.Y / 64.0 + (r + 0.5) / TestPointer.ZoneRows * box.Height / 64.0));
+    }
+    var sums = new Sums();
+    long warmUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+    int move = 0;
+    for (int warm = 0; warm < 2 || Stopwatch.GetTimestamp() < warmUntil; warm++)
+        Move(Point(move++), null);
+    var gpu = new GpuTimes(renderer, moves);
+    for (int i = 0; i < moves; i++)
+    {
+        Move(Point(move++), sums);
+        gpu.Take();
+    }
+    sums.Report($"{(inline ? "inline styles" : "pure CSS")}, {count:N0} arrows", moves, gpu);
+}
+
+void Move((int X, int Y) point, Sums sums)
+{
+    razor.Pump();                                                   // the frame callbacks, before the update as the host runs them
+    TimeSpan paused = GC.GetTotalPauseDuration();
+    int collections = GC.CollectionCount(0);
+    RazorCosts razorBefore = razor.Totals;
+    StylePhases phasesBefore = view.Style.Phases;
+    long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+    input.PointerMove(point.X, point.Y);
+    long moved = Stopwatch.GetTimestamp(), movedAllocated = GC.GetAllocatedBytesForCurrentThread();
+    page.Render(renderer, Width, Height);
+    long updated = Stopwatch.GetTimestamp();
+    target.Render(renderer);
+    long drawn = Stopwatch.GetTimestamp();
+    if (sums == null)
+        return;
+    RazorCosts events = razor.Totals - razorBefore;
+    StylePhases phases = view.Style.Phases - phasesBefore;
+    sums.Add(Ms(start, drawn), GC.GetAllocatedBytesForCurrentThread() - allocated, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, GC.CollectionCount(0) - collections,
+        Ms(start, moved) - events.Milliseconds, movedAllocated - allocated - events.Bytes, events,
+        view.StyleMilliseconds, view.StyleBytes, view.ElementsRestyled, phases,
+        view.LayoutMilliseconds, view.PaintMilliseconds, view.PaintBytes, view.List.Commands.Count, view.BoxesClassified,
+        page.LastInstancesMilliseconds, page.LastInstancesBytes, renderer.QuadCount,
+        Ms(moved, updated) - view.StyleMilliseconds - view.LayoutMilliseconds - view.PaintMilliseconds - page.LastInstancesMilliseconds, Ms(updated, drawn));
+}
+
+static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
+
+/// <summary>A run of moves' figures, summed; reported per move.</summary>
+internal sealed class Sums
+{
+    private readonly List<double> _totals = new List<double>();
+    private double _gc, _input, _style, _layout, _paint, _instances, _between, _frame;
+    private long _bytes, _inputBytes, _styleBytes, _paintBytes, _instancesBytes;
+    private int _collections, _restyled, _commands, _classified, _quads;
+    private RazorCosts _razor;
+    private StylePhases _phases;
+
+    public void Add(double total, long bytes, double gc, int collections, double input, long inputBytes, RazorCosts razor,
+        double style, long styleBytes, int restyled, StylePhases phases, double layout, double paint, long paintBytes, int commands, int classified,
+        double instances, long instancesBytes, int quads, double between, double frame)
+    {
+        _totals.Add(total);
+        (_bytes, _gc, _collections, _input, _inputBytes) = (_bytes + bytes, _gc + gc, _collections + collections, _input + input, _inputBytes + inputBytes);
+        _razor += razor;
+        (_style, _styleBytes, _restyled) = (_style + style, _styleBytes + styleBytes, _restyled + restyled);
+        _phases += phases;
+        (_layout, _paint, _paintBytes, _commands, _classified) = (_layout + layout, _paint + paint, _paintBytes + paintBytes, commands, classified);
+        (_instances, _instancesBytes, _quads, _between, _frame) = (_instances + instances, _instancesBytes + instancesBytes, quads, _between + between, _frame + frame);
+    }
+
+    public void Report(string what, int n, GpuTimes gpu)
+    {
+        const string App = "pointerbench";
+        _totals.Sort();
+        double razorOwn = _razor.Milliseconds - _razor.ApplyMilliseconds;
+        long razorOwnBytes = _razor.Bytes - _razor.ApplyBytes;
+        PhaseCost values = _phases.Values - _phases.Substitution;
+        double phased = _phases.Matching.Milliseconds + _phases.AttributeParsing.Milliseconds + _phases.Cascade.Milliseconds + _phases.CustomProperties.Milliseconds + _phases.Values.Milliseconds;
+        long phasedBytes = _phases.Matching.Bytes + _phases.AttributeParsing.Bytes + _phases.Cascade.Bytes + _phases.CustomProperties.Bytes + _phases.Values.Bytes;
+        Console.WriteLine($"{App}: {what}, a move over {n}: {Mean(_totals.Sum())} ms (median {_totals[n / 2]:F2}), {Bytes(_bytes / n)}; the collector's pauses {_gc / n:F2} ms in it, {(double)_collections / n:F1} gen-0 collections");
+        Console.WriteLine($"{App}:   input (hit test, hover, dispatch) {_input / n:F3} ms, {Bytes(_inputBytes / n)}; Razor: {(double)_razor.Events / n:F1} events, {(double)_razor.ComponentsRendered / n:F1} components rendered, " +
+            $"{_razor.Edits / n:N0} edits; handlers, render and diff {razorOwn / n:F2} ms, {Bytes(razorOwnBytes / n)}; edits applied {_razor.ApplyMilliseconds / n:F2} ms, {Bytes(_razor.ApplyBytes / n)}");
+        Console.WriteLine($"{App}:   style {_style / n:F2} ms, {Bytes(_styleBytes / n)}, {_restyled / n:N0} elements restyled: style attributes parsed {_phases.AttributeParsing.Count / n:N0} " +
+            $"({_phases.AttributeParsing.Milliseconds / n:F2} ms, {Bytes(_phases.AttributeParsing.Bytes / n)}), matching {_phases.Matching.Milliseconds / n:F2} ms ({Bytes(_phases.Matching.Bytes / n)}), " +
+            $"cascade {_phases.Cascade.Milliseconds / n:F2} ms ({Bytes(_phases.Cascade.Bytes / n)}), custom properties {_phases.CustomProperties.Milliseconds / n:F2} ms ({Bytes(_phases.CustomProperties.Bytes / n)}), " +
+            $"var() substituted {_phases.Substitution.Count / n:N0} ({_phases.Substitution.Milliseconds / n:F2} ms, {Bytes(_phases.Substitution.Bytes / n)}), " +
+            $"computing values besides {values.Milliseconds / n:F2} ms ({Bytes(values.Bytes / n)}), the rest {(_style - phased) / n:F2} ms ({Bytes((_styleBytes - phasedBytes) / n)})");
+        Console.WriteLine($"{App}:   layout {_layout / n:F2} ms; paint {_paint / n:F2} ms, {Bytes(_paintBytes / n)}, {_commands:N0} commands, {_classified:N0} boxes classified; " +
+            $"instances {_instances / n:F2} ms, {Bytes(_instancesBytes / n)}, {_quads:N0} quads; between the stages (boxes given their new styles) {_between / n:F2} ms; frame (record, submit, wait) {_frame / n:F2} ms; GPU {gpu.Summary()}");
+
+        string Mean(double sum) => (sum / n).ToString("F2", CultureInfo.InvariantCulture);
+    }
+
+    private static string Bytes(long bytes) => bytes.ToString("N0", CultureInfo.InvariantCulture) + " B";
+}

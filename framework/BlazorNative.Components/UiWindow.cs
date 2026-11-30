@@ -127,6 +127,20 @@ public sealed class UiWindow
 /// <param name="Edits">DOM edits: nodes inserted, removed or moved, attributes set or removed, texts changed.</param>
 public readonly record struct UiEventCosts(double Milliseconds, long Bytes, int ComponentsRendered, int Edits);
 
+/// <summary>Events' costs summed since a renderer started (<see cref="DomRenderer.Totals"/>): as <see cref="UiEventCosts"/>, with how many events and what applying the edits took of them.</summary>
+/// <param name="ApplyMilliseconds">Applying the renders' edits to the DOM; the rest of <paramref name="Milliseconds"/> is the handlers, Razor's renders and diffs.</param>
+/// <param name="ApplyBytes">Allocated meanwhile.</param>
+public readonly record struct RazorCosts(int Events, double Milliseconds, long Bytes, int ComponentsRendered, int Edits, double ApplyMilliseconds, long ApplyBytes)
+{
+    public static RazorCosts operator -(RazorCosts a, RazorCosts b)
+        => new RazorCosts(a.Events - b.Events, a.Milliseconds - b.Milliseconds, a.Bytes - b.Bytes, a.ComponentsRendered - b.ComponentsRendered,
+            a.Edits - b.Edits, a.ApplyMilliseconds - b.ApplyMilliseconds, a.ApplyBytes - b.ApplyBytes);
+
+    public static RazorCosts operator +(RazorCosts a, RazorCosts b)
+        => new RazorCosts(a.Events + b.Events, a.Milliseconds + b.Milliseconds, a.Bytes + b.Bytes, a.ComponentsRendered + b.ComponentsRendered,
+            a.Edits + b.Edits, a.ApplyMilliseconds + b.ApplyMilliseconds, a.ApplyBytes + b.ApplyBytes);
+}
+
 /// <summary>What one update of a page cost on the UI thread (<see cref="UiWindow.LastUpdate"/>).</summary>
 /// <param name="Change">What the update redid: nothing, a repaint, or a layout and a repaint.</param>
 /// <param name="StyleMilliseconds">Each stage's time; 0 for a stage that did not run.</param>
