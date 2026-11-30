@@ -1,6 +1,6 @@
 # Blazor Native — Performance plan
 
-How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8.
+How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P14, from what P0–P8 left (§1.2).
 
 ## 1. Starting point
 
@@ -73,6 +73,26 @@ What it shows:
 - Every logical node allocates a child list.
 
 **Measured as fine:** fences, semaphores and command buffers are not created per frame; events are reused in dispatch; the style attribute is parsed again only when its text changes; an idle page wakes four times a second and submits nothing; shaping and line breaks are cached.
+
+### 1.2 After P8: the second round
+
+`make perf` on 4d367f5, and the spike's warm loops (`htmlspike 4 25 style`, `htmlspike 4 25 layout engine/fonts`):
+
+| Case | Now |
+|---|---|
+| First load: style, layout, paint, instances | 35.5, 52.0, 10.5, 11.1 ms (the instances include the first frame's pipelines) |
+| The same work warm (spike, best of 25) | style 3.0 ms, layout 4.6 ms, paint 3.0 ms; medians 8.6, 10.8 and 3.2 ms, so tiering is still running |
+| Layout change on `body` | 2.06 ms, 1.8 KB |
+| Paint-only change: paint, frame | 0.69 ms, 1.80 ms |
+| razortasks, update after editing every row, µs per row at 1,000 → 10,000 rows | Razor append 3.1 → 5.7, prepend 3.6 → 13.6; direct API prepend 3.3 → 6.3 |
+
+What it shows:
+
+- **The first load is about 90% compiling the engine.** The same work warm takes a tenth of the time. Nothing ahead-of-time compiles the engine today: no ReadyToRun, no NativeAOT on the desktop (it is proven, W12).
+- **An update after editing every row grows faster than the rows.** The edits themselves are flat since P7; the style and layout that follow are not. P3 left inserts restyling the parent's subtree when any selector looks at siblings, which is a lead.
+- **A layout change is a full pass** (S51 option A). At 2 ms for 2,852 elements, a list of 10,000 rows would take about 13 ms per one-row change, most of a 60 Hz frame. P13 measures that before it builds anything.
+- **A frame costs 1.8–2.0 ms on lavapipe whatever changed:** every pixel is redrawn (S50). Where that time goes on the GPU is not measured.
+- **S55,** found in P6, is a correctness bug in absolutely positioned layout.
 
 ## 2. Goal and success criteria
 
@@ -177,7 +197,27 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 - **P7. Framework.** `DomRenderer` inserts and removes by known index; logical nodes allocate child lists lazily. A bench of 10,000 inserted rows, before and after.
 - **P8. Wayland pacing (W9, W23).** First measure an animation's frame count and CPU under MAILBOX (`BLAZOR_NATIVE_METRICS`). If it draws more than the display shows, pace by `wl_surface.frame` and drop the host's 16 ms wait for frame callbacks. Tried by hand in a window.
 
-**Later, outside this plan's stages:** S50 (damage-limited redraw, layers), measured first with GPU timestamp queries, including fragment-shader early exits for border interiors and shadow insides (suspected costly on lavapipe under the window frame's shadow); S51 option A; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
+**The second round (§1.2):**
+
+- **P9. The first frame.**
+  - Measure first: time to the first frame, cold, for htmlview on the spike page and for UiDemo. Split it into compiling, the engine's own startup (fonts, Unicode and entity tables, the user-agent sheet), and the work itself, with the runtime's switches (tiered compilation, quick JIT for loops, PGO) as A/B.
+  - Then the remedy the numbers choose: ReadyToRun for the apps' builds and releases, ReadyToRun in the packages, startup work made lazy or precomputed.
+  - Constraints: a consumer whose runtime cannot use the precompiled code (os.net's guest) must still run, falling back to the JIT, and that fallback must be checked, not assumed. Cross-RID packaging must stay what `make pack` makes today unless the change is worth it.
+  - Target set by the measurement, proposed: the cold first frame halved.
+- **P10. Updates after many edits.**
+  - Find what makes the style and layout after editing every row grow faster than the rows: inserts restyling the parent's subtree (P3), sibling selectors, anything else.
+  - Fix it so the update costs the same per row at 10,000 as at 1,000, as P7 did for the edits themselves.
+- **P11. S55.** An absolutely positioned box resolves percentages against its containing block, checked against a Chromium reference page.
+- **P12. The frame's GPU time (S50's first step).**
+  - GPU timestamp queries around the frame's draws, reported by `make perf` and `BLAZOR_NATIVE_METRICS`.
+  - Then the cheap remedies the numbers support: fragment-shader early exits for border interiors and shadow insides, which are suspected costly under the window frame's whole-window shadow.
+  - Damage-limited redraw and layers stay in S50 unless the numbers ask for them.
+- **P13. Layout by dirty subtree (S51 option A), if a budget needs it.**
+  - First measure a one-row change in a 10,000-row list through the direct API. If it fits a frame with room for paint and present, record that, and S51 stays Later.
+  - Otherwise keep the clean subtrees' boxes, lay out again only the dirty ones, and stop going up where a box's outer size, margins and baseline are unchanged. P5's reset path and P6's memoisation are the foundations.
+- **P14. A hidden window draws nothing (W9).** A minimised window still draws 10 frames a second (P8). Stop drawing on xdg-shell's `suspended` state where the compositor sends it, and keep the 100 ms fallback where it does not.
+
+**Later, outside this plan's stages:** damage-limited redraw and layers (S50), unless P12 asks for them; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
 
 ## 6. Risks and failure modes
 
