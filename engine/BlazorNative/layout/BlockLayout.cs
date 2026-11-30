@@ -61,14 +61,26 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// Lays out a block-level box in a containing block <paramref name="containingWidth"/> wide (and <paramref name="containingHeight"/>
-        /// high, or -1). With <paramref name="shrinkToFit"/> (inline-blocks, absolutely positioned boxes), an auto width is
-        /// the content's preferred width within what is available (CSS 2.1 §10.3.5).
+        /// high, or -1). With <paramref name="shrinkToFit"/> (inline-blocks), an auto width is the content's preferred width
+        /// within what is available (CSS 2.1 §10.3.5).
         /// </summary>
         public void Layout(LayoutBox box, int containingWidth, int containingHeight, bool shrinkToFit = false)
         {
-            ComputedStyle style = box.Style;
             if (box.Element != null)
                 BoxModel(box, containingWidth);
+            int content = UsedWidth(box, containingWidth, containingWidth, containingHeight, shrinkToFit, autoMargins: true);
+            LayoutAtContentWidth(box, content, containingWidth, containingHeight, forcedHeight: -1);
+        }
+
+        /// <summary>
+        /// Sets the box's width, and its auto margins when <paramref name="autoMargins"/> (else they stay 0), and returns its
+        /// content width. Percentages refer to <paramref name="containingWidth"/>; an auto width fills <paramref name="available"/>,
+        /// or shrinks to fit within it, which an absolutely positioned box's insets narrow.
+        /// </summary>
+        /// <remarks>The box model must be resolved first (<see cref="BoxModel"/>).</remarks>
+        public int UsedWidth(LayoutBox box, int containingWidth, int available, int containingHeight, bool shrinkToFit, bool autoMargins)
+        {
+            ComputedStyle style = box.Style;
             int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
             int? width = box.Element != null ? Resolve(style.Width, containingWidth) : null;
             if (width != null && BorderBox(style))
@@ -77,19 +89,19 @@ namespace BlazorNative.Layout
                 width = ReplacedWidth(box, containingHeight);
             if (width == null && box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
                 width = ControlWidth(box);
-            bool autoLeft = box.Element != null && style.MarginLeft.IsKeyword(CssKeywords.Auto);
-            bool autoRight = box.Element != null && style.MarginRight.IsKeyword(CssKeywords.Auto);
-            int content = width ?? Math.Max(0, containingWidth - box.MarginLeft - box.MarginRight - horizontal);
+            bool autoLeft = autoMargins && box.Element != null && style.MarginLeft.IsKeyword(CssKeywords.Auto);
+            bool autoRight = autoMargins && box.Element != null && style.MarginRight.IsKeyword(CssKeywords.Auto);
+            int content = width ?? Math.Max(0, available - box.MarginLeft - box.MarginRight - horizontal);
             if (width == null && shrinkToFit)
             {
                 (int min, int max) = IntrinsicContentWidths(box);
                 content = Math.Min(Math.Max(min, content), max);
             }
             content = ClampWidth(box, content, containingWidth, horizontal);
-            if (width != null || content != containingWidth - box.MarginLeft - box.MarginRight - horizontal)
+            if (width != null || content != available - box.MarginLeft - box.MarginRight - horizontal)
             {
                 // Over-constrained or with auto margins: the auto margins take the rest (centred when both are auto).
-                int rest = containingWidth - content - horizontal - (autoLeft ? 0 : box.MarginLeft) - (autoRight ? 0 : box.MarginRight);
+                int rest = available - content - horizontal - (autoLeft ? 0 : box.MarginLeft) - (autoRight ? 0 : box.MarginRight);
                 if (autoLeft && autoRight)
                 {
                     box.MarginLeft = Math.Max(0, rest / 2);
@@ -101,11 +113,19 @@ namespace BlazorNative.Layout
                     box.MarginRight = rest;
             }
             box.Width = content + horizontal;
+            return content;
+        }
+
+        /// <summary>
+        /// Lays out the content of a box whose width is set, and sets its height: <paramref name="forcedHeight"/> (a border-box
+        /// height) when not -1, else its own or its content's.
+        /// </summary>
+        public void LayoutAtContentWidth(LayoutBox box, int content, int containingWidth, int containingHeight, int forcedHeight)
+        {
             box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop);
             box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom);
-
-            LayoutContentAndHeight(box, content, containingHeight, forcedHeight: -1);
-            if (box.Kind == BoxKind.Block && box.Children.Count == 0 && Resolve(style.Height, containingHeight) == null)
+            LayoutContentAndHeight(box, content, containingHeight, forcedHeight);
+            if (box.Kind == BoxKind.Block && box.Children.Count == 0 && Resolve(box.Style.Height, containingHeight) == null)
                 box.CollapsesThrough = box.Height == 0 && !EstablishesContext(box);
             if (box.CollapsesThrough)
                 box.CollapsedTop = box.CollapsedBottom = box.CollapsedTop.With(box.CollapsedBottom);
@@ -240,11 +260,8 @@ namespace BlazorNative.Layout
             if (box.Element != null)
                 BoxModel(box, containingWidth);
             box.Width = width;
-            box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop);
-            box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom);
             int content = Math.Max(0, width - box.BorderLeft - box.PaddingLeft - box.PaddingRight - box.BorderRight);
-            LayoutContentAndHeight(box, content, containingHeight, height);
-            Relative(box, containingWidth, containingHeight);
+            LayoutAtContentWidth(box, content, containingWidth, containingHeight, height);
         }
 
         /// <summary>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="860x480">
+<title>Positioned percentages</title>
+<style>
+/* Percentages in absolutely and fixed positioned boxes (Tech-Debt S55; CSS 2.1 §10.1, §10.3.7, §10.6.4): width, height,
+   margins, padding and insets resolve against the containing block, the positioned ancestor's padding box (400×200
+   here, inside a 3 px border), whether or not opposing insets narrow what is left; heights, tops and bottoms against
+   its height. Auto margins centre a box between both insets, horizontally and vertically, and are 0 with one inset;
+   with both insets and auto sizes the box stretches, unless an aspect-ratio sizes it; an over-constrained box ignores
+   right and bottom. Without insets a box shrinks to fit what its static position leaves. Fixed boxes resolve against
+   the viewport. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.cb { position: relative; display: inline-block; vertical-align: top; width: 360px; height: 180px; padding: 10px 20px; border: 3px solid #94a3b8; margin: 0 8px 8px 0; }
+.cb > div { position: absolute; }
+.fix { position: fixed; }
+
+#insets-width { left: 20px; right: 20px; width: 50%; margin-left: 10%; top: 0; height: 16px; background: #bfdbfe; }
+#insets-padding { left: 5%; right: 10%; padding: 0 5%; top: 24px; background: #fde68a; }
+#percent-all { left: 10%; width: 25%; top: 50%; height: 10%; background: #bbf7d0; }
+#from-right { right: 10%; bottom: 5%; width: 30%; height: 15%; margin-right: 5%; margin-bottom: 2%; background: #fecaca; }
+#auto-margins { left: 0; right: 0; width: 50%; margin: 0 auto; top: 60%; height: 12px; background: #c7d2fe; }
+#one-inset { left: 10px; width: 100px; margin-left: auto; margin-right: auto; top: 80%; height: 12px; background: #fbcfe8; }
+#over { left: 10px; right: 10px; width: 100px; top: 48px; height: 12px; background: #a5f3fc; }
+
+#vcentre { left: 4%; width: 10%; top: 0; bottom: 0; height: 50%; margin: auto 0; background: #bfdbfe; }
+#vstretch { left: 20%; width: 10%; top: 10%; bottom: 10%; background: #fde68a; }
+#vpercent { left: 36%; width: 10%; top: 5%; height: 40%; padding-top: 5%; margin-top: 2%; background: #bbf7d0; }
+#vbottom { left: 52%; width: 10%; bottom: 10%; height: 25%; margin-bottom: 5%; background: #fecaca; }
+#vover { left: 68%; width: 10%; top: 10px; bottom: 10px; height: 30px; background: #c7d2fe; }
+#shrink { right: 2%; top: 30%; padding: 2%; background: #fbcfe8; }
+#static { width: 25%; padding-left: 5%; height: 12px; background: #a5f3fc; }
+#ratio { left: 80%; width: 10%; top: 60%; bottom: 5%; aspect-ratio: 1; background: #bfdbfe; }
+
+.outer { left: 10%; right: 10%; top: 10%; bottom: 10%; padding: 5%; border: 2px solid #64748b; background: #f1f5f9; }
+.outer > div { position: absolute; }
+#inner-a { left: 10%; right: 50%; top: 10%; height: 25%; margin-left: 5%; background: #bfdbfe; }
+#inner-b { right: 0; width: 25%; bottom: 0; top: 50%; background: #fde68a; }
+#content-height { position: relative; display: inline-block; vertical-align: top; width: 200px; padding: 10px; border: 3px solid #94a3b8; }
+#content-height > .half { position: absolute; left: 50%; width: 40%; top: 25%; height: 50%; background: #bbf7d0; }
+.spacer { height: 60px; }
+.indent { padding-left: 100px; }
+#static-shrink { position: absolute; background: #fde68a; }
+
+#fixed-right { right: 5%; top: 75%; width: 20%; height: 4%; padding: 1%; background: #c7d2fe; }
+#fixed-insets { left: 10%; right: 10%; width: 50%; margin-left: 5%; bottom: 1%; height: 5%; background: #fbcfe8; }
+#fixed-stretch { left: 97%; width: 3%; top: 30%; bottom: 30%; background: #a5f3fc; }
+</style>
+</head>
+<body>
+<div class="cb" id="horizontal">
+  <div id="insets-width"></div>
+  <div id="insets-padding">padded between insets</div>
+  <div id="percent-all"></div>
+  <div id="from-right"></div>
+  <div id="auto-margins"></div>
+  <div id="one-inset"></div>
+  <div id="over"></div>
+</div>
+<div class="cb" id="vertical">
+  <div id="vcentre"></div>
+  <div id="vstretch"></div>
+  <div id="vpercent"></div>
+  <div id="vbottom"></div>
+  <div id="vover"></div>
+  <div id="shrink">fits</div>
+  <div id="static"></div>
+  <div id="ratio"></div>
+</div>
+<div class="cb" id="nested">
+  <div class="outer">
+    <div id="inner-a"></div>
+    <div id="inner-b"></div>
+  </div>
+</div>
+<div id="content-height">
+  <div class="half"></div>
+  <p class="spacer">Its height is its content's.</p>
+  <div class="indent"><div id="static-shrink">From its static position, then wrapped</div></div>
+</div>
+<div class="fix" id="fixed-right"></div>
+<div class="fix" id="fixed-insets"></div>
+<div class="fix" id="fixed-stretch"></div>
+</body>
+</html>

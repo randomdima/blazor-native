@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BlazorNative.Css;
+using BlazorNative.Style;
 
 namespace BlazorNative.Layout
 {
@@ -45,13 +46,18 @@ namespace BlazorNative.Layout
             var style = box.Style;
             int? left = BlockLayout.Resolve(style.Left, cbWidth), right = BlockLayout.Resolve(style.Right, cbWidth);
             int? top = BlockLayout.Resolve(style.Top, cbHeight), bottom = BlockLayout.Resolve(style.Bottom, cbHeight);
-            BlockLayout.BoxModel(box, cbWidth);
-            // With both insets and an auto width, the width fills between them; else it shrinks to fit what is available.
-            bool stretch = left != null && right != null && style.Width.IsKeyword(CssKeywords.Auto);
-            int available = cbWidth - (left ?? 0) - (right ?? 0);
-            engine.Block.Layout(box, stretch ? available : Math.Max(0, available), cbHeight, shrinkToFit: !stretch);
-
             (int parentX, int parentY) = PageOrigin(box.Parent);
+            // Percentages refer to the containing block; the insets, or the static position without either, only narrow
+            // what an auto size fills or shrinks within (CSS 2.1 §10.3.7: an auto left is the static position, or 0 beside a right).
+            BlockLayout.BoxModel(box, cbWidth);
+            bool bothX = left != null && right != null, bothY = top != null && bottom != null;
+            bool stretch = bothX && style.Width.IsKeyword(CssKeywords.Auto);
+            int available = cbWidth - (left ?? (right == null ? parentX + box.StaticX - cbX : 0)) - (right ?? 0);
+            int content = engine.Block.UsedWidth(box, cbWidth, stretch ? available : Math.Max(0, available), cbHeight, shrinkToFit: !stretch, autoMargins: bothX);
+            engine.Block.LayoutAtContentWidth(box, content, cbWidth, cbHeight, bothY ? StretchedHeight(box, cbHeight - top.Value - bottom.Value, cbHeight) : -1);
+            if (bothY)
+                AutoMarginsBetween(box, cbHeight - top.Value - bottom.Value);
+
             int x = left != null ? cbX + left.Value + box.MarginLeft
                 : right != null ? cbX + cbWidth - right.Value - box.MarginRight - box.Width
                 : parentX + box.StaticX + box.MarginLeft;
@@ -61,6 +67,35 @@ namespace BlazorNative.Layout
             box.X = x - parentX;
             box.Y = y - parentY;
             box.RelativeX = box.RelativeY = 0;
+        }
+
+        /// <summary>
+        /// The border-box height of a box between top and bottom insets <paramref name="between"/> apart: with an auto height
+        /// it fills the space less its margins, clamped (CSS 2.1 §10.6.4); -1 when its own height or aspect-ratio sizes it.
+        /// </summary>
+        private static int StretchedHeight(LayoutBox box, int between, int cbHeight)
+        {
+            ComputedStyle style = box.Style;
+            if (box.Replaced || !style.Height.IsKeyword(CssKeywords.Auto) || BlockLayout.RatioOf(style) != null)
+                return -1;
+            int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
+            return BlockLayout.ClampHeight(box, between - box.MarginTop - box.MarginBottom - vertical, cbHeight, vertical) + vertical;
+        }
+
+        /// <summary>Auto top and bottom margins take what the box leaves between its insets, shared equally when both are auto; else they stay 0.</summary>
+        private static void AutoMarginsBetween(LayoutBox box, int between)
+        {
+            bool autoTop = box.Style.MarginTop.IsKeyword(CssKeywords.Auto), autoBottom = box.Style.MarginBottom.IsKeyword(CssKeywords.Auto);
+            int rest = between - box.Height - (autoTop ? 0 : box.MarginTop) - (autoBottom ? 0 : box.MarginBottom);
+            if (autoTop && autoBottom)
+            {
+                box.MarginTop = rest / 2;
+                box.MarginBottom = rest - box.MarginTop;
+            }
+            else if (autoTop)
+                box.MarginTop = rest;
+            else if (autoBottom)
+                box.MarginBottom = rest;
         }
 
         /// <summary>The padding box of the nearest positioned ancestor, else the initial containing block, in page coordinates.</summary>
