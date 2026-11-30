@@ -18,7 +18,7 @@ public class StyleTests
         "transform-origin",
     ];
 
-    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true)
+    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true)
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
@@ -36,6 +36,7 @@ public class StyleTests
         {
             UseAncestorFilter = filter,
             UseMatchedPropertiesCache = cache,
+            UseStyleAttributeCache = attributes,
         };
         engine.Style(document);
         return (document, engine, atoms, diagnostics);
@@ -339,7 +340,8 @@ public class CascadeTests
 
     /// <summary>
     /// A paint-only change on body, warm: what each costs and how many elements it restyles. The animator is attached, as
-    /// in a view. Each change parses body's style attribute anew, which counts too. With narrowing off
+    /// in a view. Each change gives body's style attribute another text, found among those parsed before (Performance-Plan.md
+    /// P21). With narrowing off
     /// (<see cref="StyleEngine.UseNarrowInvalidation"/>) the change restyles every element, as before P3: P2's measure.
     /// </summary>
     private static (long BytesPerChange, int RestyledPerChange) RestyleCost(Document document, StyleEngine engine, bool narrow)

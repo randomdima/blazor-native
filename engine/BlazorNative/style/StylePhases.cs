@@ -24,8 +24,9 @@ namespace BlazorNative.Style
 
     /// <summary>
     /// Where restyling goes (Performance-Plan.md P17), summed since the engine started, for the element, <c>::before</c>,
-    /// <c>::after</c> and marker styles alike: matching rules; parsing style attributes whose text changed; the cascade of
-    /// declared values; merging custom properties; computing values, which includes substituting var(), also given alone.
+    /// <c>::after</c> and marker styles alike: matching rules; parsing style attributes whose text changed to one not
+    /// parsed before (P21); the cascade of declared values; merging custom properties; computing values, which includes
+    /// substituting var(), also given alone.
     /// A reader takes the difference of two readings (<see cref="StyleEngine.Phases"/>).
     /// </summary>
     /// <remarks>

@@ -575,6 +575,57 @@ public class UiDemoTests
         Assert.All(arrows, arrow => Assert.True(arrow.Style![CssProperty.Transform].IsKeyword(CssKeywords.None)));
     }
 
+    /// <summary>
+    /// Inline styles (Performance-Plan.md P21): Razor formats every arrow's turn anew on each move, and once a point's
+    /// texts have been seen, a move back to it parses no style attribute; with the texts shared, style allocates at most
+    /// half of what it did parsing each one (a third, measured: most arrows' styles are still computed, as the area's
+    /// custom properties change with the cursor).
+    /// </summary>
+    [Fact]
+    public void AnInlineMoveToAPointSeenBeforeParsesNoStyleAttribute()
+    {
+        var bytes = new long[2];
+        foreach (bool shared in new[] { false, true })
+        {
+            using var demo = new Demo();
+            Style.StyleEngine engine = demo.View.Style;
+            engine.UseStyleAttributeCache = shared;
+            demo.Click(demo.Id("tab-tests"));
+            demo.Click(demo.Id("scenario-pointer"));
+            demo.Click(demo.Id("ptr-inline"));
+            (int x, int y) = demo.Centre(demo.Id("ptrarea"));
+            for (int warm = 0; warm < 2; warm++)
+            {
+                Move(x - 40);
+                Move(x + 40);
+            }
+            Style.StylePhases before = engine.Phases;
+            int found = engine.StyleAttributesShared;
+            long allocated = Move(x - 40);
+            int parsed = (engine.Phases - before).AttributeParsing.Count, arrows = demo.Class("ptrarrow").Count();
+            if (shared)
+            {
+                Assert.Equal(0, parsed);
+                Assert.True(engine.StyleAttributesShared - found > arrows / 2, $"{engine.StyleAttributesShared - found} of {arrows} arrows' texts shared");
+            }
+            else
+            {
+                Assert.True(parsed > arrows / 2, $"{parsed} of {arrows} arrows' texts parsed");
+            }
+            bytes[shared ? 1 : 0] = allocated;
+
+            long Move(int toX)
+            {
+                demo.Interaction.PointerMove(toX, y);
+                demo.Frame();
+                long style = demo.View.StyleBytes;
+                demo.Frame();
+                return style + demo.View.StyleBytes;
+            }
+        }
+        Assert.True(bytes[1] * 2 <= bytes[0], $"style allocated {bytes[1]:N0} B a move sharing texts, {bytes[0]:N0} B parsing each");
+    }
+
     [Fact]
     public void TheArrowCountRebuildsTheFieldToFitTheAreaAndMovesStillLayNothingOut()
     {

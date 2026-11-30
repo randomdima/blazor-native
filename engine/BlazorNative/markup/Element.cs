@@ -71,6 +71,9 @@ namespace BlazorNative.Dom
         internal Css.CssDeclaration[] StyleAttributeDeclarations;
         internal string StyleAttributeText;
 
+        /// <summary>The declarations came from the style engine's blocks by text, so other elements may hold the same array (Performance-Plan.md P21).</summary>
+        internal bool StyleAttributeShared;
+
         /// <summary>The id attribute's atom; <see cref="AtomTable.None"/> without one.</summary>
         public int Id { get; private set; } = AtomTable.None;
 

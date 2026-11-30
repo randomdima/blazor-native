@@ -135,7 +135,7 @@ public class InvalidationTests
     private static List<(string Path, ComputedStyle Style, ComputedStyle Before, ComputedStyle After, ComputedStyle Marker)> Snapshot(Document document)
         => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => (e.Path, e.Element.Style!, e.Element.BeforeStyle, e.Element.AfterStyle, e.Element.MarkerStyle)).ToList();
 
-    private static bool Same(ComputedStyle a, ComputedStyle b)
+    internal static bool Same(ComputedStyle a, ComputedStyle b)
     {
         if (ReferenceEquals(a, b))
             return true;
@@ -152,7 +152,7 @@ public class InvalidationTests
         return true;
     }
 
-    private static string Differences(ComputedStyle a, ComputedStyle b)
+    internal static string Differences(ComputedStyle a, ComputedStyle b)
     {
         if (a == null || b == null)
             return a == null ? "none, a full restyle gives one" : "one, a full restyle gives none";

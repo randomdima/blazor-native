@@ -17,6 +17,15 @@ namespace BlazorNative.Style
     {
         private const int CacheCapacity = 512;
 
+        /// <summary>
+        /// The most the matched-properties cache grows to: room for the few thousand styles that elements sharing style
+        /// attributes by text make (Performance-Plan.md §8, P21: UiDemo's arrows turn by 3,601 texts).
+        /// </summary>
+        private const int MaxMatchedPropertiesCapacity = 8192;
+
+        /// <summary>Style attribute blocks by text in each of the two generations (Performance-Plan.md §8, P21).</summary>
+        private const int AttributeBlockCapacity = 4096;
+
         private readonly AtomTable _atoms;
         private readonly IReadOnlyList<CssStyleSheet> _sheets;
         private RuleSet _rules;
@@ -52,9 +61,16 @@ namespace BlazorNative.Style
         private ulong _ancestorSignature;
 
         private readonly Dictionary<CacheKey, ComputedStyle> _cache = new Dictionary<CacheKey, ComputedStyle>();
+        private int _cacheCapacity = CacheCapacity;
+        private int _hitsSinceClear;
         private int[] _keyScratch = new int[16];
         private int[] _keyArena = new int[4096];    // the cached keys' rule indices, from the start until the cache is cleared
         private int _keyArenaUsed;
+
+        // Parsed style attributes by text, immutable and shared by every element with that text; when the newer generation
+        // is full it becomes the older and the older is dropped, and a hit in the older moves the text to the newer.
+        private Dictionary<string, CssDeclaration[]> _attributeBlocks = new Dictionary<string, CssDeclaration[]>(StringComparer.Ordinal);
+        private Dictionary<string, CssDeclaration[]> _olderAttributeBlocks = new Dictionary<string, CssDeclaration[]>(StringComparer.Ordinal);
         private bool _attributesUseViewportUnits;
         private float _rootFontSize = DefaultFontSize;
 
@@ -113,6 +129,14 @@ namespace BlazorNative.Style
         public bool UseMatchedPropertiesCache { get; set; } = true;
 
         /// <summary>
+        /// Parses a style attribute's text once and shares the declarations with every element given the same text, and
+        /// lets elements holding such shared declarations into the matched-properties cache, keyed by the declarations'
+        /// identity (Performance-Plan.md P21). Off, each element parses its own and stays out of the cache, as before; for
+        /// A/B measurements and tests.
+        /// </summary>
+        public bool UseStyleAttributeCache { get; set; } = true;
+
+        /// <summary>
         /// Restyles only what a change can reach (Performance-Plan.md P3): an element alone where its change is tested on
         /// the subject, its children only when what they take from it changed, and nothing for an attribute no selector
         /// tests. Off, a change restyles its element's whole subtree, as before; for A/B measurements and tests.
@@ -123,6 +147,9 @@ namespace BlazorNative.Style
         public int SelectorsMatched { get; private set; }
         public int SelectorsRejectedByFilter { get; private set; }
         public int CacheHits { get; private set; }
+
+        /// <summary>Style attributes whose new text was already parsed, so they took its declarations (<see cref="UseStyleAttributeCache"/>).</summary>
+        public int StyleAttributesShared { get; private set; }
 
         /// <summary>Restyled elements whose style changed, each passed to <see cref="Restyled"/>; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int ElementsChanged { get; private set; }
@@ -196,6 +223,7 @@ namespace BlazorNative.Style
         {
             _cache.Clear();
             _keyArenaUsed = 0;
+            _hitsSinceClear = 0;
         }
 
         private bool[] MediaMatched()
@@ -549,16 +577,18 @@ namespace BlazorNative.Style
             bool isRoot = element.Parent is Document;
             CssValue? ratio = AttributeRatio(element);
             CacheKey key = default;
-            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && inline.Length == 0 && ratio == null
+            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && ratio == null
+                             && (inline.Length == 0 || UseStyleAttributeCache && element.StyleAttributeShared)
                              && !MatchedInheritNonInherited() && !KeyedGroupIsPrivate(parent);
             if (cacheable)
             {
                 if (_keyScratch.Length < _matched.Count)
                     _keyScratch = new int[_matched.Count * 2];
-                key = new CacheKey(_matched, parent, _keyScratch);
+                key = new CacheKey(_matched, inline, parent, _keyScratch);
                 if (_cache.TryGetValue(key, out ComputedStyle cached))
                 {
                     CacheHits++;
+                    _hitsSinceClear++;
                     return cached;
                 }
             }
@@ -574,10 +604,17 @@ namespace BlazorNative.Style
             _sibling = element.PreviousElementSibling?.Style;
             ComputedStyle style = ComputeValues(parent, custom, isRoot, previous);
             _sibling = null;
-            if (cacheable)
+            // A non-inherited value taken with inherit, which a var() or a style attribute can bring in past the matched
+            // rules' check, comes from what the key leaves out. Equal keys take it alike, so the style is just not kept.
+            if (cacheable && !style.TakesParentsNonInherited)
             {
-                if (_cache.Count >= CacheCapacity)
+                if (_cache.Count >= _cacheCapacity)
+                {
+                    // Doubled only where the cache earns it: a page of mostly unique keys would pay for keys never hit.
+                    if (_hitsSinceClear >= _cache.Count && _cacheCapacity < MaxMatchedPropertiesCapacity)
+                        _cacheCapacity *= 2;
                     ClearCache();
+                }
                 _cache[Own(key)] = style;
             }
             return style;
@@ -634,15 +671,52 @@ namespace BlazorNative.Style
                 return [];
             if (!ReferenceEquals(text, element.StyleAttributeText))
             {
-                PhaseStart start = PhaseStart.Now();
-                string source = (element.Document.Source ?? "(document)") + " style attribute";
-                element.StyleAttributeDeclarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics, out bool viewportUnits);
+                CssDeclaration[] shared = UseStyleAttributeCache ? FindAttributeBlock(text) : null;
+                if (shared != null)
+                    StyleAttributesShared++;
+                element.StyleAttributeDeclarations = shared ?? ParseStyleAttribute(element, text);
                 element.StyleAttributeText = text;
-                _attributesUseViewportUnits |= viewportUnits;
-                if (PerformanceDiagnostics.Enabled)
-                    _attributeParsing = _attributeParsing.Add(start);
+                element.StyleAttributeShared = shared != null;
             }
             return element.StyleAttributeDeclarations;
+        }
+
+        /// <remarks>
+        /// A text whose parse reported anything is not kept, so it is parsed, and reports, for each element given it as
+        /// before P21; an invalid style attribute is not worth a store of diagnostics to replay. A kept text's viewport
+        /// units need no keeping: the flag they set stays for the engine's life, longer than any block.
+        /// </remarks>
+        private CssDeclaration[] ParseStyleAttribute(Element element, string text)
+        {
+            PhaseStart start = PhaseStart.Now();
+            int reported = _diagnostics.Count;
+            string source = (element.Document.Source ?? "(document)") + " style attribute";
+            CssDeclaration[] declarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics, out bool viewportUnits);
+            _attributesUseViewportUnits |= viewportUnits;
+            if (UseStyleAttributeCache && _diagnostics.Count == reported)
+                KeepAttributeBlock(text, declarations);
+            if (PerformanceDiagnostics.Enabled)
+                _attributeParsing = _attributeParsing.Add(start);
+            return declarations;
+        }
+
+        private CssDeclaration[] FindAttributeBlock(string text)
+        {
+            if (_attributeBlocks.TryGetValue(text, out CssDeclaration[] block))
+                return block;
+            if (_olderAttributeBlocks.TryGetValue(text, out block))
+                KeepAttributeBlock(text, block);
+            return block;
+        }
+
+        private void KeepAttributeBlock(string text, CssDeclaration[] block)
+        {
+            if (_attributeBlocks.Count >= AttributeBlockCapacity)
+            {
+                (_attributeBlocks, _olderAttributeBlocks) = (_olderAttributeBlocks, _attributeBlocks);
+                _attributeBlocks.Clear();
+            }
+            _attributeBlocks[text] = block;
         }
 
         /// <summary>
@@ -1119,21 +1193,23 @@ namespace BlazorNative.Style
         // ---- the matched-properties cache's key ----
 
         /// <summary>
-        /// The matched rules (by identity) and what a style takes from its parent once inherit on a non-inherited property
-        /// is excluded: the inherited groups (text, font, visual), the custom properties, and whether the parent is a flex
-        /// container (which blockifies its children). Equal groups are one object, so they compare by reference.
+        /// The matched rules (by identity), the style attribute's shared declarations (by identity, none when empty), and what
+        /// a style takes from its parent once inherit on a non-inherited property is excluded: the inherited groups (text,
+        /// font, visual), the custom properties, and whether the parent is a flex container (which blockifies its children).
+        /// Equal groups are one object, so they compare by reference.
         /// </summary>
         private readonly struct CacheKey : IEquatable<CacheKey>
         {
             private readonly int[] _entries;
             private readonly int _offset, _count;
+            private readonly CssDeclaration[] _inline;
             private readonly StyleGroup _text, _font, _visual;
             private readonly CustomProperties _custom;
             private readonly bool _flexParent;
             private readonly int _hash;
 
             /// <summary>A key over <paramref name="scratch"/> (grown as needed), to look up with; <see cref="CopyTo"/> copies it to insert.</summary>
-            public CacheKey(List<RuleEntry> matched, ComputedStyle parent, int[] scratch)
+            public CacheKey(List<RuleEntry> matched, CssDeclaration[] inline, ComputedStyle parent, int[] scratch)
             {
                 _entries = scratch;
                 _count = matched.Count;
@@ -1143,6 +1219,8 @@ namespace BlazorNative.Style
                     _entries[i] = matched[i].Index;
                     hash.Add(_entries[i]);
                 }
+                _inline = inline.Length == 0 ? null : inline;       // an empty attribute's parse is an array of its own
+                hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_inline));
                 _text = parent.Group(CssGroup.Text);
                 _font = parent.Group(CssGroup.Font);
                 _visual = parent.Group(CssGroup.Visual);
@@ -1176,7 +1254,8 @@ namespace BlazorNative.Style
 
             public bool Equals(CacheKey other) => _hash == other._hash && ReferenceEquals(_text, other._text) && ReferenceEquals(_font, other._font)
                                                   && ReferenceEquals(_visual, other._visual) && ReferenceEquals(_custom, other._custom)
-                                                  && _flexParent == other._flexParent && Entries.SequenceEqual(other.Entries);
+                                                  && _flexParent == other._flexParent && ReferenceEquals(_inline, other._inline)
+                                                  && Entries.SequenceEqual(other.Entries);
 
             public override bool Equals(object obj) => obj is CacheKey other && Equals(other);
 
