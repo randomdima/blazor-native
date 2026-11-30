@@ -229,13 +229,14 @@ public static class UiHost
         var pointer = new UiInput(page, app, platform);         // before "on the screen": a test clicks once it reads that
         UiWindowFrame frame = platform.DrawsNoFrame && !platform.Surface.SizedBySurface
             ? pointer.Frame = new UiWindowFrame(platform, pointer, page.Text, (GlyphCache)page.Glyphs, screen.Translucent) : null;
-        (int Width, int Height)? framed = Fit(platform, frame, screen);
+        (int Width, int Height)? framed = Fit(platform, frame, screen, page);
         screen.CheckResized();                                  // the first frame at the frame's size: its geometry must lie in it
         (int width, int height) = framed ?? (screen.Width, screen.Height);
         Console.WriteLine($"{app}: {width}x{height} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
             (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : ""));
         frame?.Render(renderer);
         page.Render(renderer, width, height, app);
+        Fit(platform, frame, screen, page);                     // the page is styled now: its first present takes its opaque region
         pointer.Settle();
         UiStartup.Mark("update");
         double cost = Present(platform, screen, readBack);
@@ -271,7 +272,7 @@ public static class UiHost
                     renderer.SetImages(page.Images);
                     pointer.SetPage(page);
                 }
-                framed = Fit(platform, frame, screen);
+                framed = Fit(platform, frame, screen, page);
                 bool resized = screen.CheckResized();
                 (width, height) = framed ?? (screen.Width, screen.Height);
                 if (resized)
@@ -329,16 +330,17 @@ public static class UiHost
     /// Asks the screen for the window's size, with the frame the app draws if any; the page's size inside that frame, else
     /// null: the page fills the screen.
     /// </summary>
-    private static (int Width, int Height)? Fit(UiPlatform platform, UiWindowFrame frame, UiScreen screen)
+    private static (int Width, int Height)? Fit(UiPlatform platform, UiWindowFrame frame, UiScreen screen, UiPage page)
     {
         if (platform.Surface.SizedBySurface)
             return null;
         if (frame == null)
         {
             screen.Resize(platform.Size.Width, platform.Size.Height);
+            platform.SetOpaqueRegion(UiWindowFrame.OpaqueRegion(platform.Size, 0, page.CanvasOpaque));
             return null;
         }
-        frame.Layout();
+        frame.Layout(page.CanvasOpaque);
         screen.Resize(frame.Surface.Width, frame.Surface.Height);
         return (frame.Content.Width, frame.Content.Height);
     }

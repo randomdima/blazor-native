@@ -2,6 +2,7 @@ using System.Net;
 using BlazorNative.Dom;
 using BlazorNative.Platform;
 using BlazorNative.Text;
+using PixelRect = BlazorNative.Paint.PixelRect;
 using BlazorNative.Vulkan;
 
 namespace BlazorNative.App;
@@ -79,8 +80,11 @@ public sealed class UiWindowFrame : IUiInputSink
 
     private bool Floating => (_platform.State & (UiWindowState.Maximized | UiWindowState.Fullscreen | UiWindowState.Tiled)) == 0;
 
-    /// <summary>Lays the frame out for the window's size and state, and tells the platform where the window is in the surface.</summary>
-    public void Layout()
+    /// <summary>
+    /// Lays the frame out for the window's size and state, and tells the platform where the window is in the surface and
+    /// what of it is opaque: none unless <paramref name="pageOpaque"/> (<see cref="UiPage.CanvasOpaque"/>).
+    /// </summary>
+    public void Layout(bool pageOpaque)
     {
         (int width, int height) = _platform.Size;
         bool fullscreen = (_platform.State & UiWindowState.Fullscreen) != 0;
@@ -89,6 +93,7 @@ public sealed class UiWindowFrame : IUiInputSink
         Window = (margin, margin, width, height);
         Content = (margin, margin + title, width, Math.Max(0, height - title));
         _platform.SetWindowGeometry(margin, margin, width, height, margin > 0 ? OuterGrip : 0);
+        _platform.SetOpaqueRegion(OpaqueRegion(Surface, margin, pageOpaque));
     }
 
     /// <summary>Brings the renderer's frame up to date with the layout and the state; false when nothing changed.</summary>
@@ -126,6 +131,18 @@ public sealed class UiWindowFrame : IUiInputSink
         if (!ReferenceEquals(_platform.Title, _shownTitle))
             _title.TextContent = _shownTitle = _platform.Title;
         return _chrome.View.Update(Surface.Width, Surface.Height) != ViewChange.None;
+    }
+
+    /// <summary>
+    /// The surface's opaque part (<see cref="UiPlatform.SetOpaqueRegion"/>): none when the page is not drawn opaque; else,
+    /// with a shadow <paramref name="margin"/>, the window inside it below its rounded top corners (the title bar's rows
+    /// beside them are left out; the bottom corners are square, W14); without one, all of the surface.
+    /// </summary>
+    public static PixelRect? OpaqueRegion((int Width, int Height) surface, int margin, bool pageOpaque)
+    {
+        int corners = margin > 0 ? Radius : 0;
+        var rect = new PixelRect(margin, margin + corners, surface.Width - 2 * margin, surface.Height - 2 * margin - corners);
+        return pageOpaque && rect.Width > 0 && rect.Height > 0 ? rect : null;
     }
 
     /// <summary>

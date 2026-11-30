@@ -7,6 +7,7 @@ using BlazorNative.Platform.Win32;
 using BlazorNative.Platform.X11;
 using BlazorNative.Text;
 using BlazorNative.Vulkan;
+using PixelRect = BlazorNative.Paint.PixelRect;
 
 namespace BlazorNative.Tests;
 
@@ -146,6 +147,7 @@ public class PlatformTests
         public bool? Maximised;
         public (int X, int Y)? Menu;
         public UiCursor Cursor;
+        public PixelRect? Opaque;
 
         public FramelessPlatform() => Title = "Jane's notes";
 
@@ -163,6 +165,7 @@ public class PlatformTests
 
         public override string Open(string app, int width, int height) => null;
         public override void SetWindowGeometry(int x, int y, int width, int height, int grab) => (Geometry, Grab) = ((x, y, width, height), grab);
+        public override void SetOpaqueRegion(PixelRect? rect) => Opaque = rect;
         public override void BeginMove() => Moves++;
         public override void BeginResize(UiEdges edges) => Resized = edges;
         public override void Minimize() => Minimised++;
@@ -176,7 +179,7 @@ public class PlatformTests
         UiPage page = Page();
         var input = new UiInput(page, "test", platform);
         var frame = input.Frame = new UiWindowFrame(platform, input, page.Text, (GlyphCache)page.Glyphs, translucent: true);
-        frame.Layout();
+        frame.Layout(pageOpaque: true);
         frame.Update();
         return (page, input, frame);
     }
@@ -192,7 +195,7 @@ public class PlatformTests
         Assert.Equal((m, m, 400, 300), platform.Geometry);
         Assert.Equal(UiWindowFrame.OuterGrip, platform.Grab);
         platform.WindowState = UiWindowState.Maximized | UiWindowState.Active;
-        frame.Layout();
+        frame.Layout(pageOpaque: true);
         Assert.Equal((400, 300), frame.Surface);
         Assert.Equal((0, title, 400, 300 - title), frame.Content);
         Assert.Equal(UiEdges.None, frame.EdgesAt(0, 0));
@@ -300,7 +303,7 @@ public class PlatformTests
             <body><div id="box"></div></body></html>
             """, text, glyphs);
         var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
-        frame.Layout();
+        frame.Layout(pageOpaque: true);
         using var renderer = new UiRenderer(device, glyphs);
         Assert.True(frame.Render(renderer));
         page.Render(renderer, frame.Content.Width, frame.Content.Height);
@@ -316,6 +319,101 @@ public class PlatformTests
         Assert.Equal(0xFFFF0000u, At(cx, cy));                                  // the page starts at the content's origin
         Assert.Equal(0xFFFF0000u, At(cx + 9, cy + 9));
         Assert.Equal(0xFFFFFFFFu, At(cx + 10, cy + 10));
+    }
+
+    [Fact]
+    public void TheOpaqueRegionIsTheWindowBelowItsCornersOrTheWholeSurfaceAndNoneForATranslucentPage()
+    {
+        int m = UiWindowFrame.Margin;
+        // Floating, with a shadow: inside the margin, below the rounded top corners; the bottom corners are square (W14).
+        Assert.Equal(new PixelRect(m, m + 12, 400, 300 - 12), UiWindowFrame.OpaqueRegion((400 + 2 * m, 300 + 2 * m), m, pageOpaque: true));
+        // No margin (maximised, tiled, fullscreen, or a surface that cannot blend): all of it.
+        Assert.Equal(new PixelRect(0, 0, 400, 300), UiWindowFrame.OpaqueRegion((400, 300), 0, pageOpaque: true));
+        Assert.Null(UiWindowFrame.OpaqueRegion((400 + 2 * m, 300 + 2 * m), m, pageOpaque: false));
+        Assert.Null(UiWindowFrame.OpaqueRegion((400, 300), 0, pageOpaque: false));
+        Assert.Null(UiWindowFrame.OpaqueRegion((0, 0), 0, pageOpaque: true));
+    }
+
+    [Fact]
+    public void TheFrameSendsTheOpaqueRegionWithItsLayout()
+    {
+        using var platform = new FramelessPlatform();
+        (_, _, UiWindowFrame frame) = Framed(platform);
+        int m = UiWindowFrame.Margin;
+        Assert.Equal(new PixelRect(m, m + 12, 400, 300 - 12), platform.Opaque);
+        foreach (UiWindowState state in new[] { UiWindowState.Maximized, UiWindowState.Tiled, UiWindowState.Fullscreen })
+        {
+            platform.WindowState = state;
+            frame.Layout(pageOpaque: true);
+            Assert.Equal(new PixelRect(0, 0, 400, 300), platform.Opaque);
+        }
+        frame.Layout(pageOpaque: false);
+        Assert.Null(platform.Opaque);
+        platform.WindowState = UiWindowState.None;
+        frame.Layout(pageOpaque: true);
+        Assert.Equal(new PixelRect(m, m + 12, 400, 300 - 12), platform.Opaque);
+    }
+
+    [Theory]
+    [InlineData("", true)]                                                          // no background: the canvas is filled white
+    [InlineData("body { background: #eef1f6; }", true)]                             // the body's, propagated to the canvas
+    [InlineData("html { background: rgb(0 0 255); }", true)]
+    [InlineData("html { background: rgba(0, 0, 255, 0.5); }", false)]
+    [InlineData("body { background: rgba(0, 0, 255, 0.99); }", false)]
+    public void APageIsOpaqueUnlessItsCanvasBackgroundHasAlpha(string css, bool opaque)
+    {
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("test.html", $"<!DOCTYPE html><html><head><style>{css}</style></head><body></body></html>", text, new GlyphCache(text));
+        Assert.False(page.CanvasOpaque);                                            // not styled yet
+        page.View.Update(400, 300);
+        Assert.Equal(opaque, page.CanvasOpaque);
+    }
+
+    /// <summary>
+    /// What a floating frame claims opaque is drawn opaque, and the corner and shadow it leaves out are not. With
+    /// BLAZOR_NATIVE_RENDER_DUMP=1 it is drawn to .tmp/ui-render/frame.opaque.png over grey, to look at the shadow and corners.
+    /// </summary>
+    [Fact]
+    public void EveryPixelOfAFloatingFramesOpaqueRegionIsDrawnOpaque()
+    {
+        (UiDevice device, _) = RenderTests.Device.Value;
+        if (device == null)
+            return;
+        using var platform = new FramelessPlatform();
+        var text = (TextPort)TextPorts.Vendored;
+        var glyphs = new GlyphCache(text);
+        var page = new UiPage("test.html", "<!DOCTYPE html><html><head><style>body { margin: 0; }</style></head><body>Jane Doe</body></html>", text, glyphs);
+        var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
+        frame.Layout(pageOpaque: true);
+        using var renderer = new UiRenderer(device, glyphs);
+        frame.Render(renderer);
+        page.Render(renderer, frame.Content.Width, frame.Content.Height);
+        (int width, int height) = frame.Surface;
+        using var target = new UiOffscreen(device, width, height);
+        uint[] pixels = target.Render(renderer).ToArray();
+        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") == "1")
+        {
+            Directory.CreateDirectory(Repository.Path(".tmp/ui-render"));
+            Png.Write(Repository.Path(".tmp/ui-render/frame.opaque.png"), width, height, pixels.Select(OverGrey).ToArray());
+        }
+        PixelRect rect = platform.Opaque.Value;
+        for (int y = rect.Y; y < rect.Bottom; y++)
+        {
+            for (int x = rect.X; x < rect.Right; x++)
+                Assert.True(pixels[y * width + x] >> 24 == 0xFF, $"({x}, {y}) is {pixels[y * width + x]:X8}");
+        }
+        int m = UiWindowFrame.Margin;
+        Assert.True(pixels[m * width + m] >> 24 < 0xFF);                            // outside the rounded top-left corner
+        Assert.True(pixels[(m + 300 + 2) * width + m + 200] >> 24 < 0xFF);           // the shadow below the window
+    }
+
+    /// <summary>A premultiplied pixel as a light grey desktop behind it would show it (a PNG of ours has no alpha).</summary>
+    private static uint OverGrey(uint argb)
+    {
+        uint behind = 0xC0 * (255 - (argb >> 24)) / 255, rgb = 0;
+        for (int shift = 0; shift < 24; shift += 8)
+            rgb |= Math.Min(255, ((argb >> shift) & 0xFF) + behind) << shift;
+        return 0xFF000000 | rgb;
     }
 
     // A German keyboard's row for Q as an XKB server shows it to core clients: q Q, the second layout's й Й, AltGr's @ Ω.

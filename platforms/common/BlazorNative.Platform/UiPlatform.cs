@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using BlazorNative.Css;
+using BlazorNative.Paint;
 using BlazorNative.Vulkan;
 
 namespace BlazorNative.Platform;
@@ -212,6 +213,15 @@ public abstract class UiPlatform : IDisposable
     /// it); beyond them it reaches the windows behind.
     /// </summary>
     public virtual void SetWindowGeometry(int x, int y, int width, int height, int grab)
+    {
+    }
+
+    /// <summary>
+    /// The surface's opaque part, from the next frame presented on: a rectangle whose every pixel the app draws opaque; null
+    /// for none. A compositor hides and stops painting what lies wholly under it (Performance-Plan.md P16).
+    /// </summary>
+    /// <remarks>A claimed pixel that is not opaque may show whatever the compositor left unpainted behind it; one left out costs only occlusion.</remarks>
+    public virtual void SetOpaqueRegion(PixelRect? rect)
     {
     }
 

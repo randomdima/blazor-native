@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using BlazorNative.Paint;
 using BlazorNative.Vulkan;
 
 namespace BlazorNative.Platform.Wayland;
@@ -32,6 +33,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private UiWindowState _state = UiWindowState.Active, _pendingState;
     private (int X, int Y, int Width, int Height, int Grab) _geometry;
     private (int Width, int Height) _minimum;
+    private PixelRect? _opaque;
     private uint _pressSerial;
     private IUiInputSink _sink;
 
@@ -201,6 +203,27 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         void* region = Wl.Request(_compositor, 1, Wl.Core("wl_region"), [0]);    // create_region
         Wl.Request(region, 1, null, [x - grab, y - grab, width + 2 * grab, height + 2 * grab]);    // add
         Wl.Request(_surface, 5, null, [(long)region]);                            // set_input_region
+        Wl.Destroy(region, 0);
+    }
+
+    /// <remarks>
+    /// Without it Mutter takes the translucent swapchain's surface as see-through everywhere: what lies under the window is
+    /// painted and keeps its frame callbacks, and is never suspended (Performance-Plan.md P16). Sent, like the input region, before
+    /// the present's commit, which applies it.
+    /// </remarks>
+    public override void SetOpaqueRegion(PixelRect? rect)
+    {
+        if (_surface == null || _opaque == rect)                                   // a new surface has none
+            return;
+        _opaque = rect;
+        if (rect is not { } r)
+        {
+            Wl.Request(_surface, 4, null, [0]);                                    // set_opaque_region(null): none
+            return;
+        }
+        void* region = Wl.Request(_compositor, 1, Wl.Core("wl_region"), [0]);    // create_region
+        Wl.Request(region, 1, null, [r.X, r.Y, r.Width, r.Height]);              // add
+        Wl.Request(_surface, 4, null, [(long)region]);                            // set_opaque_region
         Wl.Destroy(region, 0);
     }
 

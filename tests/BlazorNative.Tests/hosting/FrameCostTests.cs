@@ -48,7 +48,7 @@ public class FrameCostTests
         var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
         using var renderer = new UiRenderer(device, glyphs);
         var gpu = new GpuTimes(renderer, 120);                  // timed as BLAZOR_NATIVE_METRICS times a window's frames
-        frame.Layout();
+        frame.Layout(pageOpaque: true);
         frame.Render(renderer);
         page.Render(renderer, frame.Content.Width, frame.Content.Height);
         page.Document.GetElementById("fade")!.SetAttribute("class", "on");
@@ -61,7 +61,7 @@ public class FrameCostTests
             if (i == 60)
                 before = GC.GetAllocatedBytesForCurrentThread();
             now += 16;
-            frame.Layout();                                     // as the host's loop does every pass
+            frame.Layout(pageOpaque: true);                                     // as the host's loop does every pass
             frame.Render(renderer);
             drawn += page.Render(renderer, frame.Content.Width, frame.Content.Height) ? 1 : 0;
             target.Render(renderer);
@@ -106,7 +106,7 @@ public class FrameCostTests
         page.View.Animations.Clock = () => now;
         var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
         using var renderer = new UiRenderer(device, glyphs);
-        frame.Layout();
+        frame.Layout(pageOpaque: true);
         frame.Render(renderer);
         page.Render(renderer, frame.Content.Width, frame.Content.Height);
         using var target = new UiOffscreen(device, frame.Surface.Width, frame.Surface.Height);
@@ -117,7 +117,7 @@ public class FrameCostTests
             if (i == 61)
                 before = GC.GetAllocatedBytesForCurrentThread();
             now += 16;
-            frame.Layout();
+            frame.Layout(pageOpaque: true);
             frame.Render(renderer);                             // the first pass gives the frame's list anew: every instance built
             page.Render(renderer, frame.Content.Width, frame.Content.Height);
             inPlace += i > 0 && renderer.TransformsRewritten == 3 ? 1 : 0;      // both spinners and the slide inside the first

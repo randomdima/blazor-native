@@ -67,6 +67,34 @@ public sealed class UiPage
 
     public string Path { get; }
 
+    /// <summary>
+    /// Whether the page's canvas is drawn opaque, as of its last update (Performance-Plan.md P16): its background (the
+    /// root's, else the body's, as CSS Backgrounds 3 §2.11.2 propagates it) has no alpha, or it has none and the canvas is
+    /// filled white. False before the page is first styled.
+    /// </summary>
+    public bool CanvasOpaque
+    {
+        get
+        {
+            Element root = _document.DocumentElement;
+            if (root?.Style is not { } style)
+                return false;
+            uint alpha = BackgroundAlpha(style);
+            for (Element body = root.FirstElementChild; alpha == 0 && body != null; body = body.NextElementSibling)
+            {
+                if (body.Tag == KnownAtoms.Body)
+                    alpha = body.Style is { } bodyStyle ? BackgroundAlpha(bodyStyle) : 0;
+            }
+            return alpha is 0 or 0xFF;
+        }
+    }
+
+    private static uint BackgroundAlpha(ComputedStyle style)
+    {
+        CompactValue color = style.BackgroundColor;
+        return (color.Kind == CssValueKind.Color ? color.Rgba : color.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : 0) & 0xFF;
+    }
+
     /// <summary>Called on the UI thread before each frame is brought up to date: work queued for the page (Razor's dispatcher).</summary>
     public Action BeforeFrame { get; set; }
 
