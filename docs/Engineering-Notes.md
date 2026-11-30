@@ -40,6 +40,7 @@ What Chromium does, as matched by the engine:
 - Layout and paint tests share one xunit collection: `TextPort` is not thread-safe.
 - Render tests compare with Chromium's PNGs on lavapipe within budgets (at most 2% of pixels off by more than 8, 0.2% by more than 32).
 - An xunit `Assert` inside a measured loop allocates: assert after the loop.
+- `BLAZOR_NATIVE_POISON_BOXES=1` makes every `LayoutEngine` fill the previous tree's boxes with garbage on each layout and build from boxes released a layout earlier (`LayoutEngine.PoisonRecycledBoxes`): a field the reset misses, or a box kept across a layout, then fails tests. Run the suite with it after touching `LayoutBox` or anything that holds boxes; it passed at P5.
 - quad.frag draws a box shadow analytically: the shape's rows are integrated exactly along x through `erf` (Abramowitz and Stegun 7.1.27), and the Gaussian along y by eight midpoint samples over ±3σ; each quadrant uses its corner's elliptical radii. The instance packs the shape's radii as halves in fields a fill leaves unused (UiRenderer `Halves`).
 
 ## Measuring
@@ -80,6 +81,7 @@ What Chromium does, as matched by the engine:
   - an element's `::before`, `::after` and numbered marker keep their text nodes (`Element.GeneratedText`) while the text they would make is the same; that is checked on every pass, so nothing has to invalidate them;
   - flex items and lines are stacks with a mark per container (`FlexLayout`), since a container's items are measured and laid out while its own are in use; the box tree builder's child lists are one per depth.
 - A box's `Fragments`, `Pieces` and `Ellipses` are spans that make no list when read; layout writes through `FragmentList`, `PieceList` and `EllipsisList`.
+- Boxes are recycled (Performance-Plan.md P5): each layout rents the previous tree's boxes in build order (`BoxTreeBuilder.Rent`), so a box is valid only until the next layout, which may give it to another element. Nothing keeps a box across a layout: look it up again (`BoxFor`, `Root`). A field added to `LayoutBox` is reset in `LayoutBox.Reset`, the one path; `BoxRecyclingTests` finds a missed one by reflection, and `IncrementalTests` compares whole box trees with a fresh pass (`BoxTreeDump`). A recycled box keeps its fragment, piece and ellipsis lists, emptied, so "lists made" in the counters includes lists kept from an earlier place.
 - `An+B` accepts white space anywhere (`2 n+1`), where CSS forbids some; nothing valid is refused.
 
 ## Platforms

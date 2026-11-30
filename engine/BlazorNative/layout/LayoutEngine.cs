@@ -43,7 +43,15 @@ namespace BlazorNative.Layout
         internal FlexLayout Flex { get; }
         private BoxTreeBuilder Builder { get; }
 
+        /// <summary>The box tree's root, valid until the next <see cref="Layout"/>, which recycles its boxes (<see cref="LayoutBox"/>).</summary>
         public LayoutBox Root { get; private set; }
+
+        /// <summary>
+        /// A debugging aid (Performance-Plan.md P5): each layout fills the previous tree's boxes with garbage and builds from
+        /// boxes released a layout earlier, so a field recycling does not reset, or a box held across a layout, shows in the
+        /// results. On for every engine when <c>BLAZOR_NATIVE_POISON_BOXES=1</c>.
+        /// </summary>
+        internal bool PoisonRecycledBoxes { get; set; } = Environment.GetEnvironmentVariable("BLAZOR_NATIVE_POISON_BOXES") == "1";
 
         /// <summary>What the last <see cref="Layout"/> did (Performance-Plan.md P0).</summary>
         public LayoutCounters Counters { get; } = new LayoutCounters();
@@ -60,7 +68,7 @@ namespace BlazorNative.Layout
             _principal.Clear();
             Counters.Reset();
             long start = GC.GetAllocatedBytesForCurrentThread();
-            Root = Builder.Build(document.DocumentElement, Images);
+            Root = Builder.Build(document.DocumentElement, Images, PoisonRecycledBoxes);
             long built = GC.GetAllocatedBytesForCurrentThread();
             Positioned.Begin();
             Flex.Begin();
@@ -191,6 +199,7 @@ namespace BlazorNative.Layout
         public LayoutRect BoxOf(Element element) => _boxes.TryGetValue(element, out LayoutRect rect) ? rect : default;
 
         /// <summary>The element's block-level or atomic box; null for an inline element or one without a box.</summary>
+        /// <remarks>Valid until the next <see cref="Layout"/>, which recycles it (<see cref="LayoutBox"/>): look it up again rather than keep it.</remarks>
         public LayoutBox BoxFor(Element element) => _principal.TryGetValue(element, out LayoutBox box) ? box : null;
 
         /// <summary>

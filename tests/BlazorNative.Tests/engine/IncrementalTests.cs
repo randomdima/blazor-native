@@ -31,6 +31,27 @@ public class IncrementalTests
 
     private static string Dump(DocumentView view) => DisplayListDump.Write(view.List, TextPorts.Vendored);
 
+    /// <summary>
+    /// The full-pass oracle: a view brought up to date incrementally paints what a fresh one does, and its box tree, which
+    /// layout recycles from pass to pass (Performance-Plan.md P5), has a fresh tree's every field.
+    /// </summary>
+    private static void AssertSameAsFresh(DocumentView fresh, DocumentView view, string after = "")
+    {
+        AssertSameText(Dump(fresh), Dump(view), "display list" + after);
+        AssertSameText(BoxTreeDump.Write(fresh.Layout, fresh.Document), BoxTreeDump.Write(view.Layout, view.Document), "box tree" + after);
+    }
+
+    private static void AssertSameText(string expected, string actual, string what)
+    {
+        if (expected == actual)
+            return;
+        string[] e = expected.Split('\n'), a = actual.Split('\n');
+        int line = 0;
+        while (line < Math.Min(e.Length, a.Length) && e[line] == a[line])
+            line++;
+        Assert.Fail($"{what} differs at line {line + 1}:\nfresh:    {(line < e.Length ? e[line] : "(end)")}\nrecycled: {(line < a.Length ? a[line] : "(end)")}");
+    }
+
     /// <summary>Every third element, by document order: a spread of boxes, texts and nesting depths.</summary>
     private static List<Element> Targets(Document document)
         => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where((_, i) => i % 3 == 1).ToList();
@@ -50,7 +71,7 @@ public class IncrementalTests
         mutate(incremental.Document);
         Assert.Equal(expected, incremental.Update(width, height));
         (DocumentView full, _, _) = ViewMutated(page, mutate);
-        Assert.Equal(Dump(full), Dump(incremental));
+        AssertSameAsFresh(full, incremental);
     }
 
     private static (DocumentView, float, float) ViewMutated(string page, Action<Document> mutate)
@@ -117,7 +138,7 @@ public class IncrementalTests
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
         Assert.Equal(styled, view.Style.ElementsStyled);
         (_, DocumentView fresh) = HitTestTests.Page(Markup("two", "5", "4"));
-        Assert.Equal(Dump(fresh), Dump(view));
+        AssertSameAsFresh(fresh, view);
     }
 
     /// <summary>
@@ -164,7 +185,176 @@ public class IncrementalTests
                 for (int j = 0; j <= i; j++)
                     changes[j](v.Document);
             });
-            Assert.True(Dump(fresh) == Dump(view), $"after change {i}");
+            AssertSameAsFresh(fresh, view, $" after change {i}");
+        }
+    }
+
+    /// <summary>
+    /// Recycled boxes (Performance-Plan.md P5) after changes of every kind that reshapes the tree or moves boxes between
+    /// roles: text edits, inserts and removes, display toggled through none, block, flex and inline-block, list numbering
+    /// and styles, generated content, images, form controls, positioned and sticky boxes, an ellipsis. After each change,
+    /// the view equals a fresh one given every change so far; poisoned, the boxes it is built from were filled with garbage.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecycledBoxesMatchAFullPassAfterEachChange(bool poison)
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            li::before { content: "#" attr(data-n) " "; } .roman { list-style-type: upper-roman; } .row { display: flex; gap: 4px; }
+            p::after { content: " (" attr(data-x) ")"; } .cut { width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .scroller { height: 60px; overflow: auto; } .sticky { position: sticky; top: 0; background: #eee; }
+            .rel { position: relative; left: 3px; top: -2px; } .abs { position: absolute; left: 5px; top: 7px; width: 30px; height: 10px; }
+            </style></head><body>
+            <ol id="ol" start="3"><li data-n="a">one <b>two</b> three</li><li value="10" data-n="b">four</li><li data-n="c">six</li></ol>
+            <ul id="ul"><li>disc</li><li>disc two</li></ul>
+            <div class="row" id="row"><span id="s1">alpha</span><span>beta</span><p id="p" data-x="x">gamma</p></div>
+            <div class="cut" id="cut">a long line of text that is cut with an ellipsis</div>
+            <div class="scroller" id="scroller"><div class="sticky" id="sticky">header</div><p>one</p><p>two</p><p>three</p><p>four</p></div>
+            <div class="rel" id="rel">relative <div class="abs" id="abs">abs</div></div>
+            <p id="images" data-x="i"><img id="img" width="20" height="10"> after <img width="8" height="8" style="display: block"></p>
+            <div id="form"><input id="text" value="hello"> <input type="checkbox"> <input type="hidden" value="h"> <select id="select"><option>one</option><option selected>two</option></select> <textarea id="area" rows="2">area text</textarea></div>
+            <div id="toggle">toggled <span>inner</span><div>block</div></div>
+            </body></html>
+            """;
+        static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+        static Element Make(Document d, string tag, string text)
+        {
+            Element e = d.CreateElement(d.Atoms.Intern(tag));
+            e.TextContent = text;
+            return e;
+        }
+        Action<Document>[] changes =
+        [
+            d => ((TextNode)Id(d, "s1").FirstChild!).Data = "alpha, longer now",
+            d => Id(d, "ol").InsertBefore(Make(d, "li", "new"), Id(d, "ol").FirstChild),
+            d => Id(d, "ol").RemoveChild(Id(d, "ol").FirstElementChild!.NextElementSibling!),
+            d => Id(d, "ol").SetAttribute(KnownAtoms.Class, "roman"),
+            d => SetStyle(Id(d, "toggle"), "display: none"),
+            d => SetStyle(Id(d, "toggle"), "display: block"),
+            d => SetStyle(Id(d, "toggle"), "display: flex"),
+            d => SetStyle(Id(d, "toggle"), "display: inline-block"),
+            d => SetStyle(Id(d, "toggle"), "display: none"),
+            d => SetStyle(Id(d, "toggle"), "display: inline-block"),
+            d => Id(d, "p").SetAttribute(d.Atoms.Intern("data-x"), "a longer label"),
+            d => SetStyle(Id(d, "cut"), "width: 400px"),
+            d => SetStyle(Id(d, "cut"), "width: 50px"),
+            d => SetStyle(Id(d, "img"), "display: none"),
+            d => SetStyle(Id(d, "img"), "display: inline-block; width: 30px"),
+            d => FormControl.Of(Id(d, "text")).Value = "a changed value",
+            d => FormControl.Of(Id(d, "select")).Value = "one",
+            d => FormControl.Of(Id(d, "area")).Value = "",
+            d => Id(d, "form").InsertBefore(Make(d, "input", ""), Id(d, "form").FirstChild),
+            d => SetStyle(Id(d, "sticky"), "top: 10px"),
+            d => SetStyle(Id(d, "abs"), "left: 20px"),
+            d => SetStyle(Id(d, "rel"), "display: none"),
+            d => SetStyle(Id(d, "rel"), "display: flex"),
+            d =>
+            {
+                for (int i = 0; i < 5; i++)
+                    Id(d, "ul").AppendChild(Make(d, "li", "more " + i));
+            },
+            d => SetStyle(Id(d, "ul"), "list-style-type: decimal"),
+            d =>
+            {
+                while (Id(d, "ol").FirstChild is Node child)
+                    Id(d, "ol").RemoveChild(child);
+            },
+            d => Id(d, "row").RemoveChild(Id(d, "row").FirstChild!),
+            d => Id(d, "row").InsertBefore(d.CreateText("loose text "), Id(d, "row").FirstChild),
+            d => SetStyle(Id(d, "row"), "display: block"),
+        ];
+        (Document document, DocumentView view) = HitTestTests.Page(Markup, before: v => v.Layout.PoisonRecycledBoxes = poison);
+        for (int i = 0; i < changes.Length; i++)
+        {
+            changes[i](document);
+            Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+            (_, DocumentView fresh) = HitTestTests.Page(Markup, before: v =>
+            {
+                for (int j = 0; j <= i; j++)
+                    changes[j](v.Document);
+            });
+            AssertSameAsFresh(fresh, view, $" after change {i}");
+        }
+    }
+
+    /// <summary>
+    /// On every reference page, changes that reshape the tree, applied one after another to one view: every other target's
+    /// display toggled through none, block, flex and inline-block, children removed and inserted, text edited. After each,
+    /// the recycled tree equals a fresh full pass (Performance-Plan.md P5).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public void TreeReshapingChangesOnTheReferencePagesMatchAFullPass(string page)
+    {
+        static List<Element> InBody(Document d) => Targets(d).Where(e => e.Parent is Element && e.Tag != KnownAtoms.Html && e.Tag != KnownAtoms.Head && IsInBody(e)).ToList();
+        static bool IsInBody(Element e)
+        {
+            for (Node n = e; n != null; n = n.Parent)
+            {
+                if (n is Element { Tag: var tag } && tag == KnownAtoms.Body)
+                    return true;
+            }
+            return false;
+        }
+        static void Display(Document d, string value)
+        {
+            List<Element> targets = InBody(d);
+            for (int i = 0; i < targets.Count; i += 2)
+                SetStyle(targets[i], "display: " + value);
+        }
+        Action<Document>[] changes =
+        [
+            d => Display(d, "none"),
+            d => Display(d, "block"),
+            d => Display(d, "flex"),
+            d => Display(d, "inline-block"),
+            d =>
+            {
+                List<Element> targets = InBody(d);
+                for (int i = 0; i < targets.Count; i += 5)
+                {
+                    Element last = null;
+                    for (Element child = targets[i].FirstElementChild; child != null; child = child.NextElementSibling)
+                        last = child;
+                    if (last != null)
+                        targets[i].RemoveChild(last);
+                }
+            },
+            d =>
+            {
+                List<Element> targets = InBody(d);
+                for (int i = 1; i < targets.Count; i += 4)
+                {
+                    if (FormControl.KindOf(targets[i]) != ControlKind.None || targets[i].Tag == KnownAtoms.Img)
+                        continue;
+                    Element added = d.CreateElement(d.Atoms.Intern("span"));
+                    added.TextContent = "added ";
+                    targets[i].InsertBefore(added, targets[i].FirstChild);
+                }
+            },
+            d =>
+            {
+                foreach (Element target in InBody(d).Where((_, i) => i % 3 == 0))
+                {
+                    if (target.FirstChild is TextNode text && FormControl.KindOf(target) == ControlKind.None)
+                        text.Data += " more words";
+                }
+            },
+        ];
+        (DocumentView view, float width, float height) = View(page);
+        for (int i = 0; i < changes.Length; i++)
+        {
+            changes[i](view.Document);
+            view.Update(width, height);
+            int last = i;
+            (DocumentView fresh, _, _) = ViewMutated(page, d =>
+            {
+                for (int j = 0; j <= last; j++)
+                    changes[j](d);
+            });
+            AssertSameAsFresh(fresh, view, $" after change {i}");
         }
     }
 

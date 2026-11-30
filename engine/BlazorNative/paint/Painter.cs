@@ -88,6 +88,7 @@ namespace BlazorNative.Paint
                 PaintSelectList(open.Box, open.Border);
             list.EndPartition(partition);
             _list = null;
+            (_canvasSource, _openList) = (null, null);      // boxes are valid only until the next layout recycles them
         }
 
         /// <summary>The box whose background paints the canvas (CSS Backgrounds 3 §2.11.2): the root's, else the body's.</summary>

@@ -88,10 +88,13 @@ public class LayoutTests
     }
 
     /// <summary>
-    /// What a layout change on the U1 spike's page (2,852 elements, Performance-Plan.md §1) may allocate in layout: P4's
-    /// result, 2.44 MB (from 5.59 MB; its target was 4.5 MB), with some room. P5's box recycling lowers it.
+    /// What a layout change on the U1 spike's page (2,852 elements, Performance-Plan.md §1) may allocate in layout: P5's
+    /// target, 5% of P0's 5.59 MB. P4 left 2.44 MB, the box tree; P5 recycles it.
     /// </summary>
-    private const long LayoutChangeBytes = 2_700_000;
+    private const long LayoutChangeBytes = 280_000;
+
+    /// <summary>What one row's text change in razortasks' 1,000-row bench may allocate in an update: P5's target, 5% of P0's 3.74 MB.</summary>
+    private const long RowChangeBytes = 190_000;
 
     [Fact]
     public void ALayoutChangeOnTheSpikePageAllocatesWithinItsBound()
@@ -123,5 +126,39 @@ public class LayoutTests
         }
         Assert.Equal(6102, engine.Counters.Boxes);
         Assert.True(allocated / Changes <= LayoutChangeBytes, $"{allocated / Changes} B per change: box tree {engine.Counters.BuildBytes} B, flow {engine.Counters.FlowBytes} B, placing {engine.Counters.PlaceBytes} B");
+    }
+
+    /// <summary>
+    /// razortasks' bench as the direct API drives it (Components-Plan.md U4.5): two lists of 1,000 rows, one row's text
+    /// changed and the view updated. Before P5 an update allocated 2,482,840 B, all of it layout.
+    /// </summary>
+    [Fact]
+    public void ARowChangeInAThousandRowListAllocatesWithinItsBound()
+    {
+        var rows = new System.Text.StringBuilder();
+        for (int i = 0; i < 1000; i++)
+            rows.Append("<li>Row ").Append(i).Append("</li>");
+        (Document document, DocumentView view) = HitTestTests.Page($"""
+            <!DOCTYPE html><html><head><style>
+            body {"{"} margin: 0; font-family: sans-serif; {"}"} ul {"{"} margin: 0; padding: 0; width: 600px; {"}"}
+            li {"{"} padding: 2px 8px; border-bottom: 1px solid #e5e7eb; {"}"}
+            </style></head><body><div id="app"><ul>{rows}</ul></div><ul id="direct">{rows}</ul></body></html>
+            """);
+        var cells = new List<TextNode>();
+        for (Element row = HitTestTests.ById(document, "direct").FirstElementChild; row != null; row = row.NextElementSibling)
+            cells.Add((TextNode)row.FirstChild!);
+        string[] texts = ["Changed row", "Row changed again"];
+        const int Warm = 3, Changes = 5;
+        long allocated = 0;
+        for (int i = 0; i < Warm + Changes; i++)
+        {
+            cells[i * 37 % 1000].Data = texts[i % 2];
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            ViewChange change = view.Update(1280, 800);
+            if (i >= Warm)
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(ViewChange.LaidOut, change);
+        }
+        Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: style {view.StyleBytes} B, layout {view.LayoutBytes} B (box tree {view.Layout.Counters.BuildBytes} B, flow {view.Layout.Counters.FlowBytes} B), paint {view.PaintBytes} B");
     }
 }

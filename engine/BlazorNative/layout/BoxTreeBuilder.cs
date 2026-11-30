@@ -22,13 +22,49 @@ namespace BlazorNative.Layout
         private int _depth;
         private readonly List<LayoutBox> _run = new List<LayoutBox>();
 
-        public LayoutBox Build(Element root, ImageStore images)
+        // Every box made so far, rented again in the order a build asks for them (Performance-Plan.md P5): a tree of the
+        // previous one's shape gets each box back in the same place, so its lists' capacity fits and nothing is allocated.
+        // Poisoning rents from the other generation, so the tree just released stays poisoned until the next build.
+        private List<LayoutBox> _pool = new List<LayoutBox>();
+        private List<LayoutBox> _otherGeneration = new List<LayoutBox>();
+        private int _rented;
+
+        /// <summary>Builds the tree of <paramref name="root"/>, recycling the boxes of the tree built before, which becomes invalid.</summary>
+        /// <param name="poison">Poison the previous tree's boxes rather than rent them straight away (<see cref="LayoutEngine.PoisonRecycledBoxes"/>).</param>
+        public LayoutBox Build(Element root, ImageStore images, bool poison)
         {
             _images = images;
             _depth = 0;
-            var box = new LayoutBox(BoxKind.Block, root, root.Style);
+            if (poison)
+            {
+                for (int i = 0; i < _rented; i++)
+                    _pool[i].Poison();
+                (_pool, _otherGeneration) = (_otherGeneration, _pool);
+            }
+            _rented = 0;
+            LayoutBox box = Rent(BoxKind.Block, root, root.Style);
             counters.Adopted();
             AddChildren(box, root, 1);
+            // A tree that shrank to a quarter gives back what it no longer needs, keeping twice its size for one that grows again.
+            if (_pool.Count > 4 * _rented + 256)
+                _pool.RemoveRange(2 * _rented + 256, _pool.Count - (2 * _rented + 256));
+            return box;
+        }
+
+        private LayoutBox Rent(BoxKind kind, Element element, ComputedStyle style, TextNode text = null)
+        {
+            LayoutBox box;
+            if (_rented < _pool.Count)
+            {
+                box = _pool[_rented];
+                box.Reset(kind, element, style, text);
+            }
+            else
+            {
+                box = new LayoutBox(kind, element, style, text);
+                _pool.Add(box);
+            }
+            _rented++;
             return box;
         }
 
@@ -61,7 +97,7 @@ namespace BlazorNative.Layout
                 if (node is TextNode text)
                 {
                     if (text.Data.Length > 0)
-                        children.Add(new LayoutBox(BoxKind.Text, null, element.Style, text));
+                        children.Add(Rent(BoxKind.Text, null, element.Style, text));
                     continue;
                 }
                 if (node is not Element child || child.Style == null)
@@ -78,12 +114,12 @@ namespace BlazorNative.Layout
                     CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
                     _ => BoxKind.Block,
                 };
-                var childBox = new LayoutBox(kind, child, child.Style);
                 ControlKind control = FormControl.KindOf(child);
+                if (control == ControlKind.Hidden && child.Tag != KnownAtoms.Img)
+                    continue;
+                LayoutBox childBox = Rent(kind, child, child.Style);
                 if (child.Tag == KnownAtoms.Img)
                     Replace(childBox, child);
-                else if (control == ControlKind.Hidden)
-                    continue;
                 else if (control != ControlKind.None)
                     Control(childBox, FormControl.Of(child));
                 else
@@ -152,14 +188,17 @@ namespace BlazorNative.Layout
         private LayoutBox Marker(Element item, int ordinal)
         {
             ComputedStyle style = item.MarkerStyle;
-            var box = new LayoutBox(BoxKind.Inline, item, style) { Generated = PseudoElement.Marker };
+            LayoutBox box = Rent(BoxKind.Inline, item, style);
+            box.Generated = PseudoElement.Marker;
             int type = style.ListStyleType.Keyword;
             if (!IsBullet(type))
             {
                 GeneratedText cache = item.GeneratedText ??= new GeneratedText();
                 if (cache.Marker == null || cache.MarkerType != type || cache.MarkerOrdinal != ordinal)
                     (cache.Marker, cache.MarkerType, cache.MarkerOrdinal) = (item.Document.CreateText(MarkerText(type, ordinal)), type, ordinal);
-                Adopt(box, new LayoutBox(BoxKind.Text, null, style, cache.Marker) { WhiteSpaceOverride = CssKeywords.Pre });
+                LayoutBox text = Rent(BoxKind.Text, null, style, cache.Marker);
+                text.WhiteSpaceOverride = CssKeywords.Pre;
+                Adopt(box, text);
             }
             return box;
         }
@@ -229,7 +268,8 @@ namespace BlazorNative.Layout
                 CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
                 _ => BoxKind.Block,
             };
-            var box = new LayoutBox(kind, element, style) { Generated = which };
+            LayoutBox box = Rent(kind, element, style);
+            box.Generated = which;
             ContentPart[] parts = ((ContentList)style.Content.Data).Parts;
             GeneratedText cache = element.GeneratedText ??= new GeneratedText();
             ref TextNode text = ref which == PseudoElement.Before ? ref cache.Before : ref cache.After;
@@ -237,7 +277,7 @@ namespace BlazorNative.Layout
                 text = element.Document.CreateText(Content(parts, element));
             List<LayoutBox> children = RentChildren();
             if (text.Data.Length > 0)
-                children.Add(new LayoutBox(BoxKind.Text, null, style, text));
+                children.Add(Rent(BoxKind.Text, null, style, text));
             Arrange(box, children, display is CssKeywords.Flex or CssKeywords.InlineFlex);
             _depth--;
             return box;
@@ -303,7 +343,11 @@ namespace BlazorNative.Layout
             string text = control.Kind == ControlKind.Select ? FormControl.LabelOf(control.SelectedOption) : placeholder ? control.Placeholder : control.Value;
             if (text.Length == 0)
                 text = " ";
-            var textBox = new LayoutBox(BoxKind.Text, null, box.Style, control.Element.Document.CreateText(text)) { Placeholder = placeholder };
+            GeneratedText cache = control.Element.GeneratedText ??= new GeneratedText();
+            if (cache.Control == null || cache.Control.Data != text)
+                cache.Control = control.Element.Document.CreateText(text);
+            LayoutBox textBox = Rent(BoxKind.Text, null, box.Style, cache.Control);
+            textBox.Placeholder = placeholder;
             if (control.Kind != ControlKind.TextArea)
                 box.WhiteSpaceOverride = textBox.WhiteSpaceOverride = CssKeywords.Pre;      // one line, spaces kept
             box.InlineContent = true;
@@ -348,7 +392,7 @@ namespace BlazorNative.Layout
                 return;
             if (!AllCollapsibleWhitespace(run))
             {
-                var anonymous = new LayoutBox(BoxKind.InlineContainer, null, box.Style);
+                LayoutBox anonymous = Rent(BoxKind.InlineContainer, null, box.Style);
                 Adopt(anonymous, run);
                 Adopt(box, anonymous);
             }
@@ -391,16 +435,16 @@ namespace BlazorNative.Layout
     }
 
     /// <summary>
-    /// The text nodes the box tree last made for an element's <c>::before</c>, <c>::after</c> and numbered marker, reused by
-    /// the next pass while their text is the same (Performance-Plan.md P4).
+    /// The text nodes the box tree last made for an element's <c>::before</c>, <c>::after</c> and numbered marker
+    /// (Performance-Plan.md P4), and a form control's internal text (P5), reused by the next pass while their text is the same.
     /// </summary>
     /// <remarks>
     /// Checked against what the element generates now on every pass, so nothing invalidates them: a changed attribute,
-    /// <c>content</c>, counter style or number makes a new node. They are in no document tree.
+    /// <c>content</c>, counter style, number or control value makes a new node. They are in no document tree.
     /// </remarks>
     internal sealed class GeneratedText
     {
-        public TextNode Before, After, Marker;
+        public TextNode Before, After, Marker, Control;
         public int MarkerType, MarkerOrdinal;
     }
 }

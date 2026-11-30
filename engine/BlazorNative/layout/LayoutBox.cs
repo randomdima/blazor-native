@@ -46,22 +46,101 @@ namespace BlazorNative.Layout
     /// A box of the box tree (UI-Engine-Plan.md §4.7): what an element (or anonymous content) generates, and its used
     /// values once laid out, in layout units. Positions are of the border box, relative to the parent box's border box.
     /// </summary>
+    /// <remarks>
+    /// Valid until the next <see cref="LayoutEngine.Layout"/>: each layout recycles the previous tree's boxes into the new
+    /// one (Performance-Plan.md P5), so a box kept across a layout may describe another element, or nothing.
+    /// </remarks>
     public sealed class LayoutBox
     {
-        internal LayoutBox(BoxKind kind, Element element, ComputedStyle style, TextNode text = null)
+        internal LayoutBox(BoxKind kind, Element element, ComputedStyle style, TextNode text = null) => Reset(kind, element, style, text);
+
+        /// <summary>
+        /// Makes the box as a new one for another place in the tree: every field as a new box has it, its lists emptied with
+        /// their capacity kept. The one reset path of recycled boxes (Performance-Plan.md P5).
+        /// </summary>
+        /// <remarks>A field added to the box is reset here too, or <c>BoxRecyclingTests</c> fails.</remarks>
+        internal void Reset(BoxKind kind, Element element, ComputedStyle style, TextNode text)
         {
             Kind = kind;
             Element = element;
             Style = style;
             Text = text;
+            Parent = null;
+            Children.Clear();
+            X = Y = Width = Height = 0;
+            MarginTop = MarginRight = MarginBottom = MarginLeft = 0;
+            BorderTop = BorderRight = BorderBottom = BorderLeft = 0;
+            PaddingTop = PaddingRight = PaddingBottom = PaddingLeft = 0;
+            CollapsedTop = CollapsedBottom = default;
+            LastBaseline = -1;
+            InlineContent = false;
+            StaticX = StaticY = 0;
+            CollapsesThrough = false;
+            _fragments?.Clear();
+            _pieces?.Clear();
+            _ellipses?.Clear();
+            HiddenByEllipsis = false;
+            Generated = Css.PseudoElement.None;
+            StickyX = StickyY = 0;
+            Replaced = false;
+            Control = Dom.ControlKind.None;
+            Placeholder = false;
+            WhiteSpaceOverride = 0;
+            ImageId = -1;
+            IntrinsicWidth = IntrinsicHeight = 0;
+            HintWidth = HintHeight = -1;
+            PaintFlags = 0;
+            RelativeX = RelativeY = 0;
         }
+
+        /// <summary>
+        /// Fills every field with values a new box never has, for <see cref="LayoutEngine.PoisonRecycledBoxes"/>: a field
+        /// <see cref="Reset"/> missed, or a box read after the layout that released it, then shows in the results.
+        /// </summary>
+        internal void Poison()
+        {
+            const int Garbage = -0x1BADB0;
+            Kind = BoxKind.InlineBlock;
+            Element = null;
+            Style = null;
+            Text = null;
+            Parent = Poisoned;
+            Children.Add(Poisoned);
+            X = Y = Width = Height = Garbage;
+            MarginTop = MarginRight = MarginBottom = MarginLeft = Garbage;
+            BorderTop = BorderRight = BorderBottom = BorderLeft = Garbage;
+            PaddingTop = PaddingRight = PaddingBottom = PaddingLeft = Garbage;
+            CollapsedTop = CollapsedBottom = new CollapsedMargin(-Garbage, Garbage);
+            LastBaseline = Garbage;
+            InlineContent = true;
+            StaticX = StaticY = Garbage;
+            CollapsesThrough = true;
+            var fragment = new TextFragment(new LayoutRect(Garbage, Garbage, -Garbage, -Garbage), 0, 1);
+            _fragments?.Add(fragment);
+            _pieces?.Add(fragment.Rect);
+            _ellipses?.Add(fragment);
+            HiddenByEllipsis = true;
+            Generated = Css.PseudoElement.After;
+            StickyX = StickyY = Garbage;
+            Replaced = true;
+            Control = Dom.ControlKind.Checkbox;
+            Placeholder = true;
+            WhiteSpaceOverride = Css.CssKeywords.Pre;
+            ImageId = Garbage;
+            IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
+            PaintFlags = 0xFF;
+            RelativeX = RelativeY = Garbage;
+        }
+
+        /// <summary>What a poisoned box's parent and children are: a box without style, which fails whoever reads it.</summary>
+        private static readonly LayoutBox Poisoned = new LayoutBox(BoxKind.Block, null, null);
 
         public BoxKind Kind { get; internal set; }
 
         /// <summary>The element that generated the box; null for an anonymous box or a text run.</summary>
-        public Element Element { get; }
+        public Element Element { get; private set; }
         public ComputedStyle Style { get; internal set; }
-        public TextNode Text { get; }
+        public TextNode Text { get; private set; }
         public LayoutBox Parent { get; internal set; }
         public List<LayoutBox> Children { get; } = new List<LayoutBox>();
 
@@ -88,7 +167,7 @@ namespace BlazorNative.Layout
         internal CollapsedMargin CollapsedBottom;
 
         /// <summary>The baseline of the box's last line box, from its border-box top; -1 when it has none (CSS 2.1 §10.8.1: an inline-block then sits on its bottom margin edge).</summary>
-        internal int LastBaseline = -1;
+        internal int LastBaseline;
 
         /// <summary>An inline-block (or other atomic box) whose children are inline content: laid out as lines.</summary>
         internal bool InlineContent;
@@ -176,9 +255,9 @@ namespace BlazorNative.Layout
         internal int WhiteSpace => WhiteSpaceOverride != 0 ? WhiteSpaceOverride : Style.WhiteSpace.Keyword;
 
         internal int WhiteSpaceOverride;
-        internal int ImageId = -1;
+        internal int ImageId;
         internal int IntrinsicWidth, IntrinsicHeight;
-        internal int HintWidth = -1, HintHeight = -1;
+        internal int HintWidth, HintHeight;
 
         /// <summary>The painter's classification of the box, set at the start of each paint (Paint.Painter's flags).</summary>
         internal byte PaintFlags;
