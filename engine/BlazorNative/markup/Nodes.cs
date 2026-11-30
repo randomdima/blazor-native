@@ -10,6 +10,8 @@ namespace BlazorNative.Dom
     public enum NodeFlags : byte
     {
         None = 0,
+
+        /// <summary>The node and everything under it restyle.</summary>
         StyleDirty = 1,
         ChildStyleDirty = 2,
         LayoutDirty = 4,
@@ -17,8 +19,14 @@ namespace BlazorNative.Dom
         PaintDirty = 16,
         ChildPaintDirty = 32,
 
+        /// <summary>
+        /// The node restyles; its children only where what they take from it changed (Performance-Plan.md P3): its
+        /// inherited values, custom properties or flex-ness, or a non-inherited value a child takes with <c>inherit</c>.
+        /// </summary>
+        SelfStyleDirty = 64,
+
         /// <summary>Every flag that asks a stage to run.</summary>
-        AnyDirty = StyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
+        AnyDirty = StyleDirty | SelfStyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
     }
 
     /// <summary>A node of a document: element, text, comment, or the document itself (UI-Engine-Plan.md §4.2).</summary>
@@ -73,7 +81,7 @@ namespace BlazorNative.Dom
         internal void MarkDirty(NodeFlags flags)
         {
             Flags |= flags;
-            NodeFlags up = ((flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0 ? NodeFlags.ChildStyleDirty : 0)
+            NodeFlags up = ((flags & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty)) != 0 ? NodeFlags.ChildStyleDirty : 0)
                            | ((flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0 ? NodeFlags.ChildLayoutDirty : 0)
                            | ((flags & (NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty)) != 0 ? NodeFlags.ChildPaintDirty : 0);
             for (ParentNode parent = Parent; parent != null && (parent.Flags & up) != up; parent = parent.Parent)
@@ -126,9 +134,12 @@ namespace BlazorNative.Dom
             ParentNode previousParent = child.Parent;
             if (previousParent != null)
             {
+                bool wasEmpty = previousParent.IsEmpty;
                 previousParent.Unlink(child);
                 previousParent.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | previousParent.ChildrenChanged(child));
+                previousParent.EmptinessChanged(wasEmpty);
             }
+            bool empty = IsEmpty;
             child.Parent = this;
             child.NextSibling = reference;
             child.PreviousSibling = reference != null ? reference.PreviousSibling : LastChild;
@@ -143,11 +154,38 @@ namespace BlazorNative.Dom
             // The new node is styled from scratch; this node's boxes change; its children may match structural selectors differently.
             child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
+            EmptinessChanged(empty);
         }
 
         /// <summary>What a child's insertion or removal makes dirty besides layout: this subtree's style, when selectors test siblings or children.</summary>
         private NodeFlags ChildrenChanged(Node child)
             => child is Element && this is Element && OwnerDocument.StructuralSelectors ? NodeFlags.StyleDirty : 0;
+
+        /// <summary>Whether <c>:empty</c> matches: no element child and no text.</summary>
+        internal bool IsEmpty
+        {
+            get
+            {
+                for (Node child = FirstChild; child != null; child = child.NextSibling)
+                {
+                    if (child is Element || (child is TextNode text && text.Data.Length > 0))
+                        return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// <c>:empty</c> may now match this element differently than when it was <paramref name="wasEmpty"/>: when selectors
+        /// test structure, this element and its siblings restyle (a sibling combinator or <c>:nth-child(… of :empty)</c>
+        /// relates them), through the parent's subtree.
+        /// </summary>
+        internal void EmptinessChanged(bool wasEmpty)
+        {
+            if (this is not Element || !OwnerDocument.StructuralSelectors || IsEmpty == wasEmpty)
+                return;
+            (Parent as Element ?? (Node)this).MarkDirty(NodeFlags.StyleDirty);
+        }
 
         /// <summary>The parser's append: a new node at the end, everything about it still to do; no checks, no walk up the tree.</summary>
         /// <remarks>A new document is dirty throughout (§3.3), so each node is marked as it is made and the walk that <see cref="InsertBefore"/> does is not needed.</remarks>
@@ -169,8 +207,10 @@ namespace BlazorNative.Dom
             ArgumentNullException.ThrowIfNull(child);
             if (child.Parent != this)
                 throw new ArgumentException("not a child of this node", nameof(child));
+            bool wasEmpty = IsEmpty;
             Unlink(child);
             MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
+            EmptinessChanged(wasEmpty);
         }
 
         private void Unlink(Node child)
@@ -203,9 +243,13 @@ namespace BlazorNative.Dom
             get => _data;
             set
             {
+                bool flips = (_data.Length == 0) != string.IsNullOrEmpty(value);
+                bool parentWasEmpty = flips && Parent != null && Parent.IsEmpty;
                 _data = value ?? string.Empty;
                 MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 Parent?.MarkDirty(NodeFlags.LayoutDirty);
+                if (flips)
+                    Parent?.EmptinessChanged(parentWasEmpty);
             }
         }
     }

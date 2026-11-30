@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using BlazorNative.Css;
+using BlazorNative.Dom;
+
+namespace BlazorNative.Style
+{
+    /// <summary>Which elements a change on one element can restyle or lay out, relative to it.</summary>
+    [Flags]
+    internal enum Invalidation : byte
+    {
+        None = 0,
+
+        /// <summary>The element; its children only where what they take from it changed (<see cref="NodeFlags.SelfStyleDirty"/>).</summary>
+        Self = 1,
+
+        /// <summary>The element and everything under it.</summary>
+        Subtree = 2,
+
+        /// <summary>The next element sibling and everything under it.</summary>
+        NextSibling = 4,
+
+        /// <summary>Every later element sibling and everything under them.</summary>
+        LaterSiblings = 8,
+
+        /// <summary>Every element sibling, earlier ones too (<c>:nth-child(An+B of S)</c> counts them), and everything under them.</summary>
+        AllSiblings = 16,
+
+        /// <summary>The element's layout: an attribute layout reads itself (generated content's <c>attr()</c>, a list's numbering, a control's size).</summary>
+        Layout = 32,
+    }
+
+    /// <summary>
+    /// What a change of a class, an id or an attribute can make match or stop matching (Performance-Plan.md P3): for each
+    /// name some selector tests, where its compounds sit relative to the subject. A name in the subject's compound restyles
+    /// the element alone; in an ancestor's compound, its subtree; in a sibling's, the siblings after it. Inside a functional
+    /// pseudo-class's argument, the argument's compound reaches its argument's subject, which reaches the outer subjects
+    /// (<see cref="Compose"/>); inside an nth's <c>of S</c>, every sibling too. A name no selector tests restyles nothing,
+    /// unless the engine reads the attribute itself.
+    /// </summary>
+    /// <remarks>
+    /// Built with the rule set, so it changes only with the rules (an <c>@media</c> flip), which restyles the whole document
+    /// anyway. State changes use <see cref="StateTest"/>, which also checks the element can match the compound.
+    /// </remarks>
+    internal sealed class StyleInvalidation
+    {
+        private readonly Dictionary<int, Invalidation> _classes = new Dictionary<int, Invalidation>();
+        private readonly Dictionary<int, Invalidation> _ids = new Dictionary<int, Invalidation>();
+        private readonly Dictionary<int, Invalidation> _attributes = new Dictionary<int, Invalidation>();
+        private Invalidation[] _byClass = [], _byId = [], _byAttribute = [];
+        private readonly int _value, _start, _rows, _cols, _size, _placeholder;
+
+        public StyleInvalidation(AtomTable atoms)
+        {
+            _value = atoms.Intern("value");
+            _start = atoms.Intern("start");
+            _rows = atoms.Intern("rows");
+            _cols = atoms.Intern("cols");
+            _size = atoms.Intern("size");
+            _placeholder = atoms.Intern("placeholder");
+        }
+
+        /// <summary>
+        /// Restyles only what can change (<see cref="Invalidation.Self"/> where a change is tested on its subject); off, every
+        /// change restyles its element's subtree as before P3, to compare against. Set by the style engine.
+        /// </summary>
+        public bool Narrow { get; set; } = true;
+
+        /// <summary>Indexes <paramref name="selector"/>'s names, and adds a test to <paramref name="states"/> for each compound that tests a state.</summary>
+        public void Add(Selector selector, List<StateTest> states)
+        {
+            for (int compound = 0; compound < selector.CompoundCount; compound++)
+                AddCompound(selector, compound, Position(selector, compound), selector, compound, states);
+        }
+
+        /// <summary>Freezes the index into arrays by atom.</summary>
+        public void Complete()
+        {
+            _byClass = ToArray(_classes);
+            _byId = ToArray(_ids);
+            _byAttribute = ToArray(_attributes);
+        }
+
+        /// <summary>Whom a change on an element that compound <paramref name="compound"/> tests reaches: the subject's elements, relative to it.</summary>
+        private static Invalidation Position(Selector selector, int compound)
+        {
+            if (compound == 0)
+                return Invalidation.Self;
+            Combinator right = selector.Combinators[compound - 1];
+            if (right is Combinator.Descendant or Combinator.Child)
+                return Invalidation.Subtree;
+            // A sibling: the next one only when no other sibling combinator lies between it and the subject.
+            for (int c = 0; c < compound - 1; c++)
+            {
+                if (selector.Combinators[c] is Combinator.NextSibling or Combinator.SubsequentSibling)
+                    return Invalidation.LaterSiblings;
+            }
+            return right == Combinator.NextSibling ? Invalidation.NextSibling : Invalidation.LaterSiblings;
+        }
+
+        /// <summary>
+        /// Indexes compound <paramref name="compound"/> of <paramref name="selector"/>, whose names a change reaches
+        /// <paramref name="scope"/> from; a state it tests is invalidated only on an element that can match compound
+        /// <paramref name="filterCompound"/> of <paramref name="filter"/>: the outermost compound matched against the same
+        /// element (an argument of one compound is matched against its compound's element; one that relates other elements,
+        /// against its own).
+        /// </summary>
+        private void AddCompound(Selector selector, int compound, Invalidation scope, Selector filter, int filterCompound, List<StateTest> states)
+        {
+            ElementState tested = ElementState.None;
+            foreach (SimpleSelector simple in selector.Compound(compound))
+            {
+                switch (simple.Kind)
+                {
+                    case SimpleSelectorKind.Id:
+                        Add(_ids, simple.Atom, scope);
+                        break;
+                    case SimpleSelectorKind.Class:
+                        Add(_classes, simple.Atom, scope);
+                        break;
+                    case SimpleSelectorKind.AttributeExists or SimpleSelectorKind.AttributeEquals or SimpleSelectorKind.AttributeIncludes
+                        or SimpleSelectorKind.AttributeDashMatch or SimpleSelectorKind.AttributePrefix or SimpleSelectorKind.AttributeSuffix
+                        or SimpleSelectorKind.AttributeSubstring or SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled:
+                        Add(_attributes, simple.Atom, scope);
+                        break;
+                    case SimpleSelectorKind.AnyLink:
+                        Add(_attributes, KnownAtoms.Href, scope);
+                        break;
+                    case SimpleSelectorKind.State:
+                        tested |= (ElementState)simple.Atom;
+                        break;
+                }
+                if (simple.Arguments == null)
+                    continue;
+                bool nth = simple.Kind is SimpleSelectorKind.NthChild or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType;
+                foreach (Selector argument in simple.Arguments)
+                {
+                    bool relatesOthers = nth || argument.CompoundCount > 1;
+                    for (int c = 0; c < argument.CompoundCount; c++)
+                    {
+                        // Siblings are counted against an nth's S; another compound of an argument relates another element.
+                        Invalidation inner = nth ? scope | Invalidation.Subtree | Invalidation.AllSiblings : Compose(Position(argument, c), scope);
+                        AddCompound(argument, c, inner, relatesOthers ? argument : filter, relatesOthers ? c : filterCompound, states);
+                    }
+                }
+            }
+            if (tested != ElementState.None)
+                states.Add(new StateTest(filter, filterCompound, tested, scope));
+        }
+
+        /// <summary>
+        /// Whom a change reaches through an argument's compound whose element is <paramref name="inner"/> from the element
+        /// the argument is matched against, which is <paramref name="outer"/> from the subjects.
+        /// </summary>
+        private static Invalidation Compose(Invalidation inner, Invalidation outer)
+        {
+            if (inner == Invalidation.Self)
+                return outer;
+            if (inner == Invalidation.Subtree)
+                return Invalidation.Subtree;                    // that element and all it relates lie under the changed one
+            if ((outer & Invalidation.AllSiblings) != 0)
+                return Invalidation.AllSiblings;
+            return (outer & (Invalidation.NextSibling | Invalidation.LaterSiblings)) != 0 ? Invalidation.LaterSiblings : inner;
+        }
+
+        private static void Add(Dictionary<int, Invalidation> index, int atom, Invalidation scope)
+            => index[atom] = index.GetValueOrDefault(atom) | scope;
+
+        private static Invalidation[] ToArray(Dictionary<int, Invalidation> index)
+        {
+            int size = 0;
+            foreach (int atom in index.Keys)
+                size = Math.Max(size, atom + 1);
+            var result = new Invalidation[size];
+            foreach ((int atom, Invalidation scope) in index)
+                result[atom] = scope;
+            return result;
+        }
+
+        private static Invalidation Lookup(Invalidation[] index, int atom) => (uint)atom < (uint)index.Length ? index[atom] : Invalidation.None;
+
+        /// <summary>
+        /// Attribute <paramref name="name"/> of <paramref name="element"/> changed (its id and classes already follow it;
+        /// <paramref name="oldClasses"/> and <paramref name="oldId"/> are theirs before): marks what that can change.
+        /// </summary>
+        public void AttributeChanged(Element element, int name, int[] oldClasses, int oldId)
+        {
+            Invalidation scope = Lookup(_byAttribute, name);
+            if (name == KnownAtoms.Class)
+                scope |= ClassesChanged(oldClasses, element.Classes);
+            else if (name == KnownAtoms.Id)
+                scope |= Lookup(_byId, oldId) | Lookup(_byId, element.Id);
+            scope |= EngineReads(element, name);
+            if (!Narrow)
+                scope |= Invalidation.Subtree;
+            Mark(element, scope);
+        }
+
+        /// <summary>The scopes of the classes in one list and not the other.</summary>
+        private Invalidation ClassesChanged(int[] before, int[] after)
+        {
+            Invalidation scope = Invalidation.None;
+            foreach (int atom in before)
+            {
+                if (Array.IndexOf(after, atom) < 0)
+                    scope |= Lookup(_byClass, atom);
+            }
+            foreach (int atom in after)
+            {
+                if (Array.IndexOf(before, atom) < 0)
+                    scope |= Lookup(_byClass, atom);
+            }
+            return scope;
+        }
+
+        /// <summary>What the engine reads of an attribute itself, apart from selectors.</summary>
+        private Invalidation EngineReads(Element element, int name)
+        {
+            if (name == KnownAtoms.Style)
+                return Invalidation.Self;                                               // the style attribute's declarations
+            int tag = element.Tag;
+            if (tag == KnownAtoms.Img && name is KnownAtoms.Width or KnownAtoms.Height)
+                return Invalidation.Self | Invalidation.Layout;                         // the ratio hint (style), the size hints (layout)
+            if ((tag == KnownAtoms.Li && name == _value) || (tag == KnownAtoms.Ol && name == _start)
+                || (tag == KnownAtoms.Textarea && (name == _rows || name == _cols || name == _placeholder))
+                || (tag == KnownAtoms.Input && (name == _size || name == _placeholder)) || (tag == KnownAtoms.Select && name == _size))
+                return Invalidation.Layout;
+            return ShowsAttribute(element.BeforeStyle, name) || ShowsAttribute(element.AfterStyle, name) ? Invalidation.Layout : Invalidation.None;
+        }
+
+        /// <summary>Generated content shows the attribute through <c>attr()</c>, which the box tree reads.</summary>
+        private static bool ShowsAttribute(ComputedStyle generated, int name)
+        {
+            if (generated == null || generated.Content.Data is not ContentList content)
+                return false;
+            foreach (ContentPart part in content.Parts)
+            {
+                if (part.Attribute == name)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Marks the elements <paramref name="scope"/> names around <paramref name="element"/> for restyle or layout.</summary>
+        public void Mark(Element element, Invalidation scope)
+        {
+            if (!Narrow && (scope & Invalidation.Self) != 0)
+                scope |= Invalidation.Subtree;
+            if ((scope & Invalidation.Subtree) != 0)
+                element.MarkDirty(NodeFlags.StyleDirty);
+            else if ((scope & Invalidation.Self) != 0)
+                element.MarkDirty(NodeFlags.SelfStyleDirty);
+            if ((scope & Invalidation.Layout) != 0)
+                element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if ((scope & Invalidation.AllSiblings) != 0 && element.Parent is Element parent)
+            {
+                for (Element sibling = parent.FirstElementChild; sibling != null; sibling = sibling.NextElementSibling)
+                {
+                    if (sibling != element)
+                        sibling.MarkDirty(NodeFlags.StyleDirty);
+                }
+                return;
+            }
+            if ((scope & Invalidation.LaterSiblings) != 0)
+            {
+                for (Element sibling = element.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
+                    sibling.MarkDirty(NodeFlags.StyleDirty);
+            }
+            else if ((scope & Invalidation.NextSibling) != 0)
+                element.NextElementSibling?.MarkDirty(NodeFlags.StyleDirty);
+        }
+    }
+}

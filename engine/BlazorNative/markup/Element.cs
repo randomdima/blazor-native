@@ -119,8 +119,9 @@ namespace BlazorNative.Dom
             else if (_values[index] == value)
                 return;
             _values[index] = value;
+            (int[] classes, int id) = (Classes, Id);
             Reflect(name, value);
-            MarkDirty(NodeFlags.StyleDirty);
+            AttributeChanged(name, classes, id);
         }
 
         /// <summary>The parser's attribute: not set yet (the parser checked), and the element is new, so already dirty.</summary>
@@ -145,9 +146,22 @@ namespace BlazorNative.Dom
             Array.Copy(_names, index + 1, _names, index, _count - index);
             Array.Copy(_values, index + 1, _values, index, _count - index);
             _values[_count] = null;
+            (int[] classes, int id) = (Classes, Id);
             Reflect(name, null);
-            MarkDirty(NodeFlags.StyleDirty);
+            AttributeChanged(name, classes, id);
             return true;
+        }
+
+        /// <summary>
+        /// Marks what the change of attribute <paramref name="name"/> can restyle or lay out (StyleInvalidation); the whole
+        /// subtree before the document's first style pass, which sets the index.
+        /// </summary>
+        private void AttributeChanged(int name, int[] oldClasses, int oldId)
+        {
+            if (Document.StyleInvalidation is { } index)
+                index.AttributeChanged(this, name, oldClasses, oldId);
+            else
+                MarkDirty(NodeFlags.StyleDirty);
         }
 
         /// <summary>Keeps the id and class atoms in step with their attributes.</summary>

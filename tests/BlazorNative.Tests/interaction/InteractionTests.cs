@@ -17,11 +17,13 @@ public class InteractionTests
         .card:hover .label, .card.hovered .label { color: #ffffff; }
         .button:active { background-color: #ff0000; }
         .tip:hover + .note { color: #00aa00; }
+        .box:hover { background-color: #cc6633; }
+        .box { width: 60px; } .box p { margin: 0; height: 10px; }
         .button { width: 80px; height: 30px; }
         .note, .tip { width: 100px; height: 20px; }
         </style></head>
         <body><div class="card" id="card"><p class="label" id="label">Label text</p><div class="button" id="button"></div></div>
-        <div class="tip" id="tip"></div><div class="note" id="note">note</div><div id="plain" style="height: 50px"></div><a href="next.html" id="link">a link</a></body></html>
+        <div class="tip" id="tip"></div><div class="note" id="note">note</div><div id="plain" style="height: 50px"></div><a href="next.html" id="link">a link</a><div class="box" id="box"><p>one</p><p>two</p></div></body></html>
         """;
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events) Setup()
@@ -71,10 +73,15 @@ public class InteractionTests
         Assert.Equal(ViewChange.None, view.Update(400, 300));
         Assert.Equal(styled, view.Style.ElementsStyled);
 
-        (x, y) = Inside(view, HitTestTests.ById(document, "tip"));
-        interaction.PointerMove(x, y);                                 // .tip:hover + .note: the next sibling restyles, the tip needs nothing
+        (x, y) = Inside(view, HitTestTests.ById(document, "box"));
+        interaction.PointerMove(x, y);                                 // .box:hover, tested on its subject only: the box, not its children
         Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
-        Assert.Equal(styled + 1, view.Style.ElementsStyled);
+        Assert.Equal(styled += 1, view.Style.ElementsStyled);
+
+        (x, y) = Inside(view, HitTestTests.ById(document, "tip"));
+        interaction.PointerMove(x, y);                                 // the box again; .tip:hover + .note: the next sibling restyles, the tip needs nothing
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Assert.Equal(styled + 2, view.Style.ElementsStyled);
         Assert.Equal(0x00AA00FFu, Colour(HitTestTests.ById(document, "note").Style.Color));
     }
 

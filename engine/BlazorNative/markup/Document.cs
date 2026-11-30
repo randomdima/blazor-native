@@ -63,6 +63,9 @@ namespace BlazorNative.Dom
         /// </summary>
         internal bool StructuralSelectors { get; set; }
 
+        /// <summary>What an attribute change restyles, from the rules in effect; set by the style engine's passes, null before the first.</summary>
+        internal Style.StyleInvalidation StyleInvalidation { get; set; }
+
         public Element CreateElement(int tag) => new Element(this, tag);
 
         public Element CreateElement(ReadOnlySpan<char> tag) => new Element(this, Atoms.Intern(tag));

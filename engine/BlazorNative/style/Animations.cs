@@ -261,7 +261,8 @@ namespace BlazorNative.Animation
 
         /// <summary>
         /// Writes every transition's and animation's value at the frame's time into the shown styles, marks what changed for
-        /// paint or layout (and an inherited value's descendants for restyle), and drops what has ended.
+        /// paint or layout (and for restyle the children that read the values: all of them for an inherited one, those taking
+        /// a non-inherited one with <c>inherit</c>), and drops what has ended.
         /// </summary>
         public void Apply()
         {
@@ -287,7 +288,7 @@ namespace BlazorNative.Animation
                 StylesReplaced++;
                 element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                    child.MarkDirty(NodeFlags.StyleDirty);
+                    child.MarkDirty(NodeFlags.SelfStyleDirty);
             }
             _finished.Clear();
         }
@@ -319,12 +320,14 @@ namespace BlazorNative.Animation
                 Mark(moved, transition.Property, ref layout, ref paint, ref inherited);
                 NextFrameAt(elapsed < 0 ? DelayEnd(transition.Start, transition.Delay, now) : moved ? now : now + UnchangedFrameMilliseconds);
             }
-            if (layout || paint)
-                element.MarkDirty(layout ? NodeFlags.LayoutDirty | NodeFlags.PaintDirty : NodeFlags.PaintDirty);
-            if (inherited)
+            if (!layout && !paint)
+                return;
+            element.MarkDirty(layout ? NodeFlags.LayoutDirty | NodeFlags.PaintDirty : NodeFlags.PaintDirty);
+            // Children computing from an inherited value, or taking a non-inherited one with inherit (S54), follow the frame.
+            for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
             {
-                for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                    child.MarkDirty(NodeFlags.StyleDirty);
+                if (inherited || child.Style is { TakesParentsNonInherited: true })
+                    child.MarkDirty(NodeFlags.SelfStyleDirty);
             }
         }
 

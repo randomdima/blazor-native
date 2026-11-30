@@ -175,6 +175,65 @@ public class AnimationTests
         }
     }
 
+    /// <summary>
+    /// A grandchild declaring in the animated group, under a child that takes the group whole: the frame restyles the
+    /// child alone (Performance-Plan.md P3), whose style object stays the same, holding the animated group; the grandchild
+    /// must still follow. It kept the first frame's colour when a same style ended the descent.
+    /// </summary>
+    [Fact]
+    public void AGrandchildDeclaringInItsAncestorsAnimatedGroupFollowsItEveryFrame()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes tint { to { color: #00ff00 } }
+            #tint { color: #000000; animation: tint 1s linear forwards; }
+            #tint p { text-align: center; }
+            </style></head>
+            <body><div id="tint"><div id="between"><p id="a">a</p></div></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        view.Update(400, 300);
+        for (int frame = 1; frame <= 4; frame++)
+        {
+            now = frame * 200;
+            view.Update(400, 300);
+            uint color = Id(document, "tint").Style!.Color.Rgba;
+            Assert.True(color != 0x000000FFu);
+            Assert.Equal(color, Id(document, "a").Style!.Color.Rgba);
+        }
+    }
+
+    /// <summary>
+    /// A child that takes a non-inherited animated property with <c>inherit</c> follows it every frame, as Chromium's
+    /// does (S54): it kept the value of its last restyle until the animation ended.
+    /// </summary>
+    [Fact]
+    public void AChildInheritingANonInheritedAnimatedPropertyFollowsItEveryFrame()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes grow { to { width: 300px } }
+            #grow { width: 100px; animation: grow 1s linear forwards; }
+            #grow > div { width: inherit; height: 10px; }
+            </style></head>
+            <body><div id="grow"><div id="child"></div><p id="other">o</p></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        view.Update(400, 300);
+        int styled = view.Style.ElementsStyled;
+        for (int frame = 1; frame <= 4; frame++)
+        {
+            now = frame * 200;
+            view.Update(400, 300);
+            float width = Id(document, "grow").Style!.Width.Number;
+            Assert.True(width > 100);
+            Assert.Equal(width, Id(document, "child").Style!.Width.Number);
+        }
+        Assert.Equal(styled + 4, view.Style.ElementsStyled);                     // the inheriting child each frame, not its sibling
+    }
+
     /// <summary>A keyframe value with an object (a gradient) written into a group that held none keeps its object; it was lost, and paint threw.</summary>
     [Fact]
     public void AnAnimatedGradientOnAnElementWithoutOneKeepsItsValue()

@@ -96,6 +96,30 @@ public class IncrementalTests
             text.Data += " and more";
         }, ViewChange.LaidOut);
 
+    /// <summary>
+    /// Attributes the box tree reads itself, which no selector tests: generated content's attr(), a list's start, a
+    /// text area's rows. A change restyles nothing and lays out again; it laid out nothing before Performance-Plan.md P3.
+    /// </summary>
+    [Fact]
+    public void AnAttributeLayoutReadsLaysOutAgain()
+    {
+        static string Markup(string label, string start, string rows) => $$"""
+            <!DOCTYPE html><html><head><style>p::after { content: " " attr(data-label); }</style></head>
+            <body><p id="p" data-label="{{label}}">x</p><ol id="ol" start="{{start}}"><li>a</li></ol><textarea id="t" rows="{{rows}}"></textarea></body></html>
+            """;
+        (Document document, DocumentView view) = HitTestTests.Page(Markup("one", "1", "2"));
+        int styled = view.Style.ElementsStyled;
+        HitTestTests.ById(document, "p").SetAttribute(document.Atoms.Intern("data-label"), "two");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        HitTestTests.ById(document, "ol").SetAttribute(document.Atoms.Intern("start"), "5");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        HitTestTests.ById(document, "t").SetAttribute(document.Atoms.Intern("rows"), "4");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        Assert.Equal(styled, view.Style.ElementsStyled);
+        (_, DocumentView fresh) = HitTestTests.Page(Markup("two", "5", "4"));
+        Assert.Equal(Dump(fresh), Dump(view));
+    }
+
     /// <summary>Each list of the selectors page, by its class.</summary>
     private static Element List(Document document, string name)
         => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass(name));

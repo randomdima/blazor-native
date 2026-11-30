@@ -322,13 +322,18 @@ public class CascadeTests
     /// <summary>P2's bound on what restyling allocates per element restyled (Performance-Plan.md §9; ~850 B before P2).</summary>
     private const double RestyleBytesPerElement = 450;
 
+    /// <summary>P3's bound on a paint-only change on body, which restyles body alone (Performance-Plan.md §9; 2.42 MB before P2).</summary>
+    private const long PaintOnlyChangeBytes = 16 * 1024;
+
     /// <summary>
-    /// A paint-only change on body, which restyles every element, warm: what that costs per element restyled. The animator
-    /// is attached, as in a view. Each change parses body's style attribute anew, which counts too.
+    /// A paint-only change on body, warm: what each costs and how many elements it restyles. The animator is attached, as
+    /// in a view. Each change parses body's style attribute anew, which counts too. With narrowing off
+    /// (<see cref="StyleEngine.UseNarrowInvalidation"/>) the change restyles every element, as before P3: P2's measure.
     /// </summary>
-    private static (double BytesPerElement, int Restyled) RestyleCost(Document document, StyleEngine engine)
+    private static (long BytesPerChange, int RestyledPerChange) RestyleCost(Document document, StyleEngine engine, bool narrow)
     {
         _ = new Animation.Animations(engine);
+        engine.UseNarrowInvalidation = narrow;
         engine.Style(document);
         Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
         int style = document.Atoms.Intern("style");
@@ -347,8 +352,7 @@ public class CascadeTests
             engine.Style(document);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        int restyled = engine.ElementsStyled - styled;
-        return ((double)allocated / restyled, restyled / Changes);
+        return (allocated / Changes, (engine.ElementsStyled - styled) / Changes);
     }
 
     [Theory]
@@ -356,16 +360,26 @@ public class CascadeTests
     public void ARestyleAllocatesWithinItsBoundPerElementOnTheReferencePages(string page)
     {
         (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
-        (double perElement, int restyled) = RestyleCost(document, engine);
-        Assert.True(perElement <= RestyleBytesPerElement, $"{perElement:F0} B per element over {restyled} elements restyled");
+        (long bytes, int restyled) = RestyleCost(document, engine, narrow: false);
+        Assert.True((double)bytes / restyled <= RestyleBytesPerElement, $"{(double)bytes / restyled:F0} B per element over {restyled} elements restyled");
+    }
+
+    [Theory]
+    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    public void APaintOnlyChangeOnBodyRestylesBodyAloneOnTheReferencePages(string page)
+    {
+        (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
+        (long bytes, int restyled) = RestyleCost(document, engine, narrow: true);
+        Assert.Equal(1, restyled);
+        Assert.True(bytes <= PaintOnlyChangeBytes, $"{bytes} B per change");
     }
 
     /// <summary>
-    /// The bound on a page shaped like the spike's (Performance-Plan.md §1): sections of lists and cards, nearly every
+    /// The bounds on a page shaped like the spike's (Performance-Plan.md §1): sections of lists and cards, nearly every
     /// element with classes of its own, var() under overridden custom properties, list markers and ::before.
     /// </summary>
     [Fact]
-    public void ARestyleAllocatesWithinItsBoundPerElementOnASpikeLikePage()
+    public void ARestyleAllocatesWithinItsBoundsOnASpikeLikePage()
     {
         var css = new System.Text.StringBuilder(":root { --accent: #2e6da4; } body { color: var(--accent); background-color: #cc22a8; }\n");
         var html = new System.Text.StringBuilder();
@@ -389,15 +403,26 @@ public class CascadeTests
             html.Append("</ul></section>");
         }
         html.Append("</body></html>");
-        var atoms = new AtomTable();
-        var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(html.ToString(), "spike-like.html", atoms, diagnostics)!;
-        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics), CssStyleSheet.Parse(css.ToString(), "spike-like.html", CssOrigin.Author, atoms, diagnostics) };
-        Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
-        var engine = new StyleEngine(atoms, sheets, 1280, 800, diagnostics);
-        (double perElement, int restyled) = RestyleCost(document, engine);
-        Assert.True(restyled > 400, $"{restyled} elements restyled");
-        Assert.True(perElement <= RestyleBytesPerElement, $"{perElement:F0} B per element over {restyled} elements restyled");
+        foreach (bool narrow in new[] { false, true })
+        {
+            var atoms = new AtomTable();
+            var diagnostics = new Diagnostics();
+            Document document = MarkupParser.Parse(html.ToString(), "spike-like.html", atoms, diagnostics)!;
+            var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics), CssStyleSheet.Parse(css.ToString(), "spike-like.html", CssOrigin.Author, atoms, diagnostics) };
+            Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
+            var engine = new StyleEngine(atoms, sheets, 1280, 800, diagnostics);
+            (long bytes, int restyled) = RestyleCost(document, engine, narrow);
+            if (narrow)
+            {
+                Assert.Equal(1, restyled);
+                Assert.True(bytes <= PaintOnlyChangeBytes, $"{bytes} B per change");
+            }
+            else
+            {
+                Assert.True(restyled > 400, $"{restyled} elements restyled");
+                Assert.True((double)bytes / restyled <= RestyleBytesPerElement, $"{(double)bytes / restyled:F0} B per element over {restyled} elements restyled");
+            }
+        }
     }
 
     [Fact]
@@ -413,9 +438,17 @@ public class CascadeTests
         engine.Style(document);
         Assert.Equal(styled, engine.ElementsStyled);                                         // nothing dirty: nothing styled
 
+        e[5].SetAttribute(atoms.Intern("data-untested"), "1");
+        engine.Style(document);
+        Assert.Equal(styled, engine.ElementsStyled);                                         // no selector tests the attribute
+
+        e[6].SetAttribute(KnownAtoms.Class, "f b");
+        engine.Style(document);
+        Assert.Equal(styled += 1, engine.ElementsStyled);                                    // .b, tested on its subject only: the element alone, though its colour changed, as it has no children
+
         e[5].SetAttribute(KnownAtoms.Class, "d b");
         engine.Style(document);
-        Assert.Equal(styled + 2, engine.ElementsStyled);                                     // the element and its one child
+        Assert.Equal(styled + 2, engine.ElementsStyled);                                     // the element, and its one child for the colour it inherits
         Assert.Equal("rgb(46, 109, 164)", ChromiumFormat.Serialize(CssProperty.Color, e[5].Style![CssProperty.Color], e[5].Style, false, atoms));
         Assert.Equal(NodeFlags.None, e[5].Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty));
         Assert.True(e[5].Flags.HasFlag(NodeFlags.LayoutDirty));                              // restyled: layout must follow

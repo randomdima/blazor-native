@@ -12,7 +12,7 @@ namespace BlazorNative.Style
     /// resolved, var() substituted); groups shared with the parent's or the initial ones; equal inputs share one style
     /// through a cache of matched properties.
     /// </summary>
-    /// <remarks>Runs on the UI thread (§3.2). A pass styles the subtrees whose root is style-dirty, and clears the flags.</remarks>
+    /// <remarks>Runs on the UI thread (§3.2). A pass styles what the dirty flags reach (<see cref="Style"/>), and clears them.</remarks>
     public sealed class StyleEngine
     {
         private const int CacheCapacity = 512;
@@ -67,7 +67,7 @@ namespace BlazorNative.Style
             _diagnostics = diagnostics;
             ViewportWidth = viewportWidth;
             ViewportHeight = viewportHeight;
-            _rules = new RuleSet(sheets, viewportWidth, viewportHeight);
+            _rules = new RuleSet(sheets, viewportWidth, viewportHeight, atoms);
             _mediaMatched = MediaMatched();
             for (int i = 0; i < CssProperties.Count; i++)
             {
@@ -112,6 +112,13 @@ namespace BlazorNative.Style
         /// <summary>Shares one style between elements with the same matched rules and inherited values; off only to show it changes nothing.</summary>
         public bool UseMatchedPropertiesCache { get; set; } = true;
 
+        /// <summary>
+        /// Restyles only what a change can reach (Performance-Plan.md P3): an element alone where its change is tested on
+        /// the subject, its children only when what they take from it changed, and nothing for an attribute no selector
+        /// tests. Off, a change restyles its element's whole subtree, as before; for A/B measurements and tests.
+        /// </summary>
+        public bool UseNarrowInvalidation { get; set; } = true;
+
         public int ElementsStyled { get; private set; }
         public int SelectorsMatched { get; private set; }
         public int SelectorsRejectedByFilter { get; private set; }
@@ -135,8 +142,9 @@ namespace BlazorNative.Style
             bool flipped = MediaFlipped();
             if (flipped)
             {
-                _rules = new RuleSet(_sheets, width, height);
+                _rules = new RuleSet(_sheets, width, height, _atoms);
                 _mediaMatched = MediaMatched();
+                Attach(document);
             }
             if (!flipped && !UsesViewportUnits())
                 return;
@@ -198,9 +206,9 @@ namespace BlazorNative.Style
 
         /// <summary>
         /// <paramref name="changed"/> states of <paramref name="element"/> were set or cleared: marks for restyle only what a
-        /// selector testing them can now match or stop matching (Interaction-Plan.md §4.2). A state tested in the subject
-        /// dirties the element (its subtree is restyled with it); in an ancestor position, the element too, which reaches
-        /// its descendants; in a sibling position, the siblings after it.
+        /// selector testing them can now match or stop matching (Interaction-Plan.md §4.2, Performance-Plan.md P3). A state
+        /// tested in the subject restyles the element alone; in an ancestor position, its subtree; in a sibling position,
+        /// the siblings after it; inside an argument that relates other elements, the subtree and the siblings.
         /// </summary>
         public void StateChanged(Element element, ElementState changed)
         {
@@ -208,27 +216,9 @@ namespace BlazorNative.Style
             {
                 if ((test.States & changed) == 0)
                     continue;
-                if (test.Elsewhere)
-                {
-                    // The argument's other compounds relate the changed element to the one tested: its subtree and its later siblings.
-                    element.MarkDirty(NodeFlags.StyleDirty);
-                    for (Element sibling = element.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
-                        sibling.MarkDirty(NodeFlags.StyleDirty);
-                    continue;
-                }
                 if (!test.Selector.MatchesCompoundIgnoringState(test.Compound, element))
                     continue;
-                if (test.Compound == 0 || test.Selector.Combinators[test.Compound - 1] is Combinator.Descendant or Combinator.Child)
-                {
-                    element.MarkDirty(NodeFlags.StyleDirty);
-                    continue;
-                }
-                for (Element sibling = element.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
-                {
-                    sibling.MarkDirty(NodeFlags.StyleDirty);
-                    if (test.Selector.Combinators[test.Compound - 1] == Combinator.NextSibling)
-                        break;
-                }
+                _rules.Invalidation.Mark(element, test.Scope);
             }
         }
 
@@ -273,13 +263,14 @@ namespace BlazorNative.Style
         }
 
         /// <summary>
-        /// Styles what is dirty: every subtree whose root is style-dirty, found through the child flags. Each restyled
+        /// Styles what is dirty, found through the child flags: every subtree whose root is style-dirty, and each element
+        /// that is self-dirty with the children its new style reaches (<see cref="NodeFlags.SelfStyleDirty"/>). Each restyled
         /// element whose computed style changed is marked for layout, or only for paint when nothing but paint-only
         /// properties changed (<see cref="ComputedStyle.Compare"/>).
         /// </summary>
         public void Style(Document document)
         {
-            document.StructuralSelectors = _rules.StructuralSelectors;
+            Attach(document);
             LastChange = StyleChange.None;
             Element root = document.DocumentElement;
             if (root == null)
@@ -291,13 +282,44 @@ namespace BlazorNative.Style
             }
             if (_ancestorCounts.Length < _atoms.Count)
                 Array.Resize(ref _ancestorCounts, Math.Max(_atoms.Count, _ancestorCounts.Length * 2));
-            Visit(root, null, force: false);
-            document.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty);
+            Visit(root, null, ChildRestyle.None);
+            document.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
         }
 
-        private void Visit(Element element, ComputedStyle parent, bool force)
+        /// <summary>What the document's mutations read of the rules: whether they test structure, and what attribute changes reach.</summary>
+        private void Attach(Document document)
         {
-            bool restyle = force || (element.Flags & NodeFlags.StyleDirty) != 0 || element.Style == null;
+            document.StructuralSelectors = _rules.StructuralSelectors;
+            document.StyleInvalidation = _rules.Invalidation;
+            _rules.Invalidation.Narrow = UseNarrowInvalidation;
+        }
+
+        /// <summary>Which children a restyled element's new style restyles.</summary>
+        private enum ChildRestyle : byte
+        {
+            None,
+
+            /// <summary>Those whose style took a non-inherited value of the parent (<see cref="ComputedStyle.TakesParentsNonInherited"/>).</summary>
+            TakingNonInherited,
+
+            /// <summary>Every child, each going further only as its own style changed.</summary>
+            All,
+
+            /// <summary>Every descendant.</summary>
+            Subtrees,
+        }
+
+        /// <summary>Groups some of whose properties inherit: a child's style reads them from its parent's.</summary>
+        private static readonly int InheritingGroups = AllGroups & ~NonInheritedGroups;
+
+        private void Visit(Element element, ComputedStyle parent, ChildRestyle fromParent)
+        {
+            NodeFlags flags = element.Flags;
+            bool subtree = fromParent == ChildRestyle.Subtrees || (flags & NodeFlags.StyleDirty) != 0 || element.Style == null
+                           || (!UseNarrowInvalidation && (flags & NodeFlags.SelfStyleDirty) != 0);
+            bool restyle = subtree || (flags & NodeFlags.SelfStyleDirty) != 0 || fromParent == ChildRestyle.All
+                           || (fromParent == ChildRestyle.TakingNonInherited && element.Style.TakesParentsNonInherited);
+            ChildRestyle toChildren = ChildRestyle.None;
             if (restyle)
             {
                 ComputedStyle before = element.Style;
@@ -306,6 +328,7 @@ namespace BlazorNative.Style
                 {
                     _rootFontSize = element.Style.FontSize;
                     ClearCache();                       // rem lengths of every cached style were resolved against the old size
+                    subtree = true;                     // and of every element's
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
                 StyleChange generated = GeneratedStyles(element);
@@ -324,16 +347,48 @@ namespace BlazorNative.Style
                     element.MarkDirty(NodeFlags.PaintDirty);
                 if (change > LastChange)
                     LastChange = change;
+                toChildren = subtree ? ChildRestyle.Subtrees : ChildrenAffected(before, element.Style);     // the shown style, the animator's
             }
-            bool descend = restyle || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
-            element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty);
+            bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
+            element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
             if (!descend)
                 return;
             Enter(element);
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                Visit(child, element.Style, restyle);
+                Visit(child, element.Style, toChildren);
             Leave(element);
         }
+
+        /// <summary>
+        /// What a child's style can have taken from <paramref name="before"/> that <paramref name="after"/> changes: what the
+        /// matched-properties cache keys on (the groups that inherit, the custom properties, whether it is a flex container),
+        /// else only a non-inherited value taken with <c>inherit</c>.
+        /// </summary>
+        /// <remarks>
+        /// An animated element's own groups change in place each frame, and a descendant that takes one whole keeps its
+        /// style object while the values move: under such a group every child restyles, the same style or not, so those
+        /// that compute from its values follow the frames as they did before P3.
+        /// </remarks>
+        private static ChildRestyle ChildrenAffected(ComputedStyle before, ComputedStyle after)
+        {
+            for (int g = 0; g < CssProperties.GroupCount; g++)
+            {
+                if ((InheritingGroups & 1 << g) != 0 && after.Groups[g].IsPrivate)
+                    return ChildRestyle.All;
+            }
+            if (ReferenceEquals(before, after))
+                return ChildRestyle.None;
+            if (before == null || !ReferenceEquals(before.Custom, after.Custom) || IsFlexContainer(before) != IsFlexContainer(after))
+                return ChildRestyle.All;
+            for (int g = 0; g < CssProperties.GroupCount; g++)
+            {
+                if ((InheritingGroups & 1 << g) != 0 && !ReferenceEquals(before.Groups[g], after.Groups[g]))
+                    return ChildRestyle.All;
+            }
+            return ChildRestyle.TakingNonInherited;
+        }
+
+        private static bool IsFlexContainer(ComputedStyle style) => style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
 
         // ---- pseudo-elements (CSS Pseudo-Elements 4 §3): ::before and ::after ----
 
@@ -345,8 +400,8 @@ namespace BlazorNative.Style
         private StyleChange GeneratedStyles(Element element)
         {
             ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
-            element.BeforeStyle = _rules.Before.Length > 0 ? Generated(element, _rules.Before, before) : null;
-            element.AfterStyle = _rules.After.Length > 0 ? Generated(element, _rules.After, after) : null;
+            element.BeforeStyle = _rules.Before.IsEmpty ? null : Generated(element, _rules.Before, before);
+            element.AfterStyle = _rules.After.IsEmpty ? null : Generated(element, _rules.After, after);
             element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
                 ? InheritedOnly(element, marker) : null;
             StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
@@ -365,13 +420,11 @@ namespace BlazorNative.Style
             return ComputeValues(element.Style, CascadeCustom(element.Style, [], previous?.Custom), isRoot: false, previous);
         }
 
-        private ComputedStyle Generated(Element element, RuleEntry[] rules, ComputedStyle previous)
+        private ComputedStyle Generated(Element element, RuleBuckets rules, ComputedStyle previous)
         {
-            _matched.Clear();
-            Collect(rules, element);
+            Match(element, rules);
             if (_matched.Count == 0)
                 return null;
-            SortMatched();
             Cascade([]);
             CustomProperties custom = CascadeCustom(element.Style, [], previous?.Custom);
             ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous);
@@ -421,15 +474,15 @@ namespace BlazorNative.Style
 
         // ---- matching ----
 
-        private void Match(Element element)
+        private void Match(Element element, RuleBuckets rules)
         {
             _matched.Clear();
             if (element.Id != AtomTable.None)
-                Collect(_rules.ById(element.Id), element);
+                Collect(rules.ById(element.Id), element);
             foreach (int atom in element.Classes)
-                Collect(_rules.ByClass(atom), element);
-            Collect(_rules.ByTag(element.Tag), element);
-            Collect(_rules.Universal, element);
+                Collect(rules.ByClass(atom), element);
+            Collect(rules.ByTag(element.Tag), element);
+            Collect(rules.Universal, element);
             SortMatched();
         }
 
@@ -474,7 +527,7 @@ namespace BlazorNative.Style
         private ComputedStyle Compute(Element element, ComputedStyle parent)
         {
             ElementsStyled++;
-            Match(element);
+            Match(element, _rules.Elements);
             CssDeclaration[] inline = StyleAttribute(element);
             bool isRoot = element.Parent is Document;
             CssValue? ratio = AttributeRatio(element);
@@ -725,6 +778,7 @@ namespace BlazorNative.Style
                     compute |= 1 << g;
             }
 
+            bool takesParentsNonInherited = false;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
                 if ((compute & 1 << g) == 0)
@@ -739,6 +793,7 @@ namespace BlazorNative.Style
                         value = CssProperties.IsInherited(property) ? CssValue.Inherit : CssValue.Initial;
                     if (value.Kind == CssValueKind.Inherit && parent == null)
                         value = CssValue.Initial;
+                    takesParentsNonInherited |= value.Kind == CssValueKind.Inherit && !CssProperties.IsInherited(property);
                     _computed[i] = value;
                 }
             }
@@ -773,7 +828,8 @@ namespace BlazorNative.Style
             }
             ValueComputer.Adjust(_computed, parent, isRoot, compute);
 
-            bool unchanged = previous != null && !previous.HasPrivateGroups && ReferenceEquals(custom, previous.Custom);
+            bool unchanged = previous != null && !previous.HasPrivateGroups && ReferenceEquals(custom, previous.Custom)
+                             && previous.TakesParentsNonInherited == takesParentsNonInherited;
             for (int g = 0; g < _groups.Length; g++)
             {
                 if ((compute & 1 << g) == 0)
@@ -782,7 +838,7 @@ namespace BlazorNative.Style
                     _groups[g] = Share(g, parent, previous);
                 unchanged &= ReferenceEquals(_groups[g], previous?.Groups[g]);
             }
-            return unchanged ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), custom);
+            return unchanged ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), custom, takesParentsNonInherited);
         }
 
         /// <summary>A mixed group's inherited properties have their initial values in the parent, so the initial group fits.</summary>

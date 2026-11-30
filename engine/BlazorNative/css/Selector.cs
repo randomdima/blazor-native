@@ -272,23 +272,9 @@ namespace BlazorNative.Css
         }
 
         /// <summary>The element states the compound tests (its interactive pseudo-classes), those inside its functional pseudo-classes too.</summary>
-        internal ElementState StatesTested(int compound) => StatesIn(Compound(compound), out _);
-
-        /// <summary>
-        /// Whether a state the compound tests is tested inside a functional pseudo-class's argument of more than one
-        /// compound (<c>:is(.card:hover *)</c>): the element whose state changes may then be another than the one the
-        /// compound matches, so a change must restyle broadly.
-        /// </summary>
-        internal bool TestsStatesElsewhere(int compound)
-        {
-            StatesIn(Compound(compound), out bool elsewhere);
-            return elsewhere;
-        }
-
-        private static ElementState StatesIn(ReadOnlySpan<SimpleSelector> compound, out bool elsewhere)
+        private static ElementState StatesIn(ReadOnlySpan<SimpleSelector> compound)
         {
             ElementState states = ElementState.None;
-            elsewhere = false;
             foreach (SimpleSelector simple in compound)
             {
                 if (simple.Kind == SimpleSelectorKind.State)
@@ -298,11 +284,7 @@ namespace BlazorNative.Css
                 foreach (Selector argument in simple.Arguments)
                 {
                     for (int c = 0; c < argument.CompoundCount; c++)
-                    {
-                        ElementState inner = StatesIn(argument.Compound(c), out bool deeper);
-                        states |= inner;
-                        elsewhere |= deeper || (inner != ElementState.None && argument.CompoundCount > 1);
-                    }
+                        states |= StatesIn(argument.Compound(c));
                 }
             }
             return states;
@@ -317,7 +299,7 @@ namespace BlazorNative.Css
             foreach (SimpleSelector simple in Compound(compound))
             {
                 if (simple.Kind == SimpleSelectorKind.State
-                    || (simple.Arguments != null && StatesIn(new ReadOnlySpan<SimpleSelector>(in simple), out _) != ElementState.None))
+                    || (simple.Arguments != null && StatesIn(new ReadOnlySpan<SimpleSelector>(in simple)) != ElementState.None))
                     continue;
                 if (!MatchesSimple(simple, element))
                     return false;
@@ -368,12 +350,7 @@ namespace BlazorNative.Css
                     }
                     return true;
                 case SimpleSelectorKind.Empty:
-                    for (Node child = element.FirstChild; child != null; child = child.NextSibling)
-                    {
-                        if (child is Element || (child is TextNode text && text.Data.Length > 0))
-                            return false;
-                    }
-                    return true;
+                    return element.IsEmpty;
                 case SimpleSelectorKind.State:
                     return ((int)element.State & simple.Atom) != 0;
                 case SimpleSelectorKind.AnyLink:

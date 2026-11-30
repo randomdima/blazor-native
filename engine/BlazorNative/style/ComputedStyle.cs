@@ -109,14 +109,21 @@ namespace BlazorNative.Style
     /// </summary>
     public sealed partial class ComputedStyle
     {
-        internal ComputedStyle(StyleGroup[] groups, CustomProperties custom, bool hasPrivateGroups = false)
+        internal ComputedStyle(StyleGroup[] groups, CustomProperties custom, bool takesParentsNonInherited, bool hasPrivateGroups = false)
         {
             Groups = groups;
             Custom = custom;
+            TakesParentsNonInherited = takesParentsNonInherited;
             HasPrivateGroups = hasPrivateGroups;
         }
 
         internal StyleGroup[] Groups { get; }
+
+        /// <summary>
+        /// A non-inherited property took its parent's value (<c>inherit</c>): a change to any of the parent's groups restyles
+        /// the element, not only one to the groups that inherit (Performance-Plan.md P3).
+        /// </summary>
+        internal bool TakesParentsNonInherited { get; }
 
         /// <summary>Made by <see cref="PrivateCopy"/>: an animated element's shown style, whose own groups change in place.</summary>
         internal bool HasPrivateGroups { get; }
@@ -144,7 +151,7 @@ namespace BlazorNative.Style
                     copied[g] = new StyleGroup((CompactValue[])copied[g].Values.Clone(), objects, isPrivate: true);
                 }
             }
-            return new ComputedStyle(copied, Custom, hasPrivateGroups: true);
+            return new ComputedStyle(copied, Custom, TakesParentsNonInherited, hasPrivateGroups: true);
         }
 
         /// <summary>Writes a value into a group made private by <see cref="PrivateCopy"/>; true when that changed it.</summary>
