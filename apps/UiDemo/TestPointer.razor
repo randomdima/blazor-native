@@ -1,26 +1,33 @@
-@* Styles that follow a cursor over an area: the pointer, or a virtual one the arrow keys move. The area's style attribute
-   holds custom properties as finished values (calc() makes no angles, Tech-Debt E9), which the stylesheet's var()s read:
-   the dot's translate and the arrows' rotate. A move restyles and repaints and lays nothing out. The field of arrows
-   fills the area without scrolling, in a grid of square cells as large as the area allows, laid out at the arrows' own
-   size and scaled to the area by one transform; the count field rebuilds it when it commits a new count (Enter or
-   leaving it), so typing a count builds nothing on the way. *@
+@* Styles that follow a cursor over an area, two ways. Pure CSS: no C# runs on a move. A grid of invisible zones lies over
+   the area (PointerZones), and while one is hovered a generated rule sets the cursor, the zone's centre as fractions of
+   the area, on the field through ~ (DemoShell); each arrow carries its own middle (--x, --y, set once when the field is
+   built) and turns toward the cursor by atan2(), and the dot moves by calc(). Inline styles: C# computes each arrow's
+   turn toward the pointer, or a virtual cursor the arrow keys move, into its style attribute. Either way a move restyles
+   and repaints and lays nothing out. The field of arrows fills the area without scrolling, in a grid of square cells as
+   large as the area allows, laid out at the arrows' own size and scaled to the area by one transform; the count field
+   rebuilds it when it commits a new count (Enter or leaving it), so typing a count builds nothing on the way. *@
 @using System.Globalization
 @using BlazorNative.Components
+@implements IHandleEvent
 @inject UiWindow Window
 <div class="toolbar">
     <div class="segmented">
-        <button class="@(inline ? "seg" : "seg on")" id="ptr-vars" @onclick="() => Mode(false)">Custom properties</button>
+        <button class="@(inline ? "seg" : "seg on")" id="ptr-css" @onclick="() => Mode(false)">Pure CSS</button>
         <button class="@(inline ? "seg on" : "seg")" id="ptr-inline" @onclick="() => Mode(true)">Inline styles</button>
     </div>
     <span class="sizefield">
         <label class="label" for="ptr-count">Arrows</label>
         <input id="ptr-count" class="@(Count(countText) == 0 ? "input msize invalid" : "input msize")" value="@countText" @onchange="recount" />
     </span>
-    <span class="muted" id="ptr-grid">@(columns > 0 ? $"{Cells(count)} arrows, {Cells(FieldRows)} × {Cells(columns)}" : ""): @(inline ? "a transform each, computed in C#, toward the cursor" : "one --angle from the area's style")</span>
+    <span class="muted" id="ptr-grid">@(columns > 0 ? $"{Cells(count)} arrows, {Cells(FieldRows)} × {Cells(columns)}" : ""): @(inline ? "a transform each, computed in C#, toward the cursor" : $"atan2() in CSS toward the hovered one of {ZoneColumns} × {ZoneRows} zones")</span>
 </div>
-<div class="ptrarea" id="ptrarea" tabindex="0" style="@Properties" @ref="area"
-     @onpointermove="Move" @onpointerleave="Leave" @onkeydown="Key">
-    <div class="@(inline ? "ptrfield" : "ptrfield vars")" id="ptrfield" @ref="field">
+<div class="@(inline ? "ptrarea" : "ptrarea pure")" id="ptrarea" tabindex="0" style="@(inline ? Properties : null)" @ref="area"
+     @attributes="@(inline ? inlineHandlers : pureHandlers)" @onpointerleave="Leave" @onkeydown="Key">
+    @if (!inline)
+    {
+        <PointerZones />
+    }
+    <div class="ptrfield" id="ptrfield" style="@(inline ? null : fieldStyle)" @ref="field">
         @if (columns > 0)
         {
             <div class="ptrgrid" id="ptrgrid" style="@gridStyle">
@@ -28,14 +35,23 @@
                               Active="@(inline && active)" FirstX="@(inline ? firstX : 0)" FirstY="@(inline ? firstY : 0)" Pitch="@(inline ? pitch : 0)" />
             </div>
         }
+        <div class="ptrdot" id="ptrdot"></div>
     </div>
-    <div class="ptrdot" id="ptrdot"></div>
 </div>
-<p class="muted ptrhint">Arrows 1 to @Cells(MaxCount), each a real element that every move restyles: 100,000 take about a fifth of a second a move, a million about two seconds, by inline styles three times as long. Point at the area, or focus it and use the arrow keys (Shift: further); Escape, or the pointer leaving, puts everything back.</p>
+<p class="muted ptrhint" id="ptr-hint">Arrows 1 to @Cells(MaxCount), each a real element that every move restyles: 100,000 take most of a second a move and a million several seconds, pure CSS somewhat longer than inline styles, as each arrow's atan2() is parsed again from text (Tech-Debt S60). @(inline
+    ? "Point at the area, or focus it and use the arrow keys (Shift: further); Escape, or the pointer leaving, puts everything back."
+    : "Point at the area: the cursor snaps to the centre of the zone under it. The arrow keys do nothing here, as CSS cannot see a cursor that only C# knows; the pointer leaving puts everything back.")</p>
 
 @code {
     public const int MaxCount = 1_000_000;
     private const int Step = 10, LongStep = 40;
+
+    /// <summary>The hover zones of pure CSS mode, across and down the area: the cursor's resolution there.</summary>
+    /// <remarks>
+    /// Each zone has a rule whose subject is the field, and matching ~ walks back over the earlier siblings (Tech-Debt
+    /// S56), so restyling the field tests up to zones² compounds: about 0.7 ms a move here, 11 ms at 64 × 24.
+    /// </remarks>
+    public const int ZoneColumns = 32, ZoneRows = 12;
 
     /// <summary>
     /// The length in pixels the stylesheet lays an arrow out at (.ptrarrow), its shaft and head in whole pixels, and the side
@@ -58,21 +74,35 @@
     private string countText = "240";
     private int count = 240, columns, built;
 
-    /// <summary>The count field's change handler, made once: @bind's would be a new one each render, an edit on every move.</summary>
+    /// <summary>The handlers made once: @bind's or a lambda in the markup would be a new one each render, an edit on every render.</summary>
     private readonly Action<ChangeEventArgs> recount;
 
-    public TestPointer() => recount = e =>
-    {
-        countText = e.Value as string ?? "";
-        Recount();
-    };
+    /// <summary>
+    /// The area's handlers by mode, as plain delegates: an @onpointermove given null still binds the component as the
+    /// event's receiver, so each move would run and render it; a null attribute value binds nothing.
+    /// </summary>
+    private readonly Dictionary<string, object> inlineHandlers, pureHandlers;
 
-    /// <summary>The field's size the grid was last fitted to, in pixels.</summary>
-    private double fittedWidth, fittedHeight;
+    /// <summary>Set by a handler that changed nothing Razor shows: the event then renders nothing (<see cref="IHandleEvent"/>).</summary>
+    private bool quiet;
+
+    public TestPointer()
+    {
+        recount = e =>
+        {
+            countText = e.Value as string ?? "";
+            Recount();
+        };
+        inlineHandlers = new() { ["onpointermove"] = (Action<PointerEventArgs>)Move };
+        pureHandlers = new() { ["onpointerover"] = (Action<PointerEventArgs>)Over };
+    }
+
+    /// <summary>The field's size the grid was last fitted to, in pixels, and the window's then.</summary>
+    private double fittedWidth, fittedHeight, fittedWindowWidth, fittedWindowHeight;
 
     /// <summary>Where the first arrow's middle shows, from the field's centre, and a cell's side as shown, in pixels.</summary>
     private double firstX, firstY, pitch;
-    private string gridStyle;
+    private string gridStyle, fieldStyle;
 
     private int FieldRows => (count + columns - 1) / columns;
 
@@ -82,14 +112,16 @@
 
     private static string Cells(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
-    /// <summary>The cursor from the area's centre (--dx, --dy) and the angle from the centre to it (--angle); with no cursor, the centre and 0deg.</summary>
-    private string Properties
+    /// <summary>The cursor from the area's centre, for the dot (--dx, --dy); with no cursor, the centre.</summary>
+    private string Properties => FormattableString.Invariant($"--dx: {dx:0.#}px; --dy: {dy:0.#}px");
+
+    Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem callback, object arg)
     {
-        get
-        {
-            double angle = active ? Math.Atan2(dy, dx) * 180 / Math.PI : 0;
-            return FormattableString.Invariant($"--dx: {dx:0.#}px; --dy: {dy:0.#}px; --angle: {angle:0.#}deg");
-        }
+        quiet = false;
+        Task task = callback.InvokeAsync(arg);
+        if (!quiet)
+            StateHasChanged();
+        return task;
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -126,22 +158,30 @@
         Fit(box);
     }
 
-    /// <summary>The grid's transform: scaled from <see cref="ArrowLayoutLength"/> to the largest square cells the field holds, and centred in it.</summary>
+    /// <summary>
+    /// The grid's transform: scaled from <see cref="ArrowLayoutLength"/> to the largest square cells the field holds, and
+    /// centred in it. For pure CSS, the field's size (--fw, --fh) and the field in the grid's pixels: its size (--gw, --gh)
+    /// and the grid's offset in it (--gl, --gt), so that a zone's fractions of the area become the grid's pixels.
+    /// </summary>
     private void Fit(UiRect box)
     {
         (fittedWidth, fittedHeight) = (box.Width, box.Height);
+        (fittedWindowWidth, fittedWindowHeight) = (Window.InnerWidth, Window.InnerHeight);
         double gridWidth = columns * ArrowLayoutLength, gridHeight = FieldRows * ArrowLayoutLength;
         double scale = Math.Min(Math.Max(box.Width, 1) / gridWidth, Math.Max(box.Height, 1) / gridHeight);
         double left = (box.Width - gridWidth * scale) / 2, top = (box.Height - gridHeight * scale) / 2;
         pitch = ArrowLayoutLength * scale;
         (firstX, firstY) = (left + pitch / 2 - box.Width / 2, top + pitch / 2 - box.Height / 2);
         gridStyle = FormattableString.Invariant($"width: {gridWidth}px; transform: translate({left:0.###}px, {top:0.###}px) scale({scale:0.#########})");
+        fieldStyle = FormattableString.Invariant(
+            $"--fw: {box.Width:0.###}px; --fh: {box.Height:0.###}px; --gw: {box.Width / scale:0.###}px; --gh: {box.Height / scale:0.###}px; --gl: {left / scale:0.###}px; --gt: {top / scale:0.###}px");
     }
 
     private void Mode(bool inlineStyles)
     {
         inline = inlineStyles;
-        Tests.Measure(inline ? "arrows by inline styles" : "arrows by custom properties");
+        (dx, dy, active) = (0, 0, false);
+        Tests.Measure(inline ? "arrows by inline styles" : "arrows by pure CSS");
     }
 
     private void Move(PointerEventArgs e)
@@ -153,11 +193,33 @@
         if (columns > 0 && field.GetBoundingClientRect() is var inside && (Math.Abs(inside.Width - fittedWidth) >= 1 || Math.Abs(inside.Height - fittedHeight) >= 1))
             Fit(inside);                                            // the window was resized since
         Place(e.ClientX - box.X - width / 2, e.ClientY - box.Y - height / 2);
-        Tests.Measure(inline ? "moved the pointer: inline styles" : "moved the pointer: custom properties");
+        Tests.Measure("moved the pointer: inline styles");
+    }
+
+    /// <summary>
+    /// Pure CSS: the pointer reached another element, a zone, whose rule has already restyled the field. Only measures,
+    /// and renders nothing, unless the window was resized since the grid was fitted.
+    /// </summary>
+    /// <remarks>
+    /// The window's size, not the field's: measuring the field brings style up to date inside this handler, which would
+    /// restyle every arrow here and leave the update it measures empty.
+    /// </remarks>
+    private void Over(PointerEventArgs e)
+    {
+        if (columns > 0 && (Window.InnerWidth != fittedWindowWidth || Window.InnerHeight != fittedWindowHeight))
+            Fit(field.GetBoundingClientRect());
+        else
+            quiet = true;
+        Tests.Measure("moved the pointer: pure CSS");
     }
 
     private void Key(KeyboardEventArgs e)
     {
+        if (!inline)
+        {
+            quiet = true;                                           // CSS cannot see a cursor only C# knows; the keys keep their default
+            return;
+        }
         int step = e.ShiftKey ? LongStep : Step;
         (int x, int y) = e.Key switch
         {
@@ -173,7 +235,7 @@
             return;
         Window.PreventDefault();                                    // the arrows move the cursor, not the page
         Place(dx + x, dy + y);                                      // the size known: keys come faster than frames, and a measure would restyle every arrow now
-        Tests.Measure(inline ? "moved the cursor by key: inline styles" : "moved the cursor by key: custom properties");
+        Tests.Measure("moved the cursor by key: inline styles");
     }
 
     private void Place(double x, double y)
@@ -182,7 +244,16 @@
         (dx, dy) = (Math.Clamp(x, -width / 2, width / 2), Math.Clamp(y, -height / 2, height / 2));
     }
 
-    private void Leave() => Reset("the pointer left: reset");
+    private void Leave()
+    {
+        if (inline)
+            Reset("the pointer left: reset");
+        else
+        {
+            quiet = true;                                           // no zone hovered: the rules let go of the field
+            Tests.Measure("the pointer left: pure CSS reset");
+        }
+    }
 
     private void Reset(string change)
     {

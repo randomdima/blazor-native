@@ -1,9 +1,38 @@
+using System.Text;
+
 namespace UiDemo;
 
 /// <summary>The page the demo renders into: its style sheet, and the container the root component fills.</summary>
 public static class DemoShell
 {
-    public const string Html = """
+    public static readonly string Html = Page.Replace("/* pointer zones */", PointerZoneRules());
+
+    /// <summary>
+    /// The pointer area's hover zones (<see cref="PointerZones"/>): each zone's place over the area, and the cursor it sets
+    /// on the field while hovered, its centre as fractions of the area (--zx, --zy).
+    /// </summary>
+    /// <remarks>
+    /// In the stylesheet rather than a style element the component renders: the host reads the page's sheets once. Each
+    /// zone reaches a pixel back over the ones before, so that rounding leaves no gap where no zone is hovered, and none
+    /// reaches past the area, whose scrollable overflow it would grow.
+    /// </remarks>
+    private static string PointerZoneRules()
+    {
+        const int columns = TestPointer.ZoneColumns, rows = TestPointer.ZoneRows;
+        var rules = new StringBuilder();
+        rules.Append(FormattableString.Invariant($".pz {{ position: absolute; width: calc({100.0 / columns:0.#####}% + 1px); height: calc({100.0 / rows:0.#####}% + 1px); margin: -1px 0 0 -1px; }}\n"));
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                rules.Append(FormattableString.Invariant($".pz{c}-{r} {{ left: {100.0 * c / columns:0.#####}%; top: {100.0 * r / rows:0.#####}%; }}\n"));
+                rules.Append(FormattableString.Invariant($".pz{c}-{r}:hover ~ .ptrfield {{ --zx: {(c + 0.5) / columns:0.######}; --zy: {(r + 0.5) / rows:0.######}; }}\n"));
+            }
+        }
+        return rules.ToString();
+    }
+
+    private const string Page = """
         <!DOCTYPE html>
         <html><head><style>
         body { margin: 0; font-family: sans-serif; font-size: 14px; background: #eef1f6; color: #111827; }
@@ -317,8 +346,10 @@ public static class DemoShell
         .ptrrow { display: flex; height: 40px; align-items: center; }
         .ptrarrow { position: relative; flex: none; width: 24px; height: 6px; margin: 0 16px 0 0; border-radius: 3px; background: #1e293b; transform-origin: 20px 50%; }
         .ptrarrow::after { content: ""; position: absolute; left: 22px; top: -6px; width: 0; height: 0; border-left: 18px solid #1e293b; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
-        .ptrfield.vars .ptrarrow { transform: rotate(var(--angle)); }
         .ptrdot { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #ffffff; border-radius: 50%; background: #4f46e5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4); transform: translate(var(--dx), var(--dy)); pointer-events: none; }
+        .ptrarea.pure .ptrarrow { transform: rotate(atan2(calc(var(--zy) * var(--gh) - var(--gt) - var(--y)), calc(var(--zx) * var(--gw) - var(--gl) - var(--x)))); }
+        .ptrarea.pure .ptrdot { transform: translate(calc((var(--zx) - 0.5) * var(--fw)), calc((var(--zy) - 0.5) * var(--fh))); }
+        /* pointer zones */
         .ptrhint { margin: 8px 0 0 0; }
 
         @media (max-width: 960px) {

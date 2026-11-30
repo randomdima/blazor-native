@@ -1,15 +1,15 @@
 @* The pointer area's field of small arrows: rows of Columns, each arrow in a cell of TestPointer.ArrowLayoutLength, so
-   that every box sits on whole pixels; the field's grid scales them all to the area by one transform. With custom
-   properties every arrow turns by the area's --angle (the stylesheet's .ptrfield.vars rule); with inline styles each
-   gets its own turn toward the cursor from where it shows. Its parameters stay the same while it follows custom
-   properties, so then the area's moves do not render it again. *@
+   that every box sits on whole pixels; the field's grid scales them all to the area by one transform. In pure CSS mode
+   each row carries its cells' middle as --y and each arrow as --x, in the grid's pixels, set once: the stylesheet turns
+   every arrow toward the hovered zone by atan2() (.ptrarea.pure .ptrarrow), and the area's moves do not render the field.
+   With inline styles each arrow gets its own turn toward the cursor from where it shows. *@
 @for (int r = 0, first = 0; first < Count; r++, first += Columns)
 {
     int inRow = Math.Min(Columns, Count - first);
-    <div class="ptrrow">
+    <div class="ptrrow" style="@(Inline ? null : Middle("--y", r))">
         @for (int c = 0; c < inRow; c++)
         {
-            <div class="ptrarrow" style="@(Inline ? Turn(r, c) : null)"></div>
+            <div class="ptrarrow" style="@(Inline ? Turn(r, c) : xs[c])"></div>
         }
     </div>
 }
@@ -30,6 +30,22 @@
 
     /// <summary>A cell's side as shown, in pixels.</summary>
     [Parameter] public double Pitch { get; set; }
+
+    /// <summary>Each column's --x, made once per column: a million arrows share a few hundred strings.</summary>
+    private string[] xs = [];
+
+    protected override void OnParametersSet()
+    {
+        if (!Inline && xs.Length != Columns)
+        {
+            xs = new string[Columns];
+            for (int c = 0; c < Columns; c++)
+                xs[c] = Middle("--x", c);
+        }
+    }
+
+    private static string Middle(string property, int cell)
+        => FormattableString.Invariant($"{property}: {(cell + 0.5) * TestPointer.ArrowLayoutLength}px");
 
     private string Turn(int row, int column)
     {

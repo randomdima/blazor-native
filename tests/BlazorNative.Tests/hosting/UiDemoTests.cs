@@ -449,8 +449,47 @@ public class UiDemoTests
         Assert.InRange(Figure(demo, "cost-restyled"), 1, 4);
     }
 
+    private static Paint.Affine Matrix(Element element)
+        => element.Style![CssProperty.Transform].Data is TransformList list
+            ? Paint.Affine.Of(list, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0) : Paint.Affine.Identity;
+
+    /// <summary>The zone's centre in the viewport, and as px from the field's top left.</summary>
+    private static ((int X, int Y) Viewport, (double X, double Y) InField) Zone(Demo demo, int column, int row)
+    {
+        Layout.LayoutRect field = demo.View.Layout.BoxOf(demo.Id("ptrfield"));
+        (double x, double y) = ((column + 0.5) / UiDemo.TestPointer.ZoneColumns * field.Width / 64, (row + 0.5) / UiDemo.TestPointer.ZoneRows * field.Height / 64);
+        (int fx, int fy) = demo.Centre(demo.Id("ptrfield"));
+        return ((fx - field.Width / 128 + (int)x, fy - field.Height / 128 + (int)y), (x, y));
+    }
+
+    /// <summary>Each arrow's turn in degrees, as computed: its transform's angle (none for an arrow at rest).</summary>
+    private static double Turn(Element arrow)
+    {
+        Paint.Affine m = Matrix(arrow);
+        Assert.InRange(Math.Sqrt(m.A * m.A + m.B * m.B), 0.999, 1.001);                         // turned only: the grid scales
+        return Math.Atan2(m.B, m.A) * 180 / Math.PI;
+    }
+
+    /// <summary>
+    /// Asserts that the arrows at the grid's corners turn toward the point (px from the field's top left) from where they
+    /// show: their cells' middles scaled and moved by the grid's transform.
+    /// </summary>
+    private static void AssertCornersPointAt(Demo demo, (double X, double Y) cursor)
+    {
+        Paint.Affine fit = Matrix(demo.Id("ptrgrid"));
+        List<Element> rows = demo.Class("ptrrow").ToList();
+        int columns = Children(rows[0]).Count();
+        foreach ((int r, int c) in new[] { (0, 0), (0, columns - 1), (rows.Count - 1, 0), (rows.Count - 1, Children(rows[^1]).Count() - 1) })
+        {
+            Element arrow = Children(rows[r]).ElementAt(c);
+            double shownX = fit.E + fit.A * (c + 0.5) * UiDemo.TestPointer.ArrowLayoutLength, shownY = fit.F + fit.A * (r + 0.5) * UiDemo.TestPointer.ArrowLayoutLength;
+            double expected = Math.Atan2(cursor.Y - shownY, cursor.X - shownX) * 180 / Math.PI, turned = Turn(arrow);
+            Assert.True(Math.Abs(turned - expected) <= 0.2, $"arrow ({r}, {c}) turned {turned:0.##}°, toward the cursor {expected:0.##}°");
+        }
+    }
+
     [Fact]
-    public void PointerMovesTurnTheArrowsByCustomPropertiesOrInlineStylesWithoutALayout()
+    public void PointerMovesTurnTheArrowsByPureCssOrInlineStylesWithoutALayout()
     {
         using var demo = new Demo();
         demo.Click(demo.Id("tab-tests"));
@@ -458,42 +497,55 @@ public class UiDemoTests
         Element area = demo.Id("ptrarea");
         List<Element> arrows = demo.Class("ptrarrow").ToList();
         Assert.Equal(240, arrows.Count);
-        Assert.Null(demo.Document.GetElementById("ptrneedle"));
-        Assert.Empty(demo.Class("ptrhub"));
+        Assert.Equal(UiDemo.TestPointer.ZoneColumns * UiDemo.TestPointer.ZoneRows, demo.Class("pz").Count());
+        Assert.True(demo.Diagnostics.Count == 0, string.Join("\n", demo.Diagnostics));
         string background = demo.Css("ptrarea", CssProperty.BackgroundColor);
         string Style(Element e) => e.GetAttribute(demo.Document.Atoms.Intern("style")) ?? "";
-        double Property(Element e, string name)
-        {
-            string value = Style(e).Split(';').Select(p => p.Trim()).Single(p => p.StartsWith(name + ":"))[(name.Length + 1)..].Trim();
-            return double.Parse(value.TrimEnd('p', 'x', 'd', 'e', 'g', '%'), System.Globalization.CultureInfo.InvariantCulture);
-        }
-        string Transform(Element e) => ChromiumFormat.Serialize(CssProperty.Transform, e.Style![CssProperty.Transform], e.Style, false, demo.Document.Atoms);
-        Paint.Affine fit = Paint.Affine.Of((TransformList)demo.Id("ptrgrid").Style![CssProperty.Transform].Data!, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0);
-        Assert.InRange(fit.A, 0.1, 2);                                                           // the field's one scale
+        Assert.Equal("", Style(area));
+        Assert.All(arrows, arrow => Assert.StartsWith("--x: ", Style(arrow)));                    // its own middle, set once
+        Assert.InRange(Matrix(demo.Id("ptrgrid")).A, 0.1, 2);                                    // the field's one scale
 
-        (int x, int y) = demo.Centre(area);
+        // Pure CSS: the hovered zone sets the cursor, its centre, on the field; each arrow turns toward it by atan2().
+        demo.Interaction.PointerMove(Zone(demo, 3, UiDemo.TestPointer.ZoneRows - 2).Viewport.X, Zone(demo, 3, UiDemo.TestPointer.ZoneRows - 2).Viewport.Y);
+        demo.Frame();
+        ((int x, int y), (double X, double Y) cursor) = Zone(demo, UiDemo.TestPointer.ZoneColumns - 5, 1);
         demo.Interaction.PointerMove(x, y);
         demo.Frame();
-        demo.Interaction.PointerMove(x + 100, y - 100);
         demo.Frame();
-        demo.Frame();
-        Assert.InRange(Property(area, "--dx"), 99, 101);
-        Assert.InRange(Property(area, "--dy"), -101, -99);
-        Assert.InRange(Property(area, "--angle"), -46, -44);
-        Assert.Equal("moved the pointer: custom properties", demo.Text("cost-change"));
+        Assert.Equal("moved the pointer: pure CSS", demo.Text("cost-change"));
         Assert.Equal("not laid out", demo.Text("cost-laidout"));
-        Assert.True(Figure(demo, "cost-restyled") >= arrows.Count, demo.Text("cost-restyled"));   // what inherits the properties
-        Assert.Equal((1, 1), RazorFigures(demo));                                                  // the area's style attribute
-        string turned = Transform(arrows[0]);
-        Paint.Affine m = Paint.Affine.Of((TransformList)arrows[0].Style![CssProperty.Transform].Data!, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0);
-        Assert.InRange(Math.Sqrt(m.A * m.A + m.B * m.B), 0.999, 1.001);                         // turned only: the field scales
-        Assert.InRange(Math.Atan2(m.B, m.A) * 180 / Math.PI, -46, -44);
-        Assert.All(arrows, arrow => Assert.Equal(turned, Transform(arrow)));
-        Assert.StartsWith("matrix(1, 0, 0, 1, ", Transform(demo.Id("ptrdot")));
+        Assert.True(Figure(demo, "cost-restyled") >= arrows.Count, demo.Text("cost-restyled"));   // every arrow, from the field's --zx and --zy
+        Assert.Equal((0, 0), RazorFigures(demo));                                                  // the handler only measures
+        Assert.Equal("", Style(area));
+        AssertCornersPointAt(demo, cursor);
+        Layout.LayoutRect field = demo.View.Layout.BoxOf(demo.Id("ptrfield"));
+        Paint.Affine dot = Matrix(demo.Id("ptrdot"));
+        Assert.InRange(dot.E - (cursor.X - field.Width / 128.0), -0.01, 0.01);                      // from the centre to the cursor
+        Assert.InRange(dot.F - (cursor.Y - field.Height / 128.0), -0.01, 0.01);
         Assert.Equal(background, demo.Css("ptrarea", CssProperty.BackgroundColor));                // no colour follows the cursor
-        Assert.DoesNotContain("hue", Style(area));
+
+        (x, y) = Zone(demo, UiDemo.TestPointer.ZoneColumns - 5, 1).Viewport;                   // where it is now: the figures above may have moved it
+        demo.Interaction.PointerMove(x, y);
+        demo.Frame();
+        Style.ComputedStyle before = arrows[0].Style!;
+        demo.Interaction.PointerMove(x + 1, y);                                                 // within the zone: nothing restyled
+        Assert.NotEqual(ViewChange.LaidOut, demo.View.Update(demo.Width, demo.Height));
+        Assert.Same(before, arrows[0].Style);
+        demo.Interaction.PointerMove(4, 4);                                                     // leaving resets
+        demo.Frame();
+        demo.Frame();
+        Assert.Equal("the pointer left: pure CSS reset", demo.Text("cost-change"));
+        Assert.Equal((0, 0), RazorFigures(demo));
+        Assert.All(arrows, arrow => Assert.True(arrow.Style![CssProperty.Transform].IsKeyword(CssKeywords.None)));
+        Assert.True(Matrix(demo.Id("ptrdot")).IsIdentity);
+        demo.Interaction.Focus(area, visible: true);
+        demo.Press(UiKey.ArrowRight);                                                           // CSS cannot see a cursor only C# knows
+        demo.Frame();
+        Assert.All(arrows, arrow => Assert.True(arrow.Style![CssProperty.Transform].IsKeyword(CssKeywords.None)));
 
         demo.Click(demo.Id("ptr-inline"));
+        Assert.Empty(demo.Class("pz"));
+        (x, y) = demo.Centre(area);
         demo.Interaction.PointerMove(x, y);
         demo.Frame();
         demo.Interaction.PointerMove(x + 1, y);
@@ -510,11 +562,17 @@ public class UiDemoTests
         Element left = rows[rows.Count / 2].FirstElementChild!, right = Children(rows[rows.Count / 2]).Last();
         Assert.InRange(Angle(left), -15, 15);
         Assert.True(Math.Abs(Angle(right)) > 165, Style(right));
-        Assert.NotEqual(Transform(left), Transform(right));
+        Assert.NotEqual(Matrix(left), Matrix(right));
+        Assert.DoesNotContain("--x", Style(left));
 
         demo.Interaction.PointerMove(4, 4);                                                     // leaving resets
-        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg", Style(area));
+        Assert.Equal("--dx: 0px; --dy: 0px", Style(area));
         Assert.Equal("transform: rotate(0deg)", Style(left));
+
+        demo.Click(demo.Id("ptr-css"));                                                         // and back: the zones again, the arrows at rest
+        Assert.Equal(UiDemo.TestPointer.ZoneColumns * UiDemo.TestPointer.ZoneRows, demo.Class("pz").Count());
+        Assert.Equal("", Style(area));
+        Assert.All(arrows, arrow => Assert.True(arrow.Style![CssProperty.Transform].IsKeyword(CssKeywords.None)));
     }
 
     [Fact]
@@ -575,13 +633,18 @@ public class UiDemoTests
         Assert.False(count.HasClass("invalid"));
 
         demo.Interaction.Focus(area, visible: true);
-        demo.Press(UiKey.ArrowRight);
-        demo.Press(UiKey.ArrowUp);
         demo.Frame();
-        demo.Frame();
-        Assert.Equal("moved the cursor by key: custom properties", demo.Text("cost-change"));
-        Assert.Equal("not laid out", demo.Text("cost-laidout"));
-        Assert.Equal(-45, double.Parse(area.GetAttribute(demo.Document.Atoms.Intern("style")).Split("--angle:")[1].TrimEnd('d', 'e', 'g', ' ', ';'), System.Globalization.CultureInfo.InvariantCulture));
+        foreach ((int c, int r) in new[] { (0, 0), (UiDemo.TestPointer.ZoneColumns - 1, UiDemo.TestPointer.ZoneRows - 1) })
+        {
+            ((int zx, int zy), (double X, double Y) cursor) = Zone(demo, c, r);
+            demo.Interaction.PointerMove(zx, zy);
+            demo.Frame();
+            demo.Frame();
+            Assert.Equal("moved the pointer: pure CSS", demo.Text("cost-change"));
+            Assert.Equal("not laid out", demo.Text("cost-laidout"));
+            Assert.Equal((0, 0), RazorFigures(demo));
+            AssertCornersPointAt(demo, cursor);
+        }
         demo.Interaction.Focus(demo.Id("ptr-inline"), visible: true);     // by the keyboard: on this window it may be above the fold
         demo.Press(UiKey.Enter);
         demo.Interaction.Focus(area, visible: true);
@@ -615,6 +678,8 @@ public class UiDemoTests
         using var demo = new Demo(800, 600);
         demo.Click(demo.Id("tab-tests"));
         demo.Click(demo.Id("scenario-pointer"));
+        demo.Interaction.Focus(demo.Id("ptr-inline"), visible: true);
+        demo.Press(UiKey.Enter);
         Element area = demo.Id("ptrarea"), body = demo.Class("tabbody").Single();
         string Style() => area.GetAttribute(demo.Document.Atoms.Intern("style"));
         demo.Interaction.Focus(area, visible: true);
@@ -626,15 +691,26 @@ public class UiDemoTests
         demo.Press(UiKey.ArrowDown);
         demo.Interaction.KeyDown(UiKey.ArrowLeft, UiModifiers.Shift);
         demo.Frame();
-        Assert.Contains("--dx: -20px; --dy: 10px;", Style());
+        Assert.Equal("--dx: -20px; --dy: 10px", Style());
         Assert.Equal(scrolled, demo.View.Scroll.Offset(body));
         demo.Frame();
-        Assert.Equal("moved the cursor by key: custom properties", demo.Text("cost-change"));
+        Assert.Equal("moved the cursor by key: inline styles", demo.Text("cost-change"));
         Assert.Equal("not laid out", demo.Text("cost-laidout"));
         demo.Press(UiKey.Escape);
-        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg", Style());
+        Assert.Equal("--dx: 0px; --dy: 0px", Style());
         demo.Press(UiKey.Tab);                                                                  // Tab still leaves it
         Assert.NotEqual(area, demo.Interaction.Focused);
+
+        // Pure CSS leaves the keys alone: they scroll the page.
+        demo.Interaction.Focus(demo.Id("ptr-css"), visible: true);
+        demo.Press(UiKey.Enter);
+        demo.Interaction.Focus(area, visible: true);
+        demo.Frame();
+        scrolled = demo.View.Scroll.Offset(body);
+        demo.Press(UiKey.ArrowDown);
+        demo.Frame();
+        Assert.True(demo.View.Scroll.Offset(body).Item2 > scrolled.Item2, "the page scrolls");
+        Assert.Null(Style());
     }
 
     [Fact]
@@ -860,8 +936,8 @@ public class UiDemoTests
         // pointerNpx has as many arrows as cells of N pixels fit the area.
         foreach ((string scenario, string control) in new[] { ("list", "list-highlight"), ("restyle", "restyle-ancestor"), ("selectors", "sel-mark"),
             ("animations", "anim-play"), ("paint", "paint-turn"), ("flex", "flex-longer"), ("text", "text-w-medium"), ("positioned", "pos-360"),
-            ("matrix", "matrix-random"), ("matrix100", null), ("pointer", "ptr-vars"), ("pointerinline", "ptr-inline"), ("pointerlarge", "ptr-vars"),
-            ("pointer10px", "ptr-inline"), ("pointer4px", null), ("pointer2px", "ptr-vars") })
+            ("matrix", "matrix-random"), ("matrix100", null), ("pointer", "ptr-css"), ("pointerinline", "ptr-inline"), ("pointerlarge", "ptr-css"),
+            ("pointer10px", "ptr-inline"), ("pointer4px", null), ("pointer2px", "ptr-css") })
         {
             // By the keyboard, which scrolls the control into view: on a short window it may be below the fold.
             if (scenario is not "list" and not "matrix100" && (scenario == "pointer" || !scenario.StartsWith("pointer")))
@@ -887,12 +963,21 @@ public class UiDemoTests
                     Layout.LayoutRect field = demo.View.Layout.BoxOf(demo.Id("ptrfield"));
                     Commit(demo, demo.Id("ptr-count"), ((field.Width / cell) * (field.Height / cell)).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
-                // The cursor up and to the right of the centre, by the keys.
-                demo.Interaction.Focus(demo.Id("ptrarea"), visible: true);
+                // The cursor up and to the right of the centre: by the pointer in pure CSS, by the keys with inline styles.
+                Element area = demo.Id("ptrarea");
+                demo.Interaction.Focus(area, visible: true);
                 demo.Press(UiKey.Escape);                           // from the centre, as a picture before this one may have moved it
                 demo.Frame();
-                for (int i = 0; i < 4; i++)
-                    demo.Interaction.KeyDown(i % 2 == 0 ? UiKey.ArrowRight : UiKey.ArrowUp, UiModifiers.Shift);
+                if (area.HasClass("pure"))
+                {
+                    (int x, int y) = demo.Centre(area);
+                    demo.Interaction.PointerMove(x + 80, y - 80);
+                }
+                else
+                {
+                    for (int i = 0; i < 4; i++)
+                        demo.Interaction.KeyDown(i % 2 == 0 ? UiKey.ArrowRight : UiKey.ArrowUp, UiModifiers.Shift);
+                }
                 demo.Frame();
             }
             if (scenario == "animations")
