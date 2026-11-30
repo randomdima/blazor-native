@@ -9,7 +9,7 @@ Put what you learn where the next person will look, not in an agent's private me
 | What | Where |
 |---|---|
 | A design choice, rule or decision | [docs/Design.md](docs/Design.md), or the section of the plan it belongs to |
-| A stage's result and measurements | the plan's results section (UI-Engine-Plan §11, Interaction-Plan §9, Components-Plan §9, Cross-Platform-Plan §9) |
+| A stage's result and measurements | the plan's results section (UI-Engine-Plan §11, Interaction-Plan §9, Components-Plan §9, Cross-Platform-Plan §9, Performance-Plan §9) |
 | A defect, gap or cleanup | [docs/Tech-Debt.md](docs/Tech-Debt.md), under its rules |
 | A gotcha, oracle finding, tool or environment fact | [docs/Engineering-Notes.md](docs/Engineering-Notes.md) |
 | How to work here | this file |
@@ -18,7 +18,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 ## How work is done
 
-- **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
+- **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5, P0–P8). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **Before a commit:**
   - always `make test`: the generators' checks, the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
