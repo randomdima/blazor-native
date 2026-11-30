@@ -1,0 +1,50 @@
+@* Motion the performance work fixed: Play starts the animations (twice each), Move the delayed transition. While a steps()
+   value holds, or a delay runs, the host waits for it rather than drawing (S53). *@
+<div class="toolbar">
+    <button id="anim-play" class="primary" @onclick="Play">@(playing ? "Stop" : "Play")</button>
+    <button id="anim-move" @onclick="Move">Move (after 400 ms)</button>
+</div>
+<div class="@(playing ? "stage play" : "stage")" id="stage">
+    <div class="sample">
+        <div class="track"><div class="@(moved ? "slide moved" : "slide")" id="slide"></div></div>
+        <div class="label">transition: transform 600ms 400ms</div>
+    </div>
+    <div class="sample">
+        <div class="track"><div class="stepped" id="stepped"></div></div>
+        <div class="label">animation: steps(4)</div>
+    </div>
+    <div class="sample">
+        <div class="lift" id="lift">&#9650;</div>
+        <div class="label">@@keyframes from a transform to none</div>
+    </div>
+    <div class="sample">
+        <div class="sweep" id="sweep"></div>
+        <div class="label">an animated gradient on a plain box</div>
+    </div>
+    <div class="sample">
+        <div class="tint" id="tint">Parent <span class="tintchild" id="tintchild">child with text-align</span></div>
+        <div class="label">a child declaring in the animated colour's group (S52)</div>
+    </div>
+    <div class="sample">
+        <div class="ring" id="ring"><div class="ringchild" id="ringchild">border-color: inherit</div></div>
+        <div class="label">a child inheriting a non-inherited animated value (S54)</div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private bool playing, moved;
+
+    private void Play()
+    {
+        playing = !playing;
+        Tests.Measure(playing ? "started six animations" : "stopped the animations");
+    }
+
+    private void Move()
+    {
+        moved = !moved;
+        Tests.Measure("started a delayed transition");
+    }
+}

@@ -1,0 +1,10 @@
+@* The restyle panel's cells: 40 groups of 50, each group labelled. No parameters, so it renders once. *@
+@for (int g = 1; g <= 40; g++)
+{
+    <div class="group"><span class="grouplabel">@g</span>
+        @for (int i = 0; i < 50; i++)
+        {
+            <div class="cell"></div>
+        }
+    </div>
+}

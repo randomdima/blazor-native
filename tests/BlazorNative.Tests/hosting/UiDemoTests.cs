@@ -53,15 +53,33 @@ public class UiDemoTests
             Interaction.PointerMove(x, y);
             Interaction.PointerDown(Interaction.PrimaryButton, x, y);
             Interaction.PointerUp(Interaction.PrimaryButton, x, y);
+            Frame();
+        }
+
+        /// <summary>A frame as the host draws one: the frame callbacks, then the update.</summary>
+        public void Frame()
+        {
+            Razor.Pump();
             View.Update(Width, Height);
         }
 
         /// <summary>Lets transitions and animations finish.</summary>
-        public void Settle()
+        public void Settle() => Advance(1000);
+
+        public void Advance(int milliseconds)
         {
-            _now += 1000;
-            View.Update(Width, Height);
+            _now += milliseconds;
+            Frame();
         }
+
+        /// <summary>A computed value as Chromium serialises it.</summary>
+        public string Css(string id, CssProperty property)
+        {
+            Element element = Id(id);
+            return ChromiumFormat.Serialize(property, element.Style![property], element.Style, false, Document.Atoms);
+        }
+
+        public Diagnostics Diagnostics => View.Layout.Diagnostics;
 
         public void Press(UiKey key, int text = 0)
         {
@@ -113,10 +131,201 @@ public class UiDemoTests
         Assert.NotNull(demo.Document.GetElementById("page-data"));
         demo.Press(UiKey.Other, '6');
         Assert.NotNull(demo.Document.GetElementById("page-scroll"));
+        demo.Press(UiKey.Other, '7');
+        Assert.NotNull(demo.Document.GetElementById("page-tests"));
         demo.Press(UiKey.ArrowRight);
         Assert.NotNull(demo.Document.GetElementById("page-dashboard"));
         demo.Press(UiKey.End);
-        Assert.Equal("Scrolling", demo.Text("current"));
+        Assert.Equal("Tests", demo.Text("current"));
+    }
+
+    private static readonly string[] Scenarios = ["list", "restyle", "selectors", "animations", "paint", "flex", "text", "positioned"];
+
+    /// <summary>The figure of a costs line (<c>cost-restyled</c>: "2,041 restyled") as a number.</summary>
+    private static int Figure(Demo demo, string id) => int.Parse(demo.Text(id).Split(' ')[0].Replace(",", ""));
+
+    [Fact]
+    public void TheTestsTabBuildsOnlyTheChosenScenarioAndEachRendersWithoutDiagnostics()
+    {
+        using var demo = new Demo();
+        Assert.Equal(0, demo.Diagnostics.Count);
+        demo.Click(demo.Id("tab-tests"));
+        Assert.Equal(Scenarios.Length, demo.Class("scenario").Count());
+        Assert.Equal(10_000, demo.Class("row").Count());
+        foreach (string scenario in Scenarios.Skip(1).Append("list"))
+        {
+            demo.Click(demo.Id("scenario-" + scenario));
+            demo.Frame();                                           // the figures come a frame after the change's
+            Assert.NotNull(demo.Document.GetElementById("test-" + scenario));
+            Assert.Single(demo.Class("scenariobody"));
+            Assert.True(demo.Id("scenario-" + scenario).HasClass("on"));
+            Assert.StartsWith("opened ", demo.Text("cost-change"));
+            Assert.Contains("block layouts", demo.Text("cost-laidout"));
+            Assert.True(demo.Diagnostics.Count == 0, string.Join("\n", demo.Diagnostics));
+            if (scenario != "list")
+                Assert.Empty(demo.Class("row"));
+        }
+    }
+
+    [Fact]
+    public void TheLargeListAppendsAndHighlightsAndShowsWhatEachCost()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("list-append"));
+        demo.Frame();
+        Assert.Equal(11_000, demo.Class("row").Count());
+        Assert.Equal("11,000 rows", demo.Text("list-count"));
+        Assert.Equal("appended 1,000 rows", demo.Text("cost-change"));
+        Assert.True(Figure(demo, "cost-laidout") >= 11_000, demo.Text("cost-laidout"));
+
+        demo.Click(demo.Id("list-highlight"));
+        demo.Frame();
+        Assert.True(demo.Class("row").ElementAt(1).HasClass("hot"));
+        Assert.Equal("not laid out", demo.Text("cost-laidout"));
+        Assert.InRange(Figure(demo, "cost-restyled"), 1, 4);        // the row, and the buttons the pointer left and pressed
+        Assert.True(Figure(demo, "cost-painted") < 1_000, demo.Text("cost-painted"));   // only what the scroller shows
+    }
+
+    [Fact]
+    public void ARestyleReachesTheSubtreeOnlyForAClassAnAncestorsSelectorTests()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-restyle"));
+        demo.Click(demo.Id("restyle-ancestor"));
+        demo.Frame();
+        Assert.True(demo.Id("reach").HasClass("lit"));
+        Assert.True(Figure(demo, "cost-restyled") >= 2_000, demo.Text("cost-restyled"));
+        demo.Click(demo.Id("restyle-own"));
+        demo.Frame();
+        Assert.True(demo.Id("reach").HasClass("framed"));
+        Assert.InRange(Figure(demo, "cost-restyled"), 1, 4);
+
+        Layout.LayoutRect cell = demo.View.Layout.BoxOf(demo.Class("cell").ElementAt(70));
+        demo.Interaction.PointerMove((cell.X + cell.Width / 2) / 64, (cell.Y + cell.Height / 2) / 64);
+        demo.Frame();
+        demo.Frame();
+        Assert.Equal("hovered a cell (.cell:hover)", demo.Text("cost-change"));
+        Assert.InRange(Figure(demo, "cost-restyled"), 1, 3);
+    }
+
+    [Fact]
+    public void StructuralSelectorsFollowInsertsAndMarks()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-selectors"));
+        Assert.Equal("700", demo.Css("zitem-1", CssProperty.FontWeight));
+        Assert.Equal("rgb(241, 245, 249)", demo.Css("zitem-1", CssProperty.BackgroundColor));
+        demo.Click(demo.Id("sel-top"));
+        Assert.Equal("zitem-13", demo.Id("zebra").FirstElementChild!.GetAttribute(demo.Document.Atoms.Intern("id")));
+        Assert.Equal("700", demo.Css("zitem-13", CssProperty.FontWeight));
+        Assert.Equal("400", demo.Css("zitem-1", CssProperty.FontWeight));
+        Assert.Equal("rgba(0, 0, 0, 0)", demo.Css("zitem-1", CssProperty.BackgroundColor));
+
+        demo.Click(demo.Id("sel-mark"));                                // the third is item 2 now
+        Assert.True(demo.Id("zitem-2").HasClass("mark"));
+        Assert.Equal("rgb(245, 158, 11)", demo.Css("zitem-3", CssProperty.BorderLeftColor));
+        Assert.Equal("rgb(180, 83, 9)", demo.Css("zitem-5", CssProperty.Color));
+        Assert.Equal("rgb(17, 24, 39)", demo.Css("zitem-1", CssProperty.Color));
+    }
+
+    [Fact]
+    public void ChildrenFollowAnAnimatedParentAndTheGradientAnimates()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-animations"));
+        string tint = demo.Css("tint", CssProperty.Color), ring = demo.Css("ring", CssProperty.BorderTopColor);
+        demo.Click(demo.Id("anim-play"));
+        Assert.True(demo.Id("stage").HasClass("play"));
+        demo.Advance(700);
+        Assert.NotEqual(tint, demo.Css("tint", CssProperty.Color));
+        Assert.Equal(demo.Css("tint", CssProperty.Color), demo.Css("tintchild", CssProperty.Color));                   // S52
+        Assert.NotEqual(ring, demo.Css("ring", CssProperty.BorderTopColor));
+        Assert.Equal(demo.Css("ring", CssProperty.BorderTopColor), demo.Css("ringchild", CssProperty.BorderTopColor));  // S54
+        Assert.Equal(CssValueKind.LinearGradient, demo.Id("sweep").Style![CssProperty.BackgroundImage].Kind);
+        Assert.NotEqual("none", demo.Css("stepped", CssProperty.Transform));
+    }
+
+    [Fact]
+    public void PaintFeaturesRepaintWithoutALayoutAndTheHeaderSticks()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-paint"));
+        demo.Click(demo.Id("paint-turn"));
+        demo.Frame();
+        Assert.True(demo.Id("turned").HasClass("turned"));
+        Assert.Equal("turned two boxes (transform)", demo.Text("cost-change"));
+        Assert.Equal("not laid out", demo.Text("cost-laidout"));
+
+        Element box = demo.Id("stickybox");
+        Layout.LayoutRect rect = demo.View.Layout.BoxOf(box);
+        int x = (rect.X + rect.Width / 2) / 64, y = (rect.Y + rect.Height / 2) / 64;
+        demo.Interaction.PointerMove(x, y);
+        demo.Interaction.Wheel(0, 3, x, y);
+        demo.Frame();
+        Assert.True(demo.View.Scroll.Offset(box).Y > 0);
+        Assert.True(demo.View.TryGetClientRect(box, out Layout.LayoutRect scroller));
+        Assert.True(demo.View.TryGetClientRect(demo.Id("stickyhead"), out Layout.LayoutRect head));
+        Assert.Equal(scroller.Y + 64, head.Y);                         // under the 1 px border, however far it scrolled
+    }
+
+    [Fact]
+    public void NestedFlexMeasuresAgainWhenTextDeepInsideGrows()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-flex"));
+        Layout.LayoutRect leaf = demo.View.Layout.BoxOf(demo.Id("fxleaf")), outer = demo.View.Layout.BoxOf(demo.Id("fxouter"));
+        demo.Click(demo.Id("flex-longer"));
+        demo.Click(demo.Id("flex-longer"));
+        demo.Frame();
+        Layout.LayoutRect longer = demo.View.Layout.BoxOf(demo.Id("fxleaf"));
+        Assert.True(longer.Width > leaf.Width || longer.Height > leaf.Height);
+        Assert.Equal(outer.Width, demo.View.Layout.BoxOf(demo.Id("fxouter")).Width);
+        string[] laidOut = demo.Text("cost-laidout").Replace(",", "").Split(' ');      // "N block layouts, M boxes"
+        // Bounded by P6's memo (unmemoised, 175 layouts a block box here); stretched nesting still repeats some (Tech-Debt S59).
+        Assert.True(int.Parse(laidOut[0]) <= 2 * int.Parse(laidOut[3]), demo.Text("cost-laidout"));
+    }
+
+    [Fact]
+    public void RichTextBreaksIntoMoreLinesWhenNarrower()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-text"));
+        Layout.LayoutRect wide = demo.View.Layout.BoxOf(demo.Id("richtext"));
+        demo.Click(demo.Id("text-w-narrow"));
+        Layout.LayoutRect narrow = demo.View.Layout.BoxOf(demo.Id("richtext"));
+        Assert.Equal(320 * 64, narrow.Width);
+        Assert.True(narrow.Height > wide.Height * 2);
+    }
+
+    [Fact]
+    public void PositionedBoxesTakeTheirPercentagesFromTheContainer()
+    {
+        using var demo = new Demo();
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-positioned"));
+        foreach (int width in new[] { 480, 600 })
+        {
+            if (width != 480)
+                demo.Click(demo.Id("pos-" + width));
+            Layout.LayoutRect box = demo.View.Layout.BoxOf(demo.Id("posbox"));
+            int left = box.X + 64, top = box.Y + 64, inner = box.Width - 2 * 64, height = box.Height - 2 * 64;   // the padding box, inside 1 px borders
+            Assert.Equal(width * 64, box.Width);
+            Layout.LayoutRect percent = demo.View.Layout.BoxOf(demo.Id("pos-percent"));
+            Assert.InRange(percent.Width, inner / 2 - 1, inner / 2 + 1);
+            Assert.InRange(percent.X - left, 20 * 64 + inner / 10 - 1, 20 * 64 + inner / 10 + 1);
+            Layout.LayoutRect centred = demo.View.Layout.BoxOf(demo.Id("pos-centred"));
+            Assert.InRange(centred.X - left, (inner - centred.Width) / 2 - 1, (inner - centred.Width) / 2 + 1);
+            Layout.LayoutRect middle = demo.View.Layout.BoxOf(demo.Id("pos-middle"));
+            Assert.InRange(middle.Y - top, (height - middle.Height) / 2 - 1, (height - middle.Height) / 2 + 1);
+            Assert.Equal(height - (98 + 10) * 64, demo.View.Layout.BoxOf(demo.Id("pos-stretched")).Height);
+        }
     }
 
     [Fact]
@@ -321,14 +530,43 @@ public class UiDemoTests
         using var demo = new Demo(width, height);
         string directory = Repository.Path(".tmp/ui-render");
         Directory.CreateDirectory(directory);
-        foreach (string tab in new[] { "dashboard", "form", "data", "widgets", "events", "scroll" })
+        string[] tabs = ["dashboard", "form", "data", "widgets", "events", "scroll", "tests"];
+        foreach (string tab in tabs)
         {
             demo.Click(demo.Id("tab-" + tab));
+            if (demo.Document.GetElementById("page-" + tab) == null)       // scrolled out of a narrow strip: its digit
+            {
+                demo.Interaction.Focus(demo.Id("tabs"), visible: true);
+                demo.Press(UiKey.Other, '1' + Array.IndexOf(tabs, tab));
+                demo.Frame();
+            }
             if (tab == "form")
                 demo.Type(demo.Id("fullname"), "Jane Doe");
             demo.Interaction.Focus(demo.Id("tabs"), visible: true);
             demo.Settle();
             Png.Write(Path.Combine(directory, $"uidemo.{tab}.{width}x{height}.png"), width, height, RenderTests.Frame(device, demo.View));
+        }
+        // Each scenario with its figures, after its representative control; the animations mid-way.
+        foreach ((string scenario, string control) in new[] { ("list", "list-highlight"), ("restyle", "restyle-ancestor"), ("selectors", "sel-mark"),
+            ("animations", "anim-play"), ("paint", "paint-turn"), ("flex", "flex-longer"), ("text", "text-w-medium"), ("positioned", "pos-360") })
+        {
+            // By the keyboard, which scrolls the control into view: on a short window it may be below the fold.
+            if (scenario != "list")
+                Activate(demo.Id("scenario-" + scenario));
+            Activate(demo.Id(control));
+            demo.Frame();
+            if (scenario == "animations")
+                demo.Advance(700);
+            else
+                demo.Settle();
+            Png.Write(Path.Combine(directory, $"uidemo.tests-{scenario}.{width}x{height}.png"), width, height, RenderTests.Frame(device, demo.View));
+        }
+
+        void Activate(Element button)
+        {
+            demo.Interaction.Focus(button, visible: true);
+            demo.Press(UiKey.Enter);
+            demo.Frame();
         }
     }
 

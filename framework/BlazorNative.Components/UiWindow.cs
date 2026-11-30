@@ -91,4 +91,37 @@ public sealed class UiWindow
 
     /// <summary>Asks the app to stop, as the window's close does; nothing before the page is shown.</summary>
     public void Close() => Page?.Platform?.Close();
+
+    /// <summary>
+    /// What the page's last update cost (Performance-Plan.md P0): each stage's time and allocation, and how much it
+    /// restyled, laid out and painted; all 0 when it found nothing to do. Reading it allocates nothing.
+    /// </summary>
+    /// <remarks>
+    /// A change is brought up to date after the frame callbacks of the frame it waits for, so a callback asked for from that
+    /// frame's callback, a frame later, reads its update. A component that shows the figures must not ask for a frame as it
+    /// does: its own re-render is an update too, which it would then show instead.
+    /// </remarks>
+    public UiUpdateCosts LastUpdate => Renderer?.Interaction?.View is { } view ? UiUpdateCosts.Of(view) : default;
+}
+
+/// <summary>What one update of a page cost on the UI thread (<see cref="UiWindow.LastUpdate"/>).</summary>
+/// <param name="Change">What the update redid: nothing, a repaint, or a layout and a repaint.</param>
+/// <param name="StyleMilliseconds">Each stage's time; 0 for a stage that did not run.</param>
+/// <param name="StyleBytes">Each stage's allocation on the UI thread.</param>
+/// <param name="ElementsRestyled">The elements style restyled.</param>
+/// <param name="Boxes">The box tree's size, when laid out; else 0.</param>
+/// <param name="BlockLayouts">Block-level boxes' content laid out, each time (a memoised repeat is not one), when laid out; else 0.</param>
+/// <param name="BoxesClassified">The boxes paint classified: all after a layout, else those of what changed.</param>
+/// <param name="PaintCommands">The commands paint wrote: what the viewport can show.</param>
+public readonly record struct UiUpdateCosts(ViewChange Change, double StyleMilliseconds, double LayoutMilliseconds, double PaintMilliseconds,
+    long StyleBytes, long LayoutBytes, long PaintBytes, int ElementsRestyled, int Boxes, int BlockLayouts, int BoxesClassified, int PaintCommands)
+{
+    internal static UiUpdateCosts Of(DocumentView view)
+    {
+        bool laidOut = view.LastChange == ViewChange.LaidOut;
+        return new UiUpdateCosts(view.LastChange, view.StyleMilliseconds, view.LayoutMilliseconds, view.PaintMilliseconds,
+            view.StyleBytes, view.LayoutBytes, view.PaintBytes, view.ElementsRestyled,
+            laidOut ? view.Layout.Counters.Boxes : 0, laidOut ? view.Layout.Counters.Layouts : 0,
+            view.LastChange == ViewChange.None ? 0 : view.BoxesClassified, view.LastChange == ViewChange.None ? 0 : view.List.Commands.Count);
+    }
 }

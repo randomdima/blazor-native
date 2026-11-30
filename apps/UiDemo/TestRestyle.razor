@@ -1,0 +1,44 @@
+@* A panel of over 2,000 elements and a leaf beside it. Its cells are a component of their own with no parameters, so the
+   panel's changes render this component again, not the cells. *@
+<div class="toolbar">
+    <button id="restyle-ancestor" @onclick="Lit">Panel: a class the cells' rule tests</button>
+    <button id="restyle-own" @onclick="Framed">Panel: its own class</button>
+    <button id="restyle-inherited" @onclick="Ink">Panel: inherited colour</button>
+    <button id="restyle-leaf" @onclick="Leaf">Leaf: its class</button>
+</div>
+<div class="@(leaf ? "leaf on" : "leaf")" id="leaf">A leaf outside the panel</div>
+<div class="@PanelClass" id="reach" @onpointerover="Hovered"><TestRestyleGrid /></div>
+
+@code {
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private bool lit, framed, ink, leaf;
+
+    private string PanelClass => "reach" + (lit ? " lit" : "") + (framed ? " framed" : "") + (ink ? " ink" : "");
+
+    private void Lit()
+    {
+        lit = !lit;
+        Tests.Measure("the panel's class that .reach.lit .cell tests");
+    }
+
+    private void Framed()
+    {
+        framed = !framed;
+        Tests.Measure("the panel's class that only .reach.framed tests");
+    }
+
+    private void Ink()
+    {
+        ink = !ink;
+        Tests.Measure("the panel's colour, which its children inherit");
+    }
+
+    private void Leaf()
+    {
+        leaf = !leaf;
+        Tests.Measure("the leaf's class");
+    }
+
+    private void Hovered() => Tests.Measure("hovered a cell (.cell:hover)");
+}

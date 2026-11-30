@@ -87,11 +87,25 @@ namespace BlazorNative
         public long LayoutBytes { get; private set; }
         public long PaintBytes { get; private set; }
 
+        /// <summary>What the last <see cref="Update"/> redid; <see cref="LayoutEngine.Counters"/> are its layout's only when <see cref="ViewChange.LaidOut"/>.</summary>
+        public ViewChange LastChange { get; private set; }
+
+        /// <summary>The elements the last <see cref="Update"/>'s style stage restyled (<see cref="StyleEngine.ElementsStyled"/> over it).</summary>
+        public int ElementsRestyled { get; private set; }
+
         /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size.</summary>
         public ViewChange Update(float width, float height)
         {
+            LastChange = Run(width, height);
+            return LastChange;
+        }
+
+        private ViewChange Run(float width, float height)
+        {
             StyleMilliseconds = LayoutMilliseconds = PaintMilliseconds = 0;
             StyleBytes = LayoutBytes = PaintBytes = 0;
+            ElementsRestyled = 0;
+            int styledBefore = style.ElementsStyled;
             bool resized = width != _width || height != _height;
             if (resized)
             {
@@ -109,6 +123,7 @@ namespace BlazorNative
             long styled = Stopwatch.GetTimestamp(), styledAllocated = GC.GetAllocatedBytesForCurrentThread();
             StyleMilliseconds = Milliseconds(start, styled);
             StyleBytes = styledAllocated - allocated;
+            ElementsRestyled = style.ElementsStyled - styledBefore;
             ViewChange change;
             if (resized || (document.Flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0)
             {

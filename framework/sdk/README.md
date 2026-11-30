@@ -2,7 +2,7 @@
 
 Build desktop apps from Razor components that run on Blazor Native's own HTML and CSS engine. There is no browser, WebView or JavaScript: the engine lays out and draws everything itself through Vulkan. The same build runs on Linux (Wayland or X11) and on Windows.
 
-This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events and scrolling. It does not need the Blazor Native sources.
+This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events, scrolling, and the scenarios its performance was tested with, each showing what a change cost. It does not need the Blazor Native sources.
 
 ## What is in this folder
 

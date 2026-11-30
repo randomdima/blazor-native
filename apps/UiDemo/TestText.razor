@@ -1,0 +1,62 @@
+@* Rich text: three paragraphs of 400 inline elements each (bold, code, letter-spaced, coloured, a larger size),
+   broken into lines at the width chosen. No italics: the app packs no italic face. *@
+<div class="toolbar">
+    <span class="label">Width</span>
+    <div class="segmented">
+        @foreach ((string name, string width) in widths)
+        {
+            <button class="@(width == chosen ? "seg on" : "seg")" id="@("text-" + width)" @onclick="() => Choose(name, width)">@name</button>
+        }
+    </div>
+    <span class="muted">@(Paragraphs * Spans) inline elements</span>
+</div>
+<div class="@("richtext " + chosen)" id="richtext">
+    @for (int p = 0; p < Paragraphs; p++)
+    {
+        <p>
+            @for (int s = 0; s < Spans; s++)
+            {
+                (int kind, string words) = spans[p * Spans + s];
+                switch (kind)
+                {
+                    case 0: <b>@words</b> break;
+                    case 1: <span class="spaced">@words</span> break;
+                    case 2: <span class="tone">@words</span> break;
+                    case 3: <code>@words</code> break;
+                    case 4: <span class="big">@words</span> break;
+                    default: <span>@words</span> break;
+                }
+            }
+        </p>
+    }
+</div>
+
+@code {
+    private const int Paragraphs = 3, Spans = 400;
+    private static readonly (string, string)[] widths = [("Narrow", "w-narrow"), ("Medium", "w-medium"), ("Full", "w-full")];
+    private static readonly string[] vocabulary =
+    [
+        "layout", "breaks", "lines", "where", "the", "text", "fits", "and", "each", "span", "keeps", "its", "font", "while",
+        "a", "cursor", "follows", "first", "item", "of", "line", "so", "work", "stays", "linear", "in", "spans",
+    ];
+    private static readonly (int, string)[] spans = Make();
+
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private string chosen = "w-full";
+
+    /// <summary>Each span's kind and words, with the space after them inside it: Razor drops the white space between elements.</summary>
+    private static (int, string)[] Make()
+    {
+        var random = new Random(7);
+        return Enumerable.Range(0, Paragraphs * Spans)
+            .Select(_ => (random.Next(8), string.Join(' ', Enumerable.Range(0, random.Next(1, 4)).Select(_ => vocabulary[random.Next(vocabulary.Length)])) + " "))
+            .ToArray();
+    }
+
+    private void Choose(string name, string width)
+    {
+        chosen = width;
+        Tests.Measure($"broke {Paragraphs * Spans} spans at the {name.ToLowerInvariant()} width");
+    }
+}

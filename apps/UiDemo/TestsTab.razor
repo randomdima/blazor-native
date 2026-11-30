@@ -1,0 +1,83 @@
+@implements IDisposable
+@* The scenarios the performance work tested and measured (docs/Performance-Plan.md, P0–P15), one at a time: their list on
+   the left, the chosen one beside it, built only while chosen. Each control's change is measured as the engine draws it:
+   the figures are read a frame after the frame that brought the change up to date (UiWindow.LastUpdate). *@
+@using BlazorNative.Components
+@inject UiWindow Window
+<div class="tests">
+    <div class="scenarios" id="scenarios">
+        @for (int i = 0; i < scenarios.Length; i++)
+        {
+            int index = i;
+            <button class="@(index == chosen ? "scenario on" : "scenario")" id="@("scenario-" + scenarios[index].Id)" @onclick="() => Choose(index)">@scenarios[index].Name</button>
+        }
+    </div>
+    <div class="card grow scenariobody" id="@("test-" + Scenario.Id)">
+        <h3>@Scenario.Name</h3>
+        <p class="muted about">@Scenario.About</p>
+        <TestCosts @ref="costs" />
+        <CascadingValue Value="this" IsFixed="true">
+            @switch (Scenario.Id)
+            {
+                case "list": <TestList /> break;
+                case "restyle": <TestRestyle /> break;
+                case "selectors": <TestSelectors /> break;
+                case "animations": <TestAnimations /> break;
+                case "paint": <TestPaint /> break;
+                case "flex": <TestFlex /> break;
+                case "text": <TestText /> break;
+                case "positioned": <TestPositioned /> break;
+            }
+        </CascadingValue>
+    </div>
+</div>
+
+@code {
+    private sealed record Item(string Id, string Name, string About);
+
+    private static readonly Item[] scenarios =
+    [
+        new("list", "Large list", "10,000 keyed rows: an edit costs the same per row at any length, layout reuses its boxes and allocates nothing, and paint writes only the rows in view (P5, P7, P10, P13, P15). Razor's own render and diff come before the update and are not counted. Prepending and shuffling restyle every row: this page's :nth-child() and ~ rules (Structural selectors) reach every later sibling of any element (Tech-Debt S58)."),
+        new("restyle", "Restyle reach", "Over 2,000 elements: a change restyles what its selectors reach, the subtree for a class an ancestor's selector tests, one element for its own class, its children when it changes what they inherit; hovering a cell restyles that cell (P3)."),
+        new("selectors", "Structural selectors", "Inserting or removing an item restyles the siblings these selectors can see change, not the whole list; :nth-child() reads positions numbered once (P3, P10)."),
+        new("animations", "Animations", "A delayed transition, a steps() animation, keyframes with an implicit none transform, an animated gradient, and children following an animated parent (P1, P2, P3: S52, S53, S54)."),
+        new("paint", "Paint features", "Gradients with an unpositioned stop, a sticky header in a scroller, transforms, border styles and shadows; turning and lifting repaint without a layout (P1, P12)."),
+        new("flex", "Nested flex", "Rows and columns four deep: a change re-measures them, each box laid out about once a pass and measured once (P6)."),
+        new("text", "Rich text", "Paragraphs of hundreds of inline elements: breaking them is linear in their spans at any width (P6)."),
+        new("positioned", "Positioned boxes", "Absolute boxes between opposing insets: percentages of the containing block, auto margins that centre, a height stretched between top and bottom (P11)."),
+    ];
+
+    private int chosen, measured;
+    private TestCosts costs;
+    private bool disposed;
+
+    private Item Scenario => scenarios[chosen];
+
+    private void Choose(int index)
+    {
+        if (index == chosen)
+            return;
+        chosen = index;
+        Measure("opened " + scenarios[index].Name);
+        Console.WriteLine($"uidemo: test {scenarios[index].Id}");
+    }
+
+    /// <summary>Shows what the update that draws <paramref name="change"/> cost, once it ran.</summary>
+    /// <remarks>
+    /// The figures of an earlier change still to come are dropped: the update they would read may not have this change in
+    /// it. Changes drawn by one update share it, named by the last.
+    /// </remarks>
+    public void Measure(string change)
+    {
+        int generation = ++measured;
+        Window.RequestAnimationFrame(_ => Window.RequestAnimationFrame(_ => Show(generation, change)));
+    }
+
+    private void Show(int generation, string change)
+    {
+        if (generation == measured && !disposed)
+            costs.Show(change, Window.LastUpdate);
+    }
+
+    public void Dispose() => disposed = true;
+}

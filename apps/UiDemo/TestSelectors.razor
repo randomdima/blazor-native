@@ -1,0 +1,75 @@
+@* A keyed list styled by structural selectors, with items inserted and removed at the top and in the middle, one marked for
+   the sibling combinators, and one emptied for :empty. *@
+<div class="split">
+    <div class="grow">
+        <div class="toolbar">
+            <button id="sel-top" @onclick="() => Insert(0)">Insert at the top</button>
+            <button id="sel-middle" @onclick="() => Insert(items.Count / 2)">Insert in the middle</button>
+            <button id="sel-removetop" @onclick="() => Remove(0)">Remove the top</button>
+            <button id="sel-removemiddle" @onclick="() => Remove(items.Count / 2)">Remove from the middle</button>
+            <button id="sel-mark" @onclick="Mark">Mark the third</button>
+            <button id="sel-empty" @onclick="Empty">Empty the fifth</button>
+        </div>
+        <div class="zebra" id="zebra">
+            @foreach (Item item in items)
+            {
+                <div @key="item.Key" class="@(item.Marked ? "zitem mark" : "zitem")" id="@("zitem-" + item.Key)">@item.Text</div>
+            }
+        </div>
+    </div>
+    <div class="rules side">
+        <div><code>.zitem:nth-child(odd)</code> shaded</div>
+        <div><code>.zitem:first-child</code> bold</div>
+        <div><code>.zitem:last-child</code> upper case</div>
+        <div><code>.mark + .zitem</code> a bar on the left</div>
+        <div><code>.mark ~ .zitem</code> amber text</div>
+        <div><code>.zitem:empty</code> red</div>
+    </div>
+</div>
+
+@code {
+    private sealed class Item(int key)
+    {
+        public readonly int Key = key;
+        public string Text = $"Item {key}";
+        public bool Marked;
+    }
+
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private readonly List<Item> items = Enumerable.Range(1, 12).Select(n => new Item(n)).ToList();
+    private int next = 13;
+
+    private void Insert(int at)
+    {
+        items.Insert(at, new Item(next++));
+        Tests.Measure(at == 0 ? "inserted an item at the top" : "inserted an item in the middle");
+    }
+
+    private void Remove(int at)
+    {
+        if (at >= items.Count)
+            return;
+        items.RemoveAt(at);
+        Tests.Measure(at == 0 ? "removed the top item" : "removed an item from the middle");
+    }
+
+    private void Mark()
+    {
+        if (items.Count < 3)
+            return;
+        bool marked = items[2].Marked;
+        items.ForEach(i => i.Marked = false);
+        items[2].Marked = !marked;
+        Tests.Measure("marked the third item (+ and ~)");
+    }
+
+    private void Empty()
+    {
+        if (items.Count < 5)
+            return;
+        Item item = items[4];
+        item.Text = item.Text.Length == 0 ? $"Item {item.Key}" : "";
+        Tests.Measure("emptied or filled the fifth item (:empty)");
+    }
+}

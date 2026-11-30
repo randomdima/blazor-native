@@ -1,0 +1,56 @@
+@* Flex rows and columns nested four deep, sized by their content: a longer text or another item deep inside changes what
+   every container around it measures. *@
+<div class="toolbar">
+    <button id="flex-longer" @onclick="Longer">Longer text deep inside</button>
+    <button id="flex-add" @onclick="Add">Add an item deep inside</button>
+    <button id="flex-reset" @onclick="Reset">Reset</button>
+</div>
+<div class="fxrow fxouter" id="fxouter">
+    @for (int a = 0; a < 3; a++)
+    {
+        <div class="fxcol fx">
+            @for (int b = 0; b < 2; b++)
+            {
+                <div class="fxrow fx">
+                    @for (int c = 0; c < 2; c++)
+                    {
+                        bool deep = a == 1 && b == 0 && c == 1;
+                        <div class="fxcol fx">
+                            @for (int d = 0; d < (deep ? 2 + added : 2); d++)
+                            {
+                                <div class="fxleaf" id="@(deep && d == 0 ? "fxleaf" : null)">@(deep && d == 0 ? text : $"Item {a + 1}.{b + 1}.{c + 1}.{d + 1}")</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const string Short = "Deep item";
+
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private string text = Short;
+    private int added;
+
+    private void Longer()
+    {
+        text += " with more words";
+        Tests.Measure("lengthened a text four containers deep");
+    }
+
+    private void Add()
+    {
+        added++;
+        Tests.Measure("added an item four containers deep");
+    }
+
+    private void Reset()
+    {
+        (text, added) = (Short, 0);
+        Tests.Measure("reset the nested flex");
+    }
+}

@@ -134,7 +134,8 @@ namespace BlazorNative.Layout
         /// <summary>
         /// How far a sticky box moves from where flow put it, in layout units, with its scroller scrolled as
         /// <paramref name="scroll"/> has it (null: unscrolled): so that its inset edges stay inside the scroller's scrollport
-        /// (the viewport's for the root), but never past its containing block's content box.
+        /// (the viewport's for the root), but never past its containing block's content box, which for a box in a scroller
+        /// of its own reaches as far as the scroller scrolls.
         /// </summary>
         public (int X, int Y) StickyOffset(LayoutBox box, ScrollState scroll)
         {
@@ -147,6 +148,12 @@ namespace BlazorNative.Layout
             LayoutRect self = BoxOf(box.Element), outer = BoxOf(container.Element);
             self = self with { X = self.X - box.StickyX, Y = self.Y - box.StickyY };      // where flow put it
             var block = new LayoutRect(outer.X + container.ContentLeft, outer.Y + container.ContentTop, container.ContentWidth, container.ContentHeight);
+            if (container == scroller && scroller != Root)
+            {
+                // A scroller's own child sticks over all it scrolls (Chromium: its scrollable overflow), not only its box's height.
+                (int rangeX, int rangeY) = ScrollRange(scroller);
+                block = block with { Width = block.Width + rangeX, Height = block.Height + rangeY };
+            }
             LayoutRect port;
             if (scroller == Root)
                 port = new LayoutRect(0, 0, ViewportWidth, ViewportHeight);

@@ -1,12 +1,27 @@
 # uidemo
 
-uidemo is a tour of desktop UI built with Razor components. It has tabs of dashboards, forms, data, widgets and events.
+uidemo is a tour of desktop UI built with Razor components. It has tabs of dashboards, forms, data, widgets, events, scrolling and tests.
 
 It does not use a browser, WebView or JavaScript. Its own HTML and CSS engine draws everything through Vulkan.
 
 The same files run on Linux and on Windows.
 
-The layout adapts to the window: below about 960 px wide, side panes move under the main one. Below about 640 px (a phone), the paddings shrink, form rows and plans stack, and the grid hides its Kind and Memory columns, which the details pane still shows. On a short window, such as a phone held sideways, the header and tabs scroll away with the page.
+The layout adapts to the window: below about 960 px wide, side panes move under the main one. Below about 640 px (a phone), the paddings shrink, form rows and plans stack, the grid hides its Kind and Memory columns, which the details pane still shows, and the Tests tab's list of scenarios goes above the scenario. On a short window, such as a phone held sideways, the header and tabs scroll away with the page.
+
+## The Tests tab
+
+The Tests tab holds the scenarios the engine's performance work was tested and measured with. Pick one from the list on the left; it is built only while it is shown.
+
+- **Large list:** 10,000 rows to edit, highlight, append to, prepend to, shuffle and empty.
+- **Restyle reach:** over 2,000 elements, and changes that restyle all of them, a few, or one.
+- **Structural selectors:** a striped list with items inserted, removed, marked and emptied.
+- **Animations:** a delayed transition, steps, a transform, a gradient, and children following an animated parent.
+- **Paint features:** gradients, a sticky header, transforms, border styles and shadows.
+- **Nested flex:** rows and columns four deep, whose content grows.
+- **Rich text:** 1,200 inline elements broken into lines at three widths.
+- **Positioned boxes:** boxes placed by percentages and insets in a container of three widths.
+
+Each control's change is measured as it is drawn. The box above the scenario shows what the engine spent on it: the time for style, layout and paint, the elements restyled, the boxes laid out and painted, and the memory allocated. Razor's own work before that is not counted.
 
 ## Requirements
 

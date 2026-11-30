@@ -1,0 +1,50 @@
+@* What paint draws beyond fills: gradients, a sticky header, transforms, border styles and shadows. Turning and lifting
+   change only paint-only properties, so the update repaints without a layout. *@
+<div class="toolbar">
+    <button id="paint-turn" @onclick="Turn">Turn</button>
+    <button id="paint-lift" @onclick="Lift">Lift the shadows</button>
+</div>
+<div class="split">
+    <div class="paintgrid grow">
+        <div class="paintbox g1"><span>red, green, blue 80%</span></div>
+        <div class="paintbox g2"><span>135deg, three stops</span></div>
+        <div class="paintbox g3"><span>transparent to indigo</span></div>
+        <div class="@Turned("paintbox b1")" id="turned"><span>dashed, rotate()</span></div>
+        <div class="@Turned("paintbox b2")"><span>dotted, scale()</span></div>
+        <div class="paintbox b3"><span>double, uneven radii</span></div>
+        <div class="@Lifted("paintbox s1")" id="lifted"><span>outer shadow</span></div>
+        <div class="@Lifted("paintbox s2")"><span>spread ring</span></div>
+        <div class="paintbox s3"><span>inset shadow</span></div>
+    </div>
+    <div class="side">
+        <div class="stickybox" id="stickybox" tabindex="0">
+            <div class="stickyhead" id="stickyhead">Sticky header</div>
+            @for (int i = 1; i <= 30; i++)
+            {
+                <div class="innerline">Line @i under the header</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private bool turned, lifted;
+
+    private string Turned(string classes) => turned ? classes + " turned" : classes;
+
+    private string Lifted(string classes) => lifted ? classes + " lifted" : classes;
+
+    private void Turn()
+    {
+        turned = !turned;
+        Tests.Measure("turned two boxes (transform)");
+    }
+
+    private void Lift()
+    {
+        lifted = !lifted;
+        Tests.Measure("lifted two shadows");
+    }
+}

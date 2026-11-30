@@ -1,0 +1,32 @@
+@* Absolutely positioned boxes in a container whose width is chosen: their percentages follow the container, not what their
+   insets leave, as reference page 24-positioned.html checks against Chromium. *@
+<div class="toolbar">
+    <span class="label">Container</span>
+    <div class="segmented">
+        @foreach (int width in widths)
+        {
+            <button class="@(width == chosen ? "seg on" : "seg")" id="@("pos-" + width)" @onclick="() => Choose(width)">@width px</button>
+        }
+    </div>
+</div>
+<div class="@("posbox w" + chosen)" id="posbox">
+    <div class="pos p1" id="pos-percent">width 50%, margin-left 10%, left and right 20px</div>
+    <div class="pos p2" id="pos-centred">width 40%, margin auto between left and right 0</div>
+    <div class="pos p3" id="pos-middle">margin auto between top and bottom</div>
+    <div class="pos p4" id="pos-stretched">top and bottom, height auto: stretched</div>
+    <div class="pos p5" id="pos-padded">padding 4% of the container's width</div>
+</div>
+
+@code {
+    private static readonly int[] widths = [360, 480, 600];
+
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private int chosen = 480;
+
+    private void Choose(int width)
+    {
+        chosen = width;
+        Tests.Measure($"made the container {width} px wide");
+    }
+}

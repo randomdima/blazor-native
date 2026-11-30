@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
-  <!-- A tour of what Razor components on the UI engine can do: a tab panel of dashboards, forms, data, widgets and events. -->
+  <!-- A tour of what Razor components on the UI engine can do: a tab panel of dashboards, forms, data, widgets, events,
+       scrolling and the performance work's test scenarios. -->
   <PropertyGroup>
     <AssemblyName>uidemo</AssemblyName>
     <OutputType>Exe</OutputType>
