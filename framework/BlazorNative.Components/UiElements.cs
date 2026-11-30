@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using BlazorNative.Dom;
@@ -108,11 +109,20 @@ public sealed class UiJSRuntime : IJSRuntime
     /// <summary>What <c>ElementReference.FocusAsync</c> invokes (ASP.NET Core's <c>DomWrapperInterop.Focus</c>).</summary>
     private const string FocusIdentifier = "Blazor._internal.domWrapper.focus";
 
+    /// <summary>
+    /// IJSRuntime's annotation on <c>TValue</c> (Microsoft.JSInterop's internal <c>JsonSerialized</c>), which overrides must
+    /// repeat or NativeAOT fails with IL2095.
+    /// </summary>
+    private const DynamicallyAccessedMemberTypes JsonSerialized =
+        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties;
+
     public static readonly UiJSRuntime Instance = new UiJSRuntime();
 
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object[] args) => Invoke<TValue>(identifier, args);
+    public ValueTask<TValue> InvokeAsync<[DynamicallyAccessedMembers(JsonSerialized)] TValue>(string identifier, object[] args) =>
+        Invoke<TValue>(identifier, args);
 
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object[] args) => Invoke<TValue>(identifier, args);
+    public ValueTask<TValue> InvokeAsync<[DynamicallyAccessedMembers(JsonSerialized)] TValue>(string identifier, CancellationToken cancellationToken, object[] args) =>
+        Invoke<TValue>(identifier, args);
 
     private static ValueTask<TValue> Invoke<TValue>(string identifier, object[] args)
     {
