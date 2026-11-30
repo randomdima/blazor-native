@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 
 namespace BlazorNative.Layout
@@ -53,7 +54,92 @@ namespace BlazorNative.Layout
             Block.Layout(Root, ViewportWidth, ViewportHeight);
             Positioned.LayoutDeferred();
             Place(Root, 0, 0);
+            PlaceSticky(Root);
             document.ClearFlags(NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty);
+        }
+
+        // ---- position: sticky (CSS Position 3 §3.4) ----
+
+        /// <summary>
+        /// Sticky boxes, outermost first, moved by their offset with nothing scrolled, as Chromium's geometry shows them
+        /// (their descendants too); scrolling moves them further when painted.
+        /// </summary>
+        private void PlaceSticky(LayoutBox box)
+        {
+            foreach (LayoutBox child in box.Children)
+            {
+                if (child.Element != null && child.Generated == Css.PseudoElement.None && child.Style.Position.Keyword == CssKeywords.Sticky)
+                {
+                    (child.StickyX, child.StickyY) = StickyOffset(child, _ => default);
+                    if ((child.StickyX, child.StickyY) != (0, 0))
+                        Shift(child, child.StickyX, child.StickyY);
+                }
+                PlaceSticky(child);
+            }
+        }
+
+        /// <summary>Moves the page geometry of a box and everything in it.</summary>
+        private void Shift(LayoutBox box, int dx, int dy)
+        {
+            if (box.Kind == BoxKind.Text)
+            {
+                if (_fragments.TryGetValue(box.Text, out List<TextFragment> list))
+                {
+                    for (int i = 0; i < list.Count; i++)
+                        list[i] = list[i] with { Rect = list[i].Rect with { X = list[i].Rect.X + dx, Y = list[i].Rect.Y + dy } };
+                }
+                return;
+            }
+            if (box.Element != null && box.Generated == Css.PseudoElement.None && _boxes.TryGetValue(box.Element, out LayoutRect rect))
+                _boxes[box.Element] = rect with { X = rect.X + dx, Y = rect.Y + dy };
+            foreach (LayoutBox child in box.Children)
+                Shift(child, dx, dy);
+        }
+
+        /// <summary>
+        /// How far a sticky box moves from where flow put it, in layout units, with its scroller scrolled as
+        /// <paramref name="offsets"/> says (px, by element): so that its inset edges stay inside the scroller's scrollport
+        /// (the viewport's for the root), but never past its containing block's content box.
+        /// </summary>
+        public (int X, int Y) StickyOffset(LayoutBox box, Func<Element, (int X, int Y)> offsets)
+        {
+            LayoutBox scroller = box.Parent;
+            while (scroller != Root && (scroller.Element == null || !ScrollsOrClips(scroller.Style)))
+                scroller = scroller.Parent;
+            LayoutBox container = box.Parent;
+            while (container.Element == null)
+                container = container.Parent;
+            LayoutRect self = BoxOf(box.Element), outer = BoxOf(container.Element);
+            self = self with { X = self.X - box.StickyX, Y = self.Y - box.StickyY };      // where flow put it
+            var block = new LayoutRect(outer.X + container.ContentLeft, outer.Y + container.ContentTop, container.ContentWidth, container.ContentHeight);
+            LayoutRect port;
+            if (scroller == Root)
+                port = new LayoutRect(0, 0, ViewportWidth, ViewportHeight);
+            else
+            {
+                LayoutRect s = BoxOf(scroller.Element);
+                port = new LayoutRect(s.X + scroller.BorderLeft, s.Y + scroller.BorderTop,
+                    s.Width - scroller.BorderLeft - scroller.BorderRight, s.Height - scroller.BorderTop - scroller.BorderBottom);
+            }
+            (int ox, int oy) = offsets(scroller.Element);
+            port = port with { X = port.X + ox * LayoutUnits.PerPixel, Y = port.Y + oy * LayoutUnits.PerPixel };     // what shows, unscrolled
+            Style.ComputedStyle style = box.Style;
+            int dy = Shift(BlockLayout.Resolve(style.Top, port.Height), BlockLayout.Resolve(style.Bottom, port.Height), self.Y, self.Height, port.Y, port.Height, block.Y, block.Height);
+            int dx = Shift(BlockLayout.Resolve(style.Left, port.Width), BlockLayout.Resolve(style.Right, port.Width), self.X, self.Width, port.X, port.Width, block.X, block.Width);
+            return (dx, dy);
+
+            static bool ScrollsOrClips(Style.ComputedStyle s)
+                => s.OverflowX.Keyword is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto || s.OverflowY.Keyword is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto;
+
+            // Along one axis: the start inset pushes the box forward to the port's start, the end inset back from its end; neither past the block.
+            static int Shift(int? start, int? end, int at, int size, int portAt, int portSize, int blockAt, int blockSize)
+            {
+                if (start is { } s && portAt + s > at)
+                    return System.Math.Max(0, System.Math.Min(portAt + s - at, blockAt + blockSize - (at + size)));
+                if (end is { } e && at + size > portAt + portSize - e)
+                    return -System.Math.Max(0, System.Math.Min(at + size - (portAt + portSize - e), at - blockAt));
+                return 0;
+            }
         }
 
         /// <summary>

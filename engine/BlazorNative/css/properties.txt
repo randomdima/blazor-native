@@ -17,7 +17,7 @@
 
 # ---- box
 display | not | box | keyword: block inline inline-block flex inline-flex list-item none | inline
-position | not | box | keyword: static relative absolute fixed | static
+position | not | box | keyword: static relative absolute fixed sticky | static
 top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto
 min-width min-height | not | size | min-size | auto

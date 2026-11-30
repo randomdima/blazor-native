@@ -245,6 +245,8 @@ namespace BlazorNative.Paint
                 int cy = (box.Kind == BoxKind.Inline ? containerY : y) + child.Y + child.RelativeY;
                 if (IsLayer(child))
                 {
+                    (int stickyX, int stickyY) = Sticky(child);
+                    (cx, cy) = (cx + stickyX, cy + stickyY);
                     if (scroll != null && child.Style.Position.Keyword == CssKeywords.Fixed)
                     {
                         // Fixed boxes stay where layout put them in the viewport, whatever scrolls around them.
@@ -263,6 +265,11 @@ namespace BlazorNative.Paint
             }
         }
 
+        /// <summary>How far a sticky box moves from where flow put it, with its scroller as scrolled now (LayoutEngine.StickyOffset); nothing for any other box.</summary>
+        private (int X, int Y) Sticky(LayoutBox box)
+            => box.Element == null || box.Generated != PseudoElement.None || box.Style.Position.Keyword != CssKeywords.Sticky ? default
+                : layout.StickyOffset(box, element => scroll?.Offset(element) ?? default);
+
         /// <summary>Paints a layer inside the overflow clips that apply to it between it and its stacking context.</summary>
         private void PaintLayer(Layer layer, LayoutBox context, int partition)
         {
@@ -273,7 +280,8 @@ namespace BlazorNative.Paint
                 // An absolute box escapes the clips of the boxes outside its containing block (the nearest positioned ancestor).
                 bool contained = position != CssKeywords.Absolute;
                 // (x, y): where the parent's content goes; each ancestor's own position is that moved by its scroll offset.
-                int x = layer.X - layer.Box.X - layer.Box.RelativeX, y = layer.Y - layer.Box.Y - layer.Box.RelativeY;
+                (int stickyX, int stickyY) = Sticky(layer.Box);
+                int x = layer.X - layer.Box.X - layer.Box.RelativeX - stickyX, y = layer.Y - layer.Box.Y - layer.Box.RelativeY - stickyY;
                 for (LayoutBox a = layer.Box.Parent; a != null; a = a.Parent)
                 {
                     if (a.Kind == BoxKind.Inline)

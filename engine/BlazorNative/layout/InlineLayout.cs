@@ -853,9 +853,16 @@ namespace BlazorNative.Layout
         {
             FontMetrics strut = engine.Text.Metrics(FontOf(container.Style), container.Style.FontSize);
             (int strutAscent, int strutDescent) = Extents(container.Style, strut);
-            int ascent = strutAscent, descent = strutDescent;
+            int ascent = strutAscent, descent = strutDescent, lineEdgeHeight = 0;
             foreach (Placed placed in line)
             {
+                if (placed.Item.Kind == ItemKind.Atomic && LineRelative(placed.Item.Box))
+                {
+                    // vertical-align: top and bottom align with the line box itself, after the rest (CSS 2.1 §10.8.1).
+                    (int edgeAscent, int edgeDescent) = AtomicExtents(placed.Item.Box);
+                    lineEdgeHeight = Math.Max(lineEdgeHeight, edgeAscent + edgeDescent);
+                    continue;
+                }
                 if (placed.Item.Kind == ItemKind.Atomic)
                 {
                     (int atomAscent, int atomDescent) = AlignedExtents(placed.Item.Box, strut);
@@ -866,6 +873,20 @@ namespace BlazorNative.Layout
                 (int a, int d) = Extents(placed.Item.Style, placed.Item.Metrics);
                 ascent = Math.Max(ascent, a);
                 descent = Math.Max(descent, d);
+            }
+            if (lineEdgeHeight > ascent + descent)
+            {
+                // A box taller than the line: a top one grows it downwards; one aligned to the bottom only, upwards.
+                bool bottomOnly = true;
+                foreach (Placed placed in line)
+                {
+                    if (placed.Item.Kind == ItemKind.Atomic && LineRelative(placed.Item.Box) && placed.Item.Box.Style.VerticalAlign.Keyword == CssKeywords.Top)
+                        bottomOnly = false;
+                }
+                if (bottomOnly)
+                    ascent = lineEdgeHeight - descent;
+                else
+                    descent = lineEdgeHeight - ascent;
             }
             int baseline = top + ascent;
             Dictionary<LayoutBox, (int Left, int Right)> inlineBoxes = _inlineBoxes;
@@ -900,8 +921,14 @@ namespace BlazorNative.Layout
                         break;
                     case ItemKind.Atomic:
                     {
-                        (int atomAscent, _) = AlignedExtents(item.Box, strut);
                         item.Box.X = container.ContentLeft + offset + placed.X;
+                        if (LineRelative(item.Box))
+                        {
+                            (int atomTop, int atomBottom) = AtomicExtents(item.Box);
+                            item.Box.Y = container.ContentTop + (item.Box.Style.VerticalAlign.Keyword == CssKeywords.Top ? top : top + ascent + descent - atomTop - atomBottom) + item.Box.MarginTop;
+                            break;
+                        }
+                        (int atomAscent, _) = AlignedExtents(item.Box, strut);
                         item.Box.Y = container.ContentTop + baseline - atomAscent + item.Box.MarginTop;
                         break;
                     }
@@ -955,6 +982,9 @@ namespace BlazorNative.Layout
         /// <c>text-bottom</c> line its edge up with the font's content area; a length raises it. <c>top</c>, <c>bottom</c>,
         /// <c>sub</c> and <c>super</c> stay on the baseline.
         /// </summary>
+        /// <summary>An atomic inline aligned with the line box (vertical-align: top or bottom) rather than with the baseline.</summary>
+        private static bool LineRelative(LayoutBox atom) => atom.Style.VerticalAlign.Keyword is CssKeywords.Top or CssKeywords.Bottom;
+
         private static (int Ascent, int Descent) AlignedExtents(LayoutBox atom, FontMetrics parent)
         {
             (int ascent, int descent) = AtomicExtents(atom);

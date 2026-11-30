@@ -121,6 +121,9 @@ namespace BlazorNative.Layout
         /// </summary>
         internal Css.PseudoElement Generated;
 
+        /// <summary>A sticky box's offset with nothing scrolled, in its page geometry (<see cref="LayoutEngine.BoxOf"/>) though not in <see cref="X"/>, <see cref="Y"/>.</summary>
+        internal int StickyX, StickyY;
+
         /// <summary>
         /// A replaced element (<c>img</c>): no children; sized by its image's intrinsic size (0 when it has none), its
         /// <c>width</c> and <c>height</c> attributes as hints under CSS, and the image's ratio (CSS 2.1 §10.3.2, §10.6.2).

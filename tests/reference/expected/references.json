@@ -264,6 +264,20 @@
         640,
         400
       ]
+    },
+    "23-sticky": {
+      "geometry_sha256": "42864144dbc807528a44705f040f9db3b10835b417f53633b2910aff1b64a3ee",
+      "nodes": 59,
+      "png_sha256": "e6110e0eec396c55a3e7574bfeecf82be05667318008395b811a788769ce46aa",
+      "states_sha256": {
+        "pushed": "ef20cb79c48f4a9e167bfb1fc317cc6501b4d2005bbb6de52c607907e25870b1",
+        "scrolled": "5f0c1bab3dd1413f4647bb6386e3ec53edae2f32d65b0fbf1ca5dacbebac0931"
+      },
+      "style_sha256": "856f67a570424b795deff2c2adb79b5adda55e8d82ba695d4571e39ce4dba284",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

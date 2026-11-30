@@ -145,6 +145,11 @@ namespace BlazorNative
                 // A fixed box stays where layout put it in the viewport: nothing that scrolls around it moves it.
                 if (b.Element != null && b.Style.Position.Keyword == CssKeywords.Fixed)
                     break;
+                if (b.Element != null && b.Generated == PseudoElement.None && b.Style.Position.Keyword == CssKeywords.Sticky)
+                {
+                    (int sx, int sy) = layout.StickyOffset(b, e => Scroll.Offset(e));    // its geometry has the offset unscrolled; scrolling moves it on
+                    rect = rect with { X = rect.X + sx - b.StickyX, Y = rect.Y + sy - b.StickyY };
+                }
                 if (b == box || b.Element == null || (b != layout.Root && b.Style.OverflowX.Keyword == CssKeywords.Visible))
                     continue;
                 (int x, int y) = Scroll.Offset(b.Element);
