@@ -44,6 +44,7 @@ public static class RazorHost
             return 1;
         }
         page.BeforeFrame = renderer.Pump;
+        page.WhileSuspended = renderer.RunQueued;
         started?.Invoke(page);
         UiStartup.Mark("components");
         int code = UiHost.Run(app, page, seconds);

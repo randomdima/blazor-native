@@ -60,6 +60,11 @@ public enum UiWindowState
     Tiled = 4,
     /// <summary>The window has the keyboard focus: its title bar is drawn as the focused one.</summary>
     Active = 8,
+    /// <summary>
+    /// The system shows none of the window and said so (xdg-shell's <c>suspended</c>: minimised, on another workspace): the
+    /// host draws nothing until it is shown again (Performance-Plan.md P14).
+    /// </summary>
+    Suspended = 16,
 }
 
 /// <summary>The edges a resize drags, as flags; a corner is two (xdg-shell's resize_edge values are the same).</summary>
@@ -194,6 +199,12 @@ public abstract class UiPlatform : IDisposable
     public virtual bool DrawsNoFrame => false;
 
     public virtual UiWindowState State => UiWindowState.Active;
+
+    /// <summary>
+    /// The window is <see cref="UiWindowState.Suspended"/>: the host takes input and runs the page's queued work, but samples
+    /// no animation and draws no frame, so a hidden window costs no frames, not even <see cref="FramePacer"/>'s fallback ones.
+    /// </summary>
+    public bool Suspended => (State & UiWindowState.Suspended) != 0;
 
     /// <summary>
     /// The window's rectangle in its surface, from the next frame presented on: what lies outside it is shadow, which the

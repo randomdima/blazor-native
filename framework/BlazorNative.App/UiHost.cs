@@ -136,6 +136,29 @@ public static class UiHost
         return Math.Max(wait, displayWait);
     }
 
+    /// <summary>
+    /// A pass's wait on <paramref name="platform"/> (<see cref="PassWait(DocumentView, int, bool, bool, int)"/>): while the
+    /// window is suspended, neither animations nor frame callbacks nor the display shorten or lengthen it (Performance-Plan.md P14).
+    /// </summary>
+    internal static int PassWait(UiPlatform platform, DocumentView view, int blink, bool hasScreen, bool wantsFrame)
+        => platform.Suspended ? PassWait(view, blink, visible: false, wantsFrame: false)
+            : PassWait(view, blink, hasScreen, wantsFrame, platform.FrameWaitMilliseconds);
+
+    /// <summary>
+    /// After a pass took its input: whether it may go on to a frame. Not while the window is suspended, when the page's
+    /// queued work runs (<see cref="UiPage.WhileSuspended"/>) and its frame callbacks wait for it to be shown (P14); not while
+    /// the display has not taken the last frame, when the input went to the page and the frame and its callbacks wait (P8).
+    /// </summary>
+    internal static bool MayDraw(UiPlatform platform, UiPage page)
+    {
+        if (platform.Suspended)
+        {
+            page.WhileSuspended?.Invoke();
+            return false;
+        }
+        return platform.FrameWaitMilliseconds == 0;
+    }
+
     /// <summary>The size a window opens at: the page's bn-viewport, else 1280×800.</summary>
     public static (int Width, int Height) WindowSize(UiPage page) => page.Viewport ?? (1280, 800);
 
@@ -235,13 +258,11 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int wait = PassWait(page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true, platform.FrameWaitMilliseconds);
+                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();
-                // The display has not taken the last frame (Performance-Plan.md P8): input went to the page, the frame and
-                // its frame callbacks wait for it.
-                if (platform.FrameWaitMilliseconds > 0)
+                if (!MayDraw(platform, page))
                     continue;
                 page.BeforeFrame?.Invoke();
                 if (pointer.TakeNavigation() is { } navigation && (navigation.Href != null ? session.Follow(navigation.Href) : session.Go(navigation.Steps)) is { } next)

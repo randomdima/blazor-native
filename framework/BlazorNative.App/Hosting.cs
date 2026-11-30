@@ -71,6 +71,12 @@ public sealed class UiPage
     public Action BeforeFrame { get; set; }
 
     /// <summary>
+    /// Called on the UI thread on each pass while the window is suspended (<see cref="UiPlatform.Suspended"/>), in place of
+    /// <see cref="BeforeFrame"/>: work queued for the page, without what waits for a frame (Razor's frame callbacks).
+    /// </summary>
+    public Action WhileSuspended { get; set; }
+
+    /// <summary>
     /// Asks the host for a frame though nothing changed yet: work waits for the next frame (a component's frame callback).
     /// The host then waits no longer than a display interval.
     /// </summary>

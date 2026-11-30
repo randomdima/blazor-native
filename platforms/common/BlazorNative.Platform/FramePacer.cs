@@ -4,7 +4,8 @@ namespace BlazorNative.Platform;
 /// Paces frames by the display's own signal that it took the last one (Wayland's frame callbacks; Performance-Plan.md P8):
 /// after a frame is presented, the next is drawn once the signal comes, or <see cref="FallbackMilliseconds"/> after the
 /// present if it does not. A window whose signals stop (minimised, hidden, on another workspace) so still draws, at that
-/// rate, and never blocks the UI thread. Times are milliseconds on one monotonic clock; used on the UI thread only.
+/// rate, and never blocks the UI thread, unless the platform says it is hidden (<see cref="UiPlatform.Suspended"/>, P14).
+/// Times are milliseconds on one monotonic clock; used on the UI thread only.
 /// </summary>
 /// <remarks>
 /// At most one signal is asked for at a time: a frame presented on the fallback reuses the one still outstanding, which

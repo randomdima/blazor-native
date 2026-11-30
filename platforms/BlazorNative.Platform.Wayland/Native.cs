@@ -135,23 +135,25 @@ internal static unsafe class Protocols
         CursorShapeDevice = Allocate("wp_cursor_shape_device_v1"), DecorationManager = Allocate("zxdg_decoration_manager_v1"),
         ToplevelDecoration = Allocate("zxdg_toplevel_decoration_v1");
 
+    private const int XdgShell = (int)WaylandKeys.XdgShellVersion;
+
     static Protocols()
     {
-        Fill(XdgWmBase, 2,
+        Fill(XdgWmBase, XdgShell,
             [("destroy", "", ""), ("create_positioner", "n", "xdg_positioner"), ("get_xdg_surface", "no", "xdg_surface wl_surface"), ("pong", "u", "")],
             [("ping", "u", "")]);
-        Fill(XdgPositioner, 2, [("destroy", "", "")], []);
-        Fill(XdgPopup, 2, [("destroy", "", "")], []);
-        Fill(XdgSurface, 2,
+        Fill(XdgPositioner, XdgShell, [("destroy", "", "")], []);
+        Fill(XdgPopup, XdgShell, [("destroy", "", "")], []);
+        Fill(XdgSurface, XdgShell,
             [("destroy", "", ""), ("get_toplevel", "n", "xdg_toplevel"), ("get_popup", "n?oo", "xdg_popup xdg_surface xdg_positioner"),
              ("set_window_geometry", "iiii", ""), ("ack_configure", "u", "")],
             [("configure", "u", "")]);
-        Fill(XdgToplevel, 2,
+        Fill(XdgToplevel, XdgShell,
             [("destroy", "", ""), ("set_parent", "?o", "xdg_toplevel"), ("set_title", "s", ""), ("set_app_id", "s", ""),
              ("show_window_menu", "ouii", "wl_seat"), ("move", "ou", "wl_seat"), ("resize", "ouu", "wl_seat"),
              ("set_max_size", "ii", ""), ("set_min_size", "ii", ""), ("set_maximized", "", ""), ("unset_maximized", "", ""),
              ("set_fullscreen", "?o", "wl_output"), ("unset_fullscreen", "", ""), ("set_minimized", "", "")],
-            [("configure", "iia", ""), ("close", "", "")]);
+            [("configure", "iia", ""), ("close", "", ""), ("configure_bounds", "4ii", ""), ("wm_capabilities", "5a", "")]);
         Fill(CursorShapeManager, 1,
             [("destroy", "", ""), ("get_pointer", "no", "wp_cursor_shape_device_v1 wl_pointer"), ("get_tablet_tool_v2", "no", "wp_cursor_shape_device_v1 zwp_tablet_tool_v2")], []);
         Fill(CursorShapeDevice, 1, [("destroy", "", ""), ("set_shape", "uu", "")], []);

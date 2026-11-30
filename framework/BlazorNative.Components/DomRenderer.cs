@@ -106,10 +106,13 @@ public sealed class DomRenderer : Renderer
     /// </summary>
     public void Pump()
     {
-        _dispatcher.Drain();
+        RunQueued();
         using (_dispatcher.Enter())
             Window.BeforeFrame();
     }
+
+    /// <summary>Runs work other threads queued for the components, and nothing that waits for a frame: the host calls it while the window is hidden.</summary>
+    public void RunQueued() => _dispatcher.Drain();
 
     /// <summary>The element an <c>@ref</c> captured, or null once it is gone.</summary>
     public Element ElementOf(ElementReference reference) => reference.Id != null && _references.TryGetValue(reference.Id, out Element element) ? element : null;

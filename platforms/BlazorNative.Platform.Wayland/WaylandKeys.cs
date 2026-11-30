@@ -1,8 +1,22 @@
 namespace BlazorNative.Platform.Wayland;
 
-/// <summary>What evdev buttons (linux/input-event-codes.h), cursors and event times mean to Wayland; keysyms are <see cref="Keysyms"/>.</summary>
+/// <summary>What evdev buttons (linux/input-event-codes.h), cursors, window states and event times mean to Wayland; keysyms are <see cref="Keysyms"/>.</summary>
 internal static class WaylandKeys
 {
+    /// <summary>The highest xdg-shell version understood: 6 adds the <c>suspended</c> state, 7 the constrained ones (ignored).</summary>
+    public const uint XdgShellVersion = 7;
+
+    /// <summary>A window state of <c>xdg_toplevel.configure</c>'s list as the engine's; None for one it does not use (constrained edges).</summary>
+    public static UiWindowState StateOf(uint state) => state switch
+    {
+        1 => UiWindowState.Maximized,
+        2 => UiWindowState.Fullscreen,
+        4 => UiWindowState.Active,
+        >= 5 and <= 8 => UiWindowState.Tiled,
+        9 => UiWindowState.Suspended,
+        _ => UiWindowState.None,                            // 3 resizing, 10-13 constrained
+    };
+
     /// <summary>The DOM's number for an evdev button (BTN_LEFT…); -1 for one the engine has none for.</summary>
     public static int ButtonOf(uint button) => button switch
     {

@@ -11,7 +11,8 @@ namespace BlazorNative.Platform.Wayland;
 /// the compositor's configures; the first seat's pointer and keyboard (keymaps through xkbcommon, repeat done here from
 /// <c>repeat_info</c>); cursor shapes where cursor-shape-v1 is offered; server-side decorations where xdg-decoration is,
 /// else <see cref="DrawsNoFrame"/> and the app draws them, moving and resizing through xdg_toplevel. Presented with
-/// MAILBOX and paced by frame callbacks (<see cref="FrameWaitMilliseconds"/>).
+/// MAILBOX and paced by frame callbacks (<see cref="FrameWaitMilliseconds"/>); nothing is drawn while the compositor says
+/// the window is suspended (<see cref="UiWindowState.Suspended"/>).
 /// Every event is dispatched on the UI thread, inside <see cref="Wait"/> (or <see cref="Open"/>'s round trips); listeners
 /// reach the one platform of the process through a static.
 /// </summary>
@@ -299,7 +300,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
                 _compositor = Bind(_registry, name, Wl.Core("wl_compositor"), Math.Min(version, 4));
                 break;
             case "xdg_wm_base":
-                _wmBase = Bind(_registry, name, Protocols.XdgWmBase, Math.Min(version, 2));     // 2: the tiled states
+                _wmBase = Bind(_registry, name, Protocols.XdgWmBase, Math.Min(version, WaylandKeys.XdgShellVersion));
                 break;
             case "wl_seat" when _seat == null:
                 _seat = Bind(_registry, name, Wl.Core("wl_seat"), Math.Min(version, 5));
@@ -420,7 +421,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     private static readonly void** s_toplevelListener = Listener(
         (delegate* unmanaged<void*, void*, int, int, WlArray*, void>)&OnToplevelConfigure,
-        (delegate* unmanaged<void*, void*, void>)&OnClose);
+        (delegate* unmanaged<void*, void*, void>)&OnClose,
+        (delegate* unmanaged<void*, void*, int, int, void>)&OnConfigureBounds,
+        (delegate* unmanaged<void*, void*, WlArray*, void>)&OnWmCapabilities);
 
     private static readonly void** s_decorationListener = Listener((delegate* unmanaged<void*, void*, uint, void>)&OnDecorationConfigure);
 
@@ -481,17 +484,18 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         platform._pending = (width, height);                // 0×0: the client chooses (it keeps its size)
         UiWindowState state = UiWindowState.None;
         for (uint* value = (uint*)states->Data, end = (uint*)((byte*)states->Data + states->Size); value < end; value++)
-        {
-            state |= *value switch
-            {
-                1 => UiWindowState.Maximized,
-                2 => UiWindowState.Fullscreen,
-                4 => UiWindowState.Active,
-                >= 5 and <= 8 => UiWindowState.Tiled,
-                _ => UiWindowState.None,
-            };
-        }
+            state |= WaylandKeys.StateOf(*value);
         platform._pendingState = state;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnConfigureBounds(void* data, void* toplevel, int width, int height)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnWmCapabilities(void* data, void* toplevel, WlArray* capabilities)
+    {
     }
 
     [UnmanagedCallersOnly]

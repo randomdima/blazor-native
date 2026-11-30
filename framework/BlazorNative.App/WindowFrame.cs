@@ -104,7 +104,7 @@ public sealed class UiWindowFrame : IUiInputSink
     /// <summary>Brings the frame's document up to date with the layout and the state; false when nothing changed.</summary>
     public bool Update()
     {
-        UiWindowState state = _platform.State;
+        UiWindowState state = _platform.State & ~UiWindowState.Suspended;
         if (state != _state)
         {
             _state = state;
