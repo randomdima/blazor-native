@@ -18,6 +18,13 @@ namespace BlazorNative.Css
         private readonly List<(int Start, int End)> _components = new List<(int, int)>();
         private readonly char[] _lower = new char[64];
 
+        // A template's parse (ParseTemplate): var()s in math functions become slots, and each math function holding one a
+        // hole. Null otherwise, when a var() is never parsed.
+        private List<VarSlot> _slots;
+        private List<MathHole> _holes;
+        private int _varLeaves;
+        private bool _holeRefused;
+
         public CssValueParser(CssSyntax syntax, AtomTable atoms)
         {
             _syntax = syntax;
@@ -52,6 +59,48 @@ namespace BlazorNative.Css
                 return true;
             Split(start, end);
             return ParseGrammar(property, _components, out value);
+        }
+
+        /// <summary>
+        /// A value with var()s parsed into a template (<see cref="VarTemplate"/>, Performance-Plan.md P19): each var() a slot
+        /// of the math function it sits in, and each such function a hole, kept as an expression. False when a var() stands
+        /// anywhere else, or in a math function whose value is checked or chooses the grammar after it is parsed, or with a
+        /// relative length beside it: such values keep the text path.
+        /// </summary>
+        internal bool ParseTemplate(CssProperty property, int start, int end, List<VarSlot> slots, List<MathHole> holes, out CssValue shape)
+        {
+            shape = default;
+            (_slots, _holes, _holeRefused) = (slots, holes, false);
+            try
+            {
+                if (start >= end || WideKeyword(start, end, out _))
+                    return false;
+                Split(start, end);
+                return ParseGrammar(property, _components, out shape) && !_holeRefused;
+            }
+            finally
+            {
+                (_slots, _holes) = (null, null);
+            }
+        }
+
+        /// <summary>
+        /// A custom property's text as the one math operand it would be where a template's var() stands: null when it is
+        /// more than one (a sum, a list, a keyword), holds a var(), a relative length or a percentage, all of which the text
+        /// path decides.
+        /// </summary>
+        internal static CalcNode ParseOperand(string text, AtomTable atoms)
+        {
+            if (text.Contains("var(", StringComparison.OrdinalIgnoreCase))
+                return null;
+            (CssSyntax syntax, CssDeclarationSyntax[] declarations) = CssSyntax.ParseDeclarations("--operand: " + text, "(var)", new Diagnostics());
+            if (declarations.Length != 1 || declarations[0].Important || declarations[0].ValueStart >= declarations[0].ValueEnd)
+                return null;
+            var parser = new CssValueParser(syntax, atoms);
+            int i = declarations[0].ValueStart, end = declarations[0].ValueEnd;
+            CalcNode node = parser.MathFactor(ref i, end);
+            parser.SkipSpaces(ref i, end);
+            return node != null && i == end && !node.HasRelativeLengths && !node.HasPercentages ? node : null;
         }
 
         /// <summary>The shorthand's longhands and their values, the ones it leaves out as initial; false with <see cref="Error"/> when the value is invalid.</summary>
@@ -406,7 +455,7 @@ namespace BlazorNative.Css
         {
             value = default;
             if (IsMathFunction(token))
-                return MathFunction(token, MathType.Angle, out value);
+                return MathFunction(token, MathType.Angle, out value, holes: true);
             CssToken t = _tokens[token];
             if (t.Kind == CssTokenKind.Number && t.Number == 0)
             {
@@ -424,7 +473,7 @@ namespace BlazorNative.Css
         }
 
         /// <summary>Degrees in one <paramref name="unit"/> of angle; NaN for a unit that is not one.</summary>
-        private static double DegreesPer(ReadOnlySpan<char> unit)
+        internal static double DegreesPer(ReadOnlySpan<char> unit)
             => unit.Equals("deg", StringComparison.OrdinalIgnoreCase) ? 1
                 : unit.Equals("rad", StringComparison.OrdinalIgnoreCase) ? 180 / Math.PI
                 : unit.Equals("grad", StringComparison.OrdinalIgnoreCase) ? 0.9
@@ -435,7 +484,7 @@ namespace BlazorNative.Css
         {
             value = default;
             if (IsMathFunction(token))
-                return MathFunction(token, MathType.Number, out value);
+                return MathFunction(token, MathType.Number, out value, holes: true);
             if (_tokens[token].Kind != CssTokenKind.Number)
                 return Fail(token, "a number was expected");
             value = CssValue.FromNumber((float)_tokens[token].Number);
@@ -766,7 +815,7 @@ namespace BlazorNative.Css
             value = default;
             CssToken t = _tokens[token];
             if (IsMathFunction(token))
-                return MathFunction(token, percentage ? MathType.LengthPercentage : MathType.Length, out value);
+                return MathFunction(token, percentage ? MathType.LengthPercentage : MathType.Length, out value, holes: true);
             if (!negative && t.Kind is CssTokenKind.Number or CssTokenKind.Dimension or CssTokenKind.Percentage && t.Number < 0)
                 return Fail(token, "a negative value is not allowed here");
             switch (t.Kind)
@@ -796,7 +845,7 @@ namespace BlazorNative.Css
 
         // ---- math functions (CSS Values 4 §10) ----
 
-        private enum MathType : byte
+        internal enum MathType : byte
         {
             Number,
             Length,
@@ -810,7 +859,7 @@ namespace BlazorNative.Css
         private bool IsMathFunction(int token) => _tokens[token].Kind == CssTokenKind.Function && MathOp(_syntax.Value(token)) != null;
 
         /// <summary>The operation of the math function named <paramref name="name"/>; <see cref="CalcOp.Value"/> for calc(), which is its argument.</summary>
-        private static CalcOp? MathOp(ReadOnlySpan<char> name)
+        internal static CalcOp? MathOp(ReadOnlySpan<char> name)
         {
             foreach ((string Name, CalcOp Op) function in MathFunctions)
             {
@@ -832,27 +881,26 @@ namespace BlazorNative.Css
         /// angle (a number of degrees) when it holds no relative length, else kept for the computed-value step. Percentages
         /// compared by min(), max() or clamp(), or inside a trigonometric function, are not supported.
         /// </summary>
-        private bool MathFunction(int token, MathType type, out CssValue value)
+        /// <param name="holes">
+        /// Whether a template (<see cref="ParseTemplate"/>) may keep var()s here, its type checked per element: only where the
+        /// value is taken as it comes, without a check or a choice of grammar made on it after.
+        /// </param>
+        private bool MathFunction(int token, MathType type, out CssValue value, bool holes = false)
         {
             value = default;
             int end = _syntax.SkipComponentValue(token, _tokens.Length);
             int i = token;
+            int slotted = _varLeaves;
             CalcNode node = MathCall(ref i, end);
             if (node == null)
                 return false;
             if (node.ComparesPercentages)
                 return Fail(token, "min(), max() and clamp() of percentages are not supported");
+            if (_varLeaves != slotted)
+                return Hole(token, node, type, holes, out value);
             if (node.Evaluate(CalcBasis.Ones) is not { } shape)
                 return Fail(token, "the math function's types do not fit together (a length times a length, a division by a length, a number plus a length, sin() of a length, atan2() of two types)");
-            bool fits = type switch
-            {
-                MathType.Number => shape.Type == CalcType.Number,
-                MathType.Length => shape.Type == CalcType.Length && shape.Percent == 0 && !node.HasPercentages,
-                MathType.LengthPercentage => shape.Type == CalcType.Length,
-                MathType.Angle => shape.Type == CalcType.Angle,
-                _ => shape.Type != CalcType.Length,
-            };
-            if (!fits)
+            if (!Fits(type, shape, node.HasPercentages))
             {
                 return Fail(token, type switch
                 {
@@ -866,6 +914,80 @@ namespace BlazorNative.Css
             value = node.HasRelativeLengths ? CssValue.Expression(node) : CssValue.Of(node.Evaluate(CalcBasis.Ones).Value);
             return true;
         }
+
+        /// <summary>A template's math function holding var()s, whose type the values of its slots decide per element.</summary>
+        private bool Hole(int token, CalcNode node, MathType type, bool holes, out CssValue value)
+        {
+            value = default;
+            if (!holes || node.HasRelativeLengths)
+            {
+                _holeRefused = true;
+                return Fail(token, "a var() here keeps its text");
+            }
+            _holes.Add(new MathHole(node, type, node.HasPercentages));
+            value = CssValue.Expression(node);
+            return true;
+        }
+
+        /// <summary>
+        /// A var() in a template's math function, as a slot: its name and fallback as the text path finds them in the text
+        /// (StyleEngine.Resolve), and set apart from its neighbours, so that a single operand substituted for it could
+        /// not run into them as text.
+        /// </summary>
+        private CalcNode VarSlot(ref int i, int end)
+        {
+            int function = i, after = _syntax.SkipComponentValue(i, end), close = after - 1;
+            int name = function + 1;
+            SkipSpaces(ref name, close);
+            int next = name + 1;
+            SkipSpaces(ref next, close);
+            if (_tokens[close].Kind != CssTokenKind.RightParenthesis || after >= _tokens.Length || !SetApart(_tokens[function - 1], before: true)
+                || !SetApart(_tokens[after], before: false) || name >= close || _tokens[name].Kind != CssTokenKind.Ident
+                || (next < close && _tokens[next].Kind != CssTokenKind.Comma))
+                return RefuseSlot(function);
+            int nameStart = _tokens[function].Start + _tokens[function].Length;
+            string text = _syntax.Text[nameStart..(next < close ? _tokens[next].Start : _tokens[close].Start)].Trim();
+            string fallback = next < close ? _syntax.Text[(_tokens[next].Start + _tokens[next].Length).._tokens[close].Start].Trim() : null;
+            if (!text.StartsWith("--", StringComparison.Ordinal) || !_syntax.Value(name).SequenceEqual(text)
+                || (fallback != null && fallback.Contains("var(", StringComparison.OrdinalIgnoreCase)))
+                return RefuseSlot(function);
+            var slot = new VarSlot(_atoms.Intern(text), fallback);
+            int index = _slots.IndexOf(slot);
+            if (index < 0)
+            {
+                index = _slots.Count;
+                _slots.Add(slot);
+            }
+            _varLeaves++;
+            i = after;
+            return new CalcNode(CalcOp.Var, CssValue.FromNumber(index), null);
+
+            static bool SetApart(CssToken token, bool before) => token.Kind switch
+            {
+                CssTokenKind.Whitespace or CssTokenKind.Comma => true,
+                CssTokenKind.Function or CssTokenKind.LeftParenthesis => before,
+                CssTokenKind.RightParenthesis => !before,
+                CssTokenKind.Delim => token.Delim is '*' or '/',
+                _ => false,
+            };
+        }
+
+        private CalcNode RefuseSlot(int function)
+        {
+            _holeRefused = true;
+            Fail(function, "this var() keeps its text");
+            return null;
+        }
+
+        /// <summary>Whether a math function whose value has <paramref name="shape"/> stands where <paramref name="type"/> is wanted.</summary>
+        internal static bool Fits(MathType type, CalcResult shape, bool hasPercentages) => type switch
+        {
+            MathType.Number => shape.Type == CalcType.Number,
+            MathType.Length => shape.Type == CalcType.Length && shape.Percent == 0 && !hasPercentages,
+            MathType.LengthPercentage => shape.Type == CalcType.Length,
+            MathType.Angle => shape.Type == CalcType.Angle,
+            _ => shape.Type != CalcType.Length,
+        };
 
         /// <summary>A math function at <paramref name="i"/> (its arguments up to its ')'); <paramref name="i"/> ends after it.</summary>
         private CalcNode MathCall(ref int i, int end)
@@ -1019,6 +1141,8 @@ namespace BlazorNative.Css
                     i = close + 1;
                     return sum;
                 }
+                case CssTokenKind.Function when _slots != null && t.Is(CssTokenKind.Function, _syntax.Text, "var"):
+                    return VarSlot(ref i, end);
                 case CssTokenKind.Function when IsMathFunction(i):
                     return MathCall(ref i, end);
                 default:

@@ -10,6 +10,9 @@ namespace BlazorNative.Css
         /// <summary>An angle: <see cref="CalcNode.Leaf"/>'s number in degrees.</summary>
         Angle,
 
+        /// <summary>A var() of a compiled declaration (<see cref="VarTemplate"/>): the slot whose index is <see cref="CalcNode.Leaf"/>'s number.</summary>
+        Var,
+
         Add,
         Subtract,
         Multiply,
@@ -70,7 +73,21 @@ namespace BlazorNative.Css
 
         public override int GetHashCode() => HashCode.Combine(Op, Leaf);
 
-        public bool IsLeaf => Op is CalcOp.Value or CalcOp.Angle;
+        public bool IsLeaf => Op is CalcOp.Value or CalcOp.Angle or CalcOp.Var;
+
+        /// <summary>The var() slots in it, each use counted.</summary>
+        internal int VarCount
+        {
+            get
+            {
+                if (IsLeaf)
+                    return Op == CalcOp.Var ? 1 : 0;
+                int count = 0;
+                foreach (CalcNode argument in Arguments)
+                    count += argument.VarCount;
+                return count;
+            }
+        }
 
         /// <summary>Whether a relative length (em, rem, vw, vh) is in it: then it waits for the computed-value step.</summary>
         public bool HasRelativeLengths
@@ -112,14 +129,18 @@ namespace BlazorNative.Css
         /// times a length, a division by a length, a sum of a number and a length, sin() of a length, atan2() of two types)
         /// or a percentage would have to be compared.
         /// </summary>
-        public CalcResult? Evaluate(in CalcBasis basis)
+        public CalcResult? Evaluate(in CalcBasis basis) => Evaluate(basis, null);
+
+        /// <summary>The value with each var() slot <c>i</c> taken as <paramref name="slots"/>[i], as if its text stood there.</summary>
+        internal CalcResult? Evaluate(in CalcBasis basis, CalcResult[] slots)
         {
-            if (Compute(basis) is not { } result)
+            if (Compute(basis, slots) is not { } result)
                 return null;
             return float.IsNaN(result.Value) ? result with { Value = 0 } : result;
         }
 
-        private CalcResult? Compute(in CalcBasis basis)
+        /// <summary>The value without NaN taken as 0, which only the outermost function does: an operand's value as it enters its parent.</summary>
+        internal CalcResult? Compute(in CalcBasis basis, CalcResult[] slots)
         {
             switch (Op)
             {
@@ -133,34 +154,36 @@ namespace BlazorNative.Css
                     };
                 case CalcOp.Angle:
                     return new CalcResult(CalcType.Angle, Leaf.Number, 0);
+                case CalcOp.Var:
+                    return slots?[(int)Leaf.Number];
                 case CalcOp.Add or CalcOp.Subtract:
                 {
-                    if (Arguments[0].Compute(basis) is not { } a || Arguments[1].Compute(basis) is not { } b || a.Type != b.Type)
+                    if (Arguments[0].Compute(basis, slots) is not { } a || Arguments[1].Compute(basis, slots) is not { } b || a.Type != b.Type)
                         return null;
                     float sign = Op == CalcOp.Add ? 1 : -1;
                     return new CalcResult(a.Type, a.Value + sign * b.Value, a.Percent + sign * b.Percent);
                 }
                 case CalcOp.Multiply:
                 {
-                    if (Arguments[0].Compute(basis) is not { } a || Arguments[1].Compute(basis) is not { } b || (!a.IsNumber && !b.IsNumber))
+                    if (Arguments[0].Compute(basis, slots) is not { } a || Arguments[1].Compute(basis, slots) is not { } b || (!a.IsNumber && !b.IsNumber))
                         return null;
                     (CalcResult number, CalcResult other) = a.IsNumber ? (a, b) : (b, a);
                     return new CalcResult(other.Type, other.Value * number.Value, other.Percent * number.Value);
                 }
                 case CalcOp.Divide:
                 {
-                    if (Arguments[0].Compute(basis) is not { } a || Arguments[1].Compute(basis) is not { IsNumber: true } b || b.Value == 0)
+                    if (Arguments[0].Compute(basis, slots) is not { } a || Arguments[1].Compute(basis, slots) is not { IsNumber: true } b || b.Value == 0)
                         return null;
                     return new CalcResult(a.Type, a.Value / b.Value, a.Percent / b.Value);
                 }
                 case CalcOp.Min or CalcOp.Max:
                 {
-                    if (Arguments[0].Compute(basis) is not { Percent: 0 } first)
+                    if (Arguments[0].Compute(basis, slots) is not { Percent: 0 } first)
                         return null;
                     float result = first.Value;
                     for (int i = 1; i < Arguments.Length; i++)
                     {
-                        if (Arguments[i].Compute(basis) is not { Percent: 0 } value || value.Type != first.Type)
+                        if (Arguments[i].Compute(basis, slots) is not { Percent: 0 } value || value.Type != first.Type)
                             return null;
                         result = Op == CalcOp.Min ? MathF.Min(result, value.Value) : MathF.Max(result, value.Value);
                     }
@@ -168,14 +191,14 @@ namespace BlazorNative.Css
                 }
                 case CalcOp.Clamp:
                 {
-                    if (Arguments[0].Compute(basis) is not { Percent: 0 } low || Arguments[1].Compute(basis) is not { Percent: 0 } value
-                        || Arguments[2].Compute(basis) is not { Percent: 0 } high || value.Type != low.Type || high.Type != low.Type)
+                    if (Arguments[0].Compute(basis, slots) is not { Percent: 0 } low || Arguments[1].Compute(basis, slots) is not { Percent: 0 } value
+                        || Arguments[2].Compute(basis, slots) is not { Percent: 0 } high || value.Type != low.Type || high.Type != low.Type)
                         return null;
                     return new CalcResult(low.Type, MathF.Max(low.Value, MathF.Min(value.Value, high.Value)), 0);
                 }
                 case CalcOp.Sin or CalcOp.Cos or CalcOp.Tan:
                 {
-                    if (Arguments[0].Compute(basis) is not { } a || a.Type == CalcType.Length)
+                    if (Arguments[0].Compute(basis, slots) is not { } a || a.Type == CalcType.Length)
                         return null;
                     double radians = a.Type == CalcType.Angle ? a.Value * (Math.PI / 180) : a.Value;
                     double result = Op == CalcOp.Sin ? Math.Sin(radians) : Op == CalcOp.Cos ? Math.Cos(radians) : Math.Tan(radians);
@@ -183,14 +206,14 @@ namespace BlazorNative.Css
                 }
                 case CalcOp.Asin or CalcOp.Acos or CalcOp.Atan:
                 {
-                    if (Arguments[0].Compute(basis) is not { IsNumber: true } a)
+                    if (Arguments[0].Compute(basis, slots) is not { IsNumber: true } a)
                         return null;
                     double radians = Op == CalcOp.Asin ? Math.Asin(a.Value) : Op == CalcOp.Acos ? Math.Acos(a.Value) : Math.Atan(a.Value);
                     return new CalcResult(CalcType.Angle, (float)(radians * (180 / Math.PI)), 0);
                 }
                 case CalcOp.Atan2:
                 {
-                    if (Arguments[0].Compute(basis) is not { Percent: 0 } y || Arguments[1].Compute(basis) is not { Percent: 0 } x || y.Type != x.Type)
+                    if (Arguments[0].Compute(basis, slots) is not { Percent: 0 } y || Arguments[1].Compute(basis, slots) is not { Percent: 0 } x || y.Type != x.Type)
                         return null;
                     return new CalcResult(CalcType.Angle, (float)(Math.Atan2(y.Value, x.Value) * (180 / Math.PI)), 0);
                 }

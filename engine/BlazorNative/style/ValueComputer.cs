@@ -87,18 +87,62 @@ namespace BlazorNative.Style
         }
 
         /// <summary>
-        /// A transform's, an origin's or a shadow's lengths in px (a method of its own: lambdas capturing the context would allocate on
-        /// every Compute call, an animation frame's included).
+        /// A transform's, an origin's or a shadow's lengths in px: the value itself when it has none to resolve, so a restyle
+        /// shares the declared or substituted object (Tech-Debt S63, Performance-Plan.md P19); computed values are never
+        /// written into.
         /// </summary>
         private static CssValue Absolute(CssValue value, ValueContext context)
         {
             if (value.Kind == CssValueKind.Transform)
-                return CssValue.Transform(new TransformList(Array.ConvertAll(((TransformList)value.Data).Functions,
-                    f => f with { Arguments = Array.ConvertAll(f.Arguments, a => Length(a, context)) })));
+            {
+                TransformFunction[] functions = ((TransformList)value.Data).Functions;
+                TransformFunction[] resolved = null;
+                for (int f = 0; f < functions.Length; f++)
+                {
+                    if (!AnyRelative(functions[f].Arguments))
+                        continue;
+                    resolved ??= (TransformFunction[])functions.Clone();
+                    resolved[f] = functions[f] with { Arguments = Lengths(functions[f].Arguments, context) };
+                }
+                return resolved == null ? value : CssValue.Transform(new TransformList(resolved));
+            }
             if (value.Kind == CssValueKind.Shadow)
-                return CssValue.Shadows(new ShadowList(Array.ConvertAll(((ShadowList)value.Data).Shadows,
-                    s => s with { OffsetX = Length(s.OffsetX, context), OffsetY = Length(s.OffsetY, context), Blur = Length(s.Blur, context), Spread = Length(s.Spread, context) })));
-            return CssValue.List(new ValueList(Array.ConvertAll(((ValueList)value.Data).Items, a => Length(a, context))));
+            {
+                BoxShadow[] shadows = ((ShadowList)value.Data).Shadows;
+                BoxShadow[] resolved = null;
+                for (int s = 0; s < shadows.Length; s++)
+                {
+                    BoxShadow shadow = shadows[s];
+                    if (!IsRelative(shadow.OffsetX) && !IsRelative(shadow.OffsetY) && !IsRelative(shadow.Blur) && !IsRelative(shadow.Spread))
+                        continue;
+                    resolved ??= (BoxShadow[])shadows.Clone();
+                    resolved[s] = shadow with { OffsetX = Length(shadow.OffsetX, context), OffsetY = Length(shadow.OffsetY, context), Blur = Length(shadow.Blur, context), Spread = Length(shadow.Spread, context) };
+                }
+                return resolved == null ? value : CssValue.Shadows(new ShadowList(resolved));
+            }
+            CssValue[] items = ((ValueList)value.Data).Items;
+            return AnyRelative(items) ? CssValue.List(new ValueList(Lengths(items, context))) : value;
+        }
+
+        /// <summary>What <see cref="Length"/> changes: a math function, or a length in a unit other than px.</summary>
+        private static bool IsRelative(CssValue value) => value.Kind == CssValueKind.Calc || (value.Kind == CssValueKind.Length && value.Unit != CssUnit.Px);
+
+        private static bool AnyRelative(CssValue[] values)
+        {
+            foreach (CssValue value in values)
+            {
+                if (IsRelative(value))
+                    return true;
+            }
+            return false;
+        }
+
+        private static CssValue[] Lengths(CssValue[] values, ValueContext context)
+        {
+            var resolved = new CssValue[values.Length];
+            for (int i = 0; i < values.Length; i++)
+                resolved[i] = Length(values[i], context);
+            return resolved;
         }
 
         private static CssValue Length(CssValue value, ValueContext context) => value.Kind switch

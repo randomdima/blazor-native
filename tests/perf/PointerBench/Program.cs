@@ -15,7 +15,8 @@ using UiDemo;
 // styles (the same points), MOVES moves each (10 by default) after a second of them to warm up. Each move is split as the
 // host runs it: the pointer's input and Razor's event (render and diff, the edits applied), then the update (style,
 // split into its phases, layout, paint), the instances and the frame (record, submit, wait), with the GPU's time, each
-// with its bytes and the collector's pauses. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says.
+// with its bytes and the collector's pauses. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says;
+// POINTERBENCH_TYPED=0 substitutes every var() as text (StyleEngine.UseTypedSubstitution, P19's A/B).
 const string App = "pointerbench";
 const int Width = 1280, Height = 800;
 PerformanceDiagnostics.EnableUnlessConfigured();
@@ -38,7 +39,8 @@ using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
 using var target = new UiOffscreen(device, Width, Height);
 Interaction input = page.Interaction;
 DocumentView view = page.View;
-Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}");
+view.Style.UseTypedSubstitution = Environment.GetEnvironmentVariable("POINTERBENCH_TYPED") != "0";
+Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, typed var() {(view.Style.UseTypedSubstitution ? "on" : "off")}");
 
 void Frame()
 {
@@ -122,7 +124,7 @@ void Move((int X, int Y) point, Sums sums)
     int collections = GC.CollectionCount(0);
     RazorCosts razorBefore = razor.Totals;
     StylePhases phasesBefore = view.Style.Phases;
-    (int cacheHits, int attributesShared) sharedBefore = (view.Style.CacheHits, view.Style.StyleAttributesShared);
+    (int cacheHits, int attributesShared, int typed) sharedBefore = (view.Style.CacheHits, view.Style.StyleAttributesShared, view.Style.TypedSubstitutions);
     long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
     input.PointerMove(point.X, point.Y);
     long moved = Stopwatch.GetTimestamp(), movedAllocated = GC.GetAllocatedBytesForCurrentThread();
@@ -136,7 +138,7 @@ void Move((int X, int Y) point, Sums sums)
     StylePhases phases = view.Style.Phases - phasesBefore;
     sums.Add(Ms(start, drawn), GC.GetAllocatedBytesForCurrentThread() - allocated, (GC.GetTotalPauseDuration() - paused).TotalMilliseconds, GC.CollectionCount(0) - collections,
         Ms(start, moved) - events.Milliseconds, movedAllocated - allocated - events.Bytes, events,
-        view.StyleMilliseconds, view.StyleBytes, view.ElementsRestyled, (view.Style.CacheHits - sharedBefore.cacheHits, view.Style.StyleAttributesShared - sharedBefore.attributesShared), phases,
+        view.StyleMilliseconds, view.StyleBytes, view.ElementsRestyled, (view.Style.CacheHits - sharedBefore.cacheHits, view.Style.StyleAttributesShared - sharedBefore.attributesShared, view.Style.TypedSubstitutions - sharedBefore.typed), phases,
         view.LayoutMilliseconds, view.PaintMilliseconds, view.PaintBytes, view.List.Commands.Count, view.BoxesClassified,
         page.LastInstancesMilliseconds, page.LastInstancesBytes, renderer.QuadCount,
         Ms(moved, updated) - view.StyleMilliseconds - view.LayoutMilliseconds - view.PaintMilliseconds - page.LastInstancesMilliseconds, Ms(updated, drawn));
@@ -150,19 +152,19 @@ internal sealed class Sums
     private readonly List<double> _totals = new List<double>();
     private double _gc, _input, _style, _layout, _paint, _instances, _between, _frame;
     private long _bytes, _inputBytes, _styleBytes, _paintBytes, _instancesBytes;
-    private int _collections, _restyled, _cacheHits, _attributesShared, _commands, _classified, _quads;
+    private int _collections, _restyled, _cacheHits, _attributesShared, _typed, _commands, _classified, _quads;
     private RazorCosts _razor;
     private StylePhases _phases;
 
     public void Add(double total, long bytes, double gc, int collections, double input, long inputBytes, RazorCosts razor,
-        double style, long styleBytes, int restyled, (int CacheHits, int AttributesShared) shared, StylePhases phases, double layout, double paint, long paintBytes, int commands, int classified,
+        double style, long styleBytes, int restyled, (int CacheHits, int AttributesShared, int Typed) shared, StylePhases phases, double layout, double paint, long paintBytes, int commands, int classified,
         double instances, long instancesBytes, int quads, double between, double frame)
     {
         _totals.Add(total);
         (_bytes, _gc, _collections, _input, _inputBytes) = (_bytes + bytes, _gc + gc, _collections + collections, _input + input, _inputBytes + inputBytes);
         _razor += razor;
         (_style, _styleBytes, _restyled) = (_style + style, _styleBytes + styleBytes, _restyled + restyled);
-        (_cacheHits, _attributesShared) = (_cacheHits + shared.CacheHits, _attributesShared + shared.AttributesShared);
+        (_cacheHits, _attributesShared, _typed) = (_cacheHits + shared.CacheHits, _attributesShared + shared.AttributesShared, _typed + shared.Typed);
         _phases += phases;
         (_layout, _paint, _paintBytes, _commands, _classified) = (_layout + layout, _paint + paint, _paintBytes + paintBytes, commands, classified);
         (_instances, _instancesBytes, _quads, _between, _frame) = (_instances + instances, _instancesBytes + instancesBytes, quads, _between + between, _frame + frame);
@@ -184,7 +186,7 @@ internal sealed class Sums
             $"style attributes parsed {_phases.AttributeParsing.Count / n:N0} ({_phases.AttributeParsing.Milliseconds / n:F2} ms, {Bytes(_phases.AttributeParsing.Bytes / n)}) " +
             $"and shared by text {_attributesShared / n:N0}, matching {_phases.Matching.Milliseconds / n:F2} ms ({Bytes(_phases.Matching.Bytes / n)}), " +
             $"cascade {_phases.Cascade.Milliseconds / n:F2} ms ({Bytes(_phases.Cascade.Bytes / n)}), custom properties {_phases.CustomProperties.Milliseconds / n:F2} ms ({Bytes(_phases.CustomProperties.Bytes / n)}), " +
-            $"var() substituted {_phases.Substitution.Count / n:N0} ({_phases.Substitution.Milliseconds / n:F2} ms, {Bytes(_phases.Substitution.Bytes / n)}), " +
+            $"var() substituted {_phases.Substitution.Count / n:N0}, {_typed / n:N0} typed ({_phases.Substitution.Milliseconds / n:F2} ms, {Bytes(_phases.Substitution.Bytes / n)}), " +
             $"computing values besides {values.Milliseconds / n:F2} ms ({Bytes(values.Bytes / n)}), the rest {(_style - phased) / n:F2} ms ({Bytes((_styleBytes - phasedBytes) / n)})");
         Console.WriteLine($"{App}:   layout {_layout / n:F2} ms; paint {_paint / n:F2} ms, {Bytes(_paintBytes / n)}, {_commands:N0} commands, {_classified:N0} boxes classified; " +
             $"instances {_instances / n:F2} ms, {Bytes(_instancesBytes / n)}, {_quads:N0} quads; between the stages (boxes given their new styles) {_between / n:F2} ms; frame (record, submit, wait) {_frame / n:F2} ms; GPU {gpu.Summary()}");

@@ -36,6 +36,11 @@ namespace BlazorNative.Style
         private readonly StyleGroup[] _initialGroups = new StyleGroup[CssProperties.GroupCount];
         private readonly Dictionary<(UnresolvedValue, string, CssProperty), CssValue> _substituted = new Dictionary<(UnresolvedValue, string, CssProperty), CssValue>();
         private readonly Dictionary<SubstitutionKey, CssValue> _resolved = new Dictionary<SubstitutionKey, CssValue>();
+        private readonly Dictionary<string, CalcResult?> _operands = new Dictionary<string, CalcResult?>(StringComparer.Ordinal);
+        private CalcResult[] _slotValues = new CalcResult[16];
+        private string[] _slotTexts = new string[16];       // what each slot's value was read from: elements in a row share most texts
+        private CssValue[] _holeValues = new CssValue[4];
+        private int _substitutions;                 // var() substitutions so far: whether a style read its custom properties
         private int _declaredGroups;                // a bit per CssGroup the cascade gave a value
 
         /// <summary>Groups all of whose properties inherit, and groups none of whose do; the rest are mixed.</summary>
@@ -137,6 +142,13 @@ namespace BlazorNative.Style
         public bool UseStyleAttributeCache { get; set; } = true;
 
         /// <summary>
+        /// Evaluates a declaration whose var()s all sit inside math functions from a template compiled once, reading the
+        /// custom properties as numbers, px lengths and angles without text (Performance-Plan.md P19, <see cref="VarTemplate"/>).
+        /// Off, every var() is substituted as text and parsed, as before; for A/B measurements and tests.
+        /// </summary>
+        public bool UseTypedSubstitution { get; set; } = true;
+
+        /// <summary>
         /// Restyles only what a change can reach (Performance-Plan.md P3): an element alone where its change is tested on
         /// the subject, its children only when what they take from it changed, and nothing for an attribute no selector
         /// tests. Off, a change restyles its element's whole subtree, as before; for A/B measurements and tests.
@@ -147,6 +159,9 @@ namespace BlazorNative.Style
         public int SelectorsMatched { get; private set; }
         public int SelectorsRejectedByFilter { get; private set; }
         public int CacheHits { get; private set; }
+
+        /// <summary>var() substitutions made from a compiled template, without text (<see cref="UseTypedSubstitution"/>).</summary>
+        public int TypedSubstitutions { get; private set; }
 
         /// <summary>Style attributes whose new text was already parsed, so they took its declarations (<see cref="UseStyleAttributeCache"/>).</summary>
         public int StyleAttributesShared { get; private set; }
@@ -459,7 +474,7 @@ namespace BlazorNative.Style
         {
             _matched.Clear();
             Cascade([]);
-            return ComputeValues(element.Style, CascadeCustom(element.Style, [], previous?.Custom), isRoot: false, previous);
+            return ComputeValues(element.Style, CascadeCustom(element.Style, [], previous?.Custom), isRoot: false, previous, generated: true);
         }
 
         private ComputedStyle Generated(Element element, RuleBuckets rules, ComputedStyle previous)
@@ -469,7 +484,7 @@ namespace BlazorNative.Style
                 return null;
             Cascade([]);
             CustomProperties custom = CascadeCustom(element.Style, [], previous?.Custom);
-            ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous);
+            ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous, generated: true);
             return style.Content.Kind == CssValueKind.Content && style.Display.Keyword != CssKeywords.None ? style : null;
         }
 
@@ -602,7 +617,7 @@ namespace BlazorNative.Style
             ComputedStyle previous = element.Style;
             CustomProperties custom = CascadeCustom(parent, inline, previous?.Custom);
             _sibling = element.PreviousElementSibling?.Style;
-            ComputedStyle style = ComputeValues(parent, custom, isRoot, previous);
+            ComputedStyle style = ComputeValues(parent, custom, isRoot, previous, generated: false);
             _sibling = null;
             // A non-inherited value taken with inherit, which a var() or a style attribute can bring in past the matched
             // rules' check, comes from what the key leaves out. Equal keys take it alike, so the style is just not kept.
@@ -869,17 +884,23 @@ namespace BlazorNative.Style
 
         // ---- computed values ----
 
-        private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous)
+        /// <param name="generated">
+        /// A pseudo-element's or a marker's style, which nothing inherits from: one that reads no custom property keeps none
+        /// (<see cref="CustomProperties.Empty"/>), so that a change of the element's custom properties alone leaves it the same
+        /// object (Tech-Debt S60).
+        /// </param>
+        private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated)
         {
             PhaseStart start = PhaseStart.Now();
-            ComputedStyle style = Values(parent, custom, isRoot, previous);
+            ComputedStyle style = Values(parent, custom, isRoot, previous, generated);
             if (PerformanceDiagnostics.Enabled)
                 _values = _values.Add(start);
             return style;
         }
 
-        private ComputedStyle Values(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous)
+        private ComputedStyle Values(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated)
         {
+            int substitutions = _substitutions;
             // Groups the cascade left alone are taken whole: an inherited group from the parent, a non-inherited one as
             // initial. Values are worked out only for the rest: groups with declarations, every group at the root, the
             // box group where blockification may change display, and a mixed group whose parent's inherited part differs.
@@ -903,7 +924,7 @@ namespace BlazorNative.Style
                     int i = (int)property;
                     CssValue value = _declaredState[i] != 0 ? _declared[i] : CssProperties.IsInherited(property) && parent != null ? CssValue.Inherit : CssValue.Initial;
                     if (value.Kind == CssValueKind.Unresolved)
-                        value = Substitute(property, (UnresolvedValue)value.Data, custom);
+                        value = Substitute(property, (UnresolvedValue)value.Data, custom, previous);
                     if (value.Kind == CssValueKind.Unset)
                         value = CssProperties.IsInherited(property) ? CssValue.Inherit : CssValue.Initial;
                     if (value.Kind == CssValueKind.Inherit && parent == null)
@@ -943,6 +964,8 @@ namespace BlazorNative.Style
             }
             ValueComputer.Adjust(_computed, parent, isRoot, compute);
 
+            if (generated && _substitutions == substitutions)
+                custom = CustomProperties.Empty;
             bool unchanged = previous != null && !previous.HasPrivateGroups && ReferenceEquals(custom, previous.Custom)
                              && previous.TakesParentsNonInherited == takesParentsNonInherited;
             for (int g = 0; g < _groups.Length; g++)
@@ -1058,17 +1081,81 @@ namespace BlazorNative.Style
         /// text by the shorthand's, this longhand's part taken); invalid at computed-value time, it is unset (CSS Variables §3).
         /// </summary>
         /// <remarks>
-        /// Cached by the declaration's and the custom properties' identities, which elements share, so a hit allocates
-        /// nothing; on a miss, the parse (the expensive part) is cached by the substituted text, which repeats far more
-        /// than the sets of custom properties it comes from.
+        /// Typed where the declaration compiles (<see cref="Typed"/>, Performance-Plan.md P19). As text, cached by the
+        /// declaration's and the custom properties' identities, which elements share, so a hit allocates nothing; on a miss,
+        /// the parse (the expensive part) is cached by the substituted text, which repeats far more than the sets of custom
+        /// properties it comes from.
         /// </remarks>
-        private CssValue Substitute(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)
+        private CssValue Substitute(CssProperty property, UnresolvedValue unresolved, CustomProperties custom, ComputedStyle previous)
         {
             PhaseStart start = PhaseStart.Now();
-            CssValue value = Substituted(property, unresolved, custom);
+            _substitutions++;
+            if (!UseTypedSubstitution || !Typed(property, unresolved, custom, previous, out CssValue value))
+                value = Substituted(property, unresolved, custom);
             if (PerformanceDiagnostics.Enabled)
                 _substitution = _substitution.Add(start);
             return value;
+        }
+
+        /// <summary>
+        /// The value by its template (<see cref="VarTemplate"/>), allocating at most the value itself, and nothing when it equals
+        /// <paramref name="previous"/>'s. False where the text path decides: a value that does not compile, or a custom property
+        /// that is not one number, px length or angle, or a math function of them alone.
+        /// </summary>
+        private bool Typed(CssProperty property, UnresolvedValue unresolved, CustomProperties custom, ComputedStyle previous, out CssValue value)
+        {
+            value = default;
+            VarTemplate template = unresolved.Template ??= VarTemplate.Compile(property, unresolved, _atoms);
+            if (template == VarTemplate.None || template.Property != property)
+                return false;
+            VarSlot[] slots = template.Slots;
+            if (_slotValues.Length < slots.Length)
+            {
+                _slotValues = new CalcResult[slots.Length * 2];
+                _slotTexts = new string[slots.Length * 2];
+            }
+            for (int s = 0; s < slots.Length; s++)
+            {
+                string text = custom.Get(slots[s].Name) ?? slots[s].Fallback;
+                if (text == null)
+                {
+                    value = CssValue.Unset;             // invalid at computed-value time, as Resolve finds it
+                    TypedSubstitutions++;
+                    return true;
+                }
+                if (ReferenceEquals(text, _slotTexts[s]))
+                    continue;
+                if (!Operand(text, out _slotValues[s]))
+                {
+                    _slotTexts[s] = null;
+                    return false;
+                }
+                _slotTexts[s] = text;
+            }
+            if (_holeValues.Length < template.HoleCount)
+                _holeValues = new CssValue[template.HoleCount * 2];
+            // An animated style's own groups are rewritten in place (Animations' transform scratch): never handed on.
+            CssValue present = previous != null && !previous.HasPrivateGroups ? previous[property] : default;
+            value = template.Evaluate(_slotValues, _holeValues, present);
+            TypedSubstitutions++;
+            return true;
+        }
+
+        /// <summary>A custom property's text as a math operand's value; false when it is not one the template can take.</summary>
+        private bool Operand(string text, out CalcResult value)
+        {
+            if (VarTemplate.ReadNumber(text, out value))
+                return true;
+            // Expressions (atan2(-1, 1)) and constants (pi) are few: their values kept by text.
+            if (!_operands.TryGetValue(text, out CalcResult? known))
+            {
+                known = CssValueParser.ParseOperand(text, _atoms)?.Compute(CalcBasis.Ones, null);
+                if (_operands.Count >= CacheCapacity)
+                    _operands.Clear();
+                _operands[text] = known;
+            }
+            value = known.GetValueOrDefault();
+            return known.HasValue;
         }
 
         private CssValue Substituted(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)

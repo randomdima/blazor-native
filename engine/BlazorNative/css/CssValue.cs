@@ -268,6 +268,13 @@ namespace BlazorNative.Css
     /// </summary>
     public sealed record UnresolvedValue(string Text, int Shorthand = -1)
     {
+        /// <summary>The value compiled for typed substitution, once, by the first style that needs it; <see cref="VarTemplate.None"/> when it does not compile.</summary>
+        internal VarTemplate Template { get; set; }
+
+        public bool Equals(UnresolvedValue other) => other != null && Text == other.Text && Shorthand == other.Shorthand;
+
+        public override int GetHashCode() => HashCode.Combine(Text, Shorthand);
+
         public override string ToString() => Text;
     }
 }

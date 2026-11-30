@@ -18,7 +18,7 @@ public class StyleTests
         "transform-origin",
     ];
 
-    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true)
+    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true, bool typed = true)
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
@@ -37,6 +37,7 @@ public class StyleTests
             UseAncestorFilter = filter,
             UseMatchedPropertiesCache = cache,
             UseStyleAttributeCache = attributes,
+            UseTypedSubstitution = typed,
         };
         engine.Style(document);
         return (document, engine, atoms, diagnostics);

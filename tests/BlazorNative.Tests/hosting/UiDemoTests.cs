@@ -626,6 +626,52 @@ public class UiDemoTests
         Assert.True(bytes[1] * 2 <= bytes[0], $"style allocated {bytes[1]:N0} B a move sharing texts, {bytes[0]:N0} B parsing each");
     }
 
+    /// <summary>
+    /// Pure CSS (Performance-Plan.md P19): a move to another zone restyles every arrow, which turns by var()s inside
+    /// atan2(). Typed, each arrow evaluates its transform without text, its ::after keeps its style, and style allocates
+    /// at most 400 B an element restyled (266 B measured): the arrow's custom properties, its style, groups and transform.
+    /// As text 618 B, since moves between two zones bring back texts whose parse is kept; at 100,000 arrows every text is
+    /// new, about 9 KB an arrow (P17).
+    /// </summary>
+    [Fact]
+    public void APureCssMoveAllocatesWithinItsBoundPerArrow()
+    {
+        var perElement = new long[2];
+        foreach (bool typed in new[] { false, true })
+        {
+            using var demo = new Demo();
+            Style.StyleEngine engine = demo.View.Style;
+            engine.UseTypedSubstitution = typed;
+            demo.Click(demo.Id("tab-tests"));
+            demo.Click(demo.Id("scenario-pointer"));
+            Element arrow = demo.Class("ptrarrow").First();
+            for (int warm = 0; warm < 2; warm++)
+            {
+                Move(2, 1);
+                Move(UiDemo.TestPointer.ZoneColumns - 3, UiDemo.TestPointer.ZoneRows - 2);
+            }
+            Style.ComputedStyle after = arrow.AfterStyle!;
+            int substituted = engine.TypedSubstitutions;
+            (long bytes, int restyled) = Move(2, 1);
+            Assert.True(restyled >= demo.Class("ptrarrow").Count(), $"{restyled} restyled");
+            Assert.Equal(typed, engine.TypedSubstitutions - substituted >= demo.Class("ptrarrow").Count());
+            if (typed)
+                Assert.Same(after, arrow.AfterStyle);
+            perElement[typed ? 1 : 0] = bytes / restyled;
+
+            (long Bytes, int Restyled) Move(int column, int row)
+            {
+                (int x, int y) = Zone(demo, column, row).Viewport;
+                demo.Interaction.PointerMove(x, y);
+                demo.Frame();
+                (long bytes, int restyled) = (demo.View.StyleBytes, demo.View.ElementsRestyled);
+                demo.Frame();
+                return (bytes + demo.View.StyleBytes, restyled + demo.View.ElementsRestyled);
+            }
+        }
+        Assert.True(perElement[1] <= 400, $"style allocated {perElement[1]:N0} B an element restyled typed, {perElement[0]:N0} B as text");
+    }
+
     [Fact]
     public void TheArrowCountRebuildsTheFieldToFitTheAreaAndMovesStillLayNothingOut()
     {
