@@ -18,8 +18,15 @@ namespace BlazorNative.Layout
         public bool IsOutOfFlow(LayoutBox box)
             => box.Element != null && box.Style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed;
 
+        /// <summary>Queues the box once a pass, whichever of its parent's layouts reaches it: it is laid out after flow, from its static position as the last of them left it.</summary>
         public void Defer(LayoutBox box)
         {
+            if (engine.UseMemoisation)
+            {
+                if (box.Memo.DeferredPass == engine.Pass)
+                    return;
+                box.Memo.DeferredPass = engine.Pass;
+            }
             engine.Counters.Deferred(box);
             _deferred.Enqueue(box);
         }

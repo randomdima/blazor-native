@@ -53,6 +53,16 @@ namespace BlazorNative.Layout
         /// </summary>
         internal bool PoisonRecycledBoxes { get; set; } = Environment.GetEnvironmentVariable("BLAZOR_NATIVE_POISON_BOXES") == "1";
 
+        /// <summary>
+        /// Does each box's work once a pass (Performance-Plan.md P6): intrinsic widths measured once, a content layout
+        /// repeated under the same constraints skipped, an out-of-flow box queued once. Off, nested flex boxes measure and
+        /// lay out their content again each time, as before; for A/B measurements and tests.
+        /// </summary>
+        public bool UseMemoisation { get; set; } = true;
+
+        /// <summary>The pass under way, stamped on what a box memoises (<see cref="LayoutMemo"/>); never 0, a reset box's stamp.</summary>
+        internal int Pass { get; private set; }
+
         /// <summary>What the last <see cref="Layout"/> did (Performance-Plan.md P0).</summary>
         public LayoutCounters Counters { get; } = new LayoutCounters();
         public int ViewportWidth { get; private set; }
@@ -67,6 +77,7 @@ namespace BlazorNative.Layout
             _placedCount = 0;
             _principal.Clear();
             Counters.Reset();
+            Pass = Pass == int.MaxValue ? 1 : Pass + 1;
             long start = GC.GetAllocatedBytesForCurrentThread();
             Root = Builder.Build(document.DocumentElement, Images, PoisonRecycledBoxes);
             long built = GC.GetAllocatedBytesForCurrentThread();
@@ -207,7 +218,18 @@ namespace BlazorNative.Layout
         /// overflow (CSS Overflow 3 §2.2: the descendants' boxes and text, a clipping descendant counting as its border box,
         /// fixed boxes not at all, with the box's end padding after them) past its padding box. Zero where it fits.
         /// </summary>
+        /// <remarks>Worked out once a layout (Performance-Plan.md P6): painting, wheel steps and thumb drags ask for it often, the root's walks the whole tree.</remarks>
         public (int X, int Y) ScrollRange(LayoutBox box)
+        {
+            if (!box.Memo.RangeKnown)
+            {
+                (box.Memo.RangeX, box.Memo.RangeY) = ComputeScrollRange(box);
+                box.Memo.RangeKnown = true;
+            }
+            return (box.Memo.RangeX, box.Memo.RangeY);
+        }
+
+        private (int X, int Y) ComputeScrollRange(LayoutBox box)
         {
             if (box == Root)
             {

@@ -56,6 +56,7 @@ namespace BlazorNative.Layout
             public ArraySegment<TextGlyph> Glyphs;
             public int ClusterBase;             // Glyphs' cluster of the item's first character (Start)
             public int InlineStart, InlineEnd;  // an inline box's margin, border and padding at its start and end
+            public int OpenStart;               // a close's: where its box opened (an empty box closes on the line it opens on)
         }
 
         private readonly List<Item> _items = new List<Item>();
@@ -115,7 +116,7 @@ namespace BlazorNative.Layout
                 _itemPool.Add(new Item());
             Item item = _itemPool[_itemsUsed++];
             (item.Kind, item.Box, item.Style, item.Start, item.End) = (kind, box, box.Style, start, end);
-            (item.BreakSource, item.Prefix, item.PrefixStart, item.Glyphs, item.ClusterBase, item.InlineStart, item.InlineEnd) = (0, null, 0, default, 0, 0, 0);
+            (item.BreakSource, item.Prefix, item.PrefixStart, item.Glyphs, item.ClusterBase, item.InlineStart, item.InlineEnd, item.OpenStart) = (0, null, 0, default, 0, 0, 0, 0);
             return item;
         }
 
@@ -246,6 +247,7 @@ namespace BlazorNative.Layout
                         Collect(child, ref afterSpace);
                         Item close = NewItem(ItemKind.Close, child, _textLength, _textLength);
                         close.InlineEnd = child.PaddingRight + child.BorderRight + child.MarginRight;
+                        close.OpenStart = open.Start;
                         _items.Add(close);
                         break;
                     default:
@@ -371,12 +373,21 @@ namespace BlazorNative.Layout
         {
             if (box.Style.OverflowWrap.Keyword == CssKeywords.Normal && box.Style.WordBreak.Keyword != CssKeywords.BreakWord)
                 return end;
-            if (Width(start, end, text, trimTrailing: true) <= available)
+            BeginWidth(start);
+            if (WidthTo(end, text) <= available)
                 return end;
-            int cut = end - 1;
-            while (cut > start + 1 && (Width(start, cut, text, trimTrailing: true) > available || char.IsLowSurrogate(text[cut])))
-                cut--;
-            return cut > start ? cut : end;
+            if (end - 1 <= start + 1)
+                return end - 1 > start ? end - 1 : end;
+            // The last cut after the first character that fits and splits no surrogate pair, else after the first character;
+            // widths are not monotonic (kerning), so every cut is tried, from the start with a running width.
+            int last = start + 1;
+            BeginWidth(start);
+            for (int cut = start + 2; cut < end; cut++)
+            {
+                if (!char.IsLowSurrogate(text[cut]) && WidthTo(cut, text) <= available)
+                    last = cut;
+            }
+            return last;
         }
 
         // Glyphs of text measured apart from the content: a marker, an option's label.
@@ -419,13 +430,52 @@ namespace BlazorNative.Layout
         /// <summary>The height of one line of the style's text, in layout units, as a line box of it alone would be.</summary>
         internal int LineHeight(ComputedStyle style)
         {
-            (int ascent, int descent) = Extents(style, engine.Text.Metrics(FontOf(style), style.FontSize));
+            (int ascent, int descent) = Extents(style, MetricsOf(FontOf(style), style.FontSize));
             return ascent + descent;
         }
 
+        /// <remarks>
+        /// The port's last few answers are kept, keyed by the call's own arguments, so they never go stale (Performance-Plan.md
+        /// P6): a paragraph's items take a handful of fonts, and the port's dictionary lookup, not the interface call, was
+        /// 8–11% of a layout pass.
+        /// </remarks>
         internal int FontOf(ComputedStyle style)
-            => engine.Text.MatchFont(style.FontFamilies, (int)style.FontWeight.Number,
-                style.FontStyle.Keyword != CssKeywords.Normal);
+        {
+            FontFamily[] families = style.FontFamilies;
+            int weight = (int)style.FontWeight.Number;
+            bool italic = style.FontStyle.Keyword != CssKeywords.Normal;
+            for (int i = 0; i < Recent; i++)
+            {
+                ref var entry = ref _recentFonts[i];
+                if (ReferenceEquals(entry.Families, families) && entry.Weight == weight && entry.Italic == italic)
+                    return entry.Font;
+            }
+            int font = engine.Text.MatchFont(families, weight, italic);
+            _recentFonts[_nextFont] = (families, weight, italic, font);
+            _nextFont = (_nextFont + 1) % Recent;
+            return font;
+        }
+
+        /// <inheritdoc cref="FontOf" path="/remarks"/>
+        private FontMetrics MetricsOf(int font, float size)
+        {
+            for (int i = 0; i < Recent; i++)
+            {
+                ref var entry = ref _recentMetrics[i];
+                if (entry.Font == font && entry.Size == size)
+                    return entry.Metrics;
+            }
+            FontMetrics metrics = engine.Text.Metrics(font, size);
+            _recentMetrics[_nextMetrics] = (font, size, metrics);
+            _nextMetrics = (_nextMetrics + 1) % Recent;
+            return metrics;
+        }
+
+        private const int Recent = 4;
+        // Empty entries: a weight of -1 matches no style, a font of -1 no font.
+        private readonly (FontFamily[] Families, int Weight, bool Italic, int Font)[] _recentFonts = [(null, -1, false, 0), (null, -1, false, 0), (null, -1, false, 0), (null, -1, false, 0)];
+        private readonly (int Font, float Size, FontMetrics Metrics)[] _recentMetrics = [(-1, 0, default), (-1, 0, default), (-1, 0, default), (-1, 0, default)];
+        private int _nextFont, _nextMetrics;
 
         /// <summary>
         /// Shapes the text items. Consecutive ones in the same font and size are shaped as one run across the inline boxes
@@ -437,7 +487,7 @@ namespace BlazorNative.Layout
             foreach (Item item in _items)
             {
                 item.Font = FontOf(item.Style);
-                item.Metrics = engine.Text.Metrics(item.Font, item.Style.FontSize);
+                item.Metrics = MetricsOf(item.Font, item.Style.FontSize);
             }
             for (int first = 0; first < _items.Count; first++)
             {
@@ -496,7 +546,7 @@ namespace BlazorNative.Layout
             bool outside = style.ListStylePosition.Keyword == CssKeywords.Outside;
             if (!BoxTreeBuilder.IsBullet(style.ListStyleType.Keyword))
                 return marker.MarginLeft = outside ? -TextWidth(style, marker.Children[0].Text.Data) : 0;
-            int ascent = (int)MathF.Round(engine.Text.Metrics(FontOf(style), style.FontSize).Ascent);
+            int ascent = (int)MathF.Round(MetricsOf(FontOf(style), style.FontSize).Ascent);
             int offset = ascent * 2 / 3, bullet = (offset + 1) / 2;
             marker.PaddingRight = LayoutUnits.FromPixels(bullet);
             marker.MarginLeft = LayoutUnits.FromPixels(outside ? -(offset + 8) : -1);
@@ -614,14 +664,18 @@ namespace BlazorNative.Layout
                     engine.Block.Layout(item.Box, available, -1, shrinkToFit: true);
             }
             List<Placed> line = _line;
+            _lineItem = 0;
             int y = 0, start = SkipSpaces(0, text), breakIndex = 0;
             // text-indent (CSS Text 3 §8.1): the first line only, shorter by it and starting that far in.
             int indent = BlockLayout.Resolve(box.Style.TextIndent, available) ?? 0;
             bool first = true;
             while (start < text.Length || (start == text.Length && HasEdgesAt(start) && y == 0))
             {
+                while (_lineItem < _items.Count && _items[_lineItem].Start < start && _items[_lineItem].End <= start)
+                    _lineItem++;
                 int lineAvailable = first ? available - indent : available;
                 int end = -1;
+                BeginWidth(start);
                 // The opportunities after the start, then the text's end; without wrapping only forced breaks and the end count.
                 for (int b = breakIndex; b <= _breaks.Count; b++)
                 {
@@ -630,7 +684,7 @@ namespace BlazorNative.Layout
                         continue;
                     if (!wrap && !mandatory)
                         continue;
-                    if (wrap && end >= 0 && Width(start, position, text, trimTrailing: true) > lineAvailable)
+                    if (wrap && end >= 0 && WidthTo(position, text) > lineAvailable)
                         break;
                     end = position;
                     if (mandatory)
@@ -675,47 +729,71 @@ namespace BlazorNative.Layout
             return position;
         }
 
+        /// <summary>The item holding <paramref name="position"/>, at or after the line's first item.</summary>
         private Item ItemAt(int position)
         {
-            foreach (Item item in _items)
+            for (int i = _lineItem; i < _items.Count && _items[i].Start <= position; i++)
             {
-                if (item.End > item.Start && position >= item.Start && position < item.End)
+                Item item = _items[i];
+                if (item.End > item.Start && position < item.End)
                     return item;
             }
             return null;
         }
 
+        // The line under way (Performance-Plan.md P6): its first item, the first one with any part at or after its start
+        // (items are in text order, so a cursor moves forward over a container's lines); and a running width from its start,
+        // the items before _widthItem summed in _widthFixed. Each item's share is rounded alone, as a sum over every item
+        // rounded it before (Chromium's rounding, §6), so the running sum is that sum exactly.
+        private int _lineItem, _widthStart, _widthItem, _widthFixed;
+
+        private void BeginWidth(int start) => (_widthStart, _widthItem, _widthFixed) = (start, _lineItem, 0);
+
         /// <summary>
-        /// The width of positions [start, end): text, atomic inlines, and the edges of inline boxes that open at a position
-        /// inside it or close at one after its start; trailing spaces left out when asked.
+        /// The width of positions [start, <paramref name="end"/>) from <see cref="BeginWidth"/>'s start, trailing spaces left
+        /// out; ends asked for in increasing order. Linear over a line, where a sum over the container's items made breaking
+        /// quadratic in the spans of rich text.
         /// </summary>
-        private int Width(int start, int end, ReadOnlySpan<char> text, bool trimTrailing)
+        private int WidthTo(int end, ReadOnlySpan<char> text)
         {
-            int width = 0;
-            foreach (Item item in _items)
+            // An item whose share no longer depends on where the line ends joins the fixed sum: a text item ended before the
+            // end (no trailing spaces to trim), an edge or atomic inline inside it.
+            for (; _widthItem < _items.Count; _widthItem++)
             {
-                switch (item.Kind)
-                {
-                    case ItemKind.Open when item.Start >= start && item.Start < end:
-                        width += item.InlineStart;
-                        break;
-                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && OpensAt(item.Box, start)):
-                        width += item.InlineEnd;
-                        break;
-                    case ItemKind.Atomic when item.Start >= start && item.Start < end:
-                        width += item.Box.MarginLeft + item.Box.Width + item.Box.MarginRight;
-                        break;
-                    case ItemKind.Text when item.End > start && item.Start < end:
-                    {
-                        int from = Math.Max(start, item.Start), to = Math.Min(end, item.End);
-                        width += TextWidth(item, from, to);
-                        if (trimTrailing && to == end)
-                            width -= TrailingSpaces(item, from, to, text);
-                        break;
-                    }
-                }
+                Item item = _items[_widthItem];
+                if (item.Kind == ItemKind.Text ? item.End >= end : item.Kind == ItemKind.Close ? item.Start > end : item.Start >= end)
+                    break;
+                _widthFixed += Share(item, _widthStart, end, text);
             }
+            int width = _widthFixed;
+            for (int i = _widthItem; i < _items.Count && _items[i].Start <= end; i++)
+                width += Share(_items[i], _widthStart, end, text);
             return width;
+        }
+
+        /// <summary>
+        /// An item's part of the width of positions [start, end): text, atomic inlines, and the edges of inline boxes that
+        /// open at a position inside it or close at one after its start; trailing spaces left out. Zero for items outside.
+        /// </summary>
+        private static int Share(Item item, int start, int end, ReadOnlySpan<char> text)
+        {
+            switch (item.Kind)
+            {
+                case ItemKind.Open when item.Start >= start && item.Start < end:
+                    return item.InlineStart;
+                case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && item.OpenStart == start):
+                    return item.InlineEnd;
+                case ItemKind.Atomic when item.Start >= start && item.Start < end:
+                    return item.Box.MarginLeft + item.Box.Width + item.Box.MarginRight;
+                case ItemKind.Text when item.End > start && item.Start < end:
+                {
+                    int from = Math.Max(start, item.Start), to = Math.Min(end, item.End);
+                    int width = TextWidth(item, from, to);
+                    return to == end ? width - TrailingSpaces(item, from, to, text) : width;
+                }
+                default:
+                    return 0;
+            }
         }
 
         /// <summary>The items of positions [start, end), placed left to right.</summary>
@@ -724,15 +802,16 @@ namespace BlazorNative.Layout
             line.Clear();
             _placedUsed = 0;
             int x = 0;
-            foreach (Item item in _items)
+            for (int i = _lineItem; i < _items.Count && _items[i].Start <= end; i++)
             {
+                Item item = _items[i];
                 switch (item.Kind)
                 {
                     case ItemKind.Open when item.Start >= start && item.Start < end || (item.Start == end && end == text.Length && item.Start == start):
                         line.Add(NewPlaced(item, 0, 0, x, 0));
                         x += item.InlineStart;
                         break;
-                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && (start == end || OpensAt(item.Box, start))):
+                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && (start == end || item.OpenStart == start)):
                         x += item.InlineEnd;
                         line.Add(NewPlaced(item, 0, 0, x, 0));
                         break;
@@ -755,17 +834,6 @@ namespace BlazorNative.Layout
                 }
             }
             return line;
-        }
-
-        /// <summary>Whether <paramref name="box"/> opens at <paramref name="position"/>: an empty inline box there closes on the same line.</summary>
-        private bool OpensAt(LayoutBox box, int position)
-        {
-            foreach (Item item in _items)
-            {
-                if (item.Kind == ItemKind.Open && item.Box == box)
-                    return item.Start == position;
-            }
-            return false;
         }
 
         private static int TrailingSpaces(Item item, int from, int to, ReadOnlySpan<char> text)
@@ -882,7 +950,7 @@ namespace BlazorNative.Layout
                 }
                 cut = item.Kind is ItemKind.Text or ItemKind.Atomic || cut;
             }
-            FontMetrics metrics = engine.Text.Metrics(font, size);
+            FontMetrics metrics = MetricsOf(font, size);
             int ascent = LayoutUnits.FromPixels(metrics.Ascent);
             var rect = new LayoutRect(container.ContentLeft + end, container.LastBaseline - ascent, shaped.Width,
                 LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent));
@@ -908,7 +976,7 @@ namespace BlazorNative.Layout
         /// </summary>
         private int PlaceLine(LayoutBox container, List<Placed> line, int top, int offset)
         {
-            FontMetrics strut = engine.Text.Metrics(FontOf(container.Style), container.Style.FontSize);
+            FontMetrics strut = MetricsOf(FontOf(container.Style), container.Style.FontSize);
             (int strutAscent, int strutDescent) = Extents(container.Style, strut);
             int ascent = strutAscent, descent = strutDescent, lineEdgeHeight = 0;
             foreach (Placed placed in line)
@@ -995,7 +1063,7 @@ namespace BlazorNative.Layout
             int lineEnd = offset + (line.Count > 0 ? line[^1].X + line[^1].Width : 0);
             foreach ((LayoutBox inline, (int left, int right)) in inlineBoxes)
             {
-                FontMetrics metrics = engine.Text.Metrics(FontOf(inline.Style), inline.Style.FontSize);
+                FontMetrics metrics = MetricsOf(FontOf(inline.Style), inline.Style.FontSize);
                 int contentAscent = LayoutUnits.FromPixels(metrics.Ascent), contentHeight = LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent);
                 int r = right == int.MinValue ? lineEnd : right;
                 var rect = new LayoutRect(container.ContentLeft + left, container.ContentTop + baseline - contentAscent - inline.PaddingTop - inline.BorderTop,

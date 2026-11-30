@@ -78,7 +78,9 @@ namespace BlazorNative
         {
             if (_offsets.Count == 0)
                 return;
-            foreach (Element element in new List<Element>(_offsets.Keys))
+            _clamping.Clear();
+            _clamping.AddRange(_offsets.Keys);
+            foreach (Element element in _clamping)
             {
                 (int x, int y) = _offsets[element];
                 if (layout.BoxFor(element) == null)
@@ -86,6 +88,10 @@ namespace BlazorNative
                 else
                     ScrollTo(element, x, y);
             }
+            _clamping.Clear();
         }
+
+        // The scrolled elements while Clamp changes the offsets.
+        private readonly List<Element> _clamping = new List<Element>();
     }
 }

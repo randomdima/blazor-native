@@ -96,8 +96,8 @@ public class LayoutTests
     /// <summary>What one row's text change in razortasks' 1,000-row bench may allocate in an update: P5's target, 5% of P0's 3.74 MB.</summary>
     private const long RowChangeBytes = 190_000;
 
-    [Fact]
-    public void ALayoutChangeOnTheSpikePageAllocatesWithinItsBound()
+    /// <summary>The U1 spike's page (2,852 elements, Performance-Plan.md §1) styled at 1280×800, with a layout engine of its own.</summary>
+    private static (Document Document, Style.StyleEngine Style, LayoutEngine Engine) SpikePage()
     {
         var corpus = new HtmlSpike.Corpus(4);
         var atoms = new AtomTable();
@@ -109,9 +109,134 @@ public class LayoutTests
             Css.CssStyleSheet.Parse(corpus.Css, "spike.html", Css.CssOrigin.Author, atoms, diagnostics),
         };
         var style = new Style.StyleEngine(atoms, sheets, 1280, 800, diagnostics);
-        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics);
+        style.Style(document);
+        return (document, style, new LayoutEngine(TextPorts.Vendored, diagnostics));
+    }
+
+    /// <summary>
+    /// P6's target: on the spike page, whose flex rows and columns nest, each box's content is laid out about once a pass
+    /// and measured at most once (P0 measured 1.76 layouts and 2.28 measurements per box, one box laid out 32 times).
+    /// Unmemoised, the counts are P0's again, and the trees equal.
+    /// </summary>
+    [Fact]
+    public void OnTheSpikePageEachBoxIsLaidOutAboutOnceAndMeasuredOnce()
+    {
+        (Document document, _, LayoutEngine engine) = SpikePage();
+        engine.Counters.PerBox = true;
+        engine.Layout(document, 1280, 800);
+        PerBoxCounts layouts = engine.Counters.LayoutsPerBox, measures = engine.Counters.MeasuresPerBox;
+        string memoised = BoxTreeDump.Write(engine, document);
+
+        (Document again, _, LayoutEngine unmemoised) = SpikePage();
+        unmemoised.UseMemoisation = false;
+        unmemoised.Counters.PerBox = true;
+        unmemoised.Layout(again, 1280, 800);
+
+        Assert.True(layouts.Total <= 1.1 * layouts.Boxes, $"{layouts.Total} layouts of {layouts.Boxes} boxes, at most {layouts.Most}");
+        Assert.True(measures.Total <= measures.Boxes, $"{measures.Total} measurements of {measures.Boxes} boxes, at most {measures.Most}");
+        Assert.Equal(new PerBoxCounts(3072, 5413, 32, 1214), unmemoised.Counters.LayoutsPerBox);
+        Assert.Equal(new PerBoxCounts(1694, 3854, 24, 1060), unmemoised.Counters.MeasuresPerBox);
+        Assert.True(BoxTreeDump.Write(unmemoised, again) == memoised, "the memoised tree differs from the unmemoised one");
+    }
+
+    /// <summary>
+    /// An absolutely positioned box was queued, and laid out after flow, once for each layout of its parent: nested in
+    /// stretched flex items, several times. It is queued once a pass, at the static position its parent's last layout gave it.
+    /// </summary>
+    [Fact]
+    public void AnAbsolutelyPositionedBoxInRepeatedFlexItemsIsQueuedOnce()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            .row { display: flex; } .col { display: flex; flex-direction: column; } .rel { position: relative; }
+            .abs { position: absolute; right: 0; bottom: 0; width: 5px; height: 5px; }
+            </style></head><body><div class="row"><div class="col"><div class="row"><div class="rel">x<span class="abs"></span></div><div>y</div></div></div><div>z</div></div></body></html>
+            """;
+        PerBoxCounts Deferrals(bool memoise)
+        {
+            (_, DocumentView view) = HitTestTests.Page(Markup, before: v =>
+            {
+                v.Layout.UseMemoisation = memoise;
+                v.Layout.Counters.PerBox = true;
+            });
+            return view.Layout.Counters.DeferralsPerBox;
+        }
+        Assert.Equal(new PerBoxCounts(1, 1, 1, 0), Deferrals(memoise: true));
+        Assert.True(Deferrals(memoise: false).Most > 1, "unmemoised, the box is queued once per layout of its parent");
+    }
+
+    /// <summary>
+    /// Line breaking with a running width (Performance-Plan.md P6) breaks rich text where the sum over every item did:
+    /// paragraphs of many inline boxes with edges, empty ones, spaces before their ends, other fonts and sizes, spacing,
+    /// inline-blocks, forced breaks, an indent, words cut by <c>overflow-wrap</c> and an ellipsis, laid out at 27 widths.
+    /// The snapshot was written by the breaker before P6, whose rounding is Chromium's (§6); rewrite it only on purpose.
+    /// </summary>
+    [Fact]
+    public void RichTextBreaksAsTheSnapshotHasIt()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            body { margin: 0; font-family: sans-serif; } #box { width: 300px; } .e { padding: 0 3px; border-left: 2px solid; }
+            b { padding: 0 4px; margin: 0 2px; border: 1px solid; } i { margin-left: 5px; } code { font-family: monospace; font-size: 13px; }
+            .big { font-size: 20px; } .ls { letter-spacing: 1px; } .ws { word-spacing: 4px; } .ib { display: inline-block; width: 30px; height: 8px; }
+            .bw { overflow-wrap: break-word; } .any { overflow-wrap: anywhere; } .indent { text-indent: 25px; }
+            .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pre { white-space: pre-wrap; }
+            </style></head><body><div id="box">
+            <p class="indent">Plain <b>bold <i>nested italic</i> words </b><span class="e"></span>then <code>code()</code> and <span class="big">large <b>edged</b></span> text <span class="ls">spaced letters</span> with <span class="ws">wide word spacing here</span> and <span class="ib"></span> an inline block <span class="e"></span><span class="e">edge</span> more.</p>
+            <p><a>one</a> <a>two</a> <a>three</a> <b>four</b> <i>five</i> <b>six </b><b> seven</b> <code>eight</code> <span class="big">nine</span> ten<br>after a break <b></b>and <span class="pre">pre  wrapped   spaces </span> end</p>
+            <p class="bw">A <b>longunbreakablewordthatoverflowsthelineandmustbecutsomewhere</b> then <i>anotherlongwordinanitalicspanthatisalsotoolong</i> done.</p>
+            <p class="any">Anywhere: <span class="ls">abcdefghijklmnopqrstuvwxyz</span><b>ABCDEFGHIJKLMNOP</b> tail</p>
+            <p class="cut">A cut line with <b>bold</b> and <span class="ib"></span> and more words than fit</p>
+            </div></body></html>
+            """;
+        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        Element box = HitTestTests.ById(document, "box");
+        int style = document.Atoms.Intern("style");
+        var dump = new System.Text.StringBuilder();
+        for (int width = 40; width < 440; width += 15)
+        {
+            box.SetAttribute(style, $"width: {width}px");
+            view.Update(400, 300);
+            dump.Append("width ").Append(width).AppendLine();
+            Walk(view.Layout.Root, 0);
+        }
+        string path = Repository.Path("tests/BlazorNative.Tests/snapshots", "rich-text.lines.txt");
+        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_UPDATE_SNAPSHOTS") == "1")
+            File.WriteAllText(path, dump.ToString());
+        string[] ours = dump.ToString().Split('\n'), theirs = File.ReadAllText(path).Split('\n');
+        int line = 0;
+        while (line < ours.Length && line < theirs.Length && ours[line] == theirs[line])
+            line++;
+        Assert.True(ours.Length == theirs.Length && line == ours.Length,
+            $"differs from the snapshot at line {line + 1}:\n  ours:     {(line < ours.Length ? ours[line] : "(end)")}\n  snapshot: {(line < theirs.Length ? theirs[line] : "(end)")}");
+
+        // A box a line: block-level ones by their geometry, text by its fragments (rect, characters, h when hidden),
+        // inline boxes by their pieces, ellipses after "…"; layout units.
+        void Walk(LayoutBox b, int depth)
+        {
+            dump.Append(' ', depth);
+            if (b.Kind is not (BoxKind.Text or BoxKind.Inline))
+                Rect(new LayoutRect(b.X, b.Y, b.Width, b.Height));
+            foreach (TextFragment f in b.Fragments)
+                Rect(f.Rect).Append(f.Start).Append('-').Append(f.End).Append(f.Hidden ? "h " : " ");
+            foreach (LayoutRect piece in b.Pieces)
+                Rect(piece);
+            foreach (TextFragment e in b.Ellipses)
+                Rect(e.Rect).Append('…');
+            dump.AppendLine();
+            foreach (LayoutBox child in b.Children)
+                Walk(child, depth + 1);
+        }
+
+        System.Text.StringBuilder Rect(LayoutRect r) => dump.Append(r.X).Append(',').Append(r.Y).Append(',').Append(r.Width).Append(',').Append(r.Height).Append(' ');
+    }
+
+    [Fact]
+    public void ALayoutChangeOnTheSpikePageAllocatesWithinItsBound()
+    {
+        (Document document, Style.StyleEngine style, LayoutEngine engine) = SpikePage();
         Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
-        int styleAttribute = atoms.Intern("style");
+        int styleAttribute = document.Atoms.Intern("style");
         string[] variants = ["padding-left: 1px", "padding-left: 2px"];
         const int Warm = 3, Changes = 5;
         long allocated = 0;

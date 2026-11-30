@@ -28,13 +28,13 @@ namespace BlazorNative.Layout
         /// <summary>Text boxes of collapsible white space alone that were made and then dropped, as runs between blocks or a container's only content.</summary>
         public int WhitespaceDropped { get; private set; }
 
-        /// <summary>Block-level layouts (<see cref="BlockLayout.Layout"/> and <see cref="BlockLayout.LayoutAt"/>), each box's every time.</summary>
+        /// <summary>Block-level boxes' content laid out (<see cref="BlockLayout.Layout"/> and <see cref="BlockLayout.LayoutAt"/>), each box's every time; a memoised repeat (<see cref="LayoutEngine.UseMemoisation"/>) is not one.</summary>
         public int Layouts { get; private set; }
 
-        /// <summary>Intrinsic-width measurements (<see cref="BlockLayout.IntrinsicContentWidths"/>), recursive ones included.</summary>
+        /// <summary>Intrinsic-width measurements (<see cref="BlockLayout.IntrinsicContentWidths"/>), recursive ones included; a memoised one is not counted.</summary>
         public int Measures { get; private set; }
 
-        /// <summary>Out-of-flow boxes queued for layout after flow.</summary>
+        /// <summary>Out-of-flow boxes queued for layout after flow, each once a pass when memoised.</summary>
         public int Deferrals { get; private set; }
 
         /// <summary>Bytes allocated on this thread building the box tree: boxes, their child lists, the builder's runs.</summary>

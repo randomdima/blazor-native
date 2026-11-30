@@ -118,15 +118,10 @@ namespace BlazorNative.Layout
         /// </summary>
         private void LayoutContentAndHeight(LayoutBox box, int content, int containingHeight, int forcedHeight)
         {
-            engine.Counters.LaidOut(box);
             ComputedStyle style = box.Style;
             int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
             int definite = forcedHeight >= 0 ? forcedHeight - vertical : DefiniteHeight(box, containingHeight);
-            bool flex = box.Element != null && style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
-            int contentHeight = box.Replaced ? ReplacedHeight(box, content)
-                : flex ? engine.Flex.Layout(box, content, definite)
-                : box.Kind == BoxKind.InlineContainer || box.InlineContent ? engine.Inline.Layout(box, content)
-                : LayoutChildren(box, content, definite);
+            int contentHeight = LayoutContent(box, content, definite);
             if (box.Control == ControlKind.TextArea)
                 contentHeight = ControlRows(box);
             if (forcedHeight >= 0)
@@ -146,6 +141,85 @@ namespace BlazorNative.Layout
                 height = style.OverflowY.Keyword == CssKeywords.Visible ? Math.Max(fromRatio, contentHeight) : fromRatio;
             }
             box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
+        }
+
+        private enum ContentKind : byte
+        {
+            Replaced,
+            Flex,
+            Inline,
+            Blocks,
+        }
+
+        /// <summary>
+        /// Lays out the box's content <paramref name="content"/> wide, with a definite height <paramref name="definite"/> (or
+        /// -1), and returns its height; children's margins that collapse through the box's edges join its own.
+        /// </summary>
+        /// <remarks>
+        /// Memoised (<see cref="LayoutMemo"/>): the same constraints again in a pass, as a flex item's stretch or a measured
+        /// column item's layout repeats, leave the subtree as it is and put back what the last layout left on the box.
+        /// </remarks>
+        private int LayoutContent(LayoutBox box, int content, int definite)
+        {
+            ContentKind kind = box.Replaced ? ContentKind.Replaced
+                : box.Element != null && box.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex ? ContentKind.Flex
+                : box.Kind == BoxKind.InlineContainer || box.InlineContent ? ContentKind.Inline
+                : ContentKind.Blocks;
+            // The height as the content sees it: inline content and a replaced box see none; blocks only if one of them, or the box's min-height, resolves against it.
+            int seen = kind == ContentKind.Flex || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) ? definite : -1;
+            int bottomEdge = box.PaddingBottom + box.BorderBottom;
+            ref LayoutMemo memo = ref box.Memo;
+            bool memoise = engine.UseMemoisation;
+            if (memoise && memo.LaidOutPass == engine.Pass && memo.Width == content && memo.Definite == seen
+                && memo.Left == box.ContentLeft && memo.Top == box.ContentTop && memo.BottomEdge == bottomEdge)
+            {
+                if (kind == ContentKind.Blocks)
+                    CollapseThrough(box, memo.ThroughTop, memo.ThroughBottom, memo.CollapsesThrough);
+                return memo.ContentHeight;
+            }
+            engine.Counters.LaidOut(box);
+            CollapsedMargin top = default, bottom = default;
+            int height = kind switch
+            {
+                ContentKind.Replaced => ReplacedHeight(box, content),
+                ContentKind.Flex => engine.Flex.Layout(box, content, definite),
+                ContentKind.Inline => engine.Inline.Layout(box, content),
+                _ => LayoutChildren(box, content, definite, out top, out bottom),
+            };
+            if (kind == ContentKind.Blocks)
+                CollapseThrough(box, top, bottom, box.CollapsesThrough);
+            if (memoise)
+            {
+                (memo.LaidOutPass, memo.Width, memo.Definite, memo.Left, memo.Top, memo.BottomEdge) = (engine.Pass, content, seen, box.ContentLeft, box.ContentTop, bottomEdge);
+                (memo.ContentHeight, memo.ThroughTop, memo.ThroughBottom, memo.CollapsesThrough) = (height, top, bottom, box.CollapsesThrough);
+            }
+            return height;
+        }
+
+        private static void CollapseThrough(LayoutBox box, CollapsedMargin top, CollapsedMargin bottom, bool collapsesThrough)
+        {
+            box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop).With(top);
+            box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom).With(bottom);
+            box.CollapsesThrough = collapsesThrough;
+        }
+
+        /// <summary>Whether laying out the box's block children depends on its definite height: their percentage heights or offsets, or its percentage min-height.</summary>
+        private static bool BlocksSeeHeight(LayoutBox box)
+        {
+            if (box.Element != null && OfBasis(box.Style.MinHeight))
+                return true;
+            foreach (LayoutBox child in box.Children)
+            {
+                if (child.Element == null)
+                    continue;
+                ComputedStyle style = child.Style;
+                if (OfBasis(style.Height) || OfBasis(style.MinHeight) || OfBasis(style.MaxHeight)
+                    || (style.Position.Keyword == CssKeywords.Relative && (OfBasis(style.Top) || OfBasis(style.Bottom))))
+                    return true;
+            }
+            return false;
+
+            static bool OfBasis(CompactValue value) => value.Kind is CssValueKind.Percentage or CssValueKind.Sum;
         }
 
         /// <summary>The box's aspect-ratio as width over height; null for auto.</summary>
@@ -267,16 +341,16 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// Stacks the in-flow children: a child's top margin collapses with the bottom margin before it, and into this box's
-        /// own top (bottom) margin when nothing (border, padding, a formatting context) separates them. Returns the content height.
+        /// own top (bottom) margin when nothing (border, padding, a formatting context) separates them: those children's are
+        /// <paramref name="throughTop"/> and <paramref name="throughBottom"/>. Returns the content height.
         /// </summary>
-        private int LayoutChildren(LayoutBox box, int contentWidth, int contentHeight)
+        private int LayoutChildren(LayoutBox box, int contentWidth, int contentHeight, out CollapsedMargin throughTop, out CollapsedMargin throughBottom)
         {
             bool context = EstablishesContext(box);
             bool topAdjoins = !context && box.BorderTop == 0 && box.PaddingTop == 0;
             bool heightAuto = box.Element == null || box.Style.Height.IsKeyword(CssKeywords.Auto);
             bool bottomAdjoins = !context && box.BorderBottom == 0 && box.PaddingBottom == 0 && heightAuto;
-            box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop);
-            box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom);
+            throughTop = throughBottom = default;
 
             int y = box.ContentTop;
             var pending = default(CollapsedMargin);
@@ -304,7 +378,7 @@ namespace BlazorNative.Layout
                 CollapsedMargin before = pending.With(child.CollapsedTop);
                 if (first && topAdjoins)
                 {
-                    box.CollapsedTop = box.CollapsedTop.With(before);
+                    throughTop = before;
                     child.Y = y;
                 }
                 else
@@ -317,14 +391,14 @@ namespace BlazorNative.Layout
             {
                 // Nothing but boxes margins collapse through: their margins join this box's own, top and bottom.
                 if (topAdjoins)
-                    box.CollapsedTop = box.CollapsedTop.With(pending);
+                    throughTop = pending;
                 box.CollapsesThrough = topAdjoins && bottomAdjoins && box.Element != null
                                        && Resolve(box.Style.MinHeight, contentHeight).GetValueOrDefault() == 0;
                 return 0;
             }
             if (bottomAdjoins)
             {
-                box.CollapsedBottom = box.CollapsedBottom.With(pending);
+                throughBottom = pending;
                 return y - box.ContentTop;
             }
             return y + pending.Value - box.ContentTop;
@@ -334,7 +408,19 @@ namespace BlazorNative.Layout
         /// The content's min-content and max-content widths (CSS Sizing 3 §5): of inline content, the widest unbreakable
         /// piece and the widest line unwrapped; of blocks, the widest child with its own edges (or its fixed width).
         /// </summary>
+        /// <remarks>Measured once a pass (<see cref="LayoutMemo"/>): the widths depend on the subtree's styles alone.</remarks>
         public (int Min, int Max) IntrinsicContentWidths(LayoutBox box)
+        {
+            bool memoise = engine.UseMemoisation;
+            if (memoise && box.Memo.MeasuredPass == engine.Pass)
+                return (box.Memo.MinContent, box.Memo.MaxContent);
+            (int min, int max) = MeasureContent(box);
+            if (memoise)
+                (box.Memo.MeasuredPass, box.Memo.MinContent, box.Memo.MaxContent) = (engine.Pass, min, max);
+            return (min, max);
+        }
+
+        private (int Min, int Max) MeasureContent(LayoutBox box)
         {
             engine.Counters.Measured(box);
             if (box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
@@ -367,12 +453,17 @@ namespace BlazorNative.Layout
         /// A box's min-content and max-content contributions (CSS Sizing 3 §5.2): its intrinsic widths, or its fixed width,
         /// clamped by min-width and max-width, with its margins, borders and padding (percentages of an unknown width count as 0).
         /// </summary>
+        /// <remarks>Writes nothing into the box: a measurement is memoised, and its margins and padding are layout's.</remarks>
         public (int Min, int Max) OuterIntrinsicWidths(LayoutBox box)
         {
+            int horizontal = 0, edges = 0;
             if (box.Element != null)
-                BoxModel(box, 0);
-            int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
-            int edges = box.MarginLeft + horizontal + box.MarginRight;
+            {
+                ComputedStyle style = box.Style;
+                horizontal = (Resolve(style.PaddingLeft, 0) ?? 0) + (Resolve(style.PaddingRight, 0) ?? 0)
+                             + LayoutUnits.FromPixels(style.BorderLeftWidth.Number) + LayoutUnits.FromPixels(style.BorderRightWidth.Number);
+                edges = (Resolve(style.MarginLeft, 0) ?? 0) + horizontal + (Resolve(style.MarginRight, 0) ?? 0);
+            }
             int? fixedWidth = box.Element != null ? Resolve(box.Style.Width, -1) : null;
             int min, max;
             if (fixedWidth != null)

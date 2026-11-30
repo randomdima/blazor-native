@@ -16,14 +16,14 @@ public class IncrementalTests
     public static TheoryData<string> Pages => PaintTests.Pages;
 
     /// <summary>A reference page in a view, brought up to date once at the reference viewport.</summary>
-    internal static (DocumentView View, float Width, float Height) View(string page)
+    internal static (DocumentView View, float Width, float Height) View(string page, bool memoise = true)
     {
         (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page);
         using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
         images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images });
+        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
         (float width, float height) = (viewport[0].GetSingle(), viewport[1].GetSingle());
         Assert.Equal(ViewChange.LaidOut, view.Update(width, height));
         return (view, width, height);
@@ -74,7 +74,7 @@ public class IncrementalTests
         AssertSameAsFresh(full, incremental);
     }
 
-    private static (DocumentView, float, float) ViewMutated(string page, Action<Document> mutate)
+    private static (DocumentView, float, float) ViewMutated(string page, Action<Document> mutate, bool memoise = true)
     {
         (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page);
         mutate(document);
@@ -82,7 +82,7 @@ public class IncrementalTests
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
         images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images });
+        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
         view.Update(viewport[0].GetSingle(), viewport[1].GetSingle());
         return (view, viewport[0].GetSingle(), viewport[1].GetSingle());
     }
@@ -280,6 +280,69 @@ public class IncrementalTests
     }
 
     /// <summary>
+    /// Memoised layout against an unmemoised one (Performance-Plan.md P6) where repeats come from: flex rows and columns
+    /// nested three deep, stretched and measured; a column item laid out at its fit-content width after its measured
+    /// layout, holding an inline-block with percentage margins (what a measurement writing the box model into the box
+    /// would leave stale); percentage heights, min-heights and relative offsets under a stretched, definite height; margins
+    /// collapsing through and out of flex items' blocks; absolutely positioned boxes inside repeated items; an ellipsis,
+    /// markers, an image and inline-blocks shrinking to fit. As given and after each change, the two trees are the same.
+    /// </summary>
+    [Fact]
+    public void MemoisedLayoutMatchesAnUnmemoisedPassOnNestedFlex()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            body { margin: 4px; } .row { display: flex; gap: 3px; } .col { display: flex; flex-direction: column; }
+            .start { align-items: flex-start; } .tall { height: 120px; } .grow > * { flex-grow: 1; } .wrap { flex-wrap: wrap; }
+            .pct { height: 50%; background: #ccc; } .minp { min-height: 20%; } .rel { position: relative; top: 10%; }
+            .ib { display: inline-block; margin-left: 10%; margin-right: 5%; padding: 2%; }
+            .abs { position: absolute; right: 2px; bottom: 3px; width: 12px; height: 6px; } .pos { position: relative; }
+            .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+            .empty { margin: 6px 0 9px; } .m { margin: 7px 0; } .pad { width: 90px; padding-left: 10%; }
+            img { width: 40%; }
+            </style></head><body>
+            <div class="row" id="outer">
+              <div class="col" id="c1"><p class="m">first <b>bold</b> text</p><div class="empty"></div><div class="row grow"><span>a</span><span>bb</span></div></div>
+              <div class="row tall" id="tall"><div class="pos" id="item"><div class="pct">half</div><div><p class="m">through</p><div><div class="empty"></div></div></div><div class="minp rel">min</div><div class="abs" id="abs"></div></div><div class="col"><div class="row"><div>deep</div><div class="col"><span>deeper</span><span>still</span></div></div></div></div>
+              <div class="col start" id="start"><div id="fit">a long line of words that is wider than the column can hold <span class="ib">box <b>in</b> it</span> and more</div><div class="pad">padded</div></div>
+            </div>
+            <div class="col start"><div>a long line of words that is wider than the column can hold <span class="ib">box</span> and then some more</div></div>
+            <div class="col tall grow" id="column"><div><div class="empty"></div><p class="m">collapsing</p></div><div class="cut" id="cut">a line long enough to be cut with an ellipsis here</div></div>
+            <div class="row wrap" id="wrap"><ol><li>one</li><li>two</li></ol><img width="20" height="10"><span class="ib"><span class="row"><i>x</i><i>yy</i></span></span><div class="pos">p <span class="abs"></span></div></div>
+            </body></html>
+            """;
+        static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+        Action<Document>[] changes =
+        [
+            d => ((TextNode)Id(d, "fit").FirstChild!).Data = "short ",
+            d => SetStyle(Id(d, "tall"), "height: 200px"),
+            d => SetStyle(Id(d, "outer"), "flex-direction: column"),
+            d => SetStyle(Id(d, "start"), "align-items: stretch"),
+            d => SetStyle(Id(d, "item"), "display: flex"),
+            d => SetStyle(Id(d, "column"), "align-items: center"),
+            d => SetStyle(Id(d, "abs"), "display: none"),
+            d => SetStyle(Id(d, "wrap"), "width: 120px"),
+            d => SetStyle(Id(d, "c1"), "display: block"),
+        ];
+        for (int i = -1; i < changes.Length; i++)
+        {
+            int last = i;
+            void Mutate(DocumentView v)
+            {
+                for (int j = 0; j <= last; j++)
+                    changes[j](v.Document);
+            }
+            (_, DocumentView memoised) = HitTestTests.Page(Markup, before: Mutate);
+            (_, DocumentView unmemoised) = HitTestTests.Page(Markup, before: v =>
+            {
+                v.Layout.UseMemoisation = false;
+                Mutate(v);
+            });
+            AssertSameAsFresh(unmemoised, memoised, $" after change {i}");
+        }
+    }
+
+    /// <summary>
     /// On every reference page, changes that reshape the tree, applied one after another to one view: every other target's
     /// display toggled through none, block, flex and inline-block, children removed and inserted, text edited. After each,
     /// the recycled tree equals a fresh full pass (Performance-Plan.md P5).
@@ -287,6 +350,49 @@ public class IncrementalTests
     [Theory]
     [MemberData(nameof(Pages))]
     public void TreeReshapingChangesOnTheReferencePagesMatchAFullPass(string page)
+    {
+        Action<Document>[] changes = ReshapingChanges();
+        (DocumentView view, float width, float height) = View(page);
+        for (int i = 0; i < changes.Length; i++)
+        {
+            changes[i](view.Document);
+            view.Update(width, height);
+            int last = i;
+            (DocumentView fresh, _, _) = ViewMutated(page, d =>
+            {
+                for (int j = 0; j <= last; j++)
+                    changes[j](d);
+            });
+            AssertSameAsFresh(fresh, view, $" after change {i}");
+        }
+    }
+
+    /// <summary>
+    /// Memoised layout (Performance-Plan.md P6: each box measured once a pass, a content layout repeated under the same
+    /// constraints skipped) equals an unmemoised pass on every reference page, as given and after each reshaping change,
+    /// whose <c>display: flex</c> and <c>inline-block</c> nest flex items, measured and stretched, in every kind of content.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public void MemoisedLayoutMatchesAnUnmemoisedPassOnTheReferencePages(string page)
+    {
+        Action<Document>[] changes = ReshapingChanges();
+        for (int i = -1; i < changes.Length; i++)
+        {
+            int last = i;
+            void Mutate(Document d)
+            {
+                for (int j = 0; j <= last; j++)
+                    changes[j](d);
+            }
+            (DocumentView memoised, _, _) = ViewMutated(page, Mutate);
+            (DocumentView unmemoised, _, _) = ViewMutated(page, Mutate, memoise: false);
+            AssertSameAsFresh(unmemoised, memoised, $" after change {i}");
+        }
+    }
+
+    /// <summary>Every other target's display through none, block, flex and inline-block, children removed and inserted, text edited.</summary>
+    private static Action<Document>[] ReshapingChanges()
     {
         static List<Element> InBody(Document d) => Targets(d).Where(e => e.Parent is Element && e.Tag != KnownAtoms.Html && e.Tag != KnownAtoms.Head && IsInBody(e)).ToList();
         static bool IsInBody(Element e)
@@ -304,7 +410,7 @@ public class IncrementalTests
             for (int i = 0; i < targets.Count; i += 2)
                 SetStyle(targets[i], "display: " + value);
         }
-        Action<Document>[] changes =
+        return
         [
             d => Display(d, "none"),
             d => Display(d, "block"),
@@ -343,19 +449,6 @@ public class IncrementalTests
                 }
             },
         ];
-        (DocumentView view, float width, float height) = View(page);
-        for (int i = 0; i < changes.Length; i++)
-        {
-            changes[i](view.Document);
-            view.Update(width, height);
-            int last = i;
-            (DocumentView fresh, _, _) = ViewMutated(page, d =>
-            {
-                for (int j = 0; j <= last; j++)
-                    changes[j](d);
-            });
-            AssertSameAsFresh(fresh, view, $" after change {i}");
-        }
     }
 
     /// <summary>Each list of the selectors page, by its class.</summary>

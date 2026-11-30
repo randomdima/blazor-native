@@ -43,6 +43,37 @@ namespace BlazorNative.Layout
     }
 
     /// <summary>
+    /// A box's work within one layout pass, stamped with the pass (Performance-Plan.md P6): its intrinsic widths, the last
+    /// constraints its content was laid out under with what that left on the box itself, whether it is queued as out of
+    /// flow, and its scroll range once asked.
+    /// </summary>
+    /// <remarks>
+    /// A repeat of the last content layout is skipped: the subtree still holds that layout's results, since nothing but the
+    /// box's own content layout writes into its descendants (measuring writes nothing). Not a result of layout: comparisons
+    /// of box trees leave it out.
+    /// </remarks>
+    internal struct LayoutMemo
+    {
+        public int MeasuredPass, MinContent, MaxContent;
+
+        // The key: the content width, the definite height the content can see (-1 where it sees none), the content box's
+        // offsets in the border box and the bottom border and padding, which margin collapsing looks at.
+        public int LaidOutPass, Width, Definite, Left, Top, BottomEdge;
+
+        // What the content's layout left on the box: its height, the margins of children collapsing through its top and
+        // bottom edges, and whether its own margins collapse through it.
+        public int ContentHeight;
+        public CollapsedMargin ThroughTop, ThroughBottom;
+        public bool CollapsesThrough;
+
+        public int DeferredPass;
+
+        // The scroll range, from the laid-out tree; valid until the next layout resets the box.
+        public bool RangeKnown;
+        public int RangeX, RangeY;
+    }
+
+    /// <summary>
     /// A box of the box tree (UI-Engine-Plan.md §4.7): what an element (or anonymous content) generates, and its used
     /// values once laid out, in layout units. Positions are of the border box, relative to the parent box's border box.
     /// </summary>
@@ -91,6 +122,7 @@ namespace BlazorNative.Layout
             HintWidth = HintHeight = -1;
             PaintFlags = 0;
             RelativeX = RelativeY = 0;
+            Memo = default;
         }
 
         /// <summary>
@@ -130,6 +162,11 @@ namespace BlazorNative.Layout
             IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
             PaintFlags = 0xFF;
             RelativeX = RelativeY = Garbage;
+            Memo = new LayoutMemo
+            {
+                MeasuredPass = Garbage, LaidOutPass = Garbage, DeferredPass = Garbage, ContentHeight = Garbage,
+                ThroughTop = CollapsedTop, ThroughBottom = CollapsedBottom, CollapsesThrough = true, RangeKnown = true, RangeX = Garbage, RangeY = Garbage,
+            };
         }
 
         /// <summary>What a poisoned box's parent and children are: a box without style, which fails whoever reads it.</summary>
@@ -264,6 +301,9 @@ namespace BlazorNative.Layout
 
         /// <summary>The offset relative positioning adds to where flow put the box.</summary>
         internal int RelativeX, RelativeY;
+
+        /// <summary>What this pass already worked out for the box, so a repeat is not done again (<see cref="LayoutMemo"/>).</summary>
+        internal LayoutMemo Memo;
 
         public int ContentLeft => BorderLeft + PaddingLeft;
         public int ContentTop => BorderTop + PaddingTop;
