@@ -6,8 +6,8 @@ namespace BlazorNative.Tests;
 
 /// <summary>
 /// What a frame costs the host (Performance-Plan.md P1, §7): nothing allocated per frame once warm, through the page's
-/// update, the window frame and the renderer's rebuild and recording; and a loop that waits, rather than spins, while an
-/// animation changes nothing.
+/// update, the window frame and the renderer's rebuild and recording, its GPU timestamps read too (P12); and a loop that
+/// waits, rather than spins, while an animation changes nothing.
 /// </summary>
 [Collection(TextPorts.Collection)]
 public class FrameCostTests
@@ -47,6 +47,7 @@ public class FrameCostTests
         page.View.Animations.Clock = () => now;
         var frame = new UiWindowFrame(platform, new UiInput(page, "test", platform), text, glyphs, translucent: true);
         using var renderer = new UiRenderer(device, glyphs);
+        var gpu = new GpuTimes(renderer, 120);                  // timed as BLAZOR_NATIVE_METRICS times a window's frames
         frame.Layout();
         frame.Render(renderer);
         page.Render(renderer, frame.Content.Width, frame.Content.Height);
@@ -64,6 +65,7 @@ public class FrameCostTests
             frame.Render(renderer);
             drawn += page.Render(renderer, frame.Content.Width, frame.Content.Height) ? 1 : 0;
             target.Render(renderer);
+            gpu.Take();
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0, allocated);
@@ -71,6 +73,9 @@ public class FrameCostTests
         Assert.True(page.View.NeedsFrames);
         Assert.Contains(page.List.Commands, c => c.Kind == Paint.DisplayCommandKind.Gradient);
         Assert.Contains(page.List.Commands, c => c.Kind == Paint.DisplayCommandKind.PushTransform);
+        Assert.True(gpu.Supported, "lavapipe's queue has timestamps");
+        Assert.Equal(117, gpu.Count);                           // all but the last frame of each of the renderer's three slots
+        Assert.True(renderer.LastGpuTime.Draws > 0 && renderer.LastGpuTime.Clear >= 0, renderer.LastGpuTime.ToString());
     }
 
     /// <summary>

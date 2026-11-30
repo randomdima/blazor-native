@@ -13,6 +13,7 @@
   <ItemGroup>
     <PackageReference Include="Vortice.Vulkan" Version="3.4.0" />
     <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
     <Shader Include="quad.vert;quad.frag;glyph.vert;glyph.frag;image.vert;image.frag" />
     <ShaderInclude Include="ui.glsl" />
   </ItemGroup>

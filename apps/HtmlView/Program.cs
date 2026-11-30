@@ -19,9 +19,9 @@ using BlazorNative.App;
 // stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's bn-viewport.
 // --dump writes the first frame as a binary PPM. --check fails when the page has errors. --fonts defaults to the app's
 // fonts directory. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
-// steady frames: the page painted and presented N more times, with what each costs the app thread and allocates.
-// --changes N measures a paint-only and a layout change N times each, with each stage's cost, on the element with id
-// --target ID (default: the one under the viewport's middle).
+// steady frames: the page painted and presented N more times, with what each costs the app thread and allocates, and the
+// GPU's time per frame, whole and by kind of command. --changes N measures a paint-only and a layout change N times each,
+// with each stage's cost and the GPU's, on the element with id --target ID (default: the one under the viewport's middle).
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 const string App = "htmlview";
 UiStartup.Mark("runtime");
@@ -103,15 +103,19 @@ static int Show(UiPage page, ViewerOptions options, UiPlatform platform, string 
         UiStartup.FirstFrame(App, "frame");
         if (options.Frames > 0)
         {
+            var gpu = new GpuTimes(renderer, options.Frames);
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             for (int i = 0; i < options.Frames; i++)
             {
                 renderer.SetDisplayList(page.List);
                 target.Render(renderer);
+                gpu.Take();
             }
             Console.WriteLine($"{App}: off screen over {options.Frames} frames: {Stopwatch.GetElapsedTime(start).TotalMilliseconds / options.Frames:F3} ms each (instances, record, submit, wait), " +
                 $"{(GC.GetAllocatedBytesForCurrentThread() - allocatedBefore) / options.Frames} B allocated per frame");
+            Console.WriteLine($"{App}:   GPU per frame: {gpu.Summary()}");
+            UiPage.MeasureGpuByKind(renderer, () => target.Render(renderer), options.Frames, App);
         }
         if (options.Changes > 0)
             page.MeasureChanges(renderer, width, height, () => { long t = Stopwatch.GetTimestamp(); target.Render(renderer); return Stopwatch.GetElapsedTime(t).TotalMilliseconds; }, options.Changes, options.Target, App);
@@ -127,7 +131,10 @@ static int Show(UiPage page, ViewerOptions options, UiPlatform platform, string 
     UiHost.Show(App, platform, device, renderer, screen, page, options.Seconds, stopping, readBack: options.Dump != null, afterFirstFrame: shown =>
     {
         if (options.Frames > 0)
+        {
             shown.MeasureFrames(renderer, screen, options.Frames, App);
+            UiPage.MeasureGpuByKind(renderer, () => screen.Present(), options.Frames, App);
+        }
         if (options.Changes > 0)
             shown.MeasureChanges(renderer, screen.Width, screen.Height, () => screen.Present(), options.Changes, options.Target, App);
         if (options.Dump != null && screen.FrameRead)

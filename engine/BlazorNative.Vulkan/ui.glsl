@@ -1,6 +1,9 @@
 // The UI renderer's instances (UiRenderer.cs keeps the same layouts): positions in target pixels, colours as
 // 0xRRGGBBAA, clips as pixel rectangles (x0, y0, x1, y1) that a fragment's centre must lie in; all in the list's
 // coordinates, which the frame's origin places in the target.
+// Instances: each vertex shader reads its instance and hands it to the fragments as flat inputs, which reach a fragment
+// unchanged; a fragment shader that read the storage buffer itself would pay for the load at every pixel (on lavapipe
+// three times the rest of a fill's cost: Performance-Plan.md P12).
 
 struct Quad
 {
@@ -11,7 +14,7 @@ struct Quad
     uvec4 colours;  // a fill's colour in x; a border's sides
     ivec4 clip;
     uvec4 mode;     // kind (0 fill, 1 gradient, 2 border, 3 shadow, 4 inset shadow) with its transform above the low byte; first stop (a border's side styles, a byte each); stop count; opacity (float bits)
-    vec4 line;      // a gradient's start and end points
+    vec4 line;      // a gradient's start and end points; a border's box (x0, y0, x1, y1), as its rect may be a strip of it
 };
 
 struct Glyph

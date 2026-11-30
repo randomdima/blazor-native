@@ -83,6 +83,29 @@ namespace BlazorNative.Vulkan
         public uint Colour;
     }
 
+    /// <summary>What a frame draws of the display list (<see cref="UiRenderer.Drawn"/>): all of it but to measure what each kind costs.</summary>
+    [Flags]
+    public enum UiDrawKinds
+    {
+        None = 0,
+        Fills = 1,
+        Gradients = 2,
+        Borders = 4,
+        Shadows = 8,
+        Glyphs = 16,
+        Images = 32,
+        All = Fills | Gradients | Borders | Shadows | Glyphs | Images,
+    }
+
+    /// <summary>
+    /// A frame's time on the GPU (Performance-Plan.md P12), in milliseconds: from its first command to the render pass
+    /// cleared (with any atlas upload before it), and from there to the last draw done.
+    /// </summary>
+    public readonly record struct GpuFrameTime(double Clear, double Draws)
+    {
+        public double Total => Clear + Draws;
+    }
+
     /// <summary>
     /// The renderer (UI-Engine-Plan.md §4.9): consumes a display list into per-kind instance arrays (quads: fills,
     /// gradients and border rings; glyphs from the atlas), cut into batches where the kind changes, and records a frame as
@@ -147,6 +170,13 @@ namespace BlazorNative.Vulkan
         private bool _pageChanged, _frameChanged;
         private int _builtGeneration = -1;
         private InstanceCounts _frameEnd;
+        private UiDrawKinds _drawn = UiDrawKinds.All;
+        private bool _strips = true;
+
+        // GPU timestamps per slot: the frame's start, the render pass cleared, the draws done.
+        private const int TimestampsPerFrame = 3;
+        private Timestamps _timestamps;
+        private readonly ulong[] _ticks = new ulong[TimestampsPerFrame];
 
         private sealed class Slot
         {
@@ -277,6 +307,46 @@ namespace BlazorNative.Vulkan
         /// <summary>Changes with every list given: a screen shows a new frame only when it did.</summary>
         public int Version { get; private set; }
 
+        /// <summary>The kinds of command frames draw, the rest left out; set to measure what each costs. All by default.</summary>
+        public UiDrawKinds Drawn
+        {
+            get => _drawn;
+            set
+            {
+                if (value == _drawn)
+                    return;
+                _drawn = value;
+                _frameChanged = true;                               // rebuilds both lists
+            }
+        }
+
+        /// <summary>Borders and outer shadows drawn as strips around their holes (<see cref="AddAround"/>); off draws each as one quad, to test that both draw the same.</summary>
+        internal bool DrawsRingsAsStrips
+        {
+            get => _strips;
+            set
+            {
+                _strips = value;
+                _frameChanged = true;
+            }
+        }
+
+        /// <summary>
+        /// Times every frame recorded from now on with GPU timestamps, read without waiting as each frame's slot comes round
+        /// again (<see cref="LastGpuTime"/>); false, and nothing timed, where the queue has no timestamps.
+        /// </summary>
+        public bool MeasureGpu()
+        {
+            _timestamps ??= Timestamps.TryCreate(_gpu, Slots, TimestampsPerFrame);
+            return _timestamps != null;
+        }
+
+        /// <summary>The GPU's time for the last frame whose timestamps were read: a frame some frames back (<see cref="MeasureGpu"/>).</summary>
+        public GpuFrameTime LastGpuTime { get; private set; }
+
+        /// <summary>How many frames' GPU times were read: changes when <see cref="LastGpuTime"/> does.</summary>
+        public int GpuTimesRead { get; private set; }
+
         // ---- consuming the display list ----
 
         /// <summary>
@@ -373,7 +443,7 @@ namespace BlazorNative.Vulkan
                     case DisplayCommandKind.Gradient:
                     case DisplayCommandKind.Border:
                     {
-                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1)
+                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || !Draws(command.Kind))
                             break;
                         var quad = new QuadInstance
                         {
@@ -405,22 +475,25 @@ namespace BlazorNative.Vulkan
                             quad.FirstStop = Pattern(b.TopStyle) | Pattern(b.RightStyle) << 8 | Pattern(b.BottomStyle) << 16 | Pattern(b.LeftStyle) << 24;
                             (quad.Top, quad.Right, quad.Bottom, quad.Left) = (b.Top, b.Right, b.Bottom, b.Left);
                             (quad.Colour0, quad.Colour1, quad.Colour2, quad.Colour3) = (b.TopColor, b.RightColor, b.BottomColor, b.LeftColor);
+                            (quad.StartX, quad.StartY, quad.EndX, quad.EndY) = (r.X, r.Y, r.Right, r.Bottom);
                         }
                         quad.Kind |= (uint)quadTransform << 8;          // ui.glsl: the kind in the low byte, the transform above it
-                        _quads.Add(quad);
-                        Extend(Kind.Quad, _quads.Count - 1);
+                        if (command.Kind == DisplayCommandKind.Border && quadTransform == 0)
+                            AddAround(quad, BorderHole(quad));
+                        else
+                            AddQuad(quad);
                         break;
                     }
                     case DisplayCommandKind.Shadow:
                     {
-                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1)
+                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || !Draws(command.Kind))
                             break;
                         ShadowFill s = list.Shadows[command.Index];
                         CornerRadii cut = s.CutRadii, shape = s.ShapeRadii;
                         // ui.glsl's Quad for a shadow: the cut box in widths, its radii as a fill's; the shape in line, its
                         // corners' horizontal radii as halves in the last two colours and its vertical ones in the mode's
                         // stop fields; the blur's deviation in the second colour.
-                        _quads.Add(new QuadInstance
+                        var shadow = new QuadInstance
                         {
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             RadiiX = new CornerFloats { TopLeft = cut.TopLeft.X, TopRight = cut.TopRight.X, BottomRight = cut.BottomRight.X, BottomLeft = cut.BottomLeft.X },
@@ -433,13 +506,16 @@ namespace BlazorNative.Vulkan
                             FirstStop = Halves(shape.TopLeft.Y, shape.TopRight.Y), StopCount = Halves(shape.BottomRight.Y, shape.BottomLeft.Y),
                             Opacity = opacity,
                             StartX = s.X, StartY = s.Y, EndX = s.X + s.Width, EndY = s.Y + s.Height,
-                        });
-                        Extend(Kind.Quad, _quads.Count - 1);
+                        };
+                        if (!s.Inset && transform == 0)
+                            AddAround(shadow, ShadowHole(shadow));
+                        else
+                            AddQuad(shadow);
                         break;
                     }
                     case DisplayCommandKind.Glyphs:
                     {
-                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1)
+                        if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || !Draws(command.Kind))
                             break;
                         GlyphRun run = list.Runs[command.Index];
                         if (transform != 0 && ScaledText(_transformsInForce[^1], run, list, clip, opacity))
@@ -461,7 +537,7 @@ namespace BlazorNative.Vulkan
                     }
                     case DisplayCommandKind.Image:
                     {
-                        if (_images == null || command.Index < 0 || command.Index >= _images.Count
+                        if (_images == null || command.Index < 0 || command.Index >= _images.Count || !Draws(command.Kind)
                             || r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || r.Width <= 0 || r.Height <= 0)
                             break;
                         _imageInstances.Add(new ImageInstance
@@ -537,6 +613,74 @@ namespace BlazorNative.Vulkan
             }
             return true;
         }
+
+        private void AddQuad(in QuadInstance quad)
+        {
+            _quads.Add(quad);
+            Extend(Kind.Quad, _quads.Count - 1);
+        }
+
+        /// <summary>A border's hole (x0, y0, x1, y1), where quad.frag covers nothing: its padding box less the inner corners' radii.</summary>
+        private static (float X0, float Y0, float X1, float Y1) BorderHole(in QuadInstance q)
+        {
+            CornerFloats rx = q.RadiiX, ry = q.RadiiY;
+            return (q.StartX + q.Left + Math.Max(Math.Max(rx.TopLeft - q.Left, 0), Math.Max(rx.BottomLeft - q.Left, 0)),
+                q.StartY + q.Top + Math.Max(Math.Max(ry.TopLeft - q.Top, 0), Math.Max(ry.TopRight - q.Top, 0)),
+                q.EndX - q.Right - Math.Max(Math.Max(rx.TopRight - q.Right, 0), Math.Max(rx.BottomRight - q.Right, 0)),
+                q.EndY - q.Bottom - Math.Max(Math.Max(ry.BottomRight - q.Bottom, 0), Math.Max(ry.BottomLeft - q.Bottom, 0)));
+        }
+
+        /// <summary>An outer shadow's hole, where its cut leaves nothing: the cut box (in the widths' fields) less its corners' radii.</summary>
+        private static (float X0, float Y0, float X1, float Y1) ShadowHole(in QuadInstance q)
+        {
+            CornerFloats rx = q.RadiiX, ry = q.RadiiY;
+            return (q.Top + Math.Max(rx.TopLeft, rx.BottomLeft), q.Right + Math.Max(ry.TopLeft, ry.TopRight),
+                q.Bottom - Math.Max(rx.TopRight, rx.BottomRight), q.Left - Math.Max(ry.BottomRight, ry.BottomLeft));
+        }
+
+        /// <summary>
+        /// Adds an untransformed quad that draws nothing over <paramref name="hole"/> as the strips of its rectangle around
+        /// the hole's whole pixels, so the hole's pixels are not shaded at all (Performance-Plan.md P12); whole when the hole
+        /// is small.
+        /// </summary>
+        /// <remarks>
+        /// The strips' edges are whole pixels, so they rasterise exactly the pixels the whole quad did outside the hole. A
+        /// pixel whose centre is in the hole is half a pixel or more inside its edges, so the shader covers it with nothing.
+        /// </remarks>
+        private void AddAround(in QuadInstance quad, (float X0, float Y0, float X1, float Y1) hole)
+        {
+            const int SmallestHole = 16;
+            int qx0 = (int)quad.X, qy0 = (int)quad.Y, qx1 = qx0 + (int)quad.Width, qy1 = qy0 + (int)quad.Height;
+            int hx0 = (int)Math.Max(MathF.Ceiling(hole.X0), qx0), hy0 = (int)Math.Max(MathF.Ceiling(hole.Y0), qy0);
+            int hx1 = (int)Math.Min(MathF.Floor(hole.X1), qx1), hy1 = (int)Math.Min(MathF.Floor(hole.Y1), qy1);
+            if (hx1 - hx0 < SmallestHole || hy1 - hy0 < SmallestHole || !_strips)
+            {
+                AddQuad(quad);
+                return;
+            }
+            Strip(quad, qx0, qy0, qx1, hy0);
+            Strip(quad, qx0, hy0, hx0, hy1);
+            Strip(quad, hx1, hy0, qx1, hy1);
+            Strip(quad, qx0, hy1, qx1, qy1);
+        }
+
+        private void Strip(QuadInstance quad, int x0, int y0, int x1, int y1)
+        {
+            if (x1 <= x0 || y1 <= y0)
+                return;
+            (quad.X, quad.Y, quad.Width, quad.Height) = (x0, y0, x1 - x0, y1 - y0);
+            AddQuad(quad);
+        }
+
+        private bool Draws(DisplayCommandKind kind) => _drawn == UiDrawKinds.All || (_drawn & kind switch
+        {
+            DisplayCommandKind.Rect => UiDrawKinds.Fills,
+            DisplayCommandKind.Gradient => UiDrawKinds.Gradients,
+            DisplayCommandKind.Border => UiDrawKinds.Borders,
+            DisplayCommandKind.Shadow => UiDrawKinds.Shadows,
+            DisplayCommandKind.Glyphs => UiDrawKinds.Glyphs,
+            _ => UiDrawKinds.Images,
+        }) != 0;
 
         /// <summary>Adds instance <paramref name="index"/> of <paramref name="kind"/> to the last batch, or starts one where the kind or the texture changes.</summary>
         private void Extend(Kind kind, int index, int texture = -1)
@@ -639,7 +783,17 @@ namespace BlazorNative.Vulkan
         internal void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent)
         {
             BuildInstances();
-            Slot slot = _slots[_frame++ % Slots];
+            int slotIndex = _frame++ % Slots;
+            Slot slot = _slots[slotIndex];
+            if (_timestamps != null)
+            {
+                if (_timestamps.Begin(commands, slotIndex, _ticks))
+                {
+                    LastGpuTime = new GpuFrameTime(_timestamps.Milliseconds(_ticks[0], _ticks[1]), _timestamps.Milliseconds(_ticks[1], _ticks[2]));
+                    GpuTimesRead++;
+                }
+                _timestamps.Write(commands, slotIndex, 0, VkPipelineStageFlags.TopOfPipe);
+            }
             Ensure(slot, _quads.Count, _stops.Count, _glyphInstances.Count, _imageInstances.Count, _transformInstances.Count);
             CollectionsMarshal.AsSpan(_quads).CopyTo(slot.Quads.As<QuadInstance>());
             CollectionsMarshal.AsSpan(_transformInstances).CopyTo(slot.Transforms.As<TransformInstance>());
@@ -682,6 +836,7 @@ namespace BlazorNative.Vulkan
                 };
                 _gpu.Api.vkCmdBeginRenderPass(commands, &begin, VkSubpassContents.Inline);
             }
+            _timestamps?.Write(commands, slotIndex, 1, VkPipelineStageFlags.BottomOfPipe);
             GraphicsPipelines.SetViewport(_gpu, commands, extent);
             VkDescriptorSet set = slot.Set;
             _gpu.Api.vkCmdBindDescriptorSets(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
@@ -714,6 +869,7 @@ namespace BlazorNative.Vulkan
                 _gpu.Api.vkCmdEndRendering(commands);
             else
                 _gpu.Api.vkCmdEndRenderPass(commands);
+            _timestamps?.Write(commands, slotIndex, 2, VkPipelineStageFlags.BottomOfPipe);
         }
 
         /// <summary>Gives the slot buffers for at least these many instances, replacing outgrown ones (the slot is idle), and points its set at them.</summary>
@@ -874,6 +1030,7 @@ namespace BlazorNative.Vulkan
         public void Dispose()
         {
             _gpu.Api.vkDeviceWaitIdle();
+            _timestamps?.Dispose();
             foreach (Slot slot in _slots)
             {
                 slot?.Quads?.Dispose();

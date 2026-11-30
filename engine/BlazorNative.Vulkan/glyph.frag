@@ -5,12 +5,11 @@
 
 layout(set = 0, binding = 3) uniform sampler2DArray atlas;
 
-layout(location = 0) flat in int index;
+layout(location = 0) flat in Glyph glyph;
 layout(location = 0) out vec4 colour;
 
 void main()
 {
-    Glyph glyph = glyphs[index];
     int t = glyph.source.w;
     float cover;
     if (t == 0)

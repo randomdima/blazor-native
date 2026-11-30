@@ -163,12 +163,67 @@ public class RenderTests(ITestOutputHelper output)
         Compare($"{page}.{state}", Frame(device, view), view.List.Width, view.List.Height);
     }
 
-    internal static uint[] Frame(UiDevice device, DocumentView view)
+    /// <summary>Rings past the reference pages' (Performance-Plan.md P12): uneven and elliptical radii, radii past the widths, patterns, shadows offset past their box, spread and clipped.</summary>
+    private const string Rings = """
+        <!DOCTYPE html>
+        <html><head><style>
+        body { margin: 0; padding: 20px; background-color: #eeeeee; display: flex; flex-wrap: wrap; gap: 26px; width: 720px; }
+        div { width: 90px; height: 70px; background-color: #ffffff; }
+        .a { border: 7px solid #336699; border-radius: 30px 5px 18px 40px / 12px 33px 20px 9px; }
+        .b { border-style: dashed dotted double solid; border-width: 3px 6px 9px 1px; border-color: #aa2222 #22aa22 #2222aa #888800; border-radius: 22px; }
+        .c { border: 2px solid #000000; border-radius: 50%; box-shadow: 12px 15px 6px 4px rgba(0, 0, 0, 0.5); }
+        .d { box-shadow: -30px 0 0 rgba(200, 0, 0, 0.7), 0 0 20px 10px rgba(0, 0, 120, 0.4); border-radius: 10px 0 25px 0; }
+        .e { border: 21px solid rgba(0, 128, 0, 0.5); border-radius: 13.5px; box-shadow: inset 4px 4px 9px #000000, 0 3px 7px rgba(0, 0, 0, 0.6); }
+        .f { width: 160px; height: 18px; border: 1px solid #555555; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 8px 1px rgba(0, 0, 0, 0.14); }
+        .clip { overflow: hidden; width: 70px; height: 50px; padding: 6px; background-color: transparent; }
+        .clip div { width: 120px; height: 100px; }
+        </style></head><body>
+        <div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div><div class="e"></div><div class="f"></div>
+        <div class="clip"><div class="c"></div></div><div class="clip"><div class="b"></div></div>
+        </body></html>
+        """;
+
+    /// <summary>
+    /// Borders and outer shadows drawn as the strips around their holes give the very frames whole quads give: on the
+    /// reference pages and <see cref="Rings"/>, through Vulkan 1.3 and 1.1.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
+    [InlineData("rings")]
+    public void RingsDrawnAsStripsMatchWholeQuadsExactly(string page)
     {
-        using var renderer = new UiRenderer(device, Glyphs.Value, view.Layout.Images);
+        (UiDevice device, string problem) = Device.Value;
+        if (device == null)
+        {
+            output.WriteLine($"no Vulkan: {problem}");
+            return;
+        }
+        DocumentView view = page == "rings" ? HitTestTests.Page(Rings).View : IncrementalTests.View(page).View;
+        if (page == "rings")
+            view.Update(800, 400);
+        foreach (UiDevice vulkan in new[] { device, Vulkan11.Value })
+        {
+            uint[] strips = Frame(vulkan, view, out int quads, alpha: true);
+            uint[] whole = Frame(vulkan, view, out int wholeQuads, alpha: true, strips: false);
+            Assert.True(strips.SequenceEqual(whole), $"{page} through Vulkan {(vulkan.Vulkan13 ? "1.3" : "1.1")}: the strips differ");
+            output.WriteLine($"{page}: {wholeQuads} quads whole, {quads} with strips");
+            if (page == "rings")
+                Assert.True(quads > wholeQuads + 20, $"{quads} quads with strips");
+        }
+    }
+
+    internal static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
+
+    /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
+    private static uint[] Frame(UiDevice device, DocumentView view, out int quads, bool alpha = false, bool strips = true)
+    {
+        using var renderer = new UiRenderer(device, Glyphs.Value, view.Layout.Images) { DrawsRingsAsStrips = strips };
         renderer.SetDisplayList(view.List);
         using var offscreen = new UiOffscreen(device, view.List.Width, view.List.Height);
         uint[] pixels = offscreen.Render(renderer).ToArray();
+        quads = renderer.QuadCount;
+        if (alpha)
+            return pixels;
         for (int i = 0; i < pixels.Length; i++)
             pixels[i] &= 0xFFFFFF;
         return pixels;

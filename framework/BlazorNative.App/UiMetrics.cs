@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BlazorNative.Vulkan;
 
 namespace BlazorNative.App;
 
@@ -6,7 +7,8 @@ namespace BlazorNative.App;
 /// A line on the app's performance every <c>BLAZOR_NATIVE_METRICS</c> seconds while it draws (off when unset), for a device
 /// with no debugger: frames and their stages on the app thread, the wait for a swapchain image (the display's pace, or a
 /// busy GPU), input to presented, allocation, the GC's collections and pauses, the JIT's methods and time (all threads', and
-/// the app thread's: background tiering does not stall frames), and the process's CPU. The Android APK sets it.
+/// the app thread's: background tiering does not stall frames), the GPU's time per frame (timestamps, where the queue has
+/// them: Performance-Plan.md P12), and the process's CPU. The Android APK sets it.
 /// </summary>
 internal sealed class UiMetrics
 {
@@ -14,7 +16,8 @@ internal sealed class UiMetrics
 
     private readonly string _app;
     private readonly TimeSpan _interval;
-    private readonly List<double> _frames = [], _acquires = [], _inputs = [];
+    private readonly List<double> _frames = [], _acquires = [], _inputs = [], _gpu = [];
+    private int _gpuRead;
     private double _style, _layout, _paint, _instances;
     private long _start, _allocated, _jitMethods, _jitMethodsHere;
     private int _gen0, _gen1, _gen2;
@@ -39,8 +42,14 @@ internal sealed class UiMetrics
             $"JIT {System.Runtime.JitInfo.GetCompiledMethodCount()} methods in {System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds:F0} ms; {RuntimeInformation()}");
     }
 
-    public void Frame(FrameCosts costs, double acquireMilliseconds, long input, long presented)
+    /// <param name="renderer">Gives the GPU's time of a frame some frames back, once its timestamps are read.</param>
+    public void Frame(FrameCosts costs, double acquireMilliseconds, long input, long presented, UiRenderer renderer)
     {
+        if (renderer.GpuTimesRead != _gpuRead)
+        {
+            _gpuRead = renderer.GpuTimesRead;
+            _gpu.Add(renderer.LastGpuTime.Total);
+        }
         _frames.Add(costs.Frame);
         _acquires.Add(acquireMilliseconds);
         if (input != 0)
@@ -64,7 +73,7 @@ internal sealed class UiMetrics
             TimeSpan cpu = Environment.CpuUsage.TotalTime;
             Console.WriteLine($"{_app}: metrics: {elapsed.TotalSeconds:F0} s at {width}x{height}: {_frames.Count} frames; " +
                 $"frame {Stats(_frames)}; stages per frame: style {_style / n:F2}, layout {_layout / n:F2}, paint {_paint / n:F2}, instances {_instances / n:F2} ms; " +
-                $"image wait {Stats(_acquires)}; input to presented {(_inputs.Count > 0 ? Stats(_inputs) : "none")}; " +
+                $"GPU {(_gpu.Count > 0 ? Stats(_gpu) : "not measured")}; image wait {Stats(_acquires)}; input to presented {(_inputs.Count > 0 ? Stats(_inputs) : "none")}; " +
                 $"{(GC.GetAllocatedBytesForCurrentThread() - _allocated) / n / 1024} KiB allocated per frame; " +
                 $"GC {GC.CollectionCount(0) - _gen0}/{GC.CollectionCount(1) - _gen1}/{GC.CollectionCount(2) - _gen2} (gen 0/1/2), paused {(GC.GetTotalPauseDuration() - _gcPause).TotalMilliseconds:F0} ms; " +
                 $"JIT {jitMethods - _jitMethods} methods in {(System.Runtime.JitInfo.GetCompilationTime() - _jitTime).TotalMilliseconds:F0} ms, " +
@@ -79,6 +88,7 @@ internal sealed class UiMetrics
         _frames.Clear();
         _acquires.Clear();
         _inputs.Clear();
+        _gpu.Clear();
         (_style, _layout, _paint, _instances) = (0, 0, 0, 0);
         _start = Stopwatch.GetTimestamp();
         _allocated = GC.GetAllocatedBytesForCurrentThread();

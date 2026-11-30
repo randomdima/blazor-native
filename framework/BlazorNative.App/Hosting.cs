@@ -159,6 +159,7 @@ public sealed class UiPage
         DisplayList list = _view.List;
         double paint = 0, instances = 0, present = 0, acquire = 0;
         long allocated = 0;
+        var gpu = new GpuTimes(renderer, frames);
         for (int i = 0; i < 2 * frames; i++)
         {
             bool measured = i >= frames;
@@ -171,6 +172,7 @@ public sealed class UiPage
             double presented = screen.Present();
             if (!measured)
                 continue;
+            gpu.Take();
             paint += Stopwatch.GetElapsedTime(start, painted).TotalMilliseconds;
             instances += Stopwatch.GetElapsedTime(painted, built).TotalMilliseconds;
             present += presented;
@@ -179,6 +181,42 @@ public sealed class UiPage
         }
         Console.WriteLine($"{app}: steady over {frames} frames: paint {paint / frames:F3} ms, instances {instances / frames:F3} ms, " +
             $"record, submit and present {present / frames:F3} ms (waiting for an image {acquire / frames:F2} ms), {allocated / frames} B allocated per frame");
+        Console.WriteLine($"{app}:   GPU per frame: {gpu.Summary()}");
+    }
+
+    /// <summary>
+    /// The GPU's time per frame by what it draws (Performance-Plan.md P12): the median over <paramref name="frames"/> frames
+    /// drawing nothing (the clear alone), each kind of command alone, and all of them. A kind the list lacks is left out.
+    /// </summary>
+    public static void MeasureGpuByKind(UiRenderer renderer, Action frame, int frames, string app)
+    {
+        (string Name, UiDrawKinds Kinds)[] runs =
+        [
+            ("nothing (the clear)", UiDrawKinds.None), ("fills", UiDrawKinds.Fills), ("gradients", UiDrawKinds.Gradients), ("borders", UiDrawKinds.Borders),
+            ("shadows", UiDrawKinds.Shadows), ("glyphs", UiDrawKinds.Glyphs), ("images", UiDrawKinds.Images), ("all", UiDrawKinds.All),
+        ];
+        if (!renderer.MeasureGpu())
+            return;
+        var parts = new List<string>();
+        foreach ((string name, UiDrawKinds kinds) in runs)
+        {
+            renderer.Drawn = kinds;
+            // Past the frames in flight, so every time read is this run's.
+            for (int i = 0; i < 4; i++)
+                frame();
+            if (kinds != UiDrawKinds.None && renderer.QuadCount + renderer.GlyphCount + renderer.ImageCount == 0)
+                continue;
+            var gpu = new GpuTimes(renderer, frames);
+            for (int i = 0; i < frames; i++)
+            {
+                frame();
+                gpu.Take();
+            }
+            parts.Add($"{name} {gpu.Median:F3}");
+        }
+        renderer.Drawn = UiDrawKinds.All;
+        frame();
+        Console.WriteLine($"{app}:   GPU per frame by what it draws (medians over {frames} frames): {string.Join(", ", parts)} ms");
     }
 
     /// <summary>The element under a screen pixel, as a selector would name it (<c>div#id.class</c>); "nothing" when none is.</summary>
@@ -235,6 +273,7 @@ public sealed class UiPage
             long allocated = 0, styleBytes = 0, layoutBytes = 0, paintBytes = 0, instancesBytes = 0, restyledBytes = 0, buildBytes = 0, flowBytes = 0, placeBytes = 0;
             int styled = 0, hits = 0, changed = 0;
             ViewChange seen = ViewChange.None;
+            var gpu = new GpuTimes(renderer, changes);
             for (int i = 0; i < 2 * changes; i++)
             {
                 bool measured = i >= changes;
@@ -246,6 +285,7 @@ public sealed class UiPage
                 if (!measured)
                     continue;
                 allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                gpu.Take();
                 style += _view.StyleMilliseconds;
                 layout += _view.LayoutMilliseconds;
                 paint += _view.PaintMilliseconds;
@@ -265,6 +305,7 @@ public sealed class UiPage
             }
             Console.WriteLine($"{app}: {names[kind]} change on {ElementName(target)} over {changes} ({seen}): style {style / changes:F3} ms, layout {layout / changes:F3} ms, " +
                 $"paint {paint / changes:F3} ms, instances {instances / changes:F3} ms, frame {present / changes:F3} ms, {allocated / changes} B allocated per change");
+            Console.WriteLine($"{app}:   GPU per change's frame: {gpu.Summary()}");
             Console.WriteLine($"{app}:   allocated per change: style {styleBytes / changes} B, layout {layoutBytes / changes} B, paint {paintBytes / changes} B, " +
                 $"instances {instancesBytes / changes} B, the rest (the attribute, the frame) {(allocated - styleBytes - layoutBytes - paintBytes - instancesBytes) / changes} B" +
                 (seen == ViewChange.LaidOut ? $"; layout's: box tree {buildBytes / changes} B, flow {flowBytes / changes} B, placing {placeBytes / changes} B" : ""));

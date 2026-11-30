@@ -6,12 +6,11 @@
 
 layout(set = 1, binding = 0) uniform sampler2D image;
 
-layout(location = 0) flat in int index;
+layout(location = 0) flat in Picture picture;
 layout(location = 0) out vec4 colour;
 
 void main()
 {
-    Picture picture = pictures[index];
     int t = int(picture.paint.y);
     vec2 p = LIST_COORD;
     if (t != 0)

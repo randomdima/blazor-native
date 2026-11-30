@@ -225,6 +225,8 @@ public static class UiHost
         var session = new UiSession(page, app);
         var timings = new FrameTimings();
         UiMetrics metrics = UiMetrics.FromEnvironment(app);
+        if (metrics != null)
+            renderer.MeasureGpu();
         // Allocation per frame is counted after the first second, past first-use costs (JIT, caches filling).
         long loopAllocated = -1;
         int warmFrames = 0;
@@ -272,7 +274,7 @@ public static class UiHost
                 frames++;
                 timings.Frame(frameStart, presented, pointer.OldestInput);
                 metrics?.Frame(new FrameCosts(page.View.StyleMilliseconds, page.View.LayoutMilliseconds, page.View.PaintMilliseconds, page.LastInstancesMilliseconds,
-                    Stopwatch.GetElapsedTime(frameStart, presented).TotalMilliseconds), screen.LastAcquireMilliseconds, pointer.OldestInput, presented);
+                    Stopwatch.GetElapsedTime(frameStart, presented).TotalMilliseconds), screen.LastAcquireMilliseconds, pointer.OldestInput, presented, renderer);
                 pointer.OldestInput = 0;
                 pointer.Settle();
                 if (loopAllocated < 0 && clock.ElapsedMilliseconds >= 1000)
