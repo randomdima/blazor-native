@@ -102,7 +102,29 @@ public sealed class UiWindow
     /// does: its own re-render is an update too, which it would then show instead.
     /// </remarks>
     public UiUpdateCosts LastUpdate => Renderer?.Interaction?.View is { } view ? UiUpdateCosts.Of(view) : default;
+
+    /// <summary>
+    /// What the last event a component handled cost before any update: the handler, Razor's renders and diffs, the DOM edits.
+    /// An event no component listens to is not one.
+    /// </summary>
+    public UiEventCosts LastEvent => Renderer is { } r
+        ? new UiEventCosts(r.LastEventMilliseconds, r.LastEventAllocated, r.LastEventComponentsRendered, r.LastEventEdits)
+        : default;
+
+    /// <summary>
+    /// Cancels the engine's default action (a key's scrolling, a press's focusing) for the event being handled, as the DOM's
+    /// <c>event.preventDefault()</c>: for a choice made in the handler, which <c>@on…:preventDefault</c> cannot make.
+    /// </summary>
+    /// <remarks>Only in a handler's synchronous part; nothing outside one.</remarks>
+    public void PreventDefault() => Renderer?.PreventDefault();
 }
+
+/// <summary>What one event cost on the UI thread before the page's update (<see cref="UiWindow.LastEvent"/>).</summary>
+/// <param name="Milliseconds">The handler, Razor's renders and diffs, and the DOM edits.</param>
+/// <param name="Bytes">Allocated on the UI thread meanwhile.</param>
+/// <param name="ComponentsRendered">Components rendered again; one whose <c>ShouldRender</c> said no is not counted.</param>
+/// <param name="Edits">DOM edits: nodes inserted, removed or moved, attributes set or removed, texts changed.</param>
+public readonly record struct UiEventCosts(double Milliseconds, long Bytes, int ComponentsRendered, int Edits);
 
 /// <summary>What one update of a page cost on the UI thread (<see cref="UiWindow.LastUpdate"/>).</summary>
 /// <param name="Change">What the update redid: nothing, a repaint, or a layout and a repaint.</param>

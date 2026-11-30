@@ -1,0 +1,80 @@
+@* A grid of text fields that take numbers, rows by columns, with its totals: the whole above it, each column's in its
+   first row and each row's in its first column, kept as cells change (NumberMatrix). Rows are components that render
+   again only when their own state changes; the grid is built anew, keyed by its matrix, when its size changes. *@
+@using System.Globalization
+<div class="toolbar">
+    <label class="label" for="matrix-rows">Rows</label>
+    <input id="matrix-rows" class="@SizeClass(rowsText)" @bind="rowsText" @bind:event="oninput" />
+    <label class="label" for="matrix-columns">Columns</label>
+    <input id="matrix-columns" class="@SizeClass(columnsText)" @bind="columnsText" @bind:event="oninput" />
+    <button id="matrix-build" class="primary" disabled="@(Size(rowsText) == 0 || Size(columnsText) == 0)" @onclick="Build">Build</button>
+    <button id="matrix-20x10" @onclick="() => Preset(20, 10)">20 × 10</button>
+    <button id="matrix-100x100" @onclick="() => Preset(100, 100)">100 × 100</button>
+    <button id="matrix-random" @onclick="Fill">Random values</button>
+    <button id="matrix-clear" class="danger" @onclick="Clear">Clear</button>
+</div>
+<div class="msummary">
+    Total <MatrixFigure Matrix="matrix" Class="mgrand" Id="matrix-total" />
+    <span class="muted"> over @Cells(matrix.Rows * matrix.Columns) cells (@matrix.Rows × @matrix.Columns); not numbers, left out: </span>
+    <MatrixFigure Matrix="matrix" Invalid="true" Class="minvalid" Id="matrix-invalid" />
+</div>
+<div class="matrix" id="matrix" @key="matrix">
+    <div class="mgrid" id="mgrid">
+        <div class="mrow mhead">
+            <span class="mtotal mcorner">Σ</span>
+            @for (int c = 0; c < matrix.Columns; c++)
+            {
+                <MatrixFigure Matrix="matrix" Column="c" Class="mtotal" />
+            }
+        </div>
+        @for (int r = 0; r < matrix.Rows; r++)
+        {
+            <MatrixRow @key="r" Matrix="matrix" Row="r" />
+        }
+    </div>
+</div>
+
+@code {
+    private const int MaxSize = 100;
+
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private readonly Random random = new Random(11);
+    private NumberMatrix matrix = new NumberMatrix(20, 10);
+    private string rowsText = "20", columnsText = "10";
+
+    /// <summary>A size from 1 to <see cref="MaxSize"/>, or 0 for anything else.</summary>
+    private static int Size(string text)
+        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= MaxSize ? n : 0;
+
+    private static string SizeClass(string text) => Size(text) == 0 ? "input msize invalid" : "input msize";
+
+    private static string Cells(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
+
+    private void Build()
+    {
+        int rows = Size(rowsText), columns = Size(columnsText);
+        if (rows == 0 || columns == 0)
+            return;
+        matrix = new NumberMatrix(rows, columns);
+        Tests.Measure($"built {rows} × {columns} = {Cells(rows * columns)} inputs");
+    }
+
+    private void Preset(int rows, int columns)
+    {
+        (rowsText, columnsText) = (rows.ToString(CultureInfo.InvariantCulture), columns.ToString(CultureInfo.InvariantCulture));
+        Build();
+    }
+
+    private void Fill()
+    {
+        matrix.Fill(random);
+        Tests.Measure($"filled {Cells(matrix.Rows * matrix.Columns)} cells with random numbers");
+    }
+
+    private void Clear()
+    {
+        matrix.Clear();
+        Tests.Measure($"cleared {Cells(matrix.Rows * matrix.Columns)} cells");
+    }
+}

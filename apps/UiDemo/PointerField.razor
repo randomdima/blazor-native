@@ -1,0 +1,40 @@
+@* The pointer area's field of small arrows, rows by columns, spread evenly over the area. With custom properties every
+   arrow turns by the area's --angle (the stylesheet's .ptrfield.vars rule); with inline styles each gets its own transform,
+   pointing at the cursor from where it sits. Its parameters stay the same while it follows custom properties, so then
+   the area's moves do not render it again. *@
+<div class="@(Inline ? "ptrfield" : "ptrfield vars")" id="ptrfield">
+    @for (int r = 0; r < FieldRows; r++)
+    {
+        <div class="ptrrow">
+            @for (int c = 0; c < FieldColumns; c++)
+            {
+                <div class="ptrarrow" style="@(Inline ? Turn(r, c) : null)"></div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    public const int FieldRows = 12, FieldColumns = 20;
+
+    [Parameter] public bool Inline { get; set; }
+
+    /// <summary>The cursor relative to the area's centre, in pixels; with <see cref="Active"/> false, no cursor.</summary>
+    [Parameter] public double X { get; set; }
+    [Parameter] public double Y { get; set; }
+    [Parameter] public double Width { get; set; }
+    [Parameter] public double Height { get; set; }
+    [Parameter] public bool Active { get; set; }
+
+    /// <summary>
+    /// The arrow's turn toward the cursor. The rows share the height and space their arrows around them, so arrow
+    /// (r, c)'s centre is at ((c + ½) / columns, (r + ½) / rows) of the area.
+    /// </summary>
+    private string Turn(int row, int column)
+    {
+        if (!Active)
+            return "transform: rotate(0deg)";
+        double x = (column + 0.5) / FieldColumns * Width - Width / 2, y = (row + 0.5) / FieldRows * Height - Height / 2;
+        return FormattableString.Invariant($"transform: rotate({Math.Atan2(Y - y, X - x) * 180 / Math.PI:0.#}deg)");
+    }
+}

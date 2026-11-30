@@ -100,6 +100,22 @@ public sealed class DomRenderer : Renderer
     public double LastEventMilliseconds { get; private set; }
     public long LastEventAllocated { get; private set; }
 
+    /// <summary>The components the last event's handler rendered again (a component whose <c>ShouldRender</c> said no is not one).</summary>
+    public int LastEventComponentsRendered { get; private set; }
+
+    /// <summary>The DOM edits the last event's renders made: nodes inserted, removed or moved, attributes set or removed, texts changed.</summary>
+    public int LastEventEdits { get; private set; }
+
+    private int _componentsRendered, _edits;
+    private UiEventArgs _dispatching;
+
+    /// <summary>
+    /// Cancels the engine's default action for the event a handler is running for, as the DOM's <c>preventDefault()</c> in the
+    /// handler; nothing outside one. Razor's <c>@on…:preventDefault</c> is fixed when rendered, so it cannot choose by key.
+    /// </summary>
+    /// <remarks>Only in a handler's synchronous part: after an await, the engine has already acted.</remarks>
+    public void PreventDefault() => _dispatching?.PreventDefault();
+
     /// <summary>
     /// Before each frame (the host calls it): runs work other threads queued for the components (async handlers'
     /// continuations), then the window's frame callbacks.
@@ -134,15 +150,27 @@ public sealed class DomRenderer : Renderer
 
     protected override Task UpdateDisplayAsync(in RenderBatch batch)
     {
+        _componentsRendered += batch.UpdatedComponents.Count;
         for (int i = 0; i < batch.UpdatedComponents.Count; i++)
         {
             RenderTreeDiff diff = batch.UpdatedComponents.Array[i];
+            CountEdits(diff);
             if (Component(diff.ComponentId) is { } component)
                 Apply(batch, diff, component);
         }
         for (int i = 0; i < batch.DisposedComponentIDs.Count; i++)
             _components[batch.DisposedComponentIDs.Array[i]] = null;
         return Task.CompletedTask;
+    }
+
+    private void CountEdits(RenderTreeDiff diff)
+    {
+        RenderTreeEdit[] edits = diff.Edits.Array;
+        for (int e = diff.Edits.Offset; e < diff.Edits.Offset + diff.Edits.Count; e++)
+        {
+            if (edits[e].Type is not (RenderTreeEditType.StepIn or RenderTreeEditType.StepOut or RenderTreeEditType.PermutationListEnd))
+                _edits++;
+        }
     }
 
     private Logical Component(int id) => id < _components.Count ? _components[id] : null;
@@ -617,11 +645,23 @@ public sealed class DomRenderer : Renderer
             return;
         (EventArgs args, EventFieldInfo field) = Arguments(e, element, node);
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
+        int rendered = _componentsRendered, edited = _edits;
+        UiEventArgs outer = _dispatching;
+        _dispatching = e;
         Task handled;
-        using (_dispatcher.Enter())
-            handled = DispatchEventAsync(binding.Handler, field, args);
+        try
+        {
+            using (_dispatcher.Enter())
+                handled = DispatchEventAsync(binding.Handler, field, args);
+        }
+        finally
+        {
+            _dispatching = outer;
+        }
         LastEventMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         LastEventAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        LastEventComponentsRendered = _componentsRendered - rendered;
+        LastEventEdits = _edits - edited;
         if (handled.IsFaulted)
             HandleException(handled.Exception);
     }

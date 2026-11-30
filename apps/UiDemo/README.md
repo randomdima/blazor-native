@@ -20,8 +20,10 @@ The Tests tab holds the scenarios the engine's performance work was tested and m
 - **Nested flex:** rows and columns four deep, whose content grows.
 - **Rich text:** 1,200 inline elements broken into lines at three widths.
 - **Positioned boxes:** boxes placed by percentages and insets in a container of three widths.
+- **Input matrix:** a grid of up to 100 × 100 fields that take numbers, with the totals of each row, each column and the whole kept as you type. The engine has no number input yet, so these are text fields: a value is read with a dot for decimals and no group separators, and a cell that is not a number is outlined in red and left out of the totals. Buttons fill the grid with random numbers, clear it, and build it at another size.
+- **Pointer-driven styles:** an area whose colour, needle, dot and field of small arrows follow the pointer. With the keyboard, focus the area and use the arrow keys (Shift moves further); Escape puts it back. The small arrows either all turn with the needle, from one custom property, or each point at the cursor, from a style computed for each.
 
-Each control's change is measured as it is drawn. The box above the scenario shows what the engine spent on it: the time for style, layout and paint, the elements restyled, the boxes laid out and painted, and the memory allocated. Razor's own work before that is not counted.
+Each control's change is measured as it is drawn. The box above the scenario shows what it cost: Razor's handling of the event (the components it rendered again and the edits it made to the page), then the engine's time for style, layout and paint, the elements restyled, the boxes laid out and painted, and the memory allocated. While the pointer moves, the box shows the last move once the pointer rests.
 
 ## Requirements
 

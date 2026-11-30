@@ -3,6 +3,7 @@
    steps, a colour picker, toasts that animate in and leave on their own, and a modal dialog that Escape closes. The dialog
    takes the focus as it opens and gives it back to its opener as it closes. *@
 @using BlazorNative.Components
+@inject UiWindow Window
 <div class="split" @onkeydown="Escape">
     <div class="column grow">
         <div class="card">
@@ -120,16 +121,20 @@
         Console.WriteLine($"uidemo: {name} {(switches[name] ? "on" : "off")}");
     }
 
-    private static void Step(KeyboardEventArgs e, ref int value, int max)
+    private void Step(KeyboardEventArgs e, ref int value, int max)
     {
-        value = e.Key switch
+        int? stepped = e.Key switch
         {
             "ArrowRight" or "ArrowUp" => Math.Min(max, value + 1),
             "ArrowLeft" or "ArrowDown" => Math.Max(0, value - 1),
             "Home" => 0,
             "End" => max,
-            _ => value,
+            _ => null,
         };
+        if (stepped is not { } step)
+            return;
+        value = step;
+        Window.PreventDefault();                                    // the keys step the slider, not scroll the page
     }
 
     private async Task Toast()

@@ -1,0 +1,48 @@
+@* One row of the input matrix: its total, then its cells. It renders again for a fill or a clear (the matrix's version)
+   and when one of its cells turns valid or invalid; otherwise a keystroke renders only the totals it moves. *@
+<div class="mrow">
+    <MatrixFigure Matrix="Matrix" Row="Row" Class="mtotal mrowtotal" />
+    @for (int c = 0; c < Matrix.Columns; c++)
+    {
+        int column = c;
+        <input class="@(Matrix.IsInvalid(Row, column) ? "input mcell invalid" : "input mcell")" id="@($"m-{Row}-{column}")"
+               value="@Matrix.Text(Row, column)" @oninput="inputs[column]" />
+    }
+</div>
+
+@code {
+    [Parameter] public NumberMatrix Matrix { get; set; }
+    [Parameter] public int Row { get; set; }
+    [CascadingParameter] public TestsTab Tests { get; set; }
+
+    private int shownVersion;
+    private bool flipped;
+
+    /// <summary>Each cell's handler, made once: a new delegate each render would be an edit of every cell's listener.</summary>
+    private Action<ChangeEventArgs>[] inputs;
+
+    protected override void OnInitialized()
+    {
+        shownVersion = Matrix.Version;
+        inputs = new Action<ChangeEventArgs>[Matrix.Columns];
+        for (int c = 0; c < inputs.Length; c++)
+        {
+            int column = c;
+            inputs[c] = e => Input(column, e);
+        }
+    }
+
+    protected override bool ShouldRender()
+    {
+        if (!flipped && shownVersion == Matrix.Version)
+            return false;
+        (flipped, shownVersion) = (false, Matrix.Version);
+        return true;
+    }
+
+    private void Input(int column, ChangeEventArgs e)
+    {
+        flipped = Matrix.Set(Row, column, e.Value as string ?? "");
+        Tests.Measure($"typed in row {Row + 1}, column {column + 1}");
+    }
+}

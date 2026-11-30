@@ -1,5 +1,6 @@
-@* What the update that drew the last change cost the engine: style, layout and paint, their allocations, and how much each
-   did. Only this component renders again to show them, so showing them restyles and lays out a few figures, unmeasured. *@
+@* What the last change cost: the event's handler with Razor's renders and DOM edits, then the engine's update (style, layout
+   and paint), their allocations, and how much each did. Only this component renders again to show them, so showing them
+   restyles and lays out a few figures, unmeasured. *@
 @using System.Globalization
 @using BlazorNative
 @using BlazorNative.Components
@@ -7,6 +8,8 @@
     <div class="costhead"><span class="label">Last change:</span> <b id="cost-change">@(change ?? "none yet: use a control below")</b></div>
     @if (change != null)
     {
+        <div class="cost"><span class="label">Razor</span><span class="costfig" id="cost-razor">@Ms(e.Milliseconds)</span>
+            <span class="muted" id="cost-rendered">@Count(e.ComponentsRendered) @(e.ComponentsRendered == 1 ? "component" : "components") rendered, @Count(e.Edits) DOM @(e.Edits == 1 ? "edit" : "edits"), @Bytes(e.Bytes)</span></div>
         <div class="cost"><span class="label">Style</span><span class="costfig" id="cost-style">@Ms(c.StyleMilliseconds)</span><span class="muted" id="cost-restyled">@Count(c.ElementsRestyled) restyled</span></div>
         <div class="cost"><span class="label">Layout</span><span class="costfig" id="cost-layout">@Ms(c.LayoutMilliseconds)</span>
             <span class="muted" id="cost-laidout">@(c.Change == ViewChange.LaidOut ? $"{Count(c.BlockLayouts)} block layouts, {Count(c.Boxes)} boxes" : "not laid out")</span></div>
@@ -19,12 +22,13 @@
 
 @code {
     private string change;
+    private UiEventCosts e;
     private UiUpdateCosts c;
 
-    /// <summary>The figures of <paramref name="what"/>'s update.</summary>
-    public void Show(string what, UiUpdateCosts costs)
+    /// <summary>The figures of <paramref name="what"/>: its event's, then its update's.</summary>
+    public void Show(string what, UiEventCosts razor, UiUpdateCosts costs)
     {
-        (change, c) = (what, costs);
+        (change, e, c) = (what, razor, costs);
         StateHasChanged();
     }
 

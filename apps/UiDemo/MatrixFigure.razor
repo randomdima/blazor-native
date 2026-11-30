@@ -1,0 +1,26 @@
+@* One of the input matrix's totals: a row's, a column's, the whole (neither), or the count of invalid cells. The matrix
+   renders it again when its figure changes, so a keystroke renders the figures it moves, not the grid around them. *@
+@using System.Globalization
+<span class="@Class" id="@Id">@Shown</span>
+
+@code {
+    [Parameter] public NumberMatrix Matrix { get; set; }
+    [Parameter] public int Row { get; set; } = -1;
+    [Parameter] public int Column { get; set; } = -1;
+    [Parameter] public bool Invalid { get; set; }
+    [Parameter] public string Class { get; set; }
+    [Parameter] public string Id { get; set; }
+
+    private NumberMatrix watched;
+
+    protected override void OnParametersSet()
+    {
+        if (watched == Matrix)
+            return;
+        watched = Matrix;
+        Matrix.Watch(Row, Column, StateHasChanged);
+    }
+
+    private string Shown => Invalid ? Matrix.InvalidCount.ToString("N0", CultureInfo.InvariantCulture)
+        : NumberMatrix.Format(Row >= 0 ? Matrix.RowTotal(Row) : Column >= 0 ? Matrix.ColumnTotal(Column) : Matrix.Total);
+}
