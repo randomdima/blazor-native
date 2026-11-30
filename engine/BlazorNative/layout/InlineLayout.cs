@@ -127,7 +127,8 @@ namespace BlazorNative.Layout
             return placed;
         }
 
-        private string Prepare(LayoutBox box)
+        /// <param name="intrinsic">Measuring min-content: word-break: break-word's cuts count as break opportunities (CSS Text 3 §5.5).</param>
+        private string Prepare(LayoutBox box, bool intrinsic = false)
         {
             _items.Clear();
             _text.Clear();
@@ -138,6 +139,11 @@ namespace BlazorNative.Layout
             string text = _text.ToString();
             Shape(text);
             engine.Text.FindBreaks(text, _breaks);
+            // break-all, and anywhere as Chromium lays it out, break between any two characters; word-break: break-word's
+            // cuts count for min-content only.
+            int wordBreak = box.Style.WordBreak.Keyword;
+            if (wordBreak == CssKeywords.BreakAll || box.Style.OverflowWrap.Keyword == CssKeywords.Anywhere || (intrinsic && wordBreak == CssKeywords.BreakWord))
+                BreakEverywhere(text);
             return text;
         }
 
@@ -160,7 +166,7 @@ namespace BlazorNative.Layout
 
         private (int Min, int Max) Intrinsic(LayoutBox box)
         {
-            string text = Prepare(box);
+            string text = Prepare(box, intrinsic: true);
             List<Item> items = _items;
             int max = 0, line = 0, min = 0, piece = 0;
             int nextBreak = 0;
@@ -323,6 +329,45 @@ namespace BlazorNative.Layout
         }
 
         // ---- shaping ----
+
+        /// <summary>
+        /// A break opportunity between every two characters of text (word-break: break-all), besides those UAX #14 found;
+        /// never inside a surrogate pair, nor next to an atomic inline or a forced break.
+        /// </summary>
+        private void BreakEverywhere(string text)
+        {
+            var merged = new List<(int Position, bool Mandatory)>(text.Length + _breaks.Count);
+            int next = 0;
+            for (int position = 1; position <= text.Length; position++)
+            {
+                while (next < _breaks.Count && _breaks[next].Position < position)
+                    merged.Add(_breaks[next++]);
+                if (next < _breaks.Count && _breaks[next].Position == position)
+                    merged.Add(_breaks[next++]);
+                else if (position < text.Length && !char.IsLowSurrogate(text[position]) && text[position - 1] is not ('\n' or '\uFFFC') && text[position] is not ('\n' or '\uFFFC'))
+                    merged.Add((position, false));
+            }
+            while (next < _breaks.Count)
+                merged.Add(_breaks[next++]);
+            _breaks.Clear();
+            _breaks.AddRange(merged);
+        }
+
+        /// <summary>
+        /// overflow-wrap: break-word or anywhere (or word-break: break-word): a line whose only piece is wider than the line is
+        /// cut at the last character that fits, keeping at least one. Returns where the line ends.
+        /// </summary>
+        private int CutOverflowingWord(LayoutBox box, int start, int end, int available, string text)
+        {
+            if (box.Style.OverflowWrap.Keyword == CssKeywords.Normal && box.Style.WordBreak.Keyword != CssKeywords.BreakWord)
+                return end;
+            if (Width(start, end, text, trimTrailing: true) <= available)
+                return end;
+            int cut = end - 1;
+            while (cut > start + 1 && (Width(start, cut, text, trimTrailing: true) > available || char.IsLowSurrogate(text[cut])))
+                cut--;
+            return cut > start ? cut : end;
+        }
 
         /// <summary>The advance of "0" in the style's font, in px: CSS's <c>ch</c>, what form controls size their columns by.</summary>
         internal float ZeroAdvance(ComputedStyle style)
@@ -511,6 +556,8 @@ namespace BlazorNative.Layout
                 }
                 if (end < 0)
                     end = text.Length;
+                if (wrap)
+                    end = CutOverflowingWord(box, start, end, lineAvailable, text);
                 while (breakIndex < _breaks.Count && _breaks[breakIndex].Position <= end)
                     breakIndex++;
                 Line(line, start, end, text);

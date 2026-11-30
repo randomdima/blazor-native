@@ -77,6 +77,7 @@ public class LayoutTests
     [InlineData("17-generated")]
     [InlineData("18-calc")]
     [InlineData("19-text")]
+    [InlineData("20-wrap")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = Differences(page);

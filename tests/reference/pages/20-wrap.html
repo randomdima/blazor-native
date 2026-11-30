@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x500">
+<title>Breaking inside words</title>
+<style>
+/* overflow-wrap and word-break (Tech-Debt E10): a long word and a URL in narrow boxes, overflowing by default, cut where
+   they overflow with break-word and anywhere (and the old word-wrap), and broken anywhere with break-all; in
+   shrink-to-fit boxes, anywhere lets the box get narrower where break-word does not. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+.box { width: 120px; margin: 0 0 10px 0; background: #e2e8f0; }
+.word { overflow-wrap: break-word; }
+.any { overflow-wrap: anywhere; }
+.old { word-wrap: break-word; }
+.all { word-break: break-all; }
+.shrink { display: inline-block; vertical-align: top; width: auto; margin-right: 10px; background: #fde68a; }
+.row { width: 220px; }
+</style>
+</head>
+<body>
+<div class="box">Antidisestablishmentarianism overflows</div>
+<div class="box word">Antidisestablishmentarianism is cut</div>
+<div class="box any">https://example.com/a/very/long/path</div>
+<div class="box old">Supercalifragilistic by the old name</div>
+<div class="box all">Every letter may end a line here</div>
+<div class="row"><div class="box shrink word">Pneumonoultramicroscopic</div><div class="box shrink any">Pneumonoultramicroscopic</div></div>
+</body>
+</html>

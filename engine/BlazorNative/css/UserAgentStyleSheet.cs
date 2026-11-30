@@ -42,7 +42,7 @@ namespace BlazorNative.Css
             input, textarea, button { margin: 0; font-family: Arial; font-size: 13.3333px; appearance: auto; }
             input, textarea { display: inline-block; color: black; background-color: white; border: 2px inset #767676; padding: 1px 2px; cursor: text; }
             input { overflow: clip; }
-            textarea { white-space: pre-wrap; overflow: auto; font-family: monospace; padding: 2px; border-width: 1px; border-style: solid; }
+            textarea { white-space: pre-wrap; overflow-wrap: break-word; overflow: auto; font-family: monospace; padding: 2px; border-width: 1px; border-style: solid; }
             input[type=checkbox], input[type=radio] { box-sizing: border-box; width: 13px; height: 13px; margin: 3px 3px 3px 4px; padding: 0;
                 border: 1px solid #767676; border-radius: 2px; overflow: visible; cursor: default; }
             input[type=radio] { border-radius: 50%; margin: 3px 3px 0 5px; }
