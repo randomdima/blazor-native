@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using BlazorNative.Css;
 using BlazorNative.Dom;
@@ -11,26 +12,48 @@ namespace BlazorNative.Layout
     /// box, none makes nothing; a block container holds blocks or inline content, never both, so mixed children have
     /// their inline runs wrapped in anonymous blocks, and an anonymous block of collapsible white space alone is dropped.
     /// </summary>
-    internal sealed class BoxTreeBuilder(Diagnostics diagnostics, ImageStore images, LayoutCounters counters)
+    internal sealed class BoxTreeBuilder(Diagnostics diagnostics, LayoutCounters counters)
     {
-        public LayoutBox Build(Element root)
+        private ImageStore _images;
+
+        // Scratch kept across passes: an element's child boxes, one list per depth (its children's are built meanwhile), and
+        // a run of inline-level boxes, which Arrange fills and empties without building anything.
+        private readonly List<List<LayoutBox>> _children = new List<List<LayoutBox>>();
+        private int _depth;
+        private readonly List<LayoutBox> _run = new List<LayoutBox>();
+
+        public LayoutBox Build(Element root, ImageStore images)
         {
+            _images = images;
+            _depth = 0;
             var box = new LayoutBox(BoxKind.Block, root, root.Style);
             counters.Adopted();
-            AddChildren(box, root);
+            AddChildren(box, root, 1);
             return box;
+        }
+
+        private List<LayoutBox> RentChildren()
+        {
+            if (_depth == _children.Count)
+                _children.Add(new List<LayoutBox>());
+            List<LayoutBox> children = _children[_depth++];
+            children.Clear();
+            return children;
         }
 
         private static int Display(Element element) => element.Style.Display.Keyword;
 
         private static bool IsFlexContainer(Element element) => Display(element) is CssKeywords.Flex or CssKeywords.InlineFlex;
 
-        private void AddChildren(LayoutBox box, Element element)
+        /// <param name="ordinal">The element's number in its list, when it is a list item.</param>
+        private void AddChildren(LayoutBox box, Element element, int ordinal)
         {
             bool flexContainer = IsFlexContainer(element);
-            var children = new List<LayoutBox>();
-            if (element.MarkerStyle != null && Marker(element) is { } marker)
-                children.Add(marker);
+            List<LayoutBox> children = RentChildren();
+            if (element.MarkerStyle != null)
+                children.Add(Marker(element, ordinal));
+            // The list items' numbers, counted as they come rather than by each item walking back over its siblings.
+            int listItems = 0, lastOrdinal = 0;
             if (element.BeforeStyle != null)
                 children.Add(Generated(element, element.BeforeStyle, PseudoElement.Before, flexContainer));
             for (Node node = element.FirstChild; node != null; node = node.NextSibling)
@@ -46,6 +69,8 @@ namespace BlazorNative.Layout
                 int display = Display(child);
                 if (display == CssKeywords.None)
                     continue;
+                if (display == CssKeywords.ListItem)
+                    lastOrdinal = Ordinal(element, child, listItems++ == 0, lastOrdinal);
                 // A flex item is blockified (CSS Display §2.7): an inline element is laid out as a block.
                 BoxKind kind = display switch
                 {
@@ -62,7 +87,7 @@ namespace BlazorNative.Layout
                 else if (control != ControlKind.None)
                     Control(childBox, FormControl.Of(child));
                 else
-                    AddChildren(childBox, child);
+                    AddChildren(childBox, child, lastOrdinal);
                 if (kind == BoxKind.Inline && childBox.Children.Exists(IsBlockLevel))
                     diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported in U1; laid out as if inline");
                 children.Add(childBox);
@@ -70,6 +95,7 @@ namespace BlazorNative.Layout
             if (element.AfterStyle != null)
                 children.Add(Generated(element, element.AfterStyle, PseudoElement.After, flexContainer));
             Arrange(box, children, flexContainer);
+            _depth--;
         }
 
         /// <summary>
@@ -104,7 +130,7 @@ namespace BlazorNative.Layout
                 return;
             }
             // Blocks among inline content: each run of inline-level boxes goes into an anonymous block container.
-            var run = new List<LayoutBox>();
+            List<LayoutBox> run = _run;
             foreach (LayoutBox child in children)
             {
                 if (IsBlockLevel(child))
@@ -123,35 +149,37 @@ namespace BlazorNative.Layout
         /// numbered marker holds its counter's text; a bullet (disc, circle, square) holds nothing, as Chromium paints it
         /// as a shape. Inline layout hangs an outside one before the line's start.
         /// </summary>
-        private LayoutBox Marker(Element item)
+        private LayoutBox Marker(Element item, int ordinal)
         {
             ComputedStyle style = item.MarkerStyle;
             var box = new LayoutBox(BoxKind.Inline, item, style) { Generated = PseudoElement.Marker };
-            if (!IsBullet(style.ListStyleType.Keyword))
-                Adopt(box, new LayoutBox(BoxKind.Text, null, style, item.Document.CreateText(MarkerText(style.ListStyleType.Keyword, Ordinal(item)))) { WhiteSpaceOverride = CssKeywords.Pre });
+            int type = style.ListStyleType.Keyword;
+            if (!IsBullet(type))
+            {
+                GeneratedText cache = item.GeneratedText ??= new GeneratedText();
+                if (cache.Marker == null || cache.MarkerType != type || cache.MarkerOrdinal != ordinal)
+                    (cache.Marker, cache.MarkerType, cache.MarkerOrdinal) = (item.Document.CreateText(MarkerText(type, ordinal)), type, ordinal);
+                Adopt(box, new LayoutBox(BoxKind.Text, null, style, cache.Marker) { WhiteSpaceOverride = CssKeywords.Pre });
+            }
             return box;
         }
 
         internal static bool IsBullet(int type) => type is CssKeywords.Disc or CssKeywords.Circle or CssKeywords.Square;
 
         /// <summary>
-        /// The item's number in its list (HTML §4.4.8): its value attribute, else one more than the list item before it, else
-        /// the list's start attribute (1 by default).
+        /// A list item's number in <paramref name="list"/> (HTML §4.4.8): its value attribute, else one more than the previous
+        /// item's (<paramref name="previous"/>), else, for the first item, the list's start attribute (1 by default).
         /// </summary>
-        private static int Ordinal(Element item)
+        private static int Ordinal(Element list, Element item, bool first, int previous)
         {
-            int value = item.Document.Atoms.Intern("value");
-            int steps = 0;
-            for (Element e = item; e != null; e = e.PreviousElementSibling)
-            {
-                if (e.Style == null || e.Style.Display.Keyword != CssKeywords.ListItem)
-                    continue;
-                if (int.TryParse(e.GetAttribute(value), out int own))
-                    return own + steps;
-                steps++;
-            }
-            int start = item.Parent is Element list && int.TryParse(list.GetAttribute(item.Document.Atoms.Intern("start")), out int first) ? first : 1;
-            return start + steps - 1;
+            AtomTable atoms = item.Document.Atoms;
+            int value = atoms.Find("value");
+            if (value != AtomTable.None && int.TryParse(item.GetAttribute(value), out int own))
+                return own;
+            if (!first)
+                return previous + 1;
+            int start = atoms.Find("start");
+            return start != AtomTable.None && int.TryParse(list.GetAttribute(start), out int given) ? given : 1;
         }
 
         /// <summary>A counter style's representation of <paramref name="n"/> with its suffix (CSS Counter Styles 3 §6–§7).</summary>
@@ -178,7 +206,7 @@ namespace BlazorNative.Layout
 
         private static string Roman(int n)
         {
-            System.ReadOnlySpan<(int Value, string Symbol)> table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+            ReadOnlySpan<(int Value, string Symbol)> table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
             var roman = new System.Text.StringBuilder();
             foreach ((int value, string symbol) in table)
             {
@@ -202,14 +230,44 @@ namespace BlazorNative.Layout
                 _ => BoxKind.Block,
             };
             var box = new LayoutBox(kind, element, style) { Generated = which };
-            var text = new System.Text.StringBuilder();
-            foreach (ContentPart part in ((ContentList)style.Content.Data).Parts)
-                text.Append(part.Attribute != AtomTable.None ? element.GetAttribute(part.Attribute) ?? "" : part.Text);
-            var children = new List<LayoutBox>(1);
-            if (text.Length > 0)
-                children.Add(new LayoutBox(BoxKind.Text, null, style, element.Document.CreateText(text.ToString())));
+            ContentPart[] parts = ((ContentList)style.Content.Data).Parts;
+            GeneratedText cache = element.GeneratedText ??= new GeneratedText();
+            ref TextNode text = ref which == PseudoElement.Before ? ref cache.Before : ref cache.After;
+            if (text == null || !IsContent(text.Data, parts, element))
+                text = element.Document.CreateText(Content(parts, element));
+            List<LayoutBox> children = RentChildren();
+            if (text.Data.Length > 0)
+                children.Add(new LayoutBox(BoxKind.Text, null, style, text));
             Arrange(box, children, display is CssKeywords.Flex or CssKeywords.InlineFlex);
+            _depth--;
             return box;
+        }
+
+        private static string PartText(ContentPart part, Element element)
+            => part.Attribute != AtomTable.None ? element.GetAttribute(part.Attribute) ?? "" : part.Text;
+
+        private static string Content(ContentPart[] parts, Element element)
+        {
+            if (parts.Length == 1)
+                return PartText(parts[0], element);
+            var text = new System.Text.StringBuilder();
+            foreach (ContentPart part in parts)
+                text.Append(PartText(part, element));
+            return text.ToString();
+        }
+
+        /// <summary>Whether <paramref name="data"/> is what the parts make now, compared without making it.</summary>
+        private static bool IsContent(string data, ContentPart[] parts, Element element)
+        {
+            int at = 0;
+            foreach (ContentPart part in parts)
+            {
+                string piece = PartText(part, element);
+                if (!data.AsSpan(at).StartsWith(piece, StringComparison.Ordinal))
+                    return false;
+                at += piece.Length;
+            }
+            return at == data.Length;
         }
 
         /// <summary>An <c>img</c>: inline ones are atomic, like inline-blocks; its image's size and its size attributes, in layout units.</summary>
@@ -218,7 +276,7 @@ namespace BlazorNative.Layout
             if (box.Kind == BoxKind.Inline)
                 box.Kind = BoxKind.InlineBlock;
             box.Replaced = true;
-            if (images != null && images.TryGet(element, out int id, out DecodedImage image))
+            if (_images != null && _images.TryGet(element, out int id, out DecodedImage image))
             {
                 box.ImageId = id;
                 box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width);
@@ -267,7 +325,7 @@ namespace BlazorNative.Layout
         /// </summary>
         private void AddFlexItems(LayoutBox box, List<LayoutBox> children)
         {
-            var run = new List<LayoutBox>();
+            List<LayoutBox> run = _run;
             foreach (LayoutBox child in children)
             {
                 if (child.Kind == BoxKind.Text)
@@ -330,5 +388,19 @@ namespace BlazorNative.Layout
             }
             return true;
         }
+    }
+
+    /// <summary>
+    /// The text nodes the box tree last made for an element's <c>::before</c>, <c>::after</c> and numbered marker, reused by
+    /// the next pass while their text is the same (Performance-Plan.md P4).
+    /// </summary>
+    /// <remarks>
+    /// Checked against what the element generates now on every pass, so nothing invalidates them: a changed attribute,
+    /// <c>content</c>, counter style or number makes a new node. They are in no document tree.
+    /// </remarks>
+    internal sealed class GeneratedText
+    {
+        public TextNode Before, After, Marker;
+        public int MarkerType, MarkerOrdinal;
     }
 }

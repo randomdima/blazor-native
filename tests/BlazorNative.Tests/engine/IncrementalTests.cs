@@ -120,6 +120,54 @@ public class IncrementalTests
         Assert.Equal(Dump(fresh), Dump(view));
     }
 
+    /// <summary>
+    /// What layout keeps from one pass to the next (Performance-Plan.md P4): markers' and generated content's text nodes,
+    /// glyph arrays shared by runs and the items in them, flex scratch reused at each nesting level. After each change,
+    /// one view laid out again equals a fresh one given every change so far.
+    /// </summary>
+    [Fact]
+    public void ReusedTextGlyphsAndScratchMatchAFullPassAfterEachChange()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            li::before { content: "#" attr(data-n) " "; } .roman { list-style-type: upper-roman; } .spaced { letter-spacing: 2px; }
+            .row { display: flex; gap: 4px; } .col { display: flex; flex-direction: column; } .grow { flex-grow: 1; }
+            </style></head><body>
+            <ol id="ol" start="3"><li data-n="a">one <b>two</b>three</li><li value="10" data-n="b">four<span class="spaced">five</span></li><li data-n="c">six</li></ol>
+            <div class="row" id="row"><div class="col"><div class="row"><span>alpha</span><span class="grow">beta</span></div><p>gamma delta</p></div><p id="last">one <b>two</b>three</p></div>
+            </body></html>
+            """;
+        Action<Document>[] changes =
+        [
+            d => HitTestTests.ById(d, "ol").SetAttribute(d.Atoms.Intern("start"), "7"),
+            d => HitTestTests.ById(d, "ol").FirstElementChild!.NextElementSibling!.SetAttribute(d.Atoms.Intern("value"), "2"),
+            d => HitTestTests.ById(d, "ol").FirstElementChild!.SetAttribute(d.Atoms.Intern("data-n"), "zz"),
+            d =>
+            {
+                Element added = d.CreateElement(d.Atoms.Intern("li"));
+                added.TextContent = "new";
+                HitTestTests.ById(d, "ol").InsertBefore(added, HitTestTests.ById(d, "ol").FirstChild);
+            },
+            d => HitTestTests.ById(d, "ol").SetAttribute(KnownAtoms.Class, "roman"),
+            d => HitTestTests.ById(d, "ol").RemoveChild(HitTestTests.ById(d, "ol").FirstElementChild!.NextElementSibling!),
+            d => ((TextNode)HitTestTests.ById(d, "last").FirstChild!).Data = "one more ",
+            d => SetStyle(HitTestTests.ById(d, "row").FirstElementChild!, "display: none"),
+            d => SetStyle(HitTestTests.ById(d, "row").FirstElementChild!, "display: flex; font-size: 20px"),
+        ];
+        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        for (int i = 0; i < changes.Length; i++)
+        {
+            changes[i](document);
+            Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+            (_, DocumentView fresh) = HitTestTests.Page(Markup, before: v =>
+            {
+                for (int j = 0; j <= i; j++)
+                    changes[j](v.Document);
+            });
+            Assert.True(Dump(fresh) == Dump(view), $"after change {i}");
+        }
+    }
+
     /// <summary>Each list of the selectors page, by its class.</summary>
     private static Element List(Document document, string name)
         => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass(name));

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Style;
@@ -54,15 +53,18 @@ namespace BlazorNative.Layout
             public int PrefixStart;
             public FontMetrics Metrics;
             public int Font;
-            public TextGlyph[] Glyphs;          // clusters relative to Start
+            public ArraySegment<TextGlyph> Glyphs;
+            public int ClusterBase;             // Glyphs' cluster of the item's first character (Start)
             public int InlineStart, InlineEnd;  // an inline box's margin, border and padding at its start and end
         }
 
         private readonly List<Item> _items = new List<Item>();
-        private readonly StringBuilder _text = new StringBuilder();
+        // The container's processed text, kept across calls rather than made a string per container.
+        private char[] _text = new char[256];
+        private int _textLength;
         private readonly List<int> _sourceOffsets = new List<int>();
-        private readonly List<TextGlyph> _glyphs = new List<TextGlyph>();
-        private readonly List<(int Position, bool Mandatory)> _breaks = new List<(int, bool)>();
+        private List<(int Position, bool Mandatory)> _breaks = new List<(int, bool)>();
+        private List<(int Position, bool Mandatory)> _merged = new List<(int, bool)>();
 
         /// <summary>Lays out <paramref name="box"/>'s inline content <paramref name="width"/> wide; returns the content height.</summary>
         /// <remarks>Each call works on state of its own: an inline-block's content is laid out while its line is.</remarks>
@@ -71,11 +73,10 @@ namespace BlazorNative.Layout
             InlineLayout work = Rent();
             try
             {
-                string text = work.Prepare(box);
+                ReadOnlySpan<char> text = work.Prepare(box);
                 foreach (Item item in work._items)
                 {
-                    item.Box.Fragments.Clear();
-                    item.Box.Pieces.Clear();
+                    item.Box.ClearInlineGeometry();
                     item.Box.HiddenByEllipsis = false;
                 }
                 box.ClearEllipses();
@@ -114,7 +115,7 @@ namespace BlazorNative.Layout
                 _itemPool.Add(new Item());
             Item item = _itemPool[_itemsUsed++];
             (item.Kind, item.Box, item.Style, item.Start, item.End) = (kind, box, box.Style, start, end);
-            (item.BreakSource, item.Prefix, item.PrefixStart, item.Glyphs, item.InlineStart, item.InlineEnd) = (0, null, 0, null, 0, 0);
+            (item.BreakSource, item.Prefix, item.PrefixStart, item.Glyphs, item.ClusterBase, item.InlineStart, item.InlineEnd) = (0, null, 0, default, 0, 0, 0);
             return item;
         }
 
@@ -128,15 +129,15 @@ namespace BlazorNative.Layout
         }
 
         /// <param name="intrinsic">Measuring min-content: word-break: break-word's cuts count as break opportunities (CSS Text 3 §5.5).</param>
-        private string Prepare(LayoutBox box, bool intrinsic = false)
+        private ReadOnlySpan<char> Prepare(LayoutBox box, bool intrinsic = false)
         {
             _items.Clear();
-            _text.Clear();
+            _textLength = 0;
             _sourceOffsets.Clear();
             _itemsUsed = _placedUsed = _prefixUsed = 0;
             bool collapseSpace = true;
             Collect(box, ref collapseSpace);
-            string text = _text.ToString();
+            ReadOnlySpan<char> text = _text.AsSpan(0, _textLength);
             Shape(text);
             engine.Text.FindBreaks(text, _breaks);
             // break-all, and anywhere as Chromium lays it out, break between any two characters; word-break: break-word's
@@ -166,7 +167,7 @@ namespace BlazorNative.Layout
 
         private (int Min, int Max) Intrinsic(LayoutBox box)
         {
-            string text = Prepare(box, intrinsic: true);
+            ReadOnlySpan<char> text = Prepare(box, intrinsic: true);
             List<Item> items = _items;
             int max = 0, line = 0, min = 0, piece = 0;
             int nextBreak = 0;
@@ -230,27 +231,27 @@ namespace BlazorNative.Layout
                         break;
                     case BoxKind.Inline:
                         BlockLayout.BoxModel(child, 0);
-                        Item open = NewItem(ItemKind.Open, child, _text.Length, _text.Length);
+                        Item open = NewItem(ItemKind.Open, child, _textLength, _textLength);
                         open.InlineStart = child.MarginLeft + child.BorderLeft + child.PaddingLeft;
                         if (child.Generated == PseudoElement.Marker)
                             open.InlineStart = MarkerMargins(child);
                         _items.Add(open);
                         if (child.Element?.Tag == KnownAtoms.Br)
                         {
-                            _items.Add(NewItem(ItemKind.ForcedBreak, child, _text.Length, _text.Length + 1));
-                            _text.Append('\n');
+                            _items.Add(NewItem(ItemKind.ForcedBreak, child, _textLength, _textLength + 1));
+                            Append('\n');
                             _sourceOffsets.Add(-1);
                             afterSpace = true;
                         }
                         Collect(child, ref afterSpace);
-                        Item close = NewItem(ItemKind.Close, child, _text.Length, _text.Length);
+                        Item close = NewItem(ItemKind.Close, child, _textLength, _textLength);
                         close.InlineEnd = child.PaddingRight + child.BorderRight + child.MarginRight;
                         _items.Add(close);
                         break;
                     default:
                         // An atomic inline (inline-block): a replaced character in the text for breaking, laid out as a block.
-                        _items.Add(NewItem(ItemKind.Atomic, child, _text.Length, _text.Length + 1));
-                        _text.Append('￼');
+                        _items.Add(NewItem(ItemKind.Atomic, child, _textLength, _textLength + 1));
+                        Append('￼');
                         _sourceOffsets.Add(-1);
                         afterSpace = false;
                         break;
@@ -264,7 +265,7 @@ namespace BlazorNative.Layout
             int whiteSpace = run.WhiteSpace;
             bool preserveSpaces = whiteSpace is CssKeywords.Pre or CssKeywords.PreWrap or CssKeywords.BreakSpaces;
             bool preserveBreaks = preserveSpaces || whiteSpace == CssKeywords.PreLine;
-            Item item = NewItem(ItemKind.Text, run, _text.Length, _text.Length);
+            Item item = NewItem(ItemKind.Text, run, _textLength, _textLength);
             string data = run.Text.Data;
             int transform = run.Style.TextTransform.Keyword;
             for (int i = 0; i < data.Length; i++)
@@ -274,12 +275,12 @@ namespace BlazorNative.Layout
                 {
                     // A preserved line break ends the line: the text so far is one item, the break another.
                     Close(item);
-                    Item forced = NewItem(ItemKind.ForcedBreak, run, _text.Length, _text.Length + 1);
+                    Item forced = NewItem(ItemKind.ForcedBreak, run, _textLength, _textLength + 1);
                     forced.BreakSource = i;
                     _items.Add(forced);
-                    _text.Append('\n');
+                    Append('\n');
                     _sourceOffsets.Add(i);
-                    item = NewItem(ItemKind.Text, run, _text.Length, _text.Length);
+                    item = NewItem(ItemKind.Text, run, _textLength, _textLength);
                     afterSpace = true;
                     continue;
                 }
@@ -296,7 +297,7 @@ namespace BlazorNative.Layout
                     if (transform != CssKeywords.None)
                         c = Transform(c, transform);
                 }
-                _text.Append(c);
+                Append(c);
                 _sourceOffsets.Add(i);
             }
             Close(item);
@@ -316,16 +317,23 @@ namespace BlazorNative.Layout
                 case CssKeywords.Lowercase:
                     return char.ToLowerInvariant(c);
                 case CssKeywords.Capitalize:
-                    char before = _text.Length > 0 ? _text[^1] : ' ';
+                    char before = _textLength > 0 ? _text[_textLength - 1] : ' ';
                     return char.IsLetterOrDigit(before) || before is '\'' or '\u2019' ? c : char.ToUpperInvariant(c);
                 default:
                     return c;
             }
         }
 
+        private void Append(char c)
+        {
+            if (_textLength == _text.Length)
+                Array.Resize(ref _text, _text.Length * 2);
+            _text[_textLength++] = c;
+        }
+
         private void Close(Item item)
         {
-            item.End = _text.Length;
+            item.End = _textLength;
             if (item.End > item.Start)
                 _items.Add(item);
         }
@@ -336,9 +344,10 @@ namespace BlazorNative.Layout
         /// A break opportunity between every two characters of text (word-break: break-all), besides those UAX #14 found;
         /// never inside a surrogate pair, nor next to an atomic inline or a forced break.
         /// </summary>
-        private void BreakEverywhere(string text)
+        private void BreakEverywhere(ReadOnlySpan<char> text)
         {
-            var merged = new List<(int Position, bool Mandatory)>(text.Length + _breaks.Count);
+            List<(int Position, bool Mandatory)> merged = _merged;
+            merged.Clear();
             int next = 0;
             for (int position = 1; position <= text.Length; position++)
             {
@@ -351,15 +360,14 @@ namespace BlazorNative.Layout
             }
             while (next < _breaks.Count)
                 merged.Add(_breaks[next++]);
-            _breaks.Clear();
-            _breaks.AddRange(merged);
+            (_breaks, _merged) = (merged, _breaks);
         }
 
         /// <summary>
         /// overflow-wrap: break-word or anywhere (or word-break: break-word): a line whose only piece is wider than the line is
         /// cut at the last character that fits, keeping at least one. Returns where the line ends.
         /// </summary>
-        private int CutOverflowingWord(LayoutBox box, int start, int end, int available, string text)
+        private int CutOverflowingWord(LayoutBox box, int start, int end, int available, ReadOnlySpan<char> text)
         {
             if (box.Style.OverflowWrap.Keyword == CssKeywords.Normal && box.Style.WordBreak.Keyword != CssKeywords.BreakWord)
                 return end;
@@ -371,10 +379,13 @@ namespace BlazorNative.Layout
             return cut > start ? cut : end;
         }
 
+        // Glyphs of text measured apart from the content: a marker, an option's label.
+        private readonly List<TextGlyph> _measured = new List<TextGlyph>();
+
         /// <summary>The advance of "0" in the style's font, in px: CSS's <c>ch</c>, what form controls size their columns by.</summary>
         internal float ZeroAdvance(ComputedStyle style)
         {
-            var glyphs = new List<TextGlyph>(1);
+            List<TextGlyph> glyphs = _measured;
             engine.Text.Shape(FontOf(style), style.FontSize, "0", glyphs);
             return glyphs.Count > 0 ? glyphs[0].Advance : style.FontSize / 2;
         }
@@ -382,7 +393,7 @@ namespace BlazorNative.Layout
         /// <summary>The width of <paramref name="text"/> in the style's font on one line, in layout units, rounded up as a fragment's is.</summary>
         internal int TextWidth(ComputedStyle style, string text, bool kerning = true)
         {
-            var glyphs = new List<TextGlyph>(text.Length);
+            List<TextGlyph> glyphs = _measured;
             int font = FontOf(style);
             float width = 0;
             if (kerning)
@@ -421,7 +432,7 @@ namespace BlazorNative.Layout
         /// between them, as Chromium shapes them, so a kerning pair across an element's edge is kerned; each item then takes
         /// its own glyphs back. An atomic inline or a forced break ends a run.
         /// </summary>
-        private void Shape(string text)
+        private void Shape(ReadOnlySpan<char> text)
         {
             foreach (Item item in _items)
             {
@@ -444,11 +455,12 @@ namespace BlazorNative.Layout
                     last = next;
                 }
                 int start = head.Start, end = _items[last].End;
-                engine.Text.Shape(head.Font, head.Style.FontSize, text.AsSpan(start, end - start), _glyphs);
+                ReadOnlySpan<char> run = text.Slice(start, end - start);
+                TextGlyph[] glyphs = engine.Inline._runGlyphs.Get(engine.Text, head.Font, head.Style.FontSize, run);
                 for (int i = first; i <= last; i++)
                 {
                     if (_items[i].Kind == ItemKind.Text)
-                        TakeGlyphs(_items[i], start);
+                        TakeGlyphs(_items[i], start, glyphs);
                 }
                 first = last;
             }
@@ -456,14 +468,13 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// letter-spacing after every character and word-spacing after each space (CSS Text 3 §8), added to the glyphs'
-        /// advances and to the advances before each character (<paramref name="prefix"/>, not yet summed).
+        /// advances (clusters relative to the item) and to the advances before each character (<paramref name="prefix"/>,
+        /// not yet summed).
         /// </summary>
-        private void Spacing(Item item, TextGlyph[] glyphs, Span<float> prefix)
+        private void Spacing(Item item, Span<TextGlyph> glyphs, Span<float> prefix)
         {
             CompactValue letters = item.Style.LetterSpacing, words = item.Style.WordSpacing;
             float letter = letters.Kind == CssValueKind.Length ? letters.Number : 0, word = words.Kind == CssValueKind.Length ? words.Number : 0;
-            if (letter == 0 && word == 0)
-                return;
             for (int g = 0; g < glyphs.Length; g++)
             {
                 int position = item.Start + glyphs[g].Cluster;
@@ -496,34 +507,80 @@ namespace BlazorNative.Layout
         /// <summary>A list marker's text: shaped alone, as Chromium lays the marker out apart from the item's content.</summary>
         private static bool IsMarker(Item item) => item.Box.Parent?.Generated == PseudoElement.Marker;
 
-        /// <summary>The item's glyphs out of a run shaped from <paramref name="runStart"/>: clusters made its own, and the advance before each of its characters.</summary>
-        private void TakeGlyphs(Item item, int runStart)
+        /// <summary>
+        /// The item's glyphs out of a run shaped from <paramref name="runStart"/> (shaped left to right, so they are
+        /// consecutive), and the advance before each of its characters.
+        /// </summary>
+        private void TakeGlyphs(Item item, int runStart, TextGlyph[] run)
         {
-            int from = item.Start - runStart, to = item.End - runStart, count = 0;
-            foreach (TextGlyph glyph in _glyphs)
-            {
-                if (glyph.Cluster >= from && glyph.Cluster < to)
-                    count++;
-            }
-            var glyphs = new TextGlyph[count];
-            count = 0;
+            int from = item.Start - runStart, to = item.End - runStart;
+            int first = 0;
+            while (first < run.Length && run[first].Cluster < from)
+                first++;
+            int last = first;
+            while (last < run.Length && run[last].Cluster < to)
+                last++;
+            var glyphs = new ArraySegment<TextGlyph>(run, first, last - first);
+            int clusterBase = from;
             int length = item.End - item.Start + 1;
             if (_prefixUsed + length > _prefix.Length)
                 _prefix = new float[Math.Max(_prefix.Length * 2, length)];     // earlier items keep the old array, which holds their sums
             Span<float> prefix = _prefix.AsSpan(_prefixUsed, length);
             prefix.Clear();
-            foreach (TextGlyph glyph in _glyphs)
+            foreach (TextGlyph glyph in glyphs)
+                prefix[glyph.Cluster - clusterBase + 1] += glyph.Advance;
+            if (HasSpacing(item.Style))
             {
-                if (glyph.Cluster < from || glyph.Cluster >= to)
-                    continue;
-                glyphs[count++] = glyph with { Cluster = glyph.Cluster - from };
-                prefix[glyph.Cluster - from + 1] += glyph.Advance;
+                // Spacing writes into the glyphs: the item's own copy, its clusters made its own.
+                var spaced = new TextGlyph[glyphs.Count];
+                for (int g = 0; g < spaced.Length; g++)
+                    spaced[g] = glyphs[g] with { Cluster = glyphs[g].Cluster - from };
+                Spacing(item, spaced, prefix);
+                (glyphs, clusterBase) = (spaced, 0);
             }
-            Spacing(item, glyphs, prefix);
             for (int i = 1; i < prefix.Length; i++)
                 prefix[i] += prefix[i - 1];
-            (item.Glyphs, item.Prefix, item.PrefixStart) = (glyphs, _prefix, _prefixUsed);
+            (item.Glyphs, item.ClusterBase, item.Prefix, item.PrefixStart) = (glyphs, clusterBase, _prefix, _prefixUsed);
             _prefixUsed += length;
+        }
+
+        private static bool HasSpacing(ComputedStyle style)
+            => (style.LetterSpacing.Kind == CssValueKind.Length && style.LetterSpacing.Number != 0) || (style.WordSpacing.Kind == CssValueKind.Length && style.WordSpacing.Number != 0);
+
+        // Runs' glyph arrays, shared by every worker and pass (Performance-Plan.md P4); only the root's is used.
+        private readonly RunGlyphs _runGlyphs = new RunGlyphs();
+
+        /// <summary>
+        /// Runs shaped and scaled to a size, by font, size and text, so a run laid out again (every pass, and each time a
+        /// flex item is measured or laid out) takes the same array, and its items and fragments slices of it.
+        /// </summary>
+        /// <remarks>The arrays are shared by fragments of every pass and never written: an item with spacing copies its glyphs.</remarks>
+        private sealed class RunGlyphs
+        {
+            private const int MaxRuns = 16384;      // past this the cache starts again, as TextPort's shaping cache does
+            private readonly Dictionary<(int Font, float Size), Dictionary<string, TextGlyph[]>> _bySize = new Dictionary<(int, float), Dictionary<string, TextGlyph[]>>();
+            private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
+            private int _count;
+
+            public TextGlyph[] Get(ITextPort port, int font, float size, ReadOnlySpan<char> run)
+            {
+                if (!_bySize.TryGetValue((font, size), out Dictionary<string, TextGlyph[]> runs))
+                    _bySize[(font, size)] = runs = new Dictionary<string, TextGlyph[]>();
+                Dictionary<string, TextGlyph[]>.AlternateLookup<ReadOnlySpan<char>> lookup = runs.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (lookup.TryGetValue(run, out TextGlyph[] glyphs))
+                    return glyphs;
+                if (_count >= MaxRuns)
+                {
+                    foreach (Dictionary<string, TextGlyph[]> each in _bySize.Values)
+                        each.Clear();
+                    _count = 0;
+                }
+                port.Shape(font, size, run, _shaped);
+                glyphs = _shaped.ToArray();
+                lookup[run] = glyphs;
+                _count++;
+                return glyphs;
+            }
         }
 
         /// <summary>The width of characters [from, to) of a text item, rounded up to the layout unit as Chromium snaps a text fragment's width.</summary>
@@ -547,7 +604,7 @@ namespace BlazorNative.Layout
         /// forced break a line feed. A line ends at the furthest break opportunity whose content (trailing spaces hanging)
         /// fits, else at the first, or at a forced break.
         /// </summary>
-        private int BreakLines(LayoutBox box, string text, int available)
+        private int BreakLines(LayoutBox box, ReadOnlySpan<char> text, int available)
         {
             int whiteSpace = box.WhiteSpace;
             bool wrap = whiteSpace is not (CssKeywords.Nowrap or CssKeywords.Pre);
@@ -611,7 +668,7 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>Past the collapsible spaces at a line's start.</summary>
-        private int SkipSpaces(int position, string text)
+        private int SkipSpaces(int position, ReadOnlySpan<char> text)
         {
             while (position < text.Length && text[position] == ' ' && ItemAt(position) is Item item && item.Kind == ItemKind.Text && Collapsible(item))
                 position++;
@@ -632,7 +689,7 @@ namespace BlazorNative.Layout
         /// The width of positions [start, end): text, atomic inlines, and the edges of inline boxes that open at a position
         /// inside it or close at one after its start; trailing spaces left out when asked.
         /// </summary>
-        private int Width(int start, int end, string text, bool trimTrailing)
+        private int Width(int start, int end, ReadOnlySpan<char> text, bool trimTrailing)
         {
             int width = 0;
             foreach (Item item in _items)
@@ -662,7 +719,7 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>The items of positions [start, end), placed left to right.</summary>
-        private List<Placed> Line(List<Placed> line, int start, int end, string text)
+        private List<Placed> Line(List<Placed> line, int start, int end, ReadOnlySpan<char> text)
         {
             line.Clear();
             _placedUsed = 0;
@@ -711,7 +768,7 @@ namespace BlazorNative.Layout
             return false;
         }
 
-        private static int TrailingSpaces(Item item, int from, int to, string text)
+        private static int TrailingSpaces(Item item, int from, int to, ReadOnlySpan<char> text)
         {
             if (item.Kind != ItemKind.Text || !Collapsible(item))
                 return 0;
@@ -727,7 +784,7 @@ namespace BlazorNative.Layout
         /// Removes the collapsible spaces at the line's end (CSS Text 3 §4.1.2): the text fragments that end it lose them,
         /// and a fragment of nothing else goes. Returns the line's width without them.
         /// </summary>
-        private static int TrimTrailingSpaces(List<Placed> line, string text)
+        private static int TrimTrailingSpaces(List<Placed> line, ReadOnlySpan<char> text)
         {
             for (int i = line.Count - 1; i >= 0; i--)
             {
@@ -801,7 +858,7 @@ namespace BlazorNative.Layout
                     item.Box.HiddenByEllipsis = true;
                 if (text)
                 {
-                    List<TextFragment> fragments = item.Box.Fragments;
+                    List<TextFragment> fragments = item.Box.FragmentList;
                     TextFragment whole = fragments[^1];
                     fragments[^1] = whole with { Hidden = true };
                     int keep = placed.From;
@@ -829,7 +886,7 @@ namespace BlazorNative.Layout
             int ascent = LayoutUnits.FromPixels(metrics.Ascent);
             var rect = new LayoutRect(container.ContentLeft + end, container.LastBaseline - ascent, shaped.Width,
                 LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent));
-            container.Ellipses.Add(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
+            container.EllipsisList.Add(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
         }
 
         /// <summary>Where text-align puts a line; one too long to fit is start-aligned and overflows the end (CSS Text 3 §7.1).</summary>
@@ -904,7 +961,7 @@ namespace BlazorNative.Layout
                         var rect = new LayoutRect(container.ContentLeft + offset + placed.X, container.ContentTop + baseline - contentAscent, placed.Width, contentHeight);
                         int start = item.Kind == ItemKind.ForcedBreak ? item.BreakSource : _sourceOffsets[placed.From];
                         int end = item.Kind == ItemKind.ForcedBreak ? start + 1 : placed.To > placed.From ? _sourceOffsets[placed.To - 1] + 1 : start;
-                        item.Box.Fragments.Add(new TextFragment(rect, start, end)
+                        item.Box.FragmentList.Add(new TextFragment(rect, start, end)
                         {
                             Font = item.Font, Size = item.Style.FontSize, Ascent = contentAscent,
                             Glyphs = item.Kind == ItemKind.Text ? GlyphsOf(item, placed.From, placed.To) : default,
@@ -943,7 +1000,7 @@ namespace BlazorNative.Layout
                 int r = right == int.MinValue ? lineEnd : right;
                 var rect = new LayoutRect(container.ContentLeft + left, container.ContentTop + baseline - contentAscent - inline.PaddingTop - inline.BorderTop,
                     r - left, contentHeight + inline.PaddingTop + inline.BorderTop + inline.PaddingBottom + inline.BorderBottom);
-                inline.Pieces.Add(rect);
+                inline.PieceList.Add(rect);
             }
             container.LastBaseline = container.ContentTop + baseline;
             return ascent + descent;
@@ -952,14 +1009,15 @@ namespace BlazorNative.Layout
         /// <summary>The glyphs of characters [from, to) of a text item, which is shaped left to right (UI-Engine-Plan.md §4.6).</summary>
         private static ArraySegment<TextGlyph> GlyphsOf(Item item, int from, int to)
         {
-            TextGlyph[] glyphs = item.Glyphs;
+            ArraySegment<TextGlyph> glyphs = item.Glyphs;
+            int clusterFrom = item.ClusterBase + from - item.Start, clusterTo = item.ClusterBase + to - item.Start;
             int first = 0;
-            while (first < glyphs.Length && glyphs[first].Cluster < from - item.Start)
+            while (first < glyphs.Count && glyphs[first].Cluster < clusterFrom)
                 first++;
             int last = first;
-            while (last < glyphs.Length && glyphs[last].Cluster < to - item.Start)
+            while (last < glyphs.Count && glyphs[last].Cluster < clusterTo)
                 last++;
-            return new ArraySegment<TextGlyph>(glyphs, first, last - first);
+            return glyphs.Slice(first, last - first);
         }
 
         /// <summary>

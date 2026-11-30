@@ -384,7 +384,7 @@ namespace BlazorNative.Paint
                             FormControl editing = parent.Control is ControlKind.TextField or ControlKind.TextArea
                                 && parent.Element.Control is { } control && (parent.Element.State & ElementState.Focus) != 0 ? control : null;
                             int caret = editing != null && editing.CaretVisible ? CaretFragment(child.Fragments, editing.Focus) : -1;
-                            for (int f = 0; f < child.Fragments.Count; f++)
+                            for (int f = 0; f < child.Fragments.Length; f++)
                             {
                                 TextFragment fragment = child.Fragments[f];
                                 if (fragment.Hidden)
@@ -466,17 +466,17 @@ namespace BlazorNative.Paint
         private const uint SelectionColor = 0xB4D5FEFF;
 
         /// <summary>The fragment the caret at <paramref name="index"/> is drawn in: the one holding it, else the last one ending there; -1 when none.</summary>
-        private static int CaretFragment(List<TextFragment> fragments, int index)
+        private static int CaretFragment(ReadOnlySpan<TextFragment> fragments, int index)
         {
             int ending = -1;
-            for (int i = 0; i < fragments.Count; i++)
+            for (int i = 0; i < fragments.Length; i++)
             {
                 if (index >= fragments[i].Start && index < fragments[i].End)
                     return i;
                 if (index == fragments[i].End)
                     ending = i;
             }
-            return fragments.Count == 0 ? -1 : ending >= 0 ? ending : index <= fragments[0].Start ? 0 : -1;
+            return fragments.Length == 0 ? -1 : ending >= 0 ? ending : index <= fragments[0].Start ? 0 : -1;
         }
 
         /// <summary>Where the caret before character <paramref name="index"/> of a fragment goes, in layout units in the fragment's container.</summary>
@@ -513,7 +513,7 @@ namespace BlazorNative.Paint
                 return;
             field.RevealCaret = false;
             LayoutBox text = box.Children.Count > 0 ? box.Children[0] : null;
-            if (text == null || text.Kind != BoxKind.Text || text.Fragments.Count == 0 || text.Placeholder)
+            if (text == null || text.Kind != BoxKind.Text || text.Fragments.Length == 0 || text.Placeholder)
             {
                 field.ScrollX = 0;
                 return;

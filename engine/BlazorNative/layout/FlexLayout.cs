@@ -43,7 +43,9 @@ namespace BlazorNative.Layout
             int mainGap = Gap((row ? style.ColumnGap : style.RowGap), row ? contentWidth : definiteHeight);
             int crossGap = Gap((row ? style.RowGap : style.ColumnGap), row ? definiteHeight : contentWidth);
 
-            var items = new List<FlexItem>();
+            // This container's items and lines go above the marks; nested containers, laid out or measured meanwhile, push
+            // theirs above them and take them off again.
+            int itemsMark = _itemsUsed, linesMark = _lines.Count;
             foreach (LayoutBox child in container.Children)
             {
                 if (engine.Positioned.IsOutOfFlow(child))
@@ -53,31 +55,32 @@ namespace BlazorNative.Layout
                     engine.Positioned.Defer(child);
                     continue;
                 }
-                items.Add(Item(child, container, row, contentWidth, definiteHeight));
+                Item(RentItem(), child, container, row, contentWidth, definiteHeight);
             }
+            // Nested containers may have grown the array: these items' references are in the one there is now.
+            ReadOnlySpan<FlexItem> items = _items.AsSpan(itemsMark, _itemsUsed - itemsMark);
 
             // Lines: break before the item that would overflow the main size (a single line when nowrap or the size is indefinite).
-            var lines = new List<List<FlexItem>>();
-            var current = new List<FlexItem>();
-            int used = 0;
-            foreach (FlexItem item in items)
+            int used = 0, lineStart = 0;
+            for (int i = 0; i < items.Length; i++)
             {
-                int outer = item.Hypothetical + item.MainEdges;
-                if (wrap && mainSize >= 0 && current.Count > 0 && used + mainGap + outer > mainSize)
+                int outer = items[i].Hypothetical + items[i].MainEdges;
+                if (wrap && mainSize >= 0 && i > lineStart && used + mainGap + outer > mainSize)
                 {
-                    lines.Add(current);
-                    current = new List<FlexItem>();
+                    _lines.Add((i, 0));
+                    lineStart = i;
                     used = 0;
                 }
-                used += (current.Count > 0 ? mainGap : 0) + outer;
-                current.Add(item);
+                used += (i > lineStart ? mainGap : 0) + outer;
             }
-            if (current.Count > 0)
-                lines.Add(current);
+            if (items.Length > lineStart)
+                _lines.Add((items.Length, 0));
+            int lineCount = _lines.Count - linesMark;
 
             int usedMain = 0;
-            foreach (List<FlexItem> line in lines)
+            for (int l = 0; l < lineCount; l++)
             {
+                ReadOnlySpan<FlexItem> line = Line(items, linesMark, l);
                 if (mainSize >= 0)
                     ResolveFlexibleLengths(line, mainSize, mainGap);
                 else
@@ -90,72 +93,104 @@ namespace BlazorNative.Layout
             int main = mainSize >= 0 ? mainSize : usedMain;
 
             // Cross sizes: each item laid out at its main size, then lines as tall as their tallest item (or the container, if single and definite).
-            var lineCross = new int[lines.Count];
-            for (int l = 0; l < lines.Count; l++)
+            for (int l = 0; l < lineCount; l++)
             {
-                foreach (FlexItem item in lines[l])
+                int cross = 0;
+                foreach (FlexItem item in Line(items, linesMark, l))
                 {
                     LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: -1);
-                    lineCross[l] = Math.Max(lineCross[l], item.OuterCross);
+                    cross = Math.Max(cross, item.OuterCross);
                 }
+                SetLineCross(linesMark + l, cross);
             }
-            if (lines.Count == 1 && crossSize >= 0 && !wrap)
-                lineCross[0] = crossSize;
+            if (lineCount == 1 && crossSize >= 0 && !wrap)
+                SetLineCross(linesMark, crossSize);
 
             // align-content: the lines in the cross axis (stretching them when there is room and nothing else is asked for).
             int totalCross = 0;
-            for (int l = 0; l < lines.Count; l++)
-                totalCross += lineCross[l] + (l > 0 ? crossGap : 0);
+            for (int l = 0; l < lineCount; l++)
+                totalCross += _lines[linesMark + l].Cross + (l > 0 ? crossGap : 0);
             int containerCross = crossSize >= 0 ? crossSize : totalCross;
             int alignContent = style.AlignContent.Keyword;
             int crossFree = containerCross - totalCross;
             if (wrap && crossFree > 0 && alignContent is CssKeywords.Normal or CssKeywords.Stretch && crossSize >= 0)
             {
-                int extra = crossFree / lines.Count;
-                for (int l = 0; l < lines.Count; l++)
-                    lineCross[l] += extra;
+                int extra = crossFree / lineCount;
+                for (int l = 0; l < lineCount; l++)
+                    SetLineCross(linesMark + l, _lines[linesMark + l].Cross + extra);
                 crossFree = 0;
             }
-            (int crossStart, double crossBetween) = wrap ? Distribute(alignContent, crossFree, lines.Count, reverse: false) : (0, 0);
+            (int crossStart, double crossBetween) = wrap ? Distribute(alignContent, crossFree, lineCount, reverse: false) : (0, 0);
             double crossExtra = 0;
 
             // Stretch, then place: main axis by justify-content and auto margins, cross axis by align-self.
             int justify = style.JustifyContent.Keyword;
             int crossOffset = 0;
-            for (int l = 0; l < lines.Count; l++)
+            for (int l = 0; l < lineCount; l++)
             {
-                List<FlexItem> line = lines[l];
+                ReadOnlySpan<FlexItem> line = Line(items, linesMark, l);
+                int lineCross = _lines[linesMark + l].Cross;
                 foreach (FlexItem item in line)
                 {
                     if (item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal && CrossSizeAuto(item.Box, row) && !AutoCrossMargins(item.Box, row))
-                        LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: lineCross[l]);
+                        LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: lineCross);
                 }
                 int free = main - Sum(line, mainGap);
                 int autoMargins = 0;
                 foreach (FlexItem item in line)
                     autoMargins += (item.AutoMainStart ? 1 : 0) + (item.AutoMainEnd ? 1 : 0);
-                (int start, double between) = autoMargins > 0 && free > 0 ? (0, 0) : Distribute(justify, free, line.Count, reverse);
+                (int start, double between) = autoMargins > 0 && free > 0 ? (0, 0) : Distribute(justify, free, line.Length, reverse);
                 int perMargin = autoMargins > 0 && free > 0 ? free / autoMargins : 0;
                 int position = start;
                 double extra = 0;
                 int lineOffset = crossStart + crossOffset + Round(crossExtra);
                 // Reversed lines are placed from the physical start too, last item first, as Chromium does (it decides which item a rounding favours).
-                for (int i = 0; i < line.Count; i++)
+                for (int i = 0; i < line.Length; i++)
                 {
-                    FlexItem item = line[reverse ? line.Count - 1 - i : i];
+                    FlexItem item = line[reverse ? line.Length - 1 - i : i];
                     if (reverse ? item.AutoMainEnd : item.AutoMainStart)
                         position += perMargin;
                     item.MainPosition = position + Round(extra);
                     position += item.OuterTarget + ((reverse ? item.AutoMainStart : item.AutoMainEnd) ? perMargin : 0) + mainGap;
                     extra += between;
-                    item.CrossPosition = lineOffset + CrossOffset(item, lineCross[l] - item.OuterCross, row);
+                    item.CrossPosition = lineOffset + CrossOffset(item, lineCross - item.OuterCross, row);
                     Place(item, container, row, item.MainPosition);
                 }
-                crossOffset += lineCross[l] + crossGap;
+                crossOffset += lineCross + crossGap;
                 crossExtra += crossBetween;
             }
+            _itemsUsed = itemsMark;
+            _lines.RemoveRange(linesMark, _lines.Count - linesMark);
             return row ? containerCross : main;
         }
+
+        // Scratch kept across calls and passes, as stacks (see Layout).
+        private FlexItem[] _items = new FlexItem[64];
+        private int _itemsUsed;
+        private readonly List<(int End, int Cross)> _lines = new List<(int, int)>();
+
+        /// <summary>Empties the scratch stacks at a pass's start, whatever an exception left on them.</summary>
+        public void Begin()
+        {
+            _itemsUsed = 0;
+            _lines.Clear();
+        }
+
+        private FlexItem RentItem()
+        {
+            if (_itemsUsed == _items.Length)
+                Array.Resize(ref _items, _items.Length * 2);
+            return _items[_itemsUsed++] ??= new FlexItem();
+        }
+
+        /// <summary>Line <paramref name="index"/> of the container whose lines start at <paramref name="linesMark"/>.</summary>
+        private ReadOnlySpan<FlexItem> Line(ReadOnlySpan<FlexItem> items, int linesMark, int index)
+        {
+            int start = index > 0 ? _lines[linesMark + index - 1].End : 0;
+            return items[start.._lines[linesMark + index].End];
+        }
+
+        private void SetLineCross(int line, int cross) => _lines[line] = (_lines[line].End, cross);
 
         /// <summary>
         /// The container's min-content and max-content widths: in a row, the items' contributions side by side (a wrapping
@@ -191,12 +226,12 @@ namespace BlazorNative.Layout
 
         private static int Gap(CompactValue gap, int basis) => BlockLayout.Resolve(gap, basis) ?? 0;
 
-        private static int Sum(List<FlexItem> line, int gap)
+        private static int Sum(ReadOnlySpan<FlexItem> line, int gap)
         {
             int sum = 0;
             foreach (FlexItem item in line)
                 sum += item.OuterTarget;
-            return sum + gap * Math.Max(0, line.Count - 1);
+            return sum + gap * Math.Max(0, line.Length - 1);
         }
 
         /// <summary>
@@ -241,23 +276,22 @@ namespace BlazorNative.Layout
         /// <summary>To the nearest layout unit, halves away from zero (LayoutUnit::FromFloatRound).</summary>
         private static int Round(double units) => (int)Math.Round(units, MidpointRounding.AwayFromZero);
 
-        private FlexItem Item(LayoutBox box, LayoutBox container, bool row, int contentWidth, int definiteHeight)
+        /// <summary>Fills <paramref name="item"/>, rented and possibly used before, for <paramref name="box"/>: every field is set.</summary>
+        private void Item(FlexItem item, LayoutBox box, LayoutBox container, bool row, int contentWidth, int definiteHeight)
         {
             // An anonymous item (a run of text) has the initial values of the non-inherited properties: no edges, flex 0 1 auto.
             bool anonymous = box.Element == null;
             if (!anonymous)
                 BlockLayout.BoxModel(box, contentWidth);
             ComputedStyle style = box.Style;
-            var item = new FlexItem
-            {
-                Box = box,
-                Grow = anonymous ? 0 : style.FlexGrow.Number,
-                Shrink = anonymous ? 1 : style.FlexShrink.Number,
-                MainBorderPadding = row ? box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight : box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom,
-                CrossBorderPadding = row ? box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom : box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight,
-                AutoMainStart = !anonymous && (row ? style.MarginLeft : style.MarginTop).IsKeyword(CssKeywords.Auto),
-                AutoMainEnd = !anonymous && (row ? style.MarginRight : style.MarginBottom).IsKeyword(CssKeywords.Auto),
-            };
+            item.Box = box;
+            item.Grow = anonymous ? 0 : style.FlexGrow.Number;
+            item.Shrink = anonymous ? 1 : style.FlexShrink.Number;
+            item.MainBorderPadding = row ? box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight : box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
+            item.CrossBorderPadding = row ? box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom : box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
+            item.AutoMainStart = !anonymous && (row ? style.MarginLeft : style.MarginTop).IsKeyword(CssKeywords.Auto);
+            item.AutoMainEnd = !anonymous && (row ? style.MarginRight : style.MarginBottom).IsKeyword(CssKeywords.Auto);
+            (item.Target, item.Frozen, item.Cross, item.MainPosition, item.CrossPosition) = (0, false, 0, 0, 0);
             item.MainEdges = item.MainBorderPadding + (row ? box.MarginLeft + box.MarginRight : box.MarginTop + box.MarginBottom);
             item.CrossEdges = item.CrossBorderPadding + (row ? box.MarginTop + box.MarginBottom : box.MarginLeft + box.MarginRight);
             int alignSelf = anonymous ? CssKeywords.Auto : style.AlignSelf.Keyword;
@@ -289,7 +323,6 @@ namespace BlazorNative.Layout
             item.Min = min.Value;
             item.Max = Inner((row ? style.MaxWidth : style.MaxHeight)) ?? int.MaxValue;
             item.Hypothetical = Math.Clamp(item.Base, item.Min, Math.Max(item.Min, item.Max));
-            return item;
         }
 
         /// <summary>The content's main size: its max-content width in a row; in a column, its height laid out at the container's width.</summary>
@@ -306,9 +339,9 @@ namespace BlazorNative.Layout
         /// §9.7: grow or shrink the line's items toward its main size, freezing those that hit their limits, until every item
         /// is frozen. Shrinking is weighted by each item's base size.
         /// </summary>
-        private static void ResolveFlexibleLengths(List<FlexItem> line, int mainSize, int gap)
+        private static void ResolveFlexibleLengths(ReadOnlySpan<FlexItem> line, int mainSize, int gap)
         {
-            int hypotheticalSum = gap * Math.Max(0, line.Count - 1);
+            int hypotheticalSum = gap * Math.Max(0, line.Length - 1);
             foreach (FlexItem item in line)
                 hypotheticalSum += item.Hypothetical + item.MainEdges;
             bool growing = hypotheticalSum < mainSize;
@@ -364,9 +397,9 @@ namespace BlazorNative.Layout
             }
         }
 
-        private static int FreeSpace(List<FlexItem> line, int mainSize, int gap)
+        private static int FreeSpace(ReadOnlySpan<FlexItem> line, int mainSize, int gap)
         {
-            int used = gap * Math.Max(0, line.Count - 1);
+            int used = gap * Math.Max(0, line.Length - 1);
             foreach (FlexItem item in line)
                 used += (item.Frozen ? item.Target : item.Base) + item.MainEdges;
             return mainSize - used;

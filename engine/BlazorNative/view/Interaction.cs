@@ -398,11 +398,11 @@ namespace BlazorNative
                 return control.Value.Length;
             (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? view.Scroll.Offset(control.Element) : (control.ScrollX, 0);
             int lx = (x - painted.Value.X + scrollX) * Layout.LayoutUnits.PerPixel, ly = (y - painted.Value.Y + scrollY) * Layout.LayoutUnits.PerPixel;
-            var fragments = box.Children[0].Fragments;
-            if (fragments.Count == 0)
+            ReadOnlySpan<Layout.TextFragment> fragments = box.Children[0].Fragments;
+            if (fragments.Length == 0)
                 return 0;
             int line = 0;
-            while (line < fragments.Count - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
+            while (line < fragments.Length - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
                 line++;
             int lineY = fragments[line].Rect.Y;
             int best = control.Value.Length, bestDistance = int.MaxValue;

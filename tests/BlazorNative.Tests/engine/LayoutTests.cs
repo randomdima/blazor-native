@@ -86,4 +86,42 @@ public class LayoutTests
         List<string> differences = Differences(page);
         Assert.True(differences.Count == 0, $"{differences.Count} differ:\n" + string.Join("\n", differences.Take(30)));
     }
+
+    /// <summary>
+    /// What a layout change on the U1 spike's page (2,852 elements, Performance-Plan.md §1) may allocate in layout: P4's
+    /// result, 2.44 MB (from 5.59 MB; its target was 4.5 MB), with some room. P5's box recycling lowers it.
+    /// </summary>
+    private const long LayoutChangeBytes = 2_700_000;
+
+    [Fact]
+    public void ALayoutChangeOnTheSpikePageAllocatesWithinItsBound()
+    {
+        var corpus = new HtmlSpike.Corpus(4);
+        var atoms = new AtomTable();
+        var diagnostics = new Diagnostics();
+        Document document = Parsing.MarkupParser.Parse("<!DOCTYPE html>" + corpus.Html, "spike.html", atoms, diagnostics)!;
+        var sheets = new List<Css.CssStyleSheet>
+        {
+            Css.UserAgentStyleSheet.Parse(atoms, diagnostics),
+            Css.CssStyleSheet.Parse(corpus.Css, "spike.html", Css.CssOrigin.Author, atoms, diagnostics),
+        };
+        var style = new Style.StyleEngine(atoms, sheets, 1280, 800, diagnostics);
+        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics);
+        Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+        int styleAttribute = atoms.Intern("style");
+        string[] variants = ["padding-left: 1px", "padding-left: 2px"];
+        const int Warm = 3, Changes = 5;
+        long allocated = 0;
+        for (int i = 0; i < Warm + Changes; i++)
+        {
+            body.SetAttribute(styleAttribute, variants[i % 2]);
+            style.Style(document);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            engine.Layout(document, 1280, 800);
+            if (i >= Warm)
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.Equal(6102, engine.Counters.Boxes);
+        Assert.True(allocated / Changes <= LayoutChangeBytes, $"{allocated / Changes} B per change: box tree {engine.Counters.BuildBytes} B, flow {engine.Counters.FlowBytes} B, placing {engine.Counters.PlaceBytes} B");
+    }
 }

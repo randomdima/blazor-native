@@ -358,3 +358,43 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - S54 confirmed by its test before the fix.
 - **Left:** inserting or removing a child still restyles the parent's whole subtree when any selector is structural; a change tested in an ancestor's compound restyles the whole subtree, not only the elements a selector names below it (invalidation sets by descendant compound, as Blink's); S43's typed cascade.
 - **Checks:** `make test` passes (748, 1 skipped); `make ui-reference-check` matches 23 of 23 pages. UiDemo opened in a window (Wayland), drew its opening animation (style 0.01 ms per frame) and idled at 0% of a core; hover in a window was not tried (nothing here drives the pointer), so the narrowed hover ran in tests only (`InteractionTests`).
+
+**P4 result (done, 2026-11-30).** Layout allocates less than half of what it did, against the same page and the same full pass. The target is met: a layout change on the spike page allocates 2,438,992 B (target ≤ 4.5 MB, from 5,589,504 B), and razortasks' row 2,482,840 B (from 3,739,521 B). What is left is the box tree itself, P5's.
+
+- **How the trims were found:** each allocating type's share of a layout change, sampled with the runtime's allocation events (Engineering-Notes.md, "Measuring"), then each trim measured alone, in the order made, by exact bytes on the spike page's layout change:
+
+  | Trim | Spike page, per change | Other pages |
+  |---|---|---|
+  | Lazy fragment, piece and ellipsis lists stay null: layout clears them only if made, readers get spans | −121,792 B | razortasks −128,000 B (4,000 empty lists) |
+  | One array of page-coordinate fragments, a range per text node, reused each pass | −506,240 B (placing 0 B) | razortasks −560,000 B (placing 0 B) |
+  | The container's text in a char buffer, not a string per inline layout or measurement | −382,976 B | — |
+  | Glyph arrays cached by font, size and run text; items and fragments slice them | −1,461,856 B (whole runs −1,372,304 B, then runs of several items −89,552 B) | — |
+  | Flex items and lines as stacks reused at every nesting level | −334,152 B | — |
+  | The box tree builder's child and run lists, one per depth, kept with the engine | −343,496 B | — |
+  | Text measured apart (markers, options, `ch`) through one scratch list | 0 | a 1,000-item ordered list −154,024 B |
+  | Markers numbered by a running count; markers' and generated content's text nodes kept on the element while their text is the same | 0 | the same list −483,056 B |
+  | `break-all` and `anywhere` merging breaks into a scratch list | 0 (not measured: neither bench page breaks so) | — |
+
+  The 1,000-item list (`ol start`, `upper-roman`, `::before` with `attr()`) went from 4,975,296 to 2,801,448 B per layout, and from about 4.6 to 2.3–2.8 ms in one process: its numbering walked back over the previous items for each item.
+- **Not done, measured:**
+  - White-space-only text tested before a box is made: none on either bench page; 8–27 boxes (2–7 KB) on hand-written pages. Deciding it before the box needs the builder's run logic ahead of time; P5's recycling takes those boxes with every other.
+  - Lazy child lists: about 200 KB of the spike page's change are `List<LayoutBox>` objects, one per box, used or not. P5 recycles them with their boxes, so making them lazy now would be undone; the public `Children` list would also have to change type.
+  - Sizing child lists exactly: no effect (most boxes are adopted one at a time).
+- **What remains** on the spike page's change (2.44 MB) is all P5's: the 6,102 boxes (about 1.36 MB), their child lists and arrays, and the fragment and piece lists of the boxes that have them.
+- **Correctness:** layout's results are the same: `make test` and the Chromium references are unchanged. What layout now keeps across passes is written down in Engineering-Notes.md (code gotchas): cached glyph arrays are never written (an item with letter- or word-spacing copies its glyphs), a fragment's clusters are relative to its first glyph, `FragmentsOf` is valid until the next layout, generated text nodes are checked on every pass.
+- **Tests:**
+  - `LayoutTests.ALayoutChangeOnTheSpikePageAllocatesWithinItsBound`: the spike's page (`Corpus.cs` linked into the tests), a warm layout change on `body` allocates at most 2.7 MB in layout. Before P4 it allocated 5,589,504 B.
+  - `IncrementalTests.ReusedTextGlyphsAndScratchMatchAFullPassAfterEachChange`: an ordered list with `start`, `value`, `attr()` in `::before`, a counter style, a letter-spaced span inside a run, nested flex rows and columns; after each of nine changes (attributes, an item inserted and removed, a text edit, a flex item hidden and shown in another size) the view equals a fresh one given every change so far. With the marker's cache keyed without its number it fails.
+- **Before and after** (`make perf`, three runs each: after `.tmp/perf/…-dbb526e-dirty.txt` from 13:28 on, before `…-131625-dbb526e-dirty.txt` and two runs of a clean worktree of the previous commit, `…-dbb526e.txt`, interleaved with the after runs; times as ranges, bytes exact):
+
+  | Case | Before | After |
+  |---|---|---|
+  | First load | layout 63.7–69.0 ms; layout 7,192,312 B | layout 58.8–61.0 ms; layout 4,791,096 B |
+  | Layout change on `body` | layout 4.97–5.18 ms; 5,591,264 B (box tree 2,129,608, flow 2,953,656, placing 506,240) | layout 3.17–3.31 ms; 2,440,752 B (box tree 1,786,112, flow 652,880, placing 0) |
+  | Layout change on `section#p4` | layout 5.00–5.12 ms; 5,591,264 B | layout 3.24–3.33 ms; 2,440,752 B |
+  | razortasks' row, direct API | 1.70–1.71 ms; 3,739,521 B (box tree 1,892,560, flow 1,286,961, placing 560,000) | 1.54–1.57 ms; 2,482,840 B (box tree 1,682,840, flow 800,000, placing 0) |
+  | razortasks' row, Razor | 3,763,552 B | 2,506,968 B |
+  | Paint-only changes, steady frame | 1,824 B; 0 B | the same |
+
+  Layout's time fell with its bytes: a run laid out again (every pass, and each time a flex item is measured or laid out) now takes its glyphs from the cache without shaping, and fewer gen-0 collections run. A layout change on `body` is within the U1 budget (5 ms) that P6 targets, though P6's layouts and measurements per box are unchanged (1.76 and 2.28).
+- **Checks:** `make test` passes (750, 1 skipped); `make ui-reference-check` matches 23 of 23 pages. Only layout and the readers of its lists changed, not the host, so no app was run in a window.

@@ -15,7 +15,10 @@ namespace BlazorNative.Layout
     public sealed class LayoutEngine
     {
         private readonly Dictionary<Element, LayoutRect> _boxes = new Dictionary<Element, LayoutRect>();
-        private readonly Dictionary<TextNode, List<TextFragment>> _fragments = new Dictionary<TextNode, List<TextFragment>>();
+        // Every text node's fragments in page coordinates, in one array reused by each pass; a node's are a range of it.
+        private readonly Dictionary<TextNode, (int Start, int Count)> _fragments = new Dictionary<TextNode, (int, int)>();
+        private TextFragment[] _placed = new TextFragment[256];
+        private int _placedCount;
         private readonly Dictionary<Element, LayoutBox> _principal = new Dictionary<Element, LayoutBox>();
 
         public LayoutEngine(ITextPort text, Diagnostics diagnostics)
@@ -26,6 +29,7 @@ namespace BlazorNative.Layout
             Inline = new InlineLayout(this);
             Positioned = new PositionedLayout(this);
             Flex = new FlexLayout(this);
+            Builder = new BoxTreeBuilder(diagnostics, Counters);
         }
 
         public ITextPort Text { get; }
@@ -37,6 +41,7 @@ namespace BlazorNative.Layout
         internal InlineLayout Inline { get; }
         internal PositionedLayout Positioned { get; }
         internal FlexLayout Flex { get; }
+        private BoxTreeBuilder Builder { get; }
 
         public LayoutBox Root { get; private set; }
 
@@ -51,12 +56,14 @@ namespace BlazorNative.Layout
             ViewportHeight = LayoutUnits.FromPixels(viewportHeight);
             _boxes.Clear();
             _fragments.Clear();
+            _placedCount = 0;
             _principal.Clear();
             Counters.Reset();
             long start = GC.GetAllocatedBytesForCurrentThread();
-            Root = new BoxTreeBuilder(Diagnostics, Images, Counters).Build(document.DocumentElement);
+            Root = Builder.Build(document.DocumentElement, Images);
             long built = GC.GetAllocatedBytesForCurrentThread();
             Positioned.Begin();
+            Flex.Begin();
             Block.Layout(Root, ViewportWidth, ViewportHeight);
             Positioned.LayoutDeferred();
             long flowed = GC.GetAllocatedBytesForCurrentThread();
@@ -92,10 +99,10 @@ namespace BlazorNative.Layout
         {
             if (box.Kind == BoxKind.Text)
             {
-                if (_fragments.TryGetValue(box.Text, out List<TextFragment> list))
+                if (_fragments.TryGetValue(box.Text, out (int Start, int Count) range))
                 {
-                    for (int i = 0; i < list.Count; i++)
-                        list[i] = list[i] with { Rect = list[i].Rect with { X = list[i].Rect.X + dx, Y = list[i].Rect.Y + dy } };
+                    foreach (ref TextFragment fragment in _placed.AsSpan(range.Start, range.Count))
+                        fragment = fragment with { Rect = fragment.Rect with { X = fragment.Rect.X + dx, Y = fragment.Rect.Y + dy } };
                 }
                 return;
             }
@@ -176,7 +183,9 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>The pieces of <paramref name="text"/> on each line, in the page.</summary>
-        public IReadOnlyList<TextFragment> FragmentsOf(TextNode text) => _fragments.TryGetValue(text, out List<TextFragment> list) ? list : [];
+        /// <remarks>Valid until the next <see cref="Layout"/>, which reuses the array behind it.</remarks>
+        public ArraySegment<TextFragment> FragmentsOf(TextNode text)
+            => _fragments.TryGetValue(text, out (int Start, int Count) range) ? new ArraySegment<TextFragment>(_placed, range.Start, range.Count) : default;
 
         /// <summary>The border box of <paramref name="element"/> in the page (an inline element's spans its pieces on every line); empty when it generated no box.</summary>
         public LayoutRect BoxOf(Element element) => _boxes.TryGetValue(element, out LayoutRect rect) ? rect : default;
@@ -252,12 +261,14 @@ namespace BlazorNative.Layout
         {
             if (box.Kind == BoxKind.Text)
             {
-                if (!_fragments.TryGetValue(box.Text, out List<TextFragment> list))
-                    _fragments[box.Text] = list = new List<TextFragment>();
-                foreach (TextFragment fragment in box.Fragments)
+                ReadOnlySpan<TextFragment> fragments = box.Fragments;
+                if (_placedCount + fragments.Length > _placed.Length)
+                    Array.Resize(ref _placed, Math.Max(_placed.Length * 2, _placedCount + fragments.Length));
+                _fragments[box.Text] = (_placedCount, fragments.Length);      // a text node has one box
+                foreach (TextFragment fragment in fragments)
                 {
                     LayoutRect r = fragment.Rect;
-                    list.Add(fragment with { Rect = new LayoutRect(containerX + r.X, containerY + r.Y, r.Width, r.Height) });
+                    _placed[_placedCount++] = fragment with { Rect = new LayoutRect(containerX + r.X, containerY + r.Y, r.Width, r.Height) };
                 }
                 return;
             }

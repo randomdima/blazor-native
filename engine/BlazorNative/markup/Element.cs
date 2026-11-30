@@ -62,6 +62,9 @@ namespace BlazorNative.Dom
         /// <summary>A list item's marker style: inherited from the item, nothing else set; null when it shows no marker.</summary>
         public Style.ComputedStyle MarkerStyle { get; internal set; }
 
+        /// <summary>The text nodes layout last made for the element's generated content and marker; null until it makes one.</summary>
+        internal Layout.GeneratedText GeneratedText;
+
         /// <summary>The style attribute's declarations as last parsed, and the text they came from (re-parsed when it changes).</summary>
         internal Css.CssDeclaration[] StyleAttributeDeclarations;
         internal string StyleAttributeText;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using BlazorNative.Dom;
 using BlazorNative.Style;
 
@@ -99,14 +100,27 @@ namespace BlazorNative.Layout
         internal bool CollapsesThrough;
 
         /// <summary>A text run's fragments, or an inline box's pieces, one per line it is on, relative to its container's border box.</summary>
-        internal List<TextFragment> Fragments => _fragments ??= new List<TextFragment>();
-        internal List<LayoutRect> Pieces => _pieces ??= new List<LayoutRect>();
+        /// <remarks>Reading makes no list: most boxes have one of the two kinds, or neither (Performance-Plan.md P4).</remarks>
+        internal ReadOnlySpan<TextFragment> Fragments => CollectionsMarshal.AsSpan(_fragments);
+        internal ReadOnlySpan<LayoutRect> Pieces => CollectionsMarshal.AsSpan(_pieces);
+
+        /// <summary>The lists to write into, made on first use.</summary>
+        internal List<TextFragment> FragmentList => _fragments ??= new List<TextFragment>();
+        internal List<LayoutRect> PieceList => _pieces ??= new List<LayoutRect>();
         private List<TextFragment> _fragments;
         private List<LayoutRect> _pieces;
 
         /// <summary>A block container's ellipses (text-overflow), one per line it cuts, relative to its border box; painted with its style.</summary>
-        internal List<TextFragment> Ellipses => _ellipses ??= new List<TextFragment>();
+        internal ReadOnlySpan<TextFragment> Ellipses => CollectionsMarshal.AsSpan(_ellipses);
+        internal List<TextFragment> EllipsisList => _ellipses ??= new List<TextFragment>();
         private List<TextFragment> _ellipses;
+
+        /// <summary>Empties the fragment and piece lists a layout fills, without making them.</summary>
+        internal void ClearInlineGeometry()
+        {
+            _fragments?.Clear();
+            _pieces?.Clear();
+        }
 
         internal void ClearEllipses() => _ellipses?.Clear();
 
