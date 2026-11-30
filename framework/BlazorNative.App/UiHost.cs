@@ -112,6 +112,26 @@ public static class UiHost
     /// <summary>How long a frame callback waits for its frame when nothing else asks for one: a 60 Hz display's interval.</summary>
     private const int DisplayIntervalMilliseconds = 16;
 
+    /// <summary>How long the loop waits for input when nothing else asks for a frame: an idle page wakes four times a second.</summary>
+    private const int IdleWaitMilliseconds = 250;
+
+    /// <summary>
+    /// How long a pass of the loop waits for input, in milliseconds: until the caret blinks (<paramref name="blink"/>, -1
+    /// for none) or the idle wait ends; on a <paramref name="visible"/> screen while something animates, until a frame can
+    /// show something new (<see cref="Animation.Animations.NextFrameMilliseconds"/>: 0 while a value moves, paced by
+    /// presentation then), so a delay or a value that does not move waits rather than spins (Performance-Plan.md P1); a
+    /// display interval at most when the page <paramref name="wantsFrame"/>.
+    /// </summary>
+    internal static int PassWait(DocumentView view, int blink, bool visible, bool wantsFrame)
+    {
+        int wait = blink >= 0 ? Math.Min(IdleWaitMilliseconds, blink) : IdleWaitMilliseconds;
+        if (visible)
+            wait = Math.Min(wait, view.Animations.NextFrameMilliseconds);
+        if (wantsFrame)
+            wait = Math.Min(wait, DisplayIntervalMilliseconds);
+        return wait;
+    }
+
     /// <summary>The size a window opens at: the page's bn-viewport, else 1280×800.</summary>
     public static (int Width, int Height) WindowSize(UiPage page) => page.Viewport ?? (1280, 800);
 
@@ -202,11 +222,7 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int blink = pointer.Tick();
-                // While something animates, frames follow one another, paced by presentation; otherwise wait for input or the caret.
-                int wait = page.View.NeedsFrames && screen.Width > 0 ? 0 : blink >= 0 ? Math.Min(250, blink) : 250;
-                if (page.WantsFrame?.Invoke() == true)
-                    wait = Math.Min(wait, DisplayIntervalMilliseconds);
+                int wait = PassWait(page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();

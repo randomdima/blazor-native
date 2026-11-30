@@ -19,6 +19,7 @@
     <ProjectReference Include="../../platforms/BlazorNative.Platform.Wayland/BlazorNative.Platform.Wayland.csproj" />
     <ProjectReference Include="../../platforms/BlazorNative.Platform.Win32/BlazorNative.Platform.Win32.csproj" />
     <ProjectReference Include="../../platforms/BlazorNative.Platform.X11/BlazorNative.Platform.X11.csproj" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../engine/fonts/*.ttf;../../engine/fonts/LICENSE" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />

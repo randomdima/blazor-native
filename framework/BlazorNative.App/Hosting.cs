@@ -102,6 +102,7 @@ public sealed class UiPage
             return false;
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
         renderer.SetDisplayList(_view.List);
+        renderer.BuildInstances();
         LastInstancesMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         LastInstancesBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
         if (app != null)
@@ -165,6 +166,7 @@ public sealed class UiPage
             painter.Paint(list);
             long painted = Stopwatch.GetTimestamp();
             renderer.SetDisplayList(list);
+            renderer.BuildInstances();
             long built = Stopwatch.GetTimestamp();
             double presented = screen.Present();
             if (!measured)

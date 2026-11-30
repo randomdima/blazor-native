@@ -401,8 +401,10 @@ namespace BlazorNative
             var fragments = box.Children[0].Fragments;
             if (fragments.Count == 0)
                 return 0;
-            int line = fragments.FindIndex(f => ly < f.Rect.Y + f.Rect.Height);
-            int lineY = fragments[line < 0 ? ^1 : line].Rect.Y;
+            int line = 0;
+            while (line < fragments.Count - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
+                line++;
+            int lineY = fragments[line].Rect.Y;
             int best = control.Value.Length, bestDistance = int.MaxValue;
             foreach (Layout.TextFragment fragment in fragments)
             {

@@ -135,7 +135,7 @@ public class PlatformTests
     }
 
     /// <summary>A window the system draws no frame for, 400×300, recording what the frame asks of it.</summary>
-    private sealed class FramelessPlatform : UiPlatform
+    internal sealed class FramelessPlatform : UiPlatform
     {
         public Action<IUiInputSink> Script = _ => { };
         public UiWindowState WindowState = UiWindowState.Active;

@@ -60,14 +60,17 @@ namespace BlazorNative.Vulkan
     /// <summary>The renderer as the samples' presenters draw a scene.</summary>
     internal sealed class RendererScene(UiRenderer renderer) : IScene
     {
+        public UiRenderer Renderer => renderer;
         public ImageWrite Written => ImageWrite.ColourAttachment;
+        public VkRenderPass RenderPass => renderer.RenderPass;
         public string Checked => "";
 
         public void Advance(long frame, double seconds)
         {
         }
 
-        public void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkExtent2D extent) => renderer.Record(commands, image, view, extent);
+        public void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent)
+            => renderer.Record(commands, image, view, framebuffer, extent);
 
         public int Check(ReadOnlySpan<uint> pixels, int width, int height) => 0;
 
@@ -81,6 +84,7 @@ namespace BlazorNative.Vulkan
     {
         private readonly OffscreenTarget _target;
         private readonly CommandRecorder _recorder;
+        private RendererScene _scene;
 
         public UiOffscreen(UiDevice device, int width, int height)
         {
@@ -96,8 +100,10 @@ namespace BlazorNative.Vulkan
         {
             try
             {
+                if (_scene?.Renderer != renderer)
+                    _scene = new RendererScene(renderer);
                 _recorder.Begin();
-                _target.Record(_recorder.Buffer, new RendererScene(renderer), readBack: true);
+                _target.Record(_recorder.Buffer, _scene, readBack: true);
                 _recorder.End();
                 _recorder.SubmitAndWait();
             }
@@ -216,7 +222,8 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// Whether the display's size changed since the last check: a present made the swapchain anew (it was out of date), or
-        /// the surface's size differs from it, which makes it anew now. A round trip: polled, not per frame.
+        /// the surface's size differs from it, which makes it anew now. The surface is asked only after a <see cref="Resize"/>
+        /// to another size, or every quarter second: cheap to call every pass.
         /// </summary>
         public bool CheckResized()
         {

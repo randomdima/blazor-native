@@ -38,6 +38,7 @@ public sealed class UiWindowFrame : IUiInputSink
     private string _shownTitle;
     private UiWindowState _state = (UiWindowState)(-1);
     private (int X, int Y) _drawnOrigin = (-1, -1);
+    private (int X, int Y, int Width, int Height) _placed = (-1, -1, -1, -1);
     private bool _inPage;
     private int _pageButtons;
     private (int X, int Y) _pointer;
@@ -116,10 +117,12 @@ public sealed class UiWindowFrame : IUiInputSink
                 classes.Add("fullscreen");
             _root.SetAttribute("class", string.Join(' ', classes));
         }
-        (int x, int y, int width, int height) = Window;
-        string place = $"left: {x}px; top: {y}px; width: {width}px; height: {height}px";
-        if (_window.GetAttribute("style") != place)
-            _window.SetAttribute("style", place);
+        if (Window != _placed)
+        {
+            _placed = Window;
+            (int x, int y, int width, int height) = Window;
+            _window.SetAttribute("style", $"left: {x}px; top: {y}px; width: {width}px; height: {height}px");
+        }
         if (!ReferenceEquals(_platform.Title, _shownTitle))
             _title.TextContent = _shownTitle = _platform.Title;
         return _chrome.View.Update(Surface.Width, Surface.Height) != ViewChange.None;

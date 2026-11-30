@@ -78,6 +78,18 @@ public class PaintTests
     }
 
     /// <summary>Paint order on the panel: its badge (absolute) after the text in flow, the clipped paragraph inside a clip, the dimmed values in layers.</summary>
+    /// <summary>An unpositioned stop before a positioned one takes its share between its neighbours (CSS Images 3 §3.4.3); it threw before P1.</summary>
+    [Fact]
+    public void AnUnpositionedStopBetweenPositionedOnesIsSpacedBetweenThem()
+    {
+        (_, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; }
+            div { width: 100px; height: 10px; background-image: linear-gradient(to right, #ff0000, #00ff00, #0000ff 80%); }</style></head>
+            <body><div></div></body></html>
+            """);
+        Assert.Equal([0f, 0.4f, 0.8f], view.List.Stops.Select(s => s.Offset));
+    }
+
     [Fact]
     public void PanelPaintsInAppendixEOrder()
     {

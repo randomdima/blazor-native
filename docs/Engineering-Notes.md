@@ -46,6 +46,8 @@ What Chromium does, as matched by the engine:
 
 - `htmlview PAGE --frames N` (steady frames), `--changes N --target ID` (a paint-only and a layout change, each stage's cost); `razortasks --bench N [FONTDIR]`; `BLAZOR_NATIVE_METRICS=S` prints a performance line every S seconds.
 - `make perf` runs the Performance plan's set (Performance-Plan.md §9 P0) in Release on lavapipe and keeps it as `.tmp/perf/<time>-<commit>[-dirty].txt`: each stage's time and bytes, the style counters (elements restyled, shared-style cache hits, the animator's bytes) and `LayoutEngine.Counters` (boxes, dropped white-space boxes, layouts and measurements per box). Bytes are exact run to run; compare them, and times only as ranges.
+- A loop's CPU in a window: `BLAZOR_NATIVE_METRICS=S` with a page whose animation holds its value or waits in a delay (Performance-Plan.md P1's `steps(2)` page). A metrics line prints only for an interval that drew or compiled something, so give the page something that draws now and then.
+- The validation layer, also under `dotnet test` (whose output drops the layer's own): `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG VK_KHRONOS_VALIDATION_LOG_FILENAME=$PWD/.tmp/validation.log VK_KHRONOS_VALIDATION_REPORT_FLAGS=error,warn`; an empty file is a clean run (`info` in the flags shows the layer was active).
 - Per-box layout counts (`LayoutCounters.PerBox`) cost a dictionary: they run in an extra pass after the measured ones, whose bytes they would skew.
 - The spike (`tests/spikes/u1-html`): `htmlspike 4 25 parse|style`, `htmlspike 4 25 layout FONTDIR`, and `htmlspike 4 1 page PATH` writes its 2,852-element page.
 - Compare A and B inside one process: host load moves timings by ±15% between runs.
@@ -56,6 +58,8 @@ What Chromium does, as matched by the engine:
 
 - A computed `calc()` that mixes a length and a percentage is a `Sum`: px in the compact value's number, the percentage as a 24-bit fixed point (ten-thousandths) in the keyword's and unit's bits, so groups stay 8 bytes a value and compare by memory. `BlockLayout.Resolve` adds the basis's share; an indefinite basis makes it auto, as a percentage.
 - A C# lambda that captures a parameter allocates its closure at the method's entry, whether or not the lambda runs: keep such lambdas out of hot methods.
+- `Math.Max` and `MathF.Max` return NaN when either argument is NaN (IEEE 754-2019 maximum): a running maximum over values with NaN gaps must skip them (a gradient's unpositioned stops threw before P1).
+- Boxes hold their element's style object: anything that replaces `Element.Style` outside a restyle (the animator) must be counted, or a repaint that skips `RefreshStyles` paints the old object (`DocumentView.StylesVersion`).
 - Razor: `Renderer.ElementReferenceContext` is a settable property, not a virtual one: `DomRenderer` sets it in its constructor, and every `@ref` it captures carries it.
 - Razor: the BL0016 analyser ("JS interop call is not guarded") flags an `IJSRuntime` implementation's own methods; `UiJSRuntime` suppresses it for its class.
 - Razor: `@layout` is a directive, so a variable named `layout` in markup breaks the build; `@onpointer*` handlers need `PointerEventArgs` from `DomRenderer`.

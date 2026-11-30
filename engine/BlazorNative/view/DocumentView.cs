@@ -105,11 +105,13 @@ namespace BlazorNative
             }
             else if ((document.Flags & (NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty)) != 0)
             {
-                layout.RefreshStyles();
+                if (StylesVersion != _boxStylesVersion)
+                    layout.RefreshStyles();             // not for a scroll or the caret: no style was replaced
                 change = ViewChange.Repainted;
             }
             else
                 return ViewChange.None;                 // restyled to the same values
+            _boxStylesVersion = StylesVersion;
             long laidOut = Stopwatch.GetTimestamp(), laidOutAllocated = GC.GetAllocatedBytesForCurrentThread();
             LayoutMilliseconds = change == ViewChange.LaidOut ? Milliseconds(styled, laidOut) : 0;
             LayoutBytes = change == ViewChange.LaidOut ? laidOutAllocated - styledAllocated : 0;
@@ -132,6 +134,7 @@ namespace BlazorNative
             if ((document.Flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) == 0)
                 return;
             layout.Layout(document, _width, _height);
+            _boxStylesVersion = StylesVersion;
             Scroll.Clamp();
             document.DocumentElement?.MarkDirty(NodeFlags.PaintDirty);     // the next frame paints what was laid out here
         }
@@ -157,7 +160,7 @@ namespace BlazorNative
                     break;
                 if (b.Element != null && b.Generated == PseudoElement.None && b.Style.Position.Keyword == CssKeywords.Sticky)
                 {
-                    (int sx, int sy) = layout.StickyOffset(b, e => Scroll.Offset(e));    // its geometry has the offset unscrolled; scrolling moves it on
+                    (int sx, int sy) = layout.StickyOffset(b, Scroll);    // its geometry has the offset unscrolled; scrolling moves it on
                     rect = rect with { X = rect.X + sx - b.StickyX, Y = rect.Y + sy - b.StickyY };
                 }
                 if (b == box || b.Element == null || (b != layout.Root && b.Style.OverflowX.Keyword == CssKeywords.Visible))
@@ -167,6 +170,14 @@ namespace BlazorNative
             }
             return true;
         }
+
+        /// <summary>
+        /// Moves whenever an element's style object may have been replaced: by a restyle, or by the animator outside one. Boxes
+        /// hold their element's style object, so they are refreshed when it moved since they were laid out or refreshed.
+        /// </summary>
+        private int StylesVersion => style.ElementsStyled + Animations.StylesReplaced;
+
+        private int _boxStylesVersion = -1;
 
         private static double Milliseconds(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
     }

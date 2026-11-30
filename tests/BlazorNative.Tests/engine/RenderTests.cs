@@ -28,7 +28,7 @@ public class RenderTests(ITestOutputHelper output)
     });
 
     /// <summary>The same device kept to Vulkan 1.1: a render pass and 1.1's barriers.</summary>
-    private static readonly Lazy<UiDevice> Vulkan11 = new(() => UiDevice.Create("ui-tests", surface: null, preferredDevice: "llvmpipe", vulkan13: false));
+    internal static readonly Lazy<UiDevice> Vulkan11 = new(() => UiDevice.Create("ui-tests", surface: null, preferredDevice: "llvmpipe", vulkan13: false));
 
     private static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
 

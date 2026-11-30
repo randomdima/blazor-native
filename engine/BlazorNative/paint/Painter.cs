@@ -55,6 +55,9 @@ namespace BlazorNative.Paint
         private (LayoutBox Box, PixelRect Border)? _openList;
         private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
 
+        // A gradient's stop offsets while they are fixed up; grown, never shrunk.
+        private float[] _stopOffsets = new float[8];
+
         private DisplayList _list;
         private LayoutBox _canvasSource;
 
@@ -268,7 +271,7 @@ namespace BlazorNative.Paint
         /// <summary>How far a sticky box moves from where flow put it, with its scroller as scrolled now (LayoutEngine.StickyOffset); nothing for any other box.</summary>
         private (int X, int Y) Sticky(LayoutBox box)
             => box.Element == null || box.Generated != PseudoElement.None || box.Style.Position.Keyword != CssKeywords.Sticky ? default
-                : layout.StickyOffset(box, element => scroll?.Offset(element) ?? default);
+                : layout.StickyOffset(box, scroll);
 
         /// <summary>Paints a layer inside the overflow clips that apply to it between it and its stacking context.</summary>
         private void PaintLayer(Layer layer, LayoutBox context, int partition)
@@ -929,7 +932,9 @@ namespace BlazorNative.Paint
             float cx = rect.X + w / 2, cy = rect.Y + h / 2;
 
             ColorStop[] stops = gradient.Stops;
-            var offsets = new float[stops.Length];
+            if (_stopOffsets.Length < stops.Length)
+                _stopOffsets = new float[Math.Max(stops.Length, 2 * _stopOffsets.Length)];
+            Span<float> offsets = _stopOffsets.AsSpan(0, stops.Length);
             for (int i = 0; i < stops.Length; i++)
             {
                 CssValue position = stops[i].Position;
@@ -944,10 +949,12 @@ namespace BlazorNative.Paint
                 offsets[0] = 0;
             if (float.IsNaN(offsets[^1]))
                 offsets[^1] = 1;
+            // No position below the largest given before it (§3.4.3); an unpositioned stop between them does not count.
+            float largest = offsets[0];
             for (int i = 1; i < offsets.Length; i++)
             {
                 if (!float.IsNaN(offsets[i]))
-                    offsets[i] = Math.Max(offsets[i], offsets[i - 1]);
+                    largest = offsets[i] = Math.Max(offsets[i], largest);
             }
             for (int i = 1; i < offsets.Length; i++)
             {

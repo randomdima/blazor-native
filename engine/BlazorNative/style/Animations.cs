@@ -35,6 +35,23 @@ namespace BlazorNative.Animation
         /// <summary>Something moves, or will once a delay ends: the view wants another frame.</summary>
         public bool NeedsFrames { get; private set; }
 
+        /// <summary>
+        /// While <see cref="NeedsFrames"/>, how long until a frame can show something new, in milliseconds: 0 while a value
+        /// moves; while everything waits out a delay, until the first delay ends; a display interval when a running value
+        /// did not change last frame (<c>steps()</c>, a value too slow to move). Else <see cref="int.MaxValue"/>.
+        /// </summary>
+        /// <remarks>A viewer that waits this long between frames never spins while nothing changes (Performance-Plan.md P1).</remarks>
+        public int NextFrameMilliseconds => NeedsFrames ? (int)Math.Clamp(_nextFrameAt - Clock(), 0, int.MaxValue) : int.MaxValue;
+
+        /// <summary>A 60 Hz display's interval: how often a running value that did not change is sampled again.</summary>
+        public const int UnchangedFrameMilliseconds = 16;
+
+        // The clock time NextFrameMilliseconds counts down to: the earliest over every transition and animation written.
+        private long _nextFrameAt = long.MaxValue;
+
+        /// <summary>How many times an element's style was replaced here outside a restyle; a view refreshes its boxes' styles when it moves.</summary>
+        public int StylesReplaced { get; private set; }
+
         /// <summary>How many elements have transitions or animations.</summary>
         public int Count => _elements.Count;
 
@@ -54,6 +71,12 @@ namespace BlazorNative.Animation
 
             /// <summary>Keyframe values computed for the element, by keyframe and property; cleared when the element restyles.</summary>
             public readonly Dictionary<(int Frame, CssProperty Property), CssValue> Computed = new Dictionary<(int, CssProperty), CssValue>();
+
+            /// <summary>
+            /// A keyframe's transform list at its identity, by the list: none standing for it at an implicit or explicit
+            /// keyframe, expanded once rather than each frame; made on first use, cleared with <see cref="Computed"/>.
+            /// </summary>
+            public Dictionary<TransformList, CssValue> Identities;
         }
 
         private sealed class Animated
@@ -76,7 +99,10 @@ namespace BlazorNative.Animation
             long now = Clock();
             animated ??= new Animated();
             foreach (Running running in animated.Animations)
+            {
                 running.Computed.Clear();               // em, rem and the like may resolve differently now
+                running.Identities?.Clear();
+            }
             UpdateTransitions(animated, previous, after, now);
             UpdateAnimations(animated, after, now);
             if (animated.Transitions.Count == 0 && animated.Animations.Count == 0)
@@ -195,10 +221,14 @@ namespace BlazorNative.Animation
         {
             long now = Clock();
             NeedsFrames = false;
+            _nextFrameAt = long.MaxValue;
             foreach ((Element element, Animated animated) in _elements)
             {
                 if (element.Style != animated.Shown)
+                {
                     element.Style = animated.Shown;
+                    StylesReplaced++;
+                }
                 Write(element, animated, now);
                 if (animated.Transitions.Count == 0 && animated.Animations.Count == 0)
                     _finished.Add(element);
@@ -208,6 +238,7 @@ namespace BlazorNative.Animation
                 Animated animated = _elements[element];
                 _elements.Remove(element);
                 element.Style = animated.Base;
+                StylesReplaced++;
                 element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
                     child.MarkDirty(NodeFlags.StyleDirty);
@@ -238,8 +269,9 @@ namespace BlazorNative.Animation
                     continue;
                 }
                 NeedsFrames = true;
-                Mark(WriteInterpolated(animated, transition.Property, transition.From, transition.To, Easing.Apply(transition.Timing, progress)),
-                    transition.Property, ref layout, ref paint, ref inherited);
+                bool moved = WriteInterpolated(animated, transition.Property, transition.From, transition.To, Easing.Apply(transition.Timing, progress));
+                Mark(moved, transition.Property, ref layout, ref paint, ref inherited);
+                NextFrameAt(elapsed < 0 ? DelayEnd(transition.Start, transition.Delay, now) : moved ? now : now + UnchangedFrameMilliseconds);
             }
             if (layout || paint)
                 element.MarkDirty(layout ? NodeFlags.LayoutDirty | NodeFlags.PaintDirty : NodeFlags.PaintDirty);
@@ -249,6 +281,14 @@ namespace BlazorNative.Animation
                     child.MarkDirty(NodeFlags.StyleDirty);
             }
         }
+
+        private void NextFrameAt(long time) => _nextFrameAt = Math.Min(_nextFrameAt, time);
+
+        /// <summary>
+        /// The clock time a delay of <paramref name="delaySeconds"/> from <paramref name="start"/> ends, rounded up to the
+        /// millisecond; at least a millisecond after <paramref name="now"/>, so float rounding at its end cannot make a spin.
+        /// </summary>
+        private static long DelayEnd(long start, float delaySeconds, long now) => Math.Max(start + (long)MathF.Ceiling(delaySeconds * 1000), now + 1);
 
         private static void Mark(bool changed, CssProperty property, ref bool layout, ref bool paint, ref bool inherited)
         {
@@ -278,6 +318,7 @@ namespace BlazorNative.Animation
             if (elapsed < 0)
             {
                 NeedsFrames = true;
+                NextFrameAt(DelayEnd(running.Start, delay, now));
                 if (fill is not (CssKeywords.Backwards or CssKeywords.Both))
                 {
                     Reset(animated, running, ref layout, ref paint, ref inherited);
@@ -311,14 +352,18 @@ namespace BlazorNative.Animation
                 _ => false,
             };
             float directed = reversed ? 1 - iterationProgress : iterationProgress;
+            bool movedLayout = false, movedPaint = false;
             foreach (Keyframe frame in running.Keyframes.Frames)
             {
                 foreach (CssDeclaration declaration in frame.Declarations)
                 {
                     if (!declaration.IsCustom && !Before(running.Keyframes, frame, declaration.Property))
-                        WriteKeyframed(element, animated, running, declaration.Property, directed, timing, ref layout, ref paint, ref inherited);
+                        WriteKeyframed(element, animated, running, declaration.Property, directed, timing, ref movedLayout, ref movedPaint, ref inherited);
                 }
             }
+            (layout, paint) = (layout | movedLayout, paint | movedPaint);
+            if (elapsed >= 0 && elapsed < active)
+                NextFrameAt(movedLayout || movedPaint ? now : now + UnchangedFrameMilliseconds);
             return true;
         }
 
@@ -367,6 +412,7 @@ namespace BlazorNative.Animation
             if (!haveTo)
                 (toOffset, to) = (1, Resolve(animated.Base, property));
             float local = toOffset > fromOffset ? (progress - fromOffset) / (toOffset - fromOffset) : 1;
+            ExpandNone(running, ref from, ref to);
             Mark(WriteInterpolated(animated, property, from, to, Easing.Apply(timing, local)), property, ref layout, ref paint, ref inherited);
         }
 
@@ -416,6 +462,23 @@ namespace BlazorNative.Animation
                         return false;
                 }
                 return true;
+            }
+        }
+
+        /// <summary>Between none and a transform list, none as the list's identity, cached: <see cref="Transforms"/> would expand it every frame.</summary>
+        private static void ExpandNone(Running running, ref CssValue from, ref CssValue to)
+        {
+            if (from.Data is TransformList fromList && to.IsKeyword(CssKeywords.None))
+                to = IdentityOf(running, fromList);
+            else if (to.Data is TransformList toList && from.IsKeyword(CssKeywords.None))
+                from = IdentityOf(running, toList);
+
+            static CssValue IdentityOf(Running running, TransformList list)
+            {
+                running.Identities ??= new Dictionary<TransformList, CssValue>(ReferenceEqualityComparer.Instance);
+                if (!running.Identities.TryGetValue(list, out CssValue identity))
+                    running.Identities[list] = identity = CssValue.Transform(new TransformList(Array.ConvertAll(list.Functions, Identity)));
+                return identity;
             }
         }
 

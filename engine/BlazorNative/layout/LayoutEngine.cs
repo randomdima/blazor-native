@@ -79,7 +79,7 @@ namespace BlazorNative.Layout
             {
                 if (child.Element != null && child.Generated == Css.PseudoElement.None && child.Style.Position.Keyword == CssKeywords.Sticky)
                 {
-                    (child.StickyX, child.StickyY) = StickyOffset(child, _ => default);
+                    (child.StickyX, child.StickyY) = StickyOffset(child, null);
                     if ((child.StickyX, child.StickyY) != (0, 0))
                         Shift(child, child.StickyX, child.StickyY);
                 }
@@ -107,10 +107,10 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// How far a sticky box moves from where flow put it, in layout units, with its scroller scrolled as
-        /// <paramref name="offsets"/> says (px, by element): so that its inset edges stay inside the scroller's scrollport
+        /// <paramref name="scroll"/> has it (null: unscrolled): so that its inset edges stay inside the scroller's scrollport
         /// (the viewport's for the root), but never past its containing block's content box.
         /// </summary>
-        public (int X, int Y) StickyOffset(LayoutBox box, Func<Element, (int X, int Y)> offsets)
+        public (int X, int Y) StickyOffset(LayoutBox box, ScrollState scroll)
         {
             LayoutBox scroller = box.Parent;
             while (scroller != Root && (scroller.Element == null || !ScrollsOrClips(scroller.Style)))
@@ -130,7 +130,7 @@ namespace BlazorNative.Layout
                 port = new LayoutRect(s.X + scroller.BorderLeft, s.Y + scroller.BorderTop,
                     s.Width - scroller.BorderLeft - scroller.BorderRight, s.Height - scroller.BorderTop - scroller.BorderBottom);
             }
-            (int ox, int oy) = offsets(scroller.Element);
+            (int ox, int oy) = scroll?.Offset(scroller.Element) ?? default;
             port = port with { X = port.X + ox * LayoutUnits.PerPixel, Y = port.Y + oy * LayoutUnits.PerPixel };     // what shows, unscrolled
             Style.ComputedStyle style = box.Style;
             int dy = Shift(BlockLayout.Resolve(style.Top, port.Height), BlockLayout.Resolve(style.Bottom, port.Height), self.Y, self.Height, port.Y, port.Height, block.Y, block.Height);

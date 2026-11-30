@@ -20,10 +20,16 @@ internal interface IScene : IDisposable
     /// <summary>Sets the scene to frame <paramref name="frame"/>, <paramref name="seconds"/> into the run.</summary>
     void Advance(long frame, double seconds);
 
-    /// <summary>Records the frame into <paramref name="image"/>, from UNDEFINED, leaving it as <see cref="Written"/> says.</summary>
-    void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkExtent2D extent);
+    /// <summary>
+    /// Records the frame into <paramref name="image"/>, from UNDEFINED, leaving it as <see cref="Written"/> says;
+    /// <paramref name="framebuffer"/> is the target's on <paramref name="view"/> for <see cref="RenderPass"/> (null without one).
+    /// </summary>
+    void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent);
 
     ImageWrite Written { get; }
+
+    /// <summary>The render pass the scene draws in (Vulkan 1.1), for which a target keeps a framebuffer per image view; null for none.</summary>
+    VkRenderPass RenderPass { get; }
 
     /// <summary>Checks the frame last recorded, read back (one word per pixel, <paramref name="width"/> per row); returns the failures, each described on the console.</summary>
     int Check(ReadOnlySpan<uint> pixels, int width, int height);
@@ -140,17 +146,66 @@ internal static unsafe class Barriers
     }
 }
 
+/// <summary>
+/// A scene's framebuffers on a target's image views (Vulkan 1.1's render pass path), made on first use and kept as long as
+/// the views: a target drops them when it destroys its views (a swapchain made anew). Holds none with dynamic rendering.
+/// </summary>
+internal sealed unsafe class Framebuffers(Gpu gpu)
+{
+    private VkFramebuffer[] _framebuffers = [];
+    private VkRenderPass _pass;
+
+    /// <summary>The framebuffer on view <paramref name="index"/> of <paramref name="count"/> for <paramref name="pass"/>; null for a null pass.</summary>
+    /// <remarks>A different pass (another scene) drops the others, waiting for the device first.</remarks>
+    public VkFramebuffer For(VkRenderPass pass, int index, int count, VkImageView view, VkExtent2D extent)
+    {
+        if (pass == VkRenderPass.Null)
+            return VkFramebuffer.Null;
+        if (pass != _pass && _pass != VkRenderPass.Null)
+        {
+            Gpu.Check(gpu.Api.vkDeviceWaitIdle(), "vkDeviceWaitIdle");
+            Drop();
+        }
+        _pass = pass;
+        if (_framebuffers.Length != count)
+            _framebuffers = new VkFramebuffer[count];
+        if (_framebuffers[index] == VkFramebuffer.Null)
+        {
+            var info = new VkFramebufferCreateInfo { renderPass = pass, attachmentCount = 1, pAttachments = &view, width = extent.width, height = extent.height, layers = 1 };
+            VkFramebuffer framebuffer;
+            Gpu.Check(gpu.Api.vkCreateFramebuffer(&info, null, &framebuffer), "vkCreateFramebuffer");
+            _framebuffers[index] = framebuffer;
+        }
+        return _framebuffers[index];
+    }
+
+    /// <summary>Destroys them all, once the GPU is done with them; the next <see cref="For"/> makes them anew.</summary>
+    public void Drop()
+    {
+        // Only made on the render pass's path: os.net's front end has no vkDestroyFramebuffer (a null entry point).
+        for (int i = 0; i < _framebuffers.Length; i++)
+        {
+            if (_framebuffers[i] != VkFramebuffer.Null)
+                gpu.Api.vkDestroyFramebuffer(_framebuffers[i], null);
+            _framebuffers[i] = VkFramebuffer.Null;
+        }
+        _pass = VkRenderPass.Null;
+    }
+}
+
 /// <summary>An image a scene is drawn into off the screen, and a host-visible buffer it is read back into.</summary>
 internal sealed class OffscreenTarget : IDisposable
 {
     private readonly Gpu _gpu;
     private readonly GpuImage _image;
+    private readonly Framebuffers _framebuffers;
 
     public OffscreenTarget(Gpu gpu, VkExtent2D extent, VkFormat format)
     {
         _gpu = gpu;
         _image = new GpuImage(gpu, extent, format, VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferSrc | VkImageUsageFlags.TransferDst, VkImageAspectFlags.Color);
         Pixels = gpu.CreateBuffer(extent.width * extent.height * 4, hostVisible: true);
+        _framebuffers = new Framebuffers(gpu);
     }
 
     public VkExtent2D Extent => _image.Extent;
@@ -161,13 +216,14 @@ internal sealed class OffscreenTarget : IDisposable
     /// Venus), so only a frame that is looked at is read back.</remarks>
     public void Record(VkCommandBuffer commands, IScene scene, bool readBack)
     {
-        scene.Record(commands, _image.Image, _image.View, Extent);
+        scene.Record(commands, _image.Image, _image.View, _framebuffers.For(scene.RenderPass, 0, 1, _image.View, Extent), Extent);
         if (readBack)
             Barriers.ReadBack(_gpu, commands, _image.Image, scene.Written, Extent, Pixels);
     }
 
     public void Dispose()
     {
+        _framebuffers.Drop();
         Pixels.Dispose();
         _image.Dispose();
     }
@@ -193,13 +249,25 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     private VkSwapchainKHR _swapchain;
     private VkImage[] _images = [];
     private VkImageView[] _views = [];
+    private readonly Framebuffers _framebuffers;
     private readonly VkPresentModeKHR _mode;
     private readonly bool _translucent;
     private int _frame;
 
+    // The surface's capabilities were last asked for at this time, for this requested extent (SurfaceChanged).
+    private long _queriedAt;
+    private VkExtent2D _queriedFor;
+
+    /// <summary>
+    /// How often <see cref="SurfaceChanged"/> asks the surface for its size when the requested extent did not change: what
+    /// finds a display's new mode, which nothing signals, or a window size a platform missed.
+    /// </summary>
+    public const int SurfacePollMilliseconds = 250;
+
     private ScreenPresenter(Gpu gpu, VkFormat format, VkSurfaceKHR surface, VkPresentModeKHR mode, VkExtent2D requested, bool translucent)
     {
         _gpu = gpu;
+        _framebuffers = new Framebuffers(gpu);
         Format = format;
         _mode = mode;
         _translucent = translucent;
@@ -356,8 +424,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     /// </summary>
     private void CreateSwapchain(VkSwapchainKHR old)
     {
-        VkSurfaceCapabilitiesKHR capabilities;
-        Gpu.Check(_gpu.InstanceApi.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_gpu.PhysicalDevice, _surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        VkSurfaceCapabilitiesKHR capabilities = Capabilities();
         VkExtent2D extent = ExtentFor(capabilities);
         Translucent = _translucent && (capabilities.supportedCompositeAlpha & VkCompositeAlphaFlagsKHR.PreMultiplied) != 0;
         if (extent.width == 0 || extent.height == 0)
@@ -417,8 +484,15 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     /// Whether the surface's size (or the requested one) differs from the swapchain's: the mode changed while nothing was
     /// presented, or the window was resized. Recreates the swapchain if so.
     /// </summary>
+    /// <remarks>
+    /// The surface is asked (a round trip to the driver) only when the requested extent changed since it was last asked, or
+    /// <see cref="SurfacePollMilliseconds"/> after; a present that finds the swapchain out of date or suboptimal asks too.
+    /// </remarks>
     public bool SurfaceChanged()
     {
+        bool requestChanged = RequestedExtent.width != _queriedFor.width || RequestedExtent.height != _queriedFor.height;
+        if (!requestChanged && Environment.TickCount64 - _queriedAt < SurfacePollMilliseconds)
+            return false;
         if (!ExtentChanged())
             return false;
         CreateSwapchain(_swapchain);
@@ -427,10 +501,16 @@ internal sealed unsafe class ScreenPresenter : IDisposable
 
     private bool ExtentChanged()
     {
+        VkExtent2D extent = ExtentFor(Capabilities());
+        return extent.width != Extent.width || extent.height != Extent.height;
+    }
+
+    private VkSurfaceCapabilitiesKHR Capabilities()
+    {
         VkSurfaceCapabilitiesKHR capabilities;
         Gpu.Check(_gpu.InstanceApi.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_gpu.PhysicalDevice, _surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-        VkExtent2D extent = ExtentFor(capabilities);
-        return extent.width != Extent.width || extent.height != Extent.height;
+        (_queriedAt, _queriedFor) = (Environment.TickCount64, RequestedExtent);
+        return capabilities;
     }
 
     private void DestroySwapchain(VkSwapchainKHR swapchain)
@@ -438,6 +518,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         if (swapchain == VkSwapchainKHR.Null)
             return;
         Gpu.Check(_gpu.Api.vkDeviceWaitIdle(), "vkDeviceWaitIdle");
+        _framebuffers.Drop();
         foreach (VkImageView view in _views)
             _gpu.Api.vkDestroyImageView(view, null);
         foreach (VkSemaphore semaphore in _rendered)
@@ -482,7 +563,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         var begin = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         Gpu.Check(_gpu.Api.vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
         VkImage image = _images[index];
-        scene.Record(commands, image, _views[index], Extent);
+        scene.Record(commands, image, _views[index], _framebuffers.For(scene.RenderPass, (int)index, _views.Length, _views[index], Extent), Extent);
         ImageWrite written = scene.Written;
         if (readBack != null)
         {
@@ -537,6 +618,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     {
         _gpu.Api.vkDeviceWaitIdle();
         DestroySwapchain(_swapchain);
+        _framebuffers.Drop();
         for (int i = 0; i < FramesInFlight; i++)
         {
             _gpu.Api.vkDestroyFence(_inFlight[i], null);

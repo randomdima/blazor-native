@@ -368,7 +368,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Why:** the APK asked for Android 11 (API 30), so Android 10 refused to install it ("There was a problem parsing the package"). Below that sat the renderer's Vulkan 1.3, which Android 10 phones' drivers rarely have (1.1 is what they ship).
 - **The rule:** Vulkan 1.1 is the floor the renderer must draw on; anything newer is used where the device has it and it is worth having. Older devices are a lower priority than os.net and current systems: a fallback goes in only when it costs little code and changes nothing for them.
 - **What changed:** the renderer used only two 1.3 features, both for convenience rather than speed. `Gpu.Vulkan13` says whether the device has them, and the renderer chooses at startup:
-  - **Dynamic rendering**, else one `VkRenderPass` (one colour attachment, cleared and stored) with a framebuffer per frame. A tiling GPU gets the same load and store either way. os.net's front end has no render passes (S38), so its path had to stay.
+  - **Dynamic rendering**, else one `VkRenderPass` (one colour attachment, cleared and stored) with a framebuffer per frame (per target image view since Performance-Plan.md P1). A tiling GPU gets the same load and store either way. os.net's front end has no render passes (S38), so its path had to stay.
   - **synchronization2**, else `vkCmdPipelineBarrier` with the stages and accesses widened to 1.1's (`Barriers`).
   - The UI's shaders are compiled for Vulkan 1.1 (SPIR-V 1.3; `ShadersTargetEnv`); the samples' stay at 1.2 and need 1.3.
   - The startup check asks for 1.1.

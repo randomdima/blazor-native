@@ -199,7 +199,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 ## 8. Open decisions
 
 - The targets' exact numbers: proposed in P0 (§9), to be confirmed by the user.
-- The mechanism for the loop's wait during animations: the next sample time, a fixed 16 ms, or the display's pace once P8 lands (P1).
+- The mechanism for the loop's wait during animations: the next sample time, a fixed 16 ms, or the display's pace once P8 lands (P1). **Decided in P1:** the next sample time where it is known (a delay's end), 16 ms after a frame whose running values did not change (`steps()`, a value too slow to move), 0 while a value moves, paced by presentation until P8.
 - How a rule records that it sees past its subject, and how attribute names that selectors test are collected (P3).
 - Whether box recycling pools per type or reuses the previous tree in place by DOM node (P5). The second leads towards S51 option A.
 - Where measurements live: decided in P0, `make perf` over htmlview's and razortasks' own options (§9).
@@ -260,3 +260,38 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   | P7 | 10,000 inserted rows linear: the bench's time per row flat between 1,000 and 10,000. |
 
 - **Checks:** `make test` passes (659, 1 skipped). Only the UI host's reporting changed, nothing a window shows, so no app was run in a window.
+
+**P1 result (done, 2026-11-30).** Every per-frame item of §1.1 but Wayland's pacing (P8) and the scroll range (P6) is fixed, each at the place the review named.
+
+- **The loop's spin (S53, closed).** `Animations.NextFrameMilliseconds` says how long until a frame can show something new: the end of the first delay while everything waits in one, 16 ms after a frame in which no running value changed (`steps()`, a value too slow to move), 0 while a value moves (presentation paces it, as before). `UiHost.PassWait` waits that long, capped by the caret and the idle quarter second. §8's decision is recorded there. A delay's end is rounded up and kept at least a millisecond ahead, so float rounding cannot make a spin either.
+- **The window frame** builds its style string only when its rectangle changes.
+- **The renderer rebuilds once.** `SetDisplayList` and `SetWindowFrame` only note what changed; `UiRenderer.BuildInstances` (called by `UiPage.Render`, else by the frame's recording) rebuilds each list once, and only the page's when the frame is unchanged, keeping the frame's instances at the start of each list.
+- **Paint:** a gradient's stop offsets go through a scratch array of the painter's; a sticky box's offset reads the `ScrollState` directly (`LayoutEngine.StickyOffset(box, scroll)`), with no delegate.
+- **Animations:** a transform keyframe whose other end is `none` (implicit or written) expands it once per restyle, cached on the running animation, not each frame. Kept off the per-element record so a restyle allocates no more than before.
+- **The 1.1 framebuffers** belong to the target now (`Framebuffers` in the glue): one per swapchain image view, made on first use and destroyed with the views when the swapchain is made anew; the offscreen target keeps one. `IScene.Record` takes it.
+- **The surface query** runs when the requested extent changed since the last query, after an out-of-date or suboptimal present (as before), and otherwise at most every 250 ms (`ScreenPresenter.SurfacePollMilliseconds`): the fallback for os.net's display, whose mode change nothing signals, and for a size a platform missed. Every desktop platform reports its size through `UiPlatform.Size` (Wayland's configure, Win32's `WM_SIZE`, X11's ConfigureNotify, Android's surface callback), which `UiScreen.Resize` turns into a requested extent at once.
+- **`RefreshStyles`** runs on a repaint only when a style object may have been replaced since the boxes last took theirs: a restyle (`StyleEngine.ElementsStyled`) or the animator swapping a shown style (`Animations.StylesReplaced`). Scroll and caret repaints skip it.
+- **`Interaction.PositionAt`** finds the line with a loop, not a capturing `FindIndex` lambda.
+- **Tests (§7):**
+  - `FrameCostTests.AnAnimatedFrameInAWindowFrameAllocatesNothingOnceWarm`, on lavapipe through Vulkan 1.3 and 1.1: the window frame laid out and rendered, the page updated and its instances rebuilt and recorded, every frame, with gradients, a scrolled sticky header, a transform, a running transition and an animation with an implicit `none` end. 0 B over 60 warm frames. With the gradient's array put back it fails (10,080 B).
+  - `FrameCostTests.TheLoopWaitsOutADelayAndAStepThatHoldsRatherThanSpinning`: the host's wait over 3 s of a fake clock, a pass that drew taking 16 ms; with the old wait it never moves the clock (10,000 passes at 0 ms).
+  - `AnimationTests`: the wait through a delay, a held step and a moving transition; an implicit `none` endpoint allocating nothing per frame.
+  - All of these pass under the validation layer, which reports nothing (and nothing for a window's run).
+- **Before and after** (`make perf`, three runs each, `.tmp/perf/…-6b87dc1-dirty.txt`; times as ranges, bytes exact):
+
+  | Case | Before | After |
+  |---|---|---|
+  | Steady frame (instances, record, submit, wait) | 1.976–2.011 ms, 14–15 B | 1.934–1.944 ms, 0 B |
+  | First load | style 34.3–35.4, layout 65.5–68.3, paint 10.5–11.4 ms; 16.0 MB | style 34.0–37.6, layout 64.5–67.2, paint 10.3–10.7 ms; the same bytes |
+  | Paint-only change on `body` | style 4.68–4.73, paint 0.77–0.85 ms; 2,417,400 B | style 4.55–4.56, paint 0.67–0.71 ms; 2,417,400 B |
+  | Layout change on `body` | layout 6.18–6.46 ms; 8,006,772 B | layout 6.08–6.19 ms; 8,006,772 B |
+  | Paint-only change on `section#p4` | paint 0.72–0.78 ms; 158,302–158,304 B | paint 0.70–0.74 ms; 158,280 B |
+  | razortasks' row, direct API | 1.71–1.75 ms; 3,739,521 B | 1.68–1.71 ms; 3,739,521 B |
+
+  The steady frame's 14–15 B were `UiOffscreen` making a scene object per frame; it keeps one now. Nothing regressed; the per-change bytes are P2's.
+- **In a window** (Wayland, RX 9070 XT, `BLAZOR_NATIVE_METRICS`): htmlview on a page with an opacity animation in `steps(2)` over 4 s (each value held 2 s) and another in a 30 s delay took 100–103% of a core before, allocating about 310–340 MB every 2 s in the spin (18–21 gen-0 collections); after, 1–4% (startup's JIT in the first interval) and 0 KiB per frame. UiDemo opened, drew its opening animation and idled at 0% (2–4% before), allocating 2 KiB per animated frame against 42–79 KiB before. Not tried: resizing, minimising or maximising (nothing here drives the pointer), so the surface query's resize path ran only at startup.
+- **Found:**
+  - **A gradient with an unpositioned stop before a positioned one threw** (`linear-gradient(red, green, blue 80%)`): the fix-up took the maximum with the unpositioned stop's NaN, which `Math.Max` returns, and ran off the array. Fixed (the largest position given so far), with a test.
+  - **Wayland's MAILBOX draws unpaced (W9):** UiDemo's hover transitions (120–400 ms) drew 244–287 frames in one second, before and after P1. Measured for P8.
+  - The first frame's "instances" now include the window frame's first build (htmlview in a window: 9 ms of title glyphs), which `SetWindowFrame` did outside the timed span before.
+- **Checks:** `make test` passes (665, 1 skipped). The 1.1 path's per-image framebuffers have run off screen only (on lavapipe), as all of the 1.1 path has (W22).

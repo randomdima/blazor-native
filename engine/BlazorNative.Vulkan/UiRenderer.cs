@@ -144,12 +144,14 @@ namespace BlazorNative.Vulkan
         // The page's list, and a window's frame drawn under it with the page's origin in it; the page's batches start at _pageBatch.
         private DisplayList _list, _windowFrame;
         private int _pageX, _pageY, _pageBatch, _listBatch;
+        private bool _pageChanged, _frameChanged;
+        private int _builtGeneration = -1;
+        private InstanceCounts _frameEnd;
 
         private sealed class Slot
         {
             public VkDescriptorSet Set;
             public GpuBuffer Quads, Stops, Glyphs, Pictures, Transforms, Staging;
-            public VkFramebuffer Framebuffer;          // the render pass's, on the image the slot's frame drew into
         }
 
         /// <param name="images">The document's images, which image commands refer to by id; none when null.</param>
@@ -277,46 +279,77 @@ namespace BlazorNative.Vulkan
 
         // ---- consuming the display list ----
 
-        /// <summary>Turns <paramref name="list"/> into instances and batches (rasterising glyphs the atlas lacks), for every frame recorded until the next.</summary>
+        /// <summary>
+        /// The page's display list, drawn by every frame recorded until the next is given: its instances and batches are
+        /// rebuilt (rasterising glyphs the atlas lacks) at the next <see cref="BuildInstances"/> or frame.
+        /// </summary>
         public void SetDisplayList(DisplayList list)
         {
             _list = list;
-            Rebuild();
+            _pageChanged = true;
         }
 
         /// <summary>
         /// A window's frame (a title bar and borders the app draws itself), drawn under the page with the page's origin at
         /// <paramref name="pageX"/>, <paramref name="pageY"/> in it; null for none. Pixels nothing draws are transparent then.
+        /// Rebuilt with the page, once, at the next <see cref="BuildInstances"/> or frame.
         /// </summary>
         public void SetWindowFrame(DisplayList frame, int pageX, int pageY)
         {
             (_windowFrame, _pageX, _pageY) = (frame, pageX, pageY);
-            Rebuild();
+            _frameChanged = true;
         }
 
-        private void Rebuild()
+        /// <summary>
+        /// Rebuilds the instances of the lists given since the last build, each once: the page's alone when only it changed,
+        /// the window frame's kept. A frame builds them itself; calling this first keeps their cost out of its recording.
+        /// </summary>
+        public void BuildInstances()
         {
+            if (!_pageChanged && !_frameChanged)
+                return;
+            bool whole = _frameChanged || _builtGeneration != _glyphs.Generation;
             int generation;
             do
             {
                 generation = _glyphs.Generation;
-                _quads.Clear();
-                _glyphInstances.Clear();
-                _imageInstances.Clear();
-                _stops.Clear();
-                _batches.Clear();
-                _transformInstances.Clear();
-                _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
-                if (_windowFrame != null)
-                    Build(_windowFrame);
-                _pageBatch = _batches.Count;
+                if (whole)
+                {
+                    _quads.Clear();
+                    _glyphInstances.Clear();
+                    _imageInstances.Clear();
+                    _stops.Clear();
+                    _batches.Clear();
+                    _transformInstances.Clear();
+                    _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
+                    if (_windowFrame != null)
+                        Build(_windowFrame);
+                    _pageBatch = _batches.Count;
+                    _frameEnd = new InstanceCounts(_quads.Count, _glyphInstances.Count, _imageInstances.Count, _stops.Count, _transformInstances.Count);
+                }
+                else
+                {
+                    Truncate(_quads, _frameEnd.Quads);
+                    Truncate(_glyphInstances, _frameEnd.Glyphs);
+                    Truncate(_imageInstances, _frameEnd.Images);
+                    Truncate(_stops, _frameEnd.Stops);
+                    Truncate(_transformInstances, _frameEnd.Transforms);
+                    Truncate(_batches, _pageBatch);
+                }
                 if (_list != null)
                     Build(_list);
+                whole = true;                               // the atlas started again while glyphs were placed: place them all anew
             }
-            while (generation != _glyphs.Generation);     // the atlas started again while glyphs were placed: place them all anew
+            while (generation != _glyphs.Generation);
+            (_builtGeneration, _pageChanged, _frameChanged) = (generation, false, false);
             UploadImages();
             Version++;
+
+            static void Truncate<T>(List<T> list, int count) => list.RemoveRange(count, list.Count - count);
         }
+
+        /// <summary>Where the window frame's instances end and the page's begin, in each instance list.</summary>
+        private readonly record struct InstanceCounts(int Quads, int Glyphs, int Images, int Stops, int Transforms);
 
         /// <summary>Appends <paramref name="list"/>'s instances and batches, in its own coordinates.</summary>
         private void Build(DisplayList list)
@@ -596,9 +629,16 @@ namespace BlazorNative.Vulkan
 
         // ---- recording a frame ----
 
-        /// <summary>Records the frame into <paramref name="image"/> (from UNDEFINED, left as a colour attachment): atlas uploads, then the batches.</summary>
-        internal void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkExtent2D extent)
+        /// <summary>Vulkan 1.1's render pass the frames draw in, which a target's framebuffers are made for; null with dynamic rendering.</summary>
+        internal VkRenderPass RenderPass => _renderPass;
+
+        /// <summary>
+        /// Records the frame into <paramref name="image"/> (from UNDEFINED, left as a colour attachment): atlas uploads, then the
+        /// batches. <paramref name="framebuffer"/> is the target's on <paramref name="view"/> for <see cref="RenderPass"/>, if any.
+        /// </summary>
+        internal void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent)
         {
+            BuildInstances();
             Slot slot = _slots[_frame++ % Slots];
             Ensure(slot, _quads.Count, _stops.Count, _glyphInstances.Count, _imageInstances.Count, _transformInstances.Count);
             CollectionsMarshal.AsSpan(_quads).CopyTo(slot.Quads.As<QuadInstance>());
@@ -632,12 +672,6 @@ namespace BlazorNative.Vulkan
             }
             else
             {
-                // The slot's last frame is done (Slots), and with it the framebuffer on that frame's image.
-                _gpu.Api.vkDestroyFramebuffer(slot.Framebuffer, null);
-                var framebufferInfo = new VkFramebufferCreateInfo { renderPass = _renderPass, attachmentCount = 1, pAttachments = &view, width = extent.width, height = extent.height, layers = 1 };
-                VkFramebuffer framebuffer;
-                Gpu.Check(_gpu.Api.vkCreateFramebuffer(&framebufferInfo, null, &framebuffer), "vkCreateFramebuffer");
-                slot.Framebuffer = framebuffer;
                 var begin = new VkRenderPassBeginInfo
                 {
                     renderPass = _renderPass,
@@ -855,14 +889,7 @@ namespace BlazorNative.Vulkan
                 slot?.Transforms?.Dispose();
             // Only on the render pass's path: os.net's front end has no such functions (a null entry point), even for null handles.
             if (_renderPass != VkRenderPass.Null)
-            {
-                foreach (Slot slot in _slots)
-                {
-                    if (slot != null)
-                        _gpu.Api.vkDestroyFramebuffer(slot.Framebuffer, null);
-                }
                 _gpu.Api.vkDestroyRenderPass(_renderPass, null);
-            }
             foreach (VkDescriptorPool pool in _texturePools)
                 _gpu.Api.vkDestroyDescriptorPool(pool, null);
             _gpu.Api.vkDestroyDescriptorPool(_pool, null);

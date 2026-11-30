@@ -161,6 +161,69 @@ public class AnimationTests
     }
 
     [Fact]
+    public void ADelayOrAValueThatDoesNotMoveAsksForNoFrameUntilItCan()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes tick { from { opacity: 0 } to { opacity: 1 } }
+            #late { height: 10px; transition: opacity 1s linear 500ms; }
+            #late.on { opacity: 0.5; }
+            #tick { height: 10px; animation: tick 2s steps(2) 300ms infinite; }
+            </style></head>
+            <body><div id="late"></div><div id="tick"></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        view.Update(400, 300);
+        Id(document, "late").SetAttribute(document.Atoms.Intern("class"), "on");
+        view.Update(400, 300);
+        Assert.True(view.NeedsFrames);
+        Assert.Equal(300, view.Animations.NextFrameMilliseconds);             // the first delay's end
+        now = 300;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.NextFrameMilliseconds);                // the first step's value is new
+        now = 316;
+        view.Update(400, 300);
+        Assert.Equal(Animation.Animations.UnchangedFrameMilliseconds, view.Animations.NextFrameMilliseconds);   // the step holds
+        now = 340;
+        Assert.Equal(0, view.Animations.NextFrameMilliseconds);                // due again
+        now = 500;
+        view.Update(400, 300);
+        Assert.Equal(16, view.Animations.NextFrameMilliseconds);               // the transition's delay ends at its from value
+        now = 516;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.NextFrameMilliseconds);                // then it moves every frame
+    }
+
+    [Fact]
+    public void AnImplicitNoneEndpointAllocatesNothingPerFrameOnceWarm()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>@keyframes slide { to { transform: translateX(40px) scale(2) } }
+            #slide { width: 40px; height: 40px; background-color: #336699; animation: slide 2s linear infinite; }</style></head>
+            <body><div id="slide"></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        for (int i = 0; i < 50; i++)
+        {
+            now += 16;
+            view.Update(400, 300);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int repainted = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            now += 16;
+            repainted += view.Update(400, 300) == ViewChange.Repainted ? 1 : 0;
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(20, repainted);
+        float x = ((TransformList)Id(document, "slide").Style![CssProperty.Transform].Data!).Functions[0].Arguments[0].Number;
+        Assert.Equal(40f * (70 * 16 % 2000) / 2000, x, 2);                     // from none: translateX(0) scale(1)
+    }
+
+    [Fact]
     public void ATransformTransitionsFunctionByFunctionAndOnlyRepaints()
     {
         long now = 0;
