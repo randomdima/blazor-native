@@ -79,11 +79,23 @@ public class StyleTests
                     continue;
                 compared++;
                 string expected = theirs.GetProperty(name).GetString()!;
-                if (ours != expected)
+                if (ours != expected && !(property == CssProperty.Transform && SameMatrix(ours, expected)))
                     mismatches.Add($"{path} {name}: ours {ours}, Chromium {expected}");
             }
         }
         Assert.True(mismatches.Count == 0, $"{mismatches.Count} of {compared} differ:\n" + string.Join("\n", mismatches.Take(40)));
+    }
+
+    /// <summary>
+    /// Two matrices equal to a unit in the sixth digit: the engine keeps an angle and the matrix in floats, Chromium in
+    /// doubles, so an entry a float's step from a rounding boundary (cos(atan2(30, 120)) = 0.97014250…) prints a unit off.
+    /// </summary>
+    private static bool SameMatrix(string ours, string theirs)
+    {
+        static double[] Entries(string matrix) => matrix.StartsWith("matrix(", StringComparison.Ordinal)
+            ? matrix["matrix(".Length..^1].Split(", ").Select(e => double.Parse(e, CultureInfo.InvariantCulture)).ToArray() : [];
+        double[] a = Entries(ours), b = Entries(theirs);
+        return a.Length == 6 && b.Length == 6 && a.Zip(b).All(p => Math.Abs(p.First - p.Second) <= 1.5 * Math.Pow(10, Math.Floor(Math.Log10(Math.Max(Math.Abs(p.Second), 1e-6))) - 5));
     }
 }
 

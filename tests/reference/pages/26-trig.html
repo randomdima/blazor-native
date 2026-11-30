@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<meta name="bn-state" content="hover-zone hover #z3">
+<title>Trigonometry</title>
+<style>
+/* Angles from math functions (CSS Values 4 §10, Tech-Debt E9): bars turned about their left ends by atan2(), asin(),
+   acos(), atan(), calc() over angle units, e and pi, clamp() of angles, atan2() of em and of vw and vh, and var()s;
+   a NaN turn (acos(2)) taken as none; a skew, a scale and a width from sin() and cos(); gradients and a hue by angle
+   math. Below, arrows that each carry their own --x and --y point at a cursor (--cx, --cy) that the hovered zone, an
+   earlier sibling, sets on the field: UiDemo's pure CSS pointer mode in small. */
+:root { --turns: 0.125; --dx: 30px; --dy: 40px; }
+body { margin: 16px; font-family: sans-serif; font-size: 10px; background: #f4f5f7; color: #111827; }
+.bars { display: flex; flex-wrap: wrap; gap: 0 10px; margin-bottom: 26px; }
+.bar { width: 40px; height: 6px; margin: 22px 0; background: #2e6da4; transform-origin: 0 50%; }
+.a { transform: rotate(atan2(var(--dy), var(--dx))); }
+.b { transform: rotate(calc(var(--turns) * 1turn + 15deg)); }
+.c { transform: rotate(asin(0.5)); }
+.d { transform: rotate(acos(-0.5)); }
+.e { transform: rotate(calc(pi * 1rad / 6 - atan(1))); }
+.f { transform: rotate(atan2(1em, 2em)); }
+.g { transform: rotate(clamp(10deg, 2rad, 100grad)); }
+.h { transform: rotate(calc(e * 10deg)); }
+.i { transform: rotate(atan2(-2vw, 5vh)); }
+.j { --angle: atan2(-1, 1); transform: rotate(var(--angle)); }
+.k { transform: rotate(acos(2)); }
+.boxes { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
+.box { width: 60px; height: 30px; background: #2e8b57; }
+.skewed { transform: skewX(atan(0.5)); }
+.scaled { transform: scale(cos(60deg), calc(1 + sin(30deg))); transform-origin: 0 0; }
+.sized { width: calc(100px * sin(30deg)); }
+.grad1 { background-image: linear-gradient(calc(0.25turn + 45deg), #e03c31, #2e6da4); }
+.grad2 { background-image: linear-gradient(atan2(-1, 1), #f59e0b, #10b981); }
+.hue { background-color: hsl(calc(60deg * 2) 80% 40%); }
+.pointer { position: relative; width: 300px; height: 90px; }
+.zone { position: absolute; top: 0; width: 100px; height: 90px; }
+#z1 { left: 0; background: #e5e7eb; }
+#z2 { left: 100px; background: #f3f4f6; }
+#z3 { left: 200px; background: #e5e7eb; }
+.field { position: absolute; left: 0; top: 0; width: 300px; height: 90px; pointer-events: none; --cx: 150px; --cy: 45px; }
+#z1:hover ~ .field { --cx: 50px; --cy: 45px; }
+#z2:hover ~ .field { --cx: 150px; --cy: 45px; }
+#z3:hover ~ .field { --cx: 250px; --cy: 45px; }
+.arrow { position: absolute; left: calc(var(--x) - 12px); top: calc(var(--y) - 2px); width: 18px; height: 4px; background: #1e293b;
+         transform-origin: 12px 50%; transform: rotate(atan2(calc(var(--cy) - var(--y)), calc(var(--cx) - var(--x)))); }
+.arrow::after { content: ""; position: absolute; left: 16px; top: -4px; width: 0; height: 0; border-left: 8px solid #1e293b;
+                border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+</style>
+</head>
+<body>
+<div class="bars">
+<div class="bar a"></div><div class="bar b"></div><div class="bar c"></div><div class="bar d"></div><div class="bar e"></div><div class="bar f"></div>
+<div class="bar g"></div><div class="bar h"></div><div class="bar i"></div><div class="bar j"></div><div class="bar k"></div>
+</div>
+<div class="boxes">
+<div class="box skewed"></div><div class="box scaled"></div><div class="box sized"></div><div class="box grad1"></div><div class="box grad2"></div><div class="box hue"></div>
+</div>
+<div class="pointer">
+<div class="zone" id="z1"></div><div class="zone" id="z2"></div><div class="zone" id="z3"></div>
+<div class="field">
+<div class="arrow" style="--x: 30px; --y: 15px"></div><div class="arrow" style="--x: 90px; --y: 15px"></div><div class="arrow" style="--x: 150px; --y: 15px"></div><div class="arrow" style="--x: 210px; --y: 15px"></div><div class="arrow" style="--x: 270px; --y: 15px"></div>
+<div class="arrow" style="--x: 30px; --y: 45px"></div><div class="arrow" style="--x: 90px; --y: 45px"></div><div class="arrow" style="--x: 150px; --y: 45px"></div><div class="arrow" style="--x: 210px; --y: 45px"></div><div class="arrow" style="--x: 270px; --y: 45px"></div>
+<div class="arrow" style="--x: 30px; --y: 75px"></div><div class="arrow" style="--x: 90px; --y: 75px"></div><div class="arrow" style="--x: 150px; --y: 75px"></div><div class="arrow" style="--x: 210px; --y: 75px"></div><div class="arrow" style="--x: 270px; --y: 75px"></div>
+</div>
+</div>
+</body>
+</html>

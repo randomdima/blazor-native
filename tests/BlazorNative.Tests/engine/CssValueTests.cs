@@ -138,7 +138,7 @@ public class CssValueTests
     [InlineData("box-shadow: 1px", "style:1:13: warning: invalid value for 'box-shadow': a shadow needs at least its two offsets; ignored")]
     [InlineData("box-shadow: 1px 2px, , 3px 4px", "style:1:22: warning: invalid value for 'box-shadow': a shadow is missing; ignored")]
     [InlineData("content: counter(n)", "style:1:10: warning: invalid value for 'content': content is strings and attr(name), or normal or none (counters, quotes and images are not supported); ignored")]
-    [InlineData("width: calc(10px * 2px)", "style:1:8: warning: invalid value for 'width': the math function's types do not fit together (a length times a length, a division by a length, a number plus a length); ignored")]
+    [InlineData("width: calc(10px * 2px)", "style:1:8: warning: invalid value for 'width': the math function's types do not fit together (a length times a length, a division by a length, a number plus a length, sin() of a length, atan2() of two types); ignored")]
     [InlineData("width: calc(10px -5px)", "style:1:18: warning: invalid value for 'width': unexpected in 'calc()'; ignored")]
     [InlineData("width: min(50%, 100px)", "style:1:8: warning: invalid value for 'width': min(), max() and clamp() of percentages are not supported; ignored")]
     [InlineData("width: calc(1 + 2)", "style:1:8: warning: invalid value for 'width': the math function must come to a length or percentage here; ignored")]
@@ -153,6 +153,101 @@ public class CssValueTests
         (CssDeclaration[] declarations, Diagnostics diagnostics) = Declarations(css);
         Assert.Empty(declarations);
         Assert.Equal(message, diagnostics[0].ToString());
+    }
+
+    /// <summary>The transform's functions as "name(arguments)", each angle in degrees to four places.</summary>
+    private string Transform(string css)
+    {
+        (CssDeclaration[] declarations, Diagnostics diagnostics) = Declarations("transform: " + css);
+        Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
+        return string.Join(" ", ((TransformList)Assert.Single(declarations).Value.Data!).Functions.Select(f =>
+            $"{f.Kind}({string.Join(",", f.Arguments.Select(a => a.Kind == CssValueKind.Calc ? "calc" : Math.Round(a.Number, 4).ToString(System.Globalization.CultureInfo.InvariantCulture)))})"));
+    }
+
+    // Values from Chromium 158's getComputedStyle (tests/reference/pages/26-trig.html and a probe of the cases below).
+    [Theory]
+    [InlineData("rotate(atan2(1, 1))", "Rotate(45)")]
+    [InlineData("rotate(atan2(-3px, -4px))", "Rotate(-143.1301)")]
+    [InlineData("rotate(atan2(1deg, 0.5turn))", "Rotate(0.3183)")]
+    [InlineData("rotate(calc(45deg + 0.25turn))", "Rotate(135)")]
+    [InlineData("rotate(calc(pi * 1rad))", "Rotate(180)")]
+    [InlineData("rotate(calc(100grad - 0deg))", "Rotate(90)")]
+    [InlineData("rotate(asin(0.5)) rotate(acos(0.5)) rotate(atan(1))", "Rotate(30) Rotate(60) Rotate(45)")]
+    [InlineData("rotate(acos(2))", "Rotate(0)")]                                       // NaN, taken as 0
+    [InlineData("rotate(calc(E * 10deg))", "Rotate(27.1828)")]
+    [InlineData("rotate(min(10deg, 0.1turn)) rotate(clamp(0deg, 2rad, 90deg)) rotate(max(-1turn, -2rad))", "Rotate(10) Rotate(90) Rotate(-114.5916)")]
+    [InlineData("rotate(calc(sin(90deg) * 1deg)) rotate(calc(cos(pi / 3) * 60deg)) rotate(calc(tan(45deg) * 1deg))", "Rotate(1) Rotate(30) Rotate(1)")]
+    [InlineData("skew(atan(1), -10deg) skewX(calc(0.125turn)) skewY(asin(-0.5))", "Skew(45,-10) SkewX(45) SkewY(-30)")]
+    [InlineData("scale(cos(60deg), calc(2 * sin(30deg)))", "Scale(0.5,1)")]
+    [InlineData("rotate(atan2(1em, 10px)) rotate(calc(1rad * sin(atan2(1vw, 1px))))", "Rotate(calc) Rotate(calc)")]
+    public void AnglesTakeMathFunctionsAndTrigonometry(string css, string expected) => Assert.Equal(expected, Transform(css));
+
+    [Theory]
+    [InlineData("width: calc(100px * sin(30deg)); line-height: cos(0)", "width=50px line-height=1")]
+    [InlineData("background-image: linear-gradient(calc(90deg + 45deg), red, blue)", "background-image=lg(135deg|#ff0000ff|#0000ffff)")]
+    [InlineData("background-image: linear-gradient(atan2(1, 0), red, blue)", "background-image=lg(90deg|#ff0000ff|#0000ffff)")]
+    [InlineData("color: hsl(calc(60deg * 2) 100% 50%); background-color: hsl(calc(240) 100% 50%)", "color=#00ff00ff background-color=#0000ffff")]
+    public void TrigonometryFeedsLengthsNumbersGradientsAndHues(string css, string expected) => Assert.Equal(expected, Values(css));
+
+    [Theory]
+    [InlineData("transform: rotate(atan2(10%, 20%))", "style:1:19: warning: invalid value for 'transform': a percentage cannot be an argument of atan2() (Chromium refuses it too); ignored")]
+    [InlineData("transform: rotate(atan2(1px, 1))", "style:1:19: warning: invalid value for 'transform': the math function's types do not fit together (a length times a length, a division by a length, a number plus a length, sin() of a length, atan2() of two types); ignored")]
+    [InlineData("transform: rotate(tan(45deg))", "style:1:19: warning: invalid value for 'transform': the math function must come to an angle here; ignored")]
+    [InlineData("transform: rotate(calc(10))", "style:1:19: warning: invalid value for 'transform': the math function must come to an angle here; ignored")]
+    [InlineData("transform: rotate(sin(1deg, 2deg))", "style:1:27: warning: invalid value for 'transform': unexpected in 'sin()'; ignored")]
+    [InlineData("transform: rotate(atan2(1deg))", "style:1:29: warning: invalid value for 'transform': atan2() takes two arguments; ignored")]
+    [InlineData("transform: rotate(calc(infinity * 1deg))", "style:1:24: warning: invalid value for 'transform': a number, length, percentage, angle, e, pi or math function was expected; ignored")]
+    [InlineData("width: calc(10px + 1deg)", "style:1:8: warning: invalid value for 'width': the math function's types do not fit together (a length times a length, a division by a length, a number plus a length, sin() of a length, atan2() of two types); ignored")]
+    [InlineData("background-image: linear-gradient(atan2(1em, 1px), red, blue)", "style:1:35: warning: invalid value for 'background-image': an angle here cannot hold em, rem, vw or vh (Tech-Debt E9); ignored")]
+    public void MisfitAnglesAreDroppedWithAReason(string css, string message) => InvalidValuesAreDroppedWithAReason(css, message);
+
+    /// <summary>Angles kept for the computed-value step: relative lengths in atan2(), and var()s substituted into one.</summary>
+    [Fact]
+    public void RelativeLengthsAndVarsInAnAngleResolveWhenComputed()
+    {
+        var atoms = new AtomTable();
+        var diagnostics = new Diagnostics();
+        Document document = MarkupParser.Parse("""
+            <html><head><style>
+            div { font-size: 10px; }
+            #a { transform: rotate(atan2(1em, 10px)); }
+            #b { --x: 3px; --y: 4px; transform: rotate(atan2(calc(var(--y) - 1px), var(--x))) skewX(calc(var(--t) * 1turn)); --t: 0.125; }
+            #c { --x: 1px; transform: rotate(atan2(var(--x), 1)); }
+            </style></head><body><div id="a"></div><div id="b"></div><div id="c"></div></body></html>
+            """, "trig.html", atoms, diagnostics)!;
+        Element head = document.DocumentElement!.FirstElementChild!;
+        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics), CssStyleSheet.Parse(((TextNode)head.FirstElementChild!.FirstChild!).Data, "trig.html", CssOrigin.Author, atoms, diagnostics) };
+        new Style.StyleEngine(atoms, sheets, 400, 300, diagnostics).Style(document);
+        Assert.True(diagnostics.Count == 0, string.Join("\n", diagnostics));
+        string Computed(string id)
+        {
+            CssValue value = document.GetElementById(id)!.Style![CssProperty.Transform];
+            return value.Data is TransformList list
+                ? string.Join(" ", list.Functions.Select(f => $"{f.Kind}({string.Join(",", f.Arguments.Select(a => $"{a.Kind}:{Math.Round(a.Number, 4)}"))})"))
+                : atoms.Name(value.Keyword);
+        }
+        Assert.Equal("Rotate(Number:45)", Computed("a"));
+        Assert.Equal("Rotate(Number:45) SkewX(Number:45)", Computed("b"));
+        Assert.Equal("none", Computed("c"));                       // atan2() of a length and a number: invalid at computed-value time
+    }
+
+    /// <summary>Evaluating a kept expression allocates nothing (Design.md §3.2): it runs in every restyle of its element.</summary>
+    [Fact]
+    public void EvaluatingAnExpressionAllocatesNothing()
+    {
+        (CssDeclaration[] declarations, _) = Declarations("transform: rotate(calc(atan2(1em, min(10px, 2rem, 3vw)) + asin(sin(clamp(0deg, atan2(1vh, 1px), 1turn)))))");
+        var node = (CalcNode)((TransformList)declarations[0].Value.Data!).Functions[0].Arguments[0].Data!;
+        var basis = new CalcBasis(10, 16, 800, 600);
+        CalcResult? result = null;
+        for (int i = 0; i < 100; i++)
+            result = node.Evaluate(basis);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            result = node.Evaluate(basis);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+        Assert.Equal(CalcType.Angle, result!.Value.Type);
+        Assert.Equal(45 + Math.Atan2(6, 1) * 180 / Math.PI, result.Value.Value, 3);      // 1em = 10px, 1vh = 6px
     }
 
     [Fact]

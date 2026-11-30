@@ -17,11 +17,17 @@ namespace BlazorNative.Paint
 
         public static Affine Scaling(float x, float y) => new Affine(x, 0, 0, y, 0, 0);
 
+        /// <remarks>In double, as Chromium works: in float, an angle from atan2() came out a unit off in the sixth digit.</remarks>
         public static Affine Rotation(float degrees)
         {
-            float radians = degrees * MathF.PI / 180, cos = MathF.Cos(radians), sin = MathF.Sin(radians);
+            double radians = degrees * (Math.PI / 180);
+            float cos = (float)Math.Cos(radians), sin = (float)Math.Sin(radians);
             return new Affine(cos, sin, -sin, cos, 0, 0);
         }
+
+        /// <summary>skew(x, y) (CSS Transforms 1 §13): x leans the vertical lines, y the horizontal ones.</summary>
+        public static Affine Skewing(float xDegrees, float yDegrees)
+            => new Affine(1, (float)Math.Tan(yDegrees * (Math.PI / 180)), (float)Math.Tan(xDegrees * (Math.PI / 180)), 1, 0, 0);
 
         /// <summary>This transform after <paramref name="inner"/>: <paramref name="inner"/> applies first.</summary>
         public Affine Then(Affine inner) => new Affine(
@@ -66,6 +72,9 @@ namespace BlazorNative.Paint
                 TransformKind.ScaleX => Scaling(a[0].Number, 1),
                 TransformKind.ScaleY => Scaling(1, a[0].Number),
                 TransformKind.Rotate => Rotation(a[0].Number),
+                TransformKind.Skew => Skewing(a[0].Number, a.Length > 1 ? a[1].Number : 0),
+                TransformKind.SkewX => Skewing(a[0].Number, 0),
+                TransformKind.SkewY => Skewing(0, a[0].Number),
                 _ => new Affine(a[0].Number, a[1].Number, a[2].Number, a[3].Number, a[4].Number, a[5].Number),
             };
         }

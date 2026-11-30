@@ -42,7 +42,7 @@ namespace BlazorNative.Style
             CssValueKind.Length => Pixels(value, context, parentFontSize),       // em on font-size is the parent's
             CssValueKind.Percentage => parentFontSize * value.Number / 100,
             CssValueKind.Sum => value.Number + parentFontSize * value.Percent / 100,
-            CssValueKind.Calc when Evaluate(value, context, parentFontSize) is { IsNumber: false } size => size.Value + parentFontSize * size.Percent / 100,
+            CssValueKind.Calc when Evaluate(value, context, parentFontSize) is { Type: CalcType.Length } size => size.Value + parentFontSize * size.Percent / 100,
             CssValueKind.Keyword when value.Keyword == CssKeywords.Smaller => parentFontSize / SizeStep,
             CssValueKind.Keyword when value.Keyword == CssKeywords.Larger => parentFontSize * SizeStep,
             CssValueKind.Keyword => AbsoluteSize(value.Keyword),
@@ -52,7 +52,7 @@ namespace BlazorNative.Style
         /// <remarks>currentcolor stays a keyword (CSS Color 4 §6.4: it computes to itself), resolved against color where it is used.</remarks>
         /// <summary>A math function's value, its relative lengths resolved against <paramref name="emBase"/> and the context.</summary>
         private static CalcResult? Evaluate(CssValue value, ValueContext context, float emBase)
-            => ((CalcNode)value.Data).Evaluate(length => Pixels(length, context, emBase));
+            => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight));
 
         public static CssValue Compute(CssProperty property, CssValue value, ValueContext context, ComputedStyle parent)
         {

@@ -343,7 +343,7 @@ namespace BlazorNative.Css
             {
                 (int start, int end) = components[c];
                 if (_tokens[start].Kind != CssTokenKind.Function)
-                    return Fail(start, "a transform function was expected (translate, scale, rotate, matrix)");
+                    return Fail(start, "a transform function was expected (translate, scale, rotate, skew, matrix)");
                 string name = _syntax.Value(start).ToString().ToLowerInvariant();
                 TransformKind? kind = name switch
                 {
@@ -354,11 +354,14 @@ namespace BlazorNative.Css
                     "scalex" => TransformKind.ScaleX,
                     "scaley" => TransformKind.ScaleY,
                     "rotate" => TransformKind.Rotate,
+                    "skew" => TransformKind.Skew,
+                    "skewx" => TransformKind.SkewX,
+                    "skewy" => TransformKind.SkewY,
                     "matrix" => TransformKind.Matrix,
                     _ => null,
                 };
                 if (kind == null)
-                    return Fail(start, $"'{name}()' is not a transform function the engine supports (2D: translate, scale, rotate, matrix)");
+                    return Fail(start, $"'{name}()' is not a transform function the engine supports (2D: translate, scale, rotate, skew, matrix)");
                 Split(start + 1, end - 1);
                 var arguments = new List<CssValue>();
                 for (int i = 0; i < _components.Count; i++)
@@ -376,7 +379,7 @@ namespace BlazorNative.Css
                     bool ok = kind switch
                     {
                         TransformKind.Translate or TransformKind.TranslateX or TransformKind.TranslateY => LengthPercentage(token, negative: true, out argument),
-                        TransformKind.Rotate => Angle(token, out argument),
+                        TransformKind.Rotate or TransformKind.Skew or TransformKind.SkewX or TransformKind.SkewY => Angle(token, out argument),
                         _ => Number(token, out argument),
                     };
                     if (!ok)
@@ -386,22 +389,24 @@ namespace BlazorNative.Css
                 int count = arguments.Count;
                 bool valid = kind switch
                 {
-                    TransformKind.Translate or TransformKind.Scale => count is 1 or 2,
+                    TransformKind.Translate or TransformKind.Scale or TransformKind.Skew => count is 1 or 2,
                     TransformKind.Matrix => count == 6,
                     _ => count == 1,
                 };
                 if (!valid)
-                    return Fail(start, $"'{name}()' takes {(kind == TransformKind.Matrix ? "six arguments" : kind is TransformKind.Translate or TransformKind.Scale ? "one or two arguments" : "one argument")}");
+                    return Fail(start, $"'{name}()' takes {(kind == TransformKind.Matrix ? "six arguments" : kind is TransformKind.Translate or TransformKind.Scale or TransformKind.Skew ? "one or two arguments" : "one argument")}");
                 functions[c] = new TransformFunction(kind.Value, arguments.ToArray());
             }
             value = CssValue.Transform(new TransformList(functions));
             return true;
         }
 
-        /// <summary>An angle (deg, rad, grad, turn; or 0) as degrees.</summary>
+        /// <summary>An angle (deg, rad, grad, turn; or 0) as degrees, or a math function coming to one.</summary>
         private bool Angle(int token, out CssValue value)
         {
             value = default;
+            if (IsMathFunction(token))
+                return MathFunction(token, MathType.Angle, out value);
             CssToken t = _tokens[token];
             if (t.Kind == CssTokenKind.Number && t.Number == 0)
             {
@@ -411,15 +416,20 @@ namespace BlazorNative.Css
             if (t.Kind != CssTokenKind.Dimension)
                 return Fail(token, "an angle was expected (deg, rad, grad, turn)");
             ReadOnlySpan<char> unit = t.Value(_syntax.Text);
-            double degrees = unit.Equals("deg", StringComparison.OrdinalIgnoreCase) ? t.Number
-                : unit.Equals("rad", StringComparison.OrdinalIgnoreCase) ? t.Number * 180 / Math.PI
-                : unit.Equals("grad", StringComparison.OrdinalIgnoreCase) ? t.Number * 0.9
-                : unit.Equals("turn", StringComparison.OrdinalIgnoreCase) ? t.Number * 360 : double.NaN;
+            double degrees = t.Number * DegreesPer(unit);
             if (double.IsNaN(degrees))
                 return Fail(token, $"the unit '{unit}' is not an angle (deg, rad, grad, turn)");
             value = CssValue.FromNumber((float)degrees);
             return true;
         }
+
+        /// <summary>Degrees in one <paramref name="unit"/> of angle; NaN for a unit that is not one.</summary>
+        private static double DegreesPer(ReadOnlySpan<char> unit)
+            => unit.Equals("deg", StringComparison.OrdinalIgnoreCase) ? 1
+                : unit.Equals("rad", StringComparison.OrdinalIgnoreCase) ? 180 / Math.PI
+                : unit.Equals("grad", StringComparison.OrdinalIgnoreCase) ? 0.9
+                : unit.Equals("turn", StringComparison.OrdinalIgnoreCase) ? 360
+                : double.NaN;
 
         private bool Number(int token, out CssValue value)
         {
@@ -791,21 +801,36 @@ namespace BlazorNative.Css
             Number,
             Length,
             LengthPercentage,
+            Angle,
+
+            /// <summary>A hue: an angle, or a number of degrees.</summary>
+            AngleOrNumber,
         }
 
-        private bool IsMathFunction(int token)
+        private bool IsMathFunction(int token) => _tokens[token].Kind == CssTokenKind.Function && MathOp(_syntax.Value(token)) != null;
+
+        /// <summary>The operation of the math function named <paramref name="name"/>; <see cref="CalcOp.Value"/> for calc(), which is its argument.</summary>
+        private static CalcOp? MathOp(ReadOnlySpan<char> name)
         {
-            if (_tokens[token].Kind != CssTokenKind.Function)
-                return false;
-            ReadOnlySpan<char> name = _syntax.Value(token);
-            return name.Equals("calc", StringComparison.OrdinalIgnoreCase) || name.Equals("min", StringComparison.OrdinalIgnoreCase)
-                   || name.Equals("max", StringComparison.OrdinalIgnoreCase) || name.Equals("clamp", StringComparison.OrdinalIgnoreCase);
+            foreach ((string Name, CalcOp Op) function in MathFunctions)
+            {
+                if (name.Equals(function.Name, StringComparison.OrdinalIgnoreCase))
+                    return function.Op;
+            }
+            return null;
         }
+
+        private static readonly (string Name, CalcOp Op)[] MathFunctions =
+        [
+            ("calc", CalcOp.Value), ("min", CalcOp.Min), ("max", CalcOp.Max), ("clamp", CalcOp.Clamp), ("sin", CalcOp.Sin), ("cos", CalcOp.Cos),
+            ("tan", CalcOp.Tan), ("asin", CalcOp.Asin), ("acos", CalcOp.Acos), ("atan", CalcOp.Atan), ("atan2", CalcOp.Atan2),
+        ];
 
         /// <summary>
-        /// <c>calc()</c>, <c>min()</c>, <c>max()</c> or <c>clamp()</c> at <paramref name="token"/>, which must come to
-        /// <paramref name="type"/>: folded into a number, length, percentage or sum when it holds no relative length, else
-        /// kept for the computed-value step. Percentages compared by min(), max() or clamp() are not supported.
+        /// A math function at <paramref name="token"/> (calc(), min(), max(), clamp(), sin(), cos(), tan(), asin(), acos(),
+        /// atan(), atan2()), which must come to <paramref name="type"/>: folded into a number, length, percentage, sum or
+        /// angle (a number of degrees) when it holds no relative length, else kept for the computed-value step. Percentages
+        /// compared by min(), max() or clamp(), or inside a trigonometric function, are not supported.
         /// </summary>
         private bool MathFunction(int token, MathType type, out CssValue value)
         {
@@ -817,32 +842,49 @@ namespace BlazorNative.Css
                 return false;
             if (node.ComparesPercentages)
                 return Fail(token, "min(), max() and clamp() of percentages are not supported");
-            if (node.Evaluate(_ => 1) is not { } shape)
-                return Fail(token, "the math function's types do not fit together (a length times a length, a division by a length, a number plus a length)");
+            if (node.Evaluate(CalcBasis.Ones) is not { } shape)
+                return Fail(token, "the math function's types do not fit together (a length times a length, a division by a length, a number plus a length, sin() of a length, atan2() of two types)");
             bool fits = type switch
             {
-                MathType.Number => shape.IsNumber,
-                MathType.Length => !shape.IsNumber && shape.Percent == 0 && !HasPercentageLeaf(node),
-                _ => !shape.IsNumber,
+                MathType.Number => shape.Type == CalcType.Number,
+                MathType.Length => shape.Type == CalcType.Length && shape.Percent == 0 && !node.HasPercentages,
+                MathType.LengthPercentage => shape.Type == CalcType.Length,
+                MathType.Angle => shape.Type == CalcType.Angle,
+                _ => shape.Type != CalcType.Length,
             };
             if (!fits)
-                return Fail(token, type == MathType.Number ? "the math function must come to a number here" : type == MathType.Length ? "the math function must come to a length here" : "the math function must come to a length or percentage here");
-            value = node.HasRelativeLengths ? CssValue.Expression(node) : CssValue.Of(node.Evaluate(leaf => leaf.Number).Value);
+            {
+                return Fail(token, type switch
+                {
+                    MathType.Number => "the math function must come to a number here",
+                    MathType.Length => "the math function must come to a length here",
+                    MathType.LengthPercentage => "the math function must come to a length or percentage here",
+                    MathType.Angle => "the math function must come to an angle here",
+                    _ => "the math function must come to an angle or a number here",
+                });
+            }
+            value = node.HasRelativeLengths ? CssValue.Expression(node) : CssValue.Of(node.Evaluate(CalcBasis.Ones).Value);
             return true;
-
-            static bool HasPercentageLeaf(CalcNode n) => n.Op == CalcOp.Value ? n.Leaf.Kind == CssValueKind.Percentage : Array.Exists(n.Arguments, HasPercentageLeaf);
         }
 
         /// <summary>A math function at <paramref name="i"/> (its arguments up to its ')'); <paramref name="i"/> ends after it.</summary>
         private CalcNode MathCall(ref int i, int end)
         {
-            string name = _syntax.Value(i).ToString().ToLowerInvariant();
+            int function = i;
+            CalcOp op = MathOp(_syntax.Value(function)).Value;
             int close = _syntax.SkipComponentValue(i, end) - 1;
             if (_tokens[close].Kind != CssTokenKind.RightParenthesis)
             {
-                Fail(i, $"'{name}(' is not closed");
+                Fail(i, $"'{Name()}(' is not closed");
                 return null;
             }
+            int most = op switch
+            {
+                CalcOp.Min or CalcOp.Max => int.MaxValue,
+                CalcOp.Clamp => 3,
+                CalcOp.Atan2 => 2,
+                _ => 1,
+            };
             var arguments = new List<CalcNode>();
             int at = i + 1;
             while (true)
@@ -854,22 +896,29 @@ namespace BlazorNative.Css
                 SkipSpaces(ref at, close);
                 if (at >= close)
                     break;
-                if (_tokens[at].Kind != CssTokenKind.Comma || name == "calc")
+                if (_tokens[at].Kind != CssTokenKind.Comma || arguments.Count == most)
                 {
-                    Fail(at, $"unexpected in '{name}()'");
+                    Fail(at, $"unexpected in '{Name()}()'");
                     return null;
                 }
                 at++;
             }
             i = close + 1;
-            if (name == "calc")
+            if (op == CalcOp.Value)
                 return arguments[0];
-            if (name == "clamp" && arguments.Count != 3)
+            if (op is CalcOp.Clamp or CalcOp.Atan2 && arguments.Count != most)
             {
-                Fail(i - 1, "clamp() takes three arguments");
+                Fail(close, $"{Name()}() takes {(most == 3 ? "three" : "two")} arguments");
                 return null;
             }
-            return new CalcNode(name switch { "min" => CalcOp.Min, "max" => CalcOp.Max, _ => CalcOp.Clamp }, default, arguments.ToArray());
+            if (op >= CalcOp.Sin && arguments.Exists(a => a.HasPercentages))
+            {
+                Fail(function, $"a percentage cannot be an argument of {Name()}() (Chromium refuses it too)");
+                return null;
+            }
+            return new CalcNode(op, default, arguments.ToArray());
+
+            string Name() => _syntax.Value(function).ToString().ToLowerInvariant();
         }
 
         private void SkipSpaces(ref int i, int end)
@@ -943,11 +992,17 @@ namespace BlazorNative.Css
                 case CssTokenKind.Percentage:
                     i++;
                     return new CalcNode(CalcOp.Value, CssValue.Percentage((float)t.Number), null);
+                case CssTokenKind.Dimension when DegreesPer(t.Value(_syntax.Text)) is var degrees && !double.IsNaN(degrees):
+                    i++;
+                    return new CalcNode(CalcOp.Angle, CssValue.FromNumber((float)(t.Number * degrees)), null);
                 case CssTokenKind.Dimension:
                     if (!Dimension(i, negative: true, percentage: false, out CssValue length))
                         return null;
                     i++;
                     return new CalcNode(CalcOp.Value, length, null);
+                case CssTokenKind.Ident when Constant(_syntax.Value(i)) is { } constant:
+                    i++;
+                    return new CalcNode(CalcOp.Value, CssValue.FromNumber(constant), null);
                 case CssTokenKind.LeftParenthesis:
                 {
                     int close = _syntax.SkipComponentValue(i, end) - 1;
@@ -967,10 +1022,17 @@ namespace BlazorNative.Css
                 case CssTokenKind.Function when IsMathFunction(i):
                     return MathCall(ref i, end);
                 default:
-                    Fail(i, "a number, length, percentage or math function was expected");
+                    Fail(i, "a number, length, percentage, angle, e, pi or math function was expected");
                     return null;
             }
         }
+
+        /// <summary>
+        /// e and pi (CSS Values 4 §10.7.1). Not infinity, -infinity or NaN: the engine has no clamp of an infinite length
+        /// to the largest one, so they are left out rather than half done.
+        /// </summary>
+        private static float? Constant(ReadOnlySpan<char> name)
+            => name.Equals("e", StringComparison.OrdinalIgnoreCase) ? MathF.E : name.Equals("pi", StringComparison.OrdinalIgnoreCase) ? MathF.PI : null;
 
         private bool Integer(int token, out CssValue value)
         {
@@ -1227,6 +1289,8 @@ namespace BlazorNative.Css
 
         private bool Hue(int token, out float degrees)
         {
+            if (IsMathFunction(token))
+                return FoldedAngle(token, MathType.AngleOrNumber, out degrees);
             if (Angle(token, out degrees) || _tokens[token].Kind == CssTokenKind.Number)
             {
                 if (_tokens[token].Kind == CssTokenKind.Number)
@@ -1244,14 +1308,21 @@ namespace BlazorNative.Css
                 return true;
             if (t.Kind != CssTokenKind.Dimension)
                 return false;
-            ReadOnlySpan<char> unit = t.Value(_syntax.Text);
-            double factor = unit.Equals("deg", StringComparison.OrdinalIgnoreCase) ? 1
-                : unit.Equals("turn", StringComparison.OrdinalIgnoreCase) ? 360
-                : unit.Equals("rad", StringComparison.OrdinalIgnoreCase) ? 180 / Math.PI
-                : unit.Equals("grad", StringComparison.OrdinalIgnoreCase) ? 0.9
-                : double.NaN;
+            double factor = DegreesPer(t.Value(_syntax.Text));
             degrees = (float)(t.Number * factor);
             return !double.IsNaN(factor);
+        }
+
+        /// <summary>A math function's angle where only a folded one is kept (a hue, a gradient's direction).</summary>
+        private bool FoldedAngle(int token, MathType type, out float degrees)
+        {
+            degrees = 0;
+            if (!MathFunction(token, type, out CssValue value))
+                return false;
+            if (value.Kind == CssValueKind.Calc)
+                return Fail(token, "an angle here cannot hold em, rem, vw or vh (Tech-Debt E9)");
+            degrees = value.Number;
+            return true;
         }
 
         /// <summary>CSS Color 4 §7.1's conversion.</summary>
@@ -1289,7 +1360,13 @@ namespace BlazorNative.Css
             GradientCorner corner = GradientCorner.None;
             int first = 0;
             List<(int Start, int End)> direction = arguments[0];
-            if (direction.Count == 1 && Angle(direction[0].Start, out float degrees))
+            if (direction.Count == 1 && IsMathFunction(direction[0].Start))
+            {
+                if (!FoldedAngle(direction[0].Start, MathType.Angle, out angle))
+                    return false;
+                first = 1;
+            }
+            else if (direction.Count == 1 && Angle(direction[0].Start, out float degrees))
             {
                 angle = degrees;
                 first = 1;

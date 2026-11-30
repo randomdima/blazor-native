@@ -142,7 +142,7 @@ What exists, as of U2's close (2026-11-29):
 
 - **CSS Transitions Level 1 and the parts of CSS Animations Level 1 that need no script:** `transition-*` and their shorthand; `@keyframes`; `animation-*` and their shorthand. Timing functions are the keywords, `cubic-bezier()` and `steps()`.
 - **Animatable in U3:** colours, opacity, lengths and percentages of the box model and offsets, and `transform`.
-- **`transform` joins the subset as 2D only:** translate, scale, rotate and matrix, with `transform-origin`. It creates a stacking context and a partition transform, so transform and opacity animations never relayout.
+- **`transform` joins the subset as 2D only:** translate, scale, rotate and matrix, with `transform-origin` (skew since 2026-11-30, with angles by math functions: Tech-Debt E9). It creates a stacking context and a partition transform, so transform and opacity animations never relayout.
 - **Animated values are applied after the cascade** as an animation layer over the computed style, as CSS orders it. Which stages a frame runs follows from what is animated: opacity and transform composite only, colours repaint, lengths relayout.
 - **The time units `s` and `ms`, and `deg`, `rad` and `turn`,** join the value parser.
 

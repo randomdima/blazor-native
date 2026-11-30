@@ -93,11 +93,14 @@ namespace BlazorNative.Css
         ScaleY,
         Rotate,
         Matrix,
+        Skew,
+        SkewX,
+        SkewY,
     }
 
     /// <summary>
     /// One transform function and its arguments: lengths or percentages for translations (percentages of the border box),
-    /// numbers for scales and matrices, and an angle for a rotation as a number of degrees.
+    /// numbers for scales and matrices, and angles for rotations and skews as numbers of degrees.
     /// </summary>
     public sealed record TransformFunction(TransformKind Kind, CssValue[] Arguments)
     {
@@ -196,9 +199,12 @@ namespace BlazorNative.Css
         /// <summary>A <see cref="CssValueKind.Sum"/>'s percentage.</summary>
         public float Percent => Kind == CssValueKind.Sum ? BitConverter.UInt32BitsToSingle(Rgba) : 0;
 
-        /// <summary>A math function's result as the value it stands for: a number, a length, a percentage, or a sum of the last two.</summary>
+        /// <summary>
+        /// A math function's result as the value it stands for: a number, an angle (a number of degrees, as angles are kept),
+        /// a length, a percentage, or a sum of the last two.
+        /// </summary>
         public static CssValue Of(CalcResult result)
-            => result.IsNumber ? FromNumber(result.Value)
+            => result.Type != CalcType.Length ? FromNumber(result.Value)
                 : result.Percent == 0 ? Length(result.Value, CssUnit.Px)
                 : result.Value == 0 ? Percentage(result.Percent)
                 : Sum(result.Value, result.Percent);

@@ -299,6 +299,19 @@
         640,
         400
       ]
+    },
+    "26-trig": {
+      "geometry_sha256": "21a99a09e204df2f6f1fe9670c27949494eb87795a18c842feda1d5b0e8ea6c0",
+      "nodes": 46,
+      "png_sha256": "e4a85fe8b95397118da76ad07213f11b2972873717ab7614a4bef1b287245e38",
+      "states_sha256": {
+        "hover-zone": "3c887b46c7376434754dc21983379322376d20751dcf654a63531b3857b710cd"
+      },
+      "style_sha256": "b5ff6495dd0c3095d6e89bee26dcf21a546ec7d897bc9a8dc6bb6914f85a2bf2",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

@@ -129,7 +129,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
   - fonts, text alignment and decoration, `white-space`;
   - images;
-  - px, em, rem, %, vw and vh, and `calc()`, `min()`, `max()` and `clamp()` over them (Tech-Debt E9 for what is left).
+  - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).
 
   Grid and filters come when a stage needs them; transforms came with U3.6 and `box-shadow` with Tech-Debt E5.
 
