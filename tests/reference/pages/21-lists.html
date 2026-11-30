@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x500">
+<title>Lists</title>
+<style>
+/* List markers (Tech-Debt E10): bullets at three nesting levels, numbers from start and value, alphabetic and roman
+   numbering, inside markers, list-style: none, and a marker in the item's colour and size. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #111827; }
+.cols { display: flex; gap: 24px; }
+ul, ol { margin: 0 0 8px 0; }
+.alpha { list-style-type: lower-alpha; }
+.roman { list-style-type: upper-roman; }
+.inside { list-style-position: inside; padding-left: 0; background: #f1f5f9; }
+.plain { list-style: none; padding-left: 0; }
+.big { font-size: 20px; color: #2563eb; }
+.square { list-style: square inside; }
+</style>
+</head>
+<body>
+<div class="cols">
+  <ul>
+    <li>First level</li>
+    <li>With a nested list
+      <ul>
+        <li>Second level</li>
+        <li>Deeper
+          <ul><li>Third level</li></ul>
+        </li>
+      </ul>
+    </li>
+    <li class="big">A larger item</li>
+  </ul>
+  <div>
+    <ol><li>One</li><li>Two</li><li>Three</li></ol>
+    <ol start="8"><li>Eight</li><li>Nine</li><li value="20">Twenty</li><li>Twenty-one</li></ol>
+  </div>
+  <div>
+    <ol class="alpha"><li>Alpha</li><li>Beta</li></ol>
+    <ol class="roman" start="3"><li>Three</li><li>Four</li><li>Five</li></ol>
+  </div>
+</div>
+<ul class="inside"><li>Inside marker, in the line's flow</li><li>And another</li></ul>
+<ul class="plain"><li>No marker at all</li></ul>
+<ul class="square" style="padding-left: 0"><li>A square, inside</li></ul>
+</body>
+</html>

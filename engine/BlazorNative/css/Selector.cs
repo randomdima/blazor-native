@@ -84,6 +84,9 @@ namespace BlazorNative.Css
 
         /// <summary><c>::after</c>: at its end.</summary>
         After,
+
+        /// <summary>A list item's marker (<c>::marker</c>; no selector names it yet): its bullet or number.</summary>
+        Marker,
     }
 
     /// <summary>How a compound relates to the one right of it.</summary>

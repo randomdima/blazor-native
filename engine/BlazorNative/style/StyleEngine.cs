@@ -281,14 +281,25 @@ namespace BlazorNative.Style
         /// </summary>
         private StyleChange GeneratedStyles(Element element)
         {
-            ComputedStyle before = element.BeforeStyle, after = element.AfterStyle;
+            ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
             element.BeforeStyle = _rules.Before.Length > 0 ? Generated(element, _rules.Before) : null;
             element.AfterStyle = _rules.After.Length > 0 ? Generated(element, _rules.After) : null;
-            StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle);
-            return first > second ? first : second;
+            element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
+                ? InheritedOnly(element) : null;
+            StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
+            StyleChange most = first > second ? first : second;
+            return third > most ? third : most;
 
             static StyleChange Change(ComputedStyle was, ComputedStyle now)
                 => was == null || now == null ? (was == now ? StyleChange.None : StyleChange.Layout) : ComputedStyle.Compare(was, now);
+        }
+
+        /// <summary>A style inheriting from the element and setting nothing else: a list marker's (no ::marker rules are read yet).</summary>
+        private ComputedStyle InheritedOnly(Element element)
+        {
+            _matched.Clear();
+            Cascade([]);
+            return ComputeValues(element, element.Style, CascadeCustom(element.Style, []), isRoot: false);
         }
 
         private ComputedStyle Generated(Element element, RuleEntry[] rules)

@@ -10,7 +10,11 @@ namespace BlazorNative.Css
 
         public const string Text = """
             html, body, div, p, pre, blockquote, figure, figcaption, header, footer, nav, main, article, aside, section,
-            h1, h2, h3, h4, h5, h6, ul, ol, li, hr { display: block; }
+            h1, h2, h3, h4, h5, h6, ul, ol, hr { display: block; }
+            li { display: list-item; }
+            ol { list-style-type: decimal; }
+            ul ul, ol ul { list-style-type: circle; }
+            ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
             head, title, meta, link, style, script, base { display: none; }
             [hidden] { display: none; }
 

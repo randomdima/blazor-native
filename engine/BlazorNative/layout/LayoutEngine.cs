@@ -73,6 +73,7 @@ namespace BlazorNative.Layout
             {
                 Css.PseudoElement.Before => box.Element.BeforeStyle,
                 Css.PseudoElement.After => box.Element.AfterStyle,
+                Css.PseudoElement.Marker => box.Element.MarkerStyle,
                 _ => box.Element?.Style ?? parent,
             };
             foreach (LayoutBox child in box.Children)

@@ -232,6 +232,8 @@ namespace BlazorNative.Layout
                         BlockLayout.BoxModel(child, 0);
                         Item open = NewItem(ItemKind.Open, child, _text.Length, _text.Length);
                         open.InlineStart = child.MarginLeft + child.BorderLeft + child.PaddingLeft;
+                        if (child.Generated == PseudoElement.Marker)
+                            open.InlineStart = MarkerMargins(child);
                         _items.Add(open);
                         if (child.Element?.Tag == KnownAtoms.Br)
                         {
@@ -432,12 +434,12 @@ namespace BlazorNative.Layout
                 if (head.Kind != ItemKind.Text)
                     continue;
                 int last = first;
-                for (int next = first + 1; next < _items.Count; next++)
+                for (int next = first + 1; next < _items.Count && !IsMarker(head); next++)
                 {
                     Item item = _items[next];
                     if (item.Kind is ItemKind.Open or ItemKind.Close)
                         continue;
-                    if (item.Kind != ItemKind.Text || item.Font != head.Font || item.Style.FontSize != head.Style.FontSize || item.Start != _items[last].End)
+                    if (item.Kind != ItemKind.Text || item.Font != head.Font || item.Style.FontSize != head.Style.FontSize || item.Start != _items[last].End || IsMarker(item))
                         break;
                     last = next;
                 }
@@ -470,6 +472,29 @@ namespace BlazorNative.Layout
                 prefix[glyphs[g].Cluster + 1] += extra;
             }
         }
+
+        /// <summary>
+        /// A list marker's margins, as Chromium sets them (its ListMarker): an outside numbered marker goes back by its text's
+        /// width. A bullet is a square <c>(ascent·2/3 + 1)/2</c> px wide, held as the box's end padding; outside, its box
+        /// starts <c>ascent·2/3 + 8</c> px before the content and takes no room on the line; inside, it starts 1 px back and
+        /// is followed by <c>ascent·2/3 + 8</c> px. Returns the start edge's width.
+        /// </summary>
+        private int MarkerMargins(LayoutBox marker)
+        {
+            ComputedStyle style = marker.Style;
+            bool outside = style.ListStylePosition.Keyword == CssKeywords.Outside;
+            if (!BoxTreeBuilder.IsBullet(style.ListStyleType.Keyword))
+                return marker.MarginLeft = outside ? -TextWidth(style, marker.Children[0].Text.Data) : 0;
+            int ascent = (int)MathF.Round(engine.Text.Metrics(FontOf(style), style.FontSize).Ascent);
+            int offset = ascent * 2 / 3, bullet = (offset + 1) / 2;
+            marker.PaddingRight = LayoutUnits.FromPixels(bullet);
+            marker.MarginLeft = LayoutUnits.FromPixels(outside ? -(offset + 8) : -1);
+            marker.MarginRight = LayoutUnits.FromPixels(outside ? offset + 8 - bullet : offset + 8);
+            return marker.MarginLeft;
+        }
+
+        /// <summary>A list marker's text: shaped alone, as Chromium lays the marker out apart from the item's content.</summary>
+        private static bool IsMarker(Item item) => item.Box.Parent?.Generated == PseudoElement.Marker;
 
         /// <summary>The item's glyphs out of a run shaped from <paramref name="runStart"/>: clusters made its own, and the advance before each of its characters.</summary>
         private void TakeGlyphs(Item item, int runStart)
@@ -617,7 +642,7 @@ namespace BlazorNative.Layout
                     case ItemKind.Open when item.Start >= start && item.Start < end:
                         width += item.InlineStart;
                         break;
-                    case ItemKind.Close when item.Start > start && item.Start <= end:
+                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && OpensAt(item.Box, start)):
                         width += item.InlineEnd;
                         break;
                     case ItemKind.Atomic when item.Start >= start && item.Start < end:
@@ -650,7 +675,7 @@ namespace BlazorNative.Layout
                         line.Add(NewPlaced(item, 0, 0, x, 0));
                         x += item.InlineStart;
                         break;
-                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && start == end):
+                    case ItemKind.Close when item.Start > start && item.Start <= end || (item.Start == start && (start == end || OpensAt(item.Box, start))):
                         x += item.InlineEnd;
                         line.Add(NewPlaced(item, 0, 0, x, 0));
                         break;
@@ -673,6 +698,17 @@ namespace BlazorNative.Layout
                 }
             }
             return line;
+        }
+
+        /// <summary>Whether <paramref name="box"/> opens at <paramref name="position"/>: an empty inline box there closes on the same line.</summary>
+        private bool OpensAt(LayoutBox box, int position)
+        {
+            foreach (Item item in _items)
+            {
+                if (item.Kind == ItemKind.Open && item.Box == box)
+                    return item.Start == position;
+            }
+            return false;
         }
 
         private static int TrailingSpaces(Item item, int from, int to, string text)

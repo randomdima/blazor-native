@@ -406,6 +406,8 @@ namespace BlazorNative.Paint
                             Outline(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                             if ((child.PaintFlags & Decorated) != 0)
                                 Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true);
+                            if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
+                                Bullet(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
                         PaintInlineContent(child, x, y);
                         if (opacity < 1)
@@ -695,6 +697,32 @@ namespace BlazorNative.Paint
                 };
                 PaintText(style, label, 0, 0, color: highlighted ? ListHighlightText : FormControl.OptionDisabled(options[i]) ? ListDisabledText : 0x000000FF);
                 _list.AddHitRegion(row, options[i]);
+            }
+        }
+
+        /// <summary>
+        /// A list item's bullet in its marker's box (Chromium's ListMarker symbol rect): a square as wide as the box, 1 px in,
+        /// <c>3·(ascent − ascent·2/3)/2</c> px down from its top; a filled circle for disc, a 1 px ring for circle, a square for square.
+        /// </summary>
+        private void Bullet(ComputedStyle style, PixelRect box)
+        {
+            int ascent = (int)MathF.Round(layout.Text.Metrics(layout.Inline.FontOf(style), style.FontSize).Ascent);
+            int size = box.Width, top = 3 * (ascent - ascent * 2 / 3) / 2;
+            var rect = new PixelRect(box.X + 1, box.Y + top, size, size);
+            uint color = ColorOf(style, style.Color);
+            var round = new CornerRadius(size / 2f, size / 2f);
+            var circle = new CornerRadii(round, round, round, round);
+            switch (style.ListStyleType.Keyword)
+            {
+                case CssKeywords.Disc:
+                    _list.FillRect(rect, circle, color);
+                    break;
+                case CssKeywords.Circle:
+                    _list.Border(rect, circle, new BorderSides(1, 1, 1, 1, color, color, color, color, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid));
+                    break;
+                default:
+                    _list.FillRect(rect, default, color);
+                    break;
             }
         }
 

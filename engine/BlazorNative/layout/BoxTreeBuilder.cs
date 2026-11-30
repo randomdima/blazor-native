@@ -28,6 +28,8 @@ namespace BlazorNative.Layout
         {
             bool flexContainer = IsFlexContainer(element);
             var children = new List<LayoutBox>();
+            if (element.MarkerStyle != null && Marker(element) is { } marker)
+                children.Add(marker);
             if (element.BeforeStyle != null)
                 children.Add(Generated(element, element.BeforeStyle, PseudoElement.Before, flexContainer));
             for (Node node = element.FirstChild; node != null; node = node.NextSibling)
@@ -111,6 +113,76 @@ namespace BlazorNative.Layout
                     run.Add(child);
             }
             Flush(box, run);
+        }
+
+        /// <summary>
+        /// A list item's marker (CSS Lists 3 §3): an inline box first in its content, in the item's inherited style. A
+        /// numbered marker holds its counter's text; a bullet (disc, circle, square) holds nothing, as Chromium paints it
+        /// as a shape. Inline layout hangs an outside one before the line's start.
+        /// </summary>
+        private static LayoutBox Marker(Element item)
+        {
+            ComputedStyle style = item.MarkerStyle;
+            var box = new LayoutBox(BoxKind.Inline, item, style) { Generated = PseudoElement.Marker };
+            if (!IsBullet(style.ListStyleType.Keyword))
+                Adopt(box, new LayoutBox(BoxKind.Text, null, style, item.Document.CreateText(MarkerText(style.ListStyleType.Keyword, Ordinal(item)))) { WhiteSpaceOverride = CssKeywords.Pre });
+            return box;
+        }
+
+        internal static bool IsBullet(int type) => type is CssKeywords.Disc or CssKeywords.Circle or CssKeywords.Square;
+
+        /// <summary>
+        /// The item's number in its list (HTML §4.4.8): its value attribute, else one more than the list item before it, else
+        /// the list's start attribute (1 by default).
+        /// </summary>
+        private static int Ordinal(Element item)
+        {
+            int value = item.Document.Atoms.Intern("value");
+            int steps = 0;
+            for (Element e = item; e != null; e = e.PreviousElementSibling)
+            {
+                if (e.Style == null || e.Style.Display.Keyword != CssKeywords.ListItem)
+                    continue;
+                if (int.TryParse(e.GetAttribute(value), out int own))
+                    return own + steps;
+                steps++;
+            }
+            int start = item.Parent is Element list && int.TryParse(list.GetAttribute(item.Document.Atoms.Intern("start")), out int first) ? first : 1;
+            return start + steps - 1;
+        }
+
+        /// <summary>A counter style's representation of <paramref name="n"/> with its suffix (CSS Counter Styles 3 §6–§7).</summary>
+        internal static string MarkerText(int type, int n) => type switch
+        {
+            CssKeywords.Disc => "\u2022 ",
+            CssKeywords.Circle => "\u25E6 ",
+            CssKeywords.Square => "\u25AA ",
+            CssKeywords.DecimalLeadingZero => (n is >= 0 and < 10 ? "0" + n : n.ToString(System.Globalization.CultureInfo.InvariantCulture)) + ". ",
+            CssKeywords.LowerAlpha or CssKeywords.LowerLatin when n > 0 => Alphabetic(n, 'a') + ". ",
+            CssKeywords.UpperAlpha or CssKeywords.UpperLatin when n > 0 => Alphabetic(n, 'A') + ". ",
+            CssKeywords.LowerRoman when n is > 0 and < 4000 => Roman(n).ToLowerInvariant() + ". ",
+            CssKeywords.UpperRoman when n is > 0 and < 4000 => Roman(n) + ". ",
+            _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ". ",           // decimal, and the fallback outside a style's range
+        };
+
+        private static string Alphabetic(int n, char first)
+        {
+            var letters = new System.Text.StringBuilder();
+            for (; n > 0; n = (n - 1) / 26)
+                letters.Insert(0, (char)(first + (n - 1) % 26));
+            return letters.ToString();
+        }
+
+        private static string Roman(int n)
+        {
+            System.ReadOnlySpan<(int Value, string Symbol)> table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+            var roman = new System.Text.StringBuilder();
+            foreach ((int value, string symbol) in table)
+            {
+                for (; n >= value; n -= value)
+                    roman.Append(symbol);
+            }
+            return roman.ToString();
         }
 
         /// <summary>

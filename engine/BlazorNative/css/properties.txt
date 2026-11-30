@@ -16,7 +16,7 @@
 # Keywords:    keywords: K...   (atoms that grammars use besides the keyword lists)
 
 # ---- box
-display | not | box | keyword: block inline inline-block flex inline-flex none | inline
+display | not | box | keyword: block inline inline-block flex inline-flex list-item none | inline
 position | not | box | keyword: static relative absolute fixed | static
 top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto
@@ -70,6 +70,9 @@ white-space | inherited | text | keyword: normal pre nowrap pre-wrap pre-line br
 text-transform | inherited | text | keyword: none uppercase lowercase capitalize | none
 letter-spacing word-spacing | inherited | text | spacing | normal
 text-indent | inherited | text | length-percentage | 0
+# List markers (CSS Lists 3): a list item's marker, outside its content by default.
+list-style-type | inherited | text | keyword: disc circle square decimal decimal-leading-zero lower-alpha upper-alpha lower-latin upper-latin lower-roman upper-roman none | disc
+list-style-position | inherited | text | keyword: outside inside | outside
 # Breaking inside words (CSS Text 3 §5.2, §5.5): break-all makes every character a break opportunity; break-word and
 # anywhere cut a word that alone overflows its line, and anywhere counts those cuts for min-content too.
 word-break | inherited | text | keyword: normal break-all keep-all break-word | normal
@@ -120,6 +123,7 @@ border-style = border-top-style border-right-style border-bottom-style border-le
 border-color = border-top-color border-right-color border-bottom-color border-left-color | box4
 border-radius = border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius | box4
 word-wrap = overflow-wrap | any-order
+list-style = list-style-type list-style-position | any-order
 border-top = border-top-width border-top-style border-top-color | any-order
 border-right = border-right-width border-right-style border-right-color | any-order
 border-bottom = border-bottom-width border-bottom-style border-bottom-color | any-order

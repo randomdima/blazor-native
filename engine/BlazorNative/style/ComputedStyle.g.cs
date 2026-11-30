@@ -70,8 +70,10 @@ namespace BlazorNative.Style
         public CompactValue LetterSpacing => Groups[10].Values[4];
         public CompactValue WordSpacing => Groups[10].Values[5];
         public CompactValue TextIndent => Groups[10].Values[6];
-        public CompactValue WordBreak => Groups[10].Values[7];
-        public CompactValue OverflowWrap => Groups[10].Values[8];
+        public CompactValue ListStyleType => Groups[10].Values[7];
+        public CompactValue ListStylePosition => Groups[10].Values[8];
+        public CompactValue WordBreak => Groups[10].Values[9];
+        public CompactValue OverflowWrap => Groups[10].Values[10];
         public CompactValue TextDecorationLine => Groups[11].Values[0];
         public CompactValue TextDecorationColor => Groups[11].Values[1];
         public FontFamily[] FontFamilies => (FontFamily[])Groups[12].Objects[0];
