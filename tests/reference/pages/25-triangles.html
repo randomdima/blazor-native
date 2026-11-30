@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Triangles</title>
+<style>
+/* Borders of different colours meeting: the corners between them split along the diagonal, anti-aliased as Chromium
+   draws them. CSS triangles (a zero-size box, one side solid, its neighbours transparent) at sizes from 2 px up, turned
+   and not, and arrows of a shaft and such a head laid out at 40 px and scaled down by a transform, as UiDemo draws
+   them. */
+body { margin: 8px; background: #ffffff; }
+.row { display: flex; align-items: center; height: 64px; }
+.tri { flex: none; width: 0; height: 0; margin-right: 14px; border: 0 solid transparent; }
+.right { border-left-color: #1e293b; }
+.down { border-top-color: #b91c1c; }
+.t1 { border-width: 2px 0 2px 4px; } .t2 { border-width: 3px 0 3px 6px; } .t3 { border-width: 4px 0 4px 8px; }
+.t4 { border-width: 5px 0 5px 10px; } .t5 { border-width: 7px 0 7px 14px; } .t6 { border-width: 10px 0 10px 20px; }
+.t7 { border-width: 14px 0 14px 28px; } .t8 { border-width: 20px 0 20px 40px; } .t9 { border-width: 28px 0 28px 56px; }
+.down.t3 { border-width: 8px 4px 0 4px; } .down.t5 { border-width: 14px 7px 0 7px; } .down.t7 { border-width: 28px 14px 0 14px; }
+.down.t8 { border-width: 40px 20px 0 20px; }
+.r15 { transform: rotate(15deg); } .r30 { transform: rotate(30deg); } .r60 { transform: rotate(60deg); } .r135 { transform: rotate(135deg); }
+.ring { flex: none; width: 24px; height: 16px; margin-right: 20px; border-style: solid; border-width: 10px 20px 6px 14px; border-color: #1d4ed8 #15803d #b91c1c #a16207; }
+.round { border-radius: 12px; }
+.cell { flex: none; position: relative; width: 48px; height: 48px; }
+.arrow { position: absolute; left: 4px; top: 21px; width: 24px; height: 6px; border-radius: 3px; background: #1e293b; }
+.arrow::after { content: ""; position: absolute; left: 22px; top: -6px; width: 0; height: 0; border-left: 18px solid #1e293b; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+.s25 { transform: scale(0.25) rotate(30deg); transform-origin: 20px 3px; }
+.s40 { transform: scale(0.4) rotate(-60deg); transform-origin: 20px 3px; }
+.s60 { transform: scale(0.6) rotate(135deg); transform-origin: 20px 3px; }
+.s100 { transform: rotate(200deg); transform-origin: 20px 3px; }
+</style>
+</head>
+<body>
+<div class="row"><div class="tri right t1"></div><div class="tri right t2"></div><div class="tri right t3"></div><div class="tri right t4"></div><div class="tri right t5"></div><div class="tri right t6"></div><div class="tri right t7"></div><div class="tri right t8"></div><div class="tri right t9"></div><div class="tri down t3"></div><div class="tri down t5"></div><div class="tri down t7"></div><div class="tri down t8"></div></div>
+<div class="row"><div class="tri right t3 r15"></div><div class="tri right t4 r30"></div><div class="tri right t5 r60"></div><div class="tri right t6 r135"></div><div class="tri right t7 r15"></div><div class="tri right t8 r30"></div><div class="tri right t9 r60"></div><div class="tri down t5 r30"></div><div class="tri down t7 r135"></div><div class="tri down t8 r15"></div></div>
+<div class="row"><div class="ring"></div><div class="ring round"></div><div class="tri right t8 r135"></div><div class="tri right t9 r15"></div><div class="tri down t8 r60"></div><div class="tri right t9 r135"></div></div>
+<div class="row"><div class="cell"><div class="arrow s25"></div></div><div class="cell"><div class="arrow s40"></div></div><div class="cell"><div class="arrow s60"></div></div><div class="cell"><div class="arrow s100"></div></div><div class="cell"><div class="arrow"></div></div><div class="cell"><div class="arrow s25"></div></div><div class="cell"><div class="arrow s40"></div></div><div class="cell"><div class="arrow s60"></div></div></div>
+<div class="row"><div class="tri right t9 r30"></div><div class="tri right t9 r60"></div><div class="tri down t8 r30"></div><div class="tri down t8 r135"></div><div class="tri right t8 r15"></div><div class="tri right t8 r60"></div><div class="tri right t9"></div><div class="tri down t8"></div></div>
+</body>
+</html>

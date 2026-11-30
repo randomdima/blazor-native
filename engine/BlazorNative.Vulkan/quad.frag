@@ -158,6 +158,28 @@ float borderPattern(uint style, float along, float across, float side, float wid
     return 1.0;
 }
 
+/// A border side's colour at p, premultiplied, its pattern applied: w are the widths (top, right, bottom, left).
+vec4 sidePaint(Quad quad, uint side, vec2 p, vec4 box, vec4 w)
+{
+    vec4 paint = unpackColour(quad.colours[side]);
+    uint style = (quad.mode.y >> (8u * side)) & 0xFFu;          // a byte per side: top, right, bottom, left
+    if (style != 0u)
+    {
+        vec2 size = box.zw - box.xy;
+        paint.a *= side == 0u ? borderPattern(style, p.x - box.x, p.y - box.y, size.x, w.x)
+                 : side == 1u ? borderPattern(style, p.y - box.y, box.z - p.x, size.y, w.y)
+                 : side == 2u ? borderPattern(style, p.x - box.x, box.w - p.y, size.x, w.z)
+                 : borderPattern(style, p.y - box.y, p.x - box.x, size.y, w.w);
+    }
+    return vec4(paint.rgb * paint.a, paint.a);
+}
+
+/// How a side's distance into the border, relative to its width, grows with p.
+vec2 sideSlope(uint side, vec4 w)
+{
+    return side == 0u ? vec2(0.0, 1.0 / w.x) : side == 1u ? vec2(-1.0 / w.y, 0.0) : side == 2u ? vec2(0.0, -1.0 / w.z) : vec2(1.0 / w.w, 0.0);
+}
+
 vec4 gradient(Quad quad, vec2 p)
 {
     vec2 axis = quad.line.zw - quad.line.xy;
@@ -216,22 +238,28 @@ void main()
         if (inside == 1.0)
             discard;                                            // within the ring's hole
         cover *= 1.0 - inside;
-        // The side whose edge is nearest, relative to its width: corners split along the line between the outer and inner corner.
+        // The side whose edge is nearest, relative to its width: corners split along the line between the outer and inner
+        // corner, where two sides are equally near. Sides that differ are blended across it by coverage, as Chromium
+        // anti-aliases each side's path: a hard split cuts CSS triangles' slopes into steps.
         const float far = 1e9;
-        float top = w.x > 0.0 ? (p.y - box.y) / w.x : far, right = w.y > 0.0 ? (box.z - p.x) / w.y : far;
-        float bottom = w.z > 0.0 ? (box.w - p.y) / w.z : far, left = w.w > 0.0 ? (p.x - box.x) / w.w : far;
-        float nearest = min(min(top, right), min(bottom, left));
-        uint side = nearest == top ? 0u : nearest == right ? 1u : nearest == bottom ? 2u : 3u;
-        paint = unpackColour(quad.colours[side]);
-        uint style = (quad.mode.y >> (8u * side)) & 0xFFu;      // a byte per side: top, right, bottom, left
-        if (style != 0u)
+        vec4 into = vec4(w.x > 0.0 ? (p.y - box.y) / w.x : far, w.y > 0.0 ? (box.z - p.x) / w.y : far,
+                         w.z > 0.0 ? (box.w - p.y) / w.z : far, w.w > 0.0 ? (p.x - box.x) / w.w : far);
+        uint side = 0u;
+        for (uint i = 1u; i < 4u; i++)
+            side = into[i] < into[side] ? i : side;
+        uint next = side == 0u ? 1u : 0u;
+        for (uint i = 0u; i < 4u; i++)
+            next = i != side && into[i] < into[next] ? i : next;
+        vec4 premultiplied = sidePaint(quad, side, p, box, w);
+        bool same = quad.colours[side] == quad.colours[next] && ((quad.mode.y >> (8u * side)) & 0xFFu) == ((quad.mode.y >> (8u * next)) & 0xFFu);
+        if (into[next] < far && !same)
         {
-            vec2 size = box.zw - box.xy;
-            cover *= side == 0u ? borderPattern(style, p.x - box.x, p.y - box.y, size.x, w.x)
-                   : side == 1u ? borderPattern(style, p.y - box.y, box.z - p.x, size.y, w.y)
-                   : side == 2u ? borderPattern(style, p.x - box.x, box.w - p.y, size.x, w.z)
-                   : borderPattern(style, p.y - box.y, p.x - box.x, size.y, w.w);
+            float split = (into[next] - into[side]) / max(length(sideSlope(side, w) - sideSlope(next, w)), 1e-6) * scale;
+            float share = clamp(0.5 + split, 0.0, 1.0);
+            if (share < 1.0)
+                premultiplied = mix(sidePaint(quad, next, p, box, w), premultiplied, share);
         }
+        paint = premultiplied.a > 0.0 ? vec4(premultiplied.rgb / premultiplied.a, premultiplied.a) : vec4(0.0);
     }
     colour = vec4(paint.rgb, paint.a * cover * uintBitsToFloat(quad.mode.w));
 }

@@ -289,6 +289,16 @@
         860,
         480
       ]
+    },
+    "25-triangles": {
+      "geometry_sha256": "bafd0235169fbd6d2792f231be5655749cc472196b2cb24197addd05145c29c0",
+      "nodes": 64,
+      "png_sha256": "da5289441a707c1ee89b6b86f7fc9e01869dd930968a57c1ef1b480216c8171b",
+      "style_sha256": "26d00f06ae47c62d80d0123a60e1324ec77558254203d00341c49c3c44914831",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

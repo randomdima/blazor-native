@@ -113,7 +113,7 @@ internal static class ChromiumFormat
                 Paint.Affine m = Paint.Affine.Of(list, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0);
                 return $"matrix({string.Join(", ", new[] { m.A, m.B, m.C, m.D, m.E, m.F }.Select(v => Number(MathF.Abs(v) < 1e-6f ? 0 : v)))})";
             }
-            case CssProperty.ObjectPosition:
+            case CssProperty.ObjectPosition or CssProperty.TransformOrigin:
                 return string.Join(" ", ((ValueList)value.Data!).Items.Select(i => Value(i, style, atoms)));
             case CssProperty.AspectRatio when value.Data is ValueList ratio:
                 return (ratio.Items.Length == 3 ? "auto " : "") + $"{Number(ratio.Items[^2].Number)} / {Number(ratio.Items[^1].Number)}";

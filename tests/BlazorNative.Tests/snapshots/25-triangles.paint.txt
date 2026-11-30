@@ -1,0 +1,137 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+border 8,38 4x4 2/0/2/4 #00000000/#00000000/#00000000/#1e293bff solid
+border 26,37 6x6 3/0/3/6 #00000000/#00000000/#00000000/#1e293bff solid
+border 46,36 8x8 4/0/4/8 #00000000/#00000000/#00000000/#1e293bff solid
+border 68,35 10x10 5/0/5/10 #00000000/#00000000/#00000000/#1e293bff solid
+border 92,33 14x14 7/0/7/14 #00000000/#00000000/#00000000/#1e293bff solid
+border 120,30 20x20 10/0/10/20 #00000000/#00000000/#00000000/#1e293bff solid
+border 154,26 28x28 14/0/14/28 #00000000/#00000000/#00000000/#1e293bff solid
+border 196,20 40x40 20/0/20/40 #00000000/#00000000/#00000000/#1e293bff solid
+border 250,12 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+border 320,36 8x8 8/4/0/4 #b91c1cff/#00000000/#00000000/#00000000 solid
+border 342,33 14x14 14/7/0/7 #b91c1cff/#00000000/#00000000/#00000000 solid
+border 370,26 28x28 28/14/0/14 #b91c1cff/#00000000/#00000000/#00000000 solid
+border 412,20 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+border 8,152 58x32 10/20/6/14 #1d4ed8ff/#15803dff/#b91c1cff/#a16207ff solid
+border 86,152 58x32 10/20/6/14 #1d4ed8ff/#15803dff/#b91c1cff/#a16207ff solid radii 12
+border 364,268 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+border 434,276 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+transform matrix(0.966, 0.259, -0.259, 0.966, 27.326, 0.438)
+  border 8,100 8x8 4/0/4/8 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.866, 0.5, -0.5, 0.866, 56.689, -3.567)
+  border 30,99 10x10 5/0/5/10 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.5, 0.866, -0.866, 0.5, 120.567, -0.828)
+  border 54,97 14x14 7/0/7/14 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(-0.707, 0.707, -0.707, -0.707, 230.593, 112.485)
+  border 82,94 20x20 10/0/10/20 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.966, 0.259, -0.259, 0.966, 31.347, -30.103)
+  border 116,90 28x28 14/0/14/28 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.866, 0.5, -0.5, 0.866, 75.847, -75.067)
+  border 158,84 40x40 20/0/20/40 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.5, 0.866, -0.866, 0.5, 210.067, -155.846)
+  border 212,76 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.866, 0.5, -0.5, 0.866, 90.719, -130.567)
+  border 282,97 14x14 14/7/0/7 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(-0.707, 0.707, -0.707, -0.707, 626.642, -51.564)
+  border 310,90 28x28 28/14/0/14 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(0.966, 0.259, -0.259, 0.966, 39.593, -92.737)
+  border 352,84 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(-0.707, 0.707, -0.707, -0.707, 432.902, 156.686)
+  border 164,148 40x40 20/0/20/40 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.966, 0.259, -0.259, 0.966, 51.864, -57.945)
+  border 218,140 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.5, 0.866, -0.866, 0.5, 299.492, -182.736)
+  border 288,148 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(-0.707, 0.707, -0.707, -0.707, 750.424, 25.164)
+  border 342,140 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.217, 0.125, -0.125, 0.217, 54.072, 177.771)
+  rect 12,229 24x6 #1e293bff radii 3
+  border 34,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(0.2, -0.346, 0.346, 0.2, -16.367, 213.313)
+  rect 60,229 24x6 #1e293bff radii 3
+  border 82,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(-0.424, 0.424, -0.424, -0.424, 280.735, 276.124)
+  rect 108,229 24x6 #1e293bff radii 3
+  border 130,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(-0.94, -0.342, 0.342, -0.94, 262.037, 510.204)
+  rect 156,229 24x6 #1e293bff radii 3
+  border 178,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+rect 204,229 24x6 #1e293bff radii 3
+border 226,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+transform matrix(0.217, 0.125, -0.125, 0.217, 242.11, 147.771)
+  rect 252,229 24x6 #1e293bff radii 3
+  border 274,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(0.2, -0.346, 0.346, 0.2, 175.633, 296.451)
+  rect 300,229 24x6 #1e293bff radii 3
+  border 322,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(-0.424, 0.424, -0.424, -0.424, 622.559, 174.3)
+  rect 348,229 24x6 #1e293bff radii 3
+  border 370,223 18x18 9/0/9/18 #00000000/#000000ff/#00000000/#1e293bff solid/none/solid/solid
+end transform
+transform matrix(0.866, 0.5, -0.5, 0.866, 152.823, 21.656)
+  border 8,268 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.5, 0.866, -0.866, 0.5, 309.344, 56.201)
+  border 78,268 56x56 28/0/28/56 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.866, 0.5, -0.5, 0.866, 170.508, -44.344)
+  border 148,276 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(-0.707, 0.707, -0.707, -0.707, 588.281, 348.326)
+  border 202,276 40x40 40/20/0/20 #b91c1cff/#00000000/#00000000/#00000000 solid
+end transform
+transform matrix(0.966, 0.259, -0.259, 0.966, 86.015, -61.348)
+  border 256,276 40x40 20/0/20/40 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+transform matrix(0.5, 0.866, -0.866, 0.5, 421.344, -137.788)
+  border 310,276 40x40 20/0/20/40 #00000000/#00000000/#00000000/#1e293bff solid
+end transform
+partition 0 html [0,108)
+partition 1 div [18,21) in 0
+partition 2 div [21,24) in 0
+partition 3 div [24,27) in 0
+partition 4 div [27,30) in 0
+partition 5 div [30,33) in 0
+partition 6 div [33,36) in 0
+partition 7 div [36,39) in 0
+partition 8 div [39,42) in 0
+partition 9 div [42,45) in 0
+partition 10 div [45,48) in 0
+partition 11 div [48,51) in 0
+partition 12 div [51,54) in 0
+partition 13 div [54,57) in 0
+partition 14 div [57,60) in 0
+partition 15 div [60,64) in 0
+partition 16 div [64,68) in 0
+partition 17 div [68,72) in 0
+partition 18 div [72,76) in 0
+partition 19 div [78,82) in 0
+partition 20 div [82,86) in 0
+partition 21 div [86,90) in 0
+partition 22 div [90,93) in 0
+partition 23 div [93,96) in 0
+partition 24 div [96,99) in 0
+partition 25 div [99,102) in 0
+partition 26 div [102,105) in 0
+partition 27 div [105,108) in 0
