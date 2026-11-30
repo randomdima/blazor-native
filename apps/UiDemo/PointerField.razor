@@ -1,9 +1,10 @@
 @* The pointer area's field of small arrows: rows of Columns spaced evenly, the last filled out with empty gaps so that
    its arrows stand in the columns above. Flex spacing fills each row exactly; a margin computed per arrow is rounded
-   to a layout unit on its own, and over a thousand columns falls pixels short. With custom properties
-   every arrow turns by the area's --angle (the stylesheet's .ptrfield.vars rule); with inline styles each gets its own
-   transform, pointing at the cursor from where it sits. Its parameters stay the same while it follows custom
-   properties, so then the area's moves do not render it again. *@
+   to a layout unit on its own, and over a thousand columns falls pixels short. An arrow is laid out at
+   TestPointer.ArrowLayoutLength, its middle at its cell's centre, and its transform scales it to the cell. With custom
+   properties every arrow scales by the field's --scale and turns by the area's --angle (the stylesheet's .ptrfield.vars
+   rule); with inline styles each gets its own transform, the same scale and a turn toward the cursor from where it sits.
+   Its parameters stay the same while it follows custom properties, so then the area's moves do not render it again. *@
 @for (int r = 0, first = 0; first < Count; r++, first += Columns)
 {
     int inRow = Math.Min(Columns, Count - first);
@@ -33,13 +34,19 @@
     [Parameter] public double Height { get; set; }
     [Parameter] public bool Active { get; set; }
 
+    /// <summary>The arrows' scale from their layout length to their cells'.</summary>
+    [Parameter] public double Scale { get; set; }
+
     /// <summary>The arrow's turn toward the cursor: arrow (r, c)'s centre is at ((c + ½) / columns, (r + ½) / rows) of the field.</summary>
     private string Turn(int row, int column)
     {
-        if (!Active)
-            return "transform: rotate(0deg)";
-        int rows = (Count + Columns - 1) / Columns;
-        double x = (column + 0.5) / Columns * Width - Width / 2, y = (row + 0.5) / rows * Height - Height / 2;
-        return FormattableString.Invariant($"transform: rotate({Math.Atan2(Y - y, X - x) * 180 / Math.PI:0.#}deg)");
+        double angle = 0;
+        if (Active)
+        {
+            int rows = (Count + Columns - 1) / Columns;
+            double x = (column + 0.5) / Columns * Width - Width / 2, y = (row + 0.5) / rows * Height - Height / 2;
+            angle = Math.Atan2(Y - y, X - x) * 180 / Math.PI;
+        }
+        return FormattableString.Invariant($"transform: scale({Scale:0.#####}) rotate({angle:0.#}deg)");
     }
 }

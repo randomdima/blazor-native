@@ -468,6 +468,8 @@ public class UiDemoTests
             return double.Parse(value.TrimEnd('p', 'x', 'd', 'e', 'g', '%'), System.Globalization.CultureInfo.InvariantCulture);
         }
         string Transform(Element e) => ChromiumFormat.Serialize(CssProperty.Transform, e.Style![CssProperty.Transform], e.Style, false, demo.Document.Atoms);
+        double scale = Property(demo.Id("ptrfield"), "--scale");
+        Assert.InRange(scale, 0.1, 1);
 
         (int x, int y) = demo.Centre(area);
         demo.Interaction.PointerMove(x, y);
@@ -483,7 +485,9 @@ public class UiDemoTests
         Assert.True(Figure(demo, "cost-restyled") >= arrows.Count, demo.Text("cost-restyled"));   // what inherits the properties
         Assert.Equal((1, 1), RazorFigures(demo));                                                  // the area's style attribute
         string turned = Transform(arrows[0]);
-        Assert.StartsWith("matrix(0.7", turned);
+        Paint.Affine m = Paint.Affine.Of((TransformList)arrows[0].Style![CssProperty.Transform].Data!, [CssValue.Length(0, CssUnit.Px), CssValue.Length(0, CssUnit.Px)], 0, 0, 0, 0);
+        Assert.InRange(Math.Sqrt(m.A * m.A + m.B * m.B), scale * 0.999, scale * 1.001);     // scaled from the layout length
+        Assert.InRange(Math.Atan2(m.B, m.A) * 180 / Math.PI, -46, -44);
         Assert.All(arrows, arrow => Assert.Equal(turned, Transform(arrow)));
         Assert.StartsWith("matrix(1, 0, 0, 1, ", Transform(demo.Id("ptrdot")));
         Assert.Equal(background, demo.Css("ptrarea", CssProperty.BackgroundColor));                // no colour follows the cursor
@@ -510,7 +514,7 @@ public class UiDemoTests
 
         demo.Interaction.PointerMove(4, 4);                                                     // leaving resets
         Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg", Style(area));
-        Assert.Equal("transform: rotate(0deg)", Style(left));
+        Assert.Equal(FormattableString.Invariant($"transform: scale({scale}) rotate(0deg)"), Style(left));
     }
 
     [Fact]
@@ -530,26 +534,32 @@ public class UiDemoTests
         Assert.StartsWith("built 1,999 arrows", demo.Text("cost-change"));
         Assert.True(demo.Diagnostics.Count == 0, string.Join("\n", demo.Diagnostics));
 
-        // Every arrow inside the area, the whole length it reserves too, in a grid of near-square cells.
+        // Every arrow inside its cell turned any way, in a grid of near-square cells: laid out at its layout length, its
+        // middle at the cell's centre, and scaled to --len, which a cell's shorter side holds.
         Layout.LayoutRect inside = demo.View.Layout.BoxOf(demo.Id("ptrfield")), outside = demo.View.Layout.BoxOf(area);
         Assert.True(inside.X >= outside.X && inside.Y >= outside.Y && inside.X + inside.Width <= outside.X + outside.Width && inside.Y + inside.Height <= outside.Y + outside.Height);
+        Assert.Equal((0, 0), demo.View.Scroll.Range(area));                // the arrows' unscaled boxes add no overflow to scroll
         List<Element> rows = demo.Class("ptrrow").ToList();
         int columns = Children(rows[0]).Count();
         Assert.Equal((1999 + columns - 1) / columns, rows.Count);
         double cellWidth = inside.Width / (double)columns, cellHeight = inside.Height / (double)rows.Count;
         Assert.InRange(cellWidth / cellHeight, 0.5, 2);
+        string fieldStyle = demo.Id("ptrfield").GetAttribute(demo.Document.Atoms.Intern("style"));
+        double scale = double.Parse(fieldStyle.Split("--scale:")[1].Trim(' ', ';'), System.Globalization.CultureInfo.InvariantCulture);
+        double half = UiDemo.TestPointer.ArrowLayoutLength * scale * 64 / 2;
+        Assert.InRange(2 * half, 0.75 * Math.Min(cellWidth, cellHeight), Math.Min(cellWidth, cellHeight) + 1);
+        double Middle(Element arrow) => demo.View.Layout.BoxOf(arrow).X + UiDemo.TestPointer.ArrowLayoutLength / 2 * 64;
         foreach (Element arrow in demo.Class("ptrarrow"))
         {
             Layout.LayoutRect box = demo.View.Layout.BoxOf(arrow);
-            int reserved = box.Width * 100 / 62;                                // the shaft is 62% of the arrow
-            Assert.True(box.X >= inside.X && box.Y >= inside.Y && box.X + reserved <= inside.X + inside.Width + 1 && box.Y + box.Height <= inside.Y + inside.Height,
-                $"{box.X},{box.Y} {reserved}x{box.Height} outside {inside.X},{inside.Y} {inside.Width}x{inside.Height}");
-            Assert.True(reserved <= Math.Min(cellWidth, cellHeight) + 1);
+            Assert.Equal(24 * 64, box.Width);                                   // the shaft at the layout length, in whole pixels
+            double middleX = Middle(arrow), middleY = box.Y + box.Height / 2.0;
+            Assert.True(middleX - half >= inside.X - 1 && middleY - half >= inside.Y - 1 && middleX + half <= inside.X + inside.Width + 1 && middleY + half <= inside.Y + inside.Height + 1,
+                $"an arrow about {middleX},{middleY} of half length {half} outside {inside.X},{inside.Y} {inside.Width}x{inside.Height}");
         }
         List<Element> last = Children(rows[^1]).Where(a => a.HasClass("ptrarrow")).ToList();
         Assert.Equal(Children(rows[0]).Select(a => demo.View.Layout.BoxOf(a).X).Take(last.Count), last.Select(a => demo.View.Layout.BoxOf(a).X));    // in the columns above
-        Layout.LayoutRect end = demo.View.Layout.BoxOf(Children(rows[0]).Last());
-        double centre = end.X + end.Width * 100 / 62 / 2.0, expected = inside.X + inside.Width - cellWidth / 2;
+        double centre = Middle(Children(rows[0]).Last()), expected = inside.X + inside.Width - cellWidth / 2;
         Assert.True(Math.Abs(centre - expected) <= 64, $"the row's last arrow is centred at {centre}, its cell at {expected}");   // spread over the whole width
 
         foreach (string text in new[] { "0", "1000001", "1.5", "-4", "x" })
