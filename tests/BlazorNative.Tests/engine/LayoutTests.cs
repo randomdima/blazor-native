@@ -286,4 +286,35 @@ public class LayoutTests
         }
         Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: style {view.StyleBytes} B, layout {view.LayoutBytes} B (box tree {view.Layout.Counters.BuildBytes} B, flow {view.Layout.Counters.FlowBytes} B), paint {view.PaintBytes} B");
     }
+
+    /// <summary>
+    /// Performance-Plan.md P10: a list of more distinct texts than the run and break caches first hold (16,384) keeps them
+    /// all across passes, so a row's change shapes and breaks nothing else again. When the caches started again on filling
+    /// up, every pass shaped and broke every row again: 10.9 MB a change here.
+    /// </summary>
+    [Fact]
+    public void ARowChangeInATwentyThousandRowListShapesNothingElseAgain()
+    {
+        var rows = new System.Text.StringBuilder();
+        for (int i = 0; i < 20000; i++)
+            rows.Append("<li>Row ").Append(i).Append("</li>");
+        (Document document, DocumentView view) = HitTestTests.Page($"""
+            <!DOCTYPE html><html><head><style>
+            body {"{"} margin: 0; font-family: sans-serif; {"}"} ul {"{"} margin: 0; padding: 0; width: 600px; {"}"}
+            </style></head><body><ul id="rows">{rows}</ul></body></html>
+            """);
+        TextNode cell = (TextNode)HitTestTests.ById(document, "rows").FirstElementChild!.FirstChild!;
+        string[] texts = ["Changed row", "Row changed again"];
+        const int Warm = 2, Changes = 3;
+        long allocated = 0;
+        for (int i = 0; i < Warm + Changes; i++)
+        {
+            cell.Data = texts[i % 2];
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            view.Update(1280, 800);
+            if (i >= Warm)
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: layout {view.LayoutBytes} B (flow {view.Layout.Counters.FlowBytes} B)");
+    }
 }

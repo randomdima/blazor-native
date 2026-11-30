@@ -145,6 +145,8 @@ namespace BlazorNative.Style
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
                         StructuralSelectors |= selector.IsStructural;
+                        (int after, int before) = selector.SiblingReach;
+                        SiblingReach = (Math.Max(SiblingReach.After, after), Math.Max(SiblingReach.Before, before));
                     }
                     order++;
                 }
@@ -172,5 +174,8 @@ namespace BlazorNative.Style
 
         /// <summary>Some selector tests siblings or children (Document.StructuralSelectors).</summary>
         public bool StructuralSelectors { get; }
+
+        /// <summary>The most siblings after and before an inserted or removed element that any selector can see (<see cref="Selector.SiblingReach"/>).</summary>
+        public (int After, int Before) SiblingReach { get; }
     }
 }

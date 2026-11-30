@@ -112,6 +112,14 @@ namespace BlazorNative.Dom
         public Node FirstChild { get; private set; }
         public Node LastChild { get; private set; }
 
+        /// <summary>Counts the links and unlinks of children: the children's <see cref="Element.Positions"/> are valid while it is <see cref="NumberedVersion"/>.</summary>
+        internal int ChildrenVersion { get; private set; }
+
+        /// <summary>The <see cref="ChildrenVersion"/> the element children were last numbered at; 0, never, which no parent with children has.</summary>
+        internal int NumberedVersion;
+
+        private void ChildrenChanged() => ChildrenVersion = ChildrenVersion == int.MaxValue ? 1 : ChildrenVersion + 1;
+
         public Element FirstElementChild => FirstChild as Element ?? FirstChild?.NextElementSibling;
 
         public void AppendChild(Node child) => InsertBefore(child, null);
@@ -133,12 +141,7 @@ namespace BlazorNative.Dom
                 return;
             ParentNode previousParent = child.Parent;
             if (previousParent != null)
-            {
-                bool wasEmpty = previousParent.IsEmpty;
-                previousParent.Unlink(child);
-                previousParent.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | previousParent.ChildrenChanged(child));
-                previousParent.EmptinessChanged(wasEmpty);
-            }
+                previousParent.RemoveChild(child);
             bool empty = IsEmpty;
             child.Parent = this;
             child.NextSibling = reference;
@@ -151,15 +154,51 @@ namespace BlazorNative.Dom
                 reference.PreviousSibling = child;
             else
                 LastChild = child;
-            // The new node is styled from scratch; this node's boxes change; its children may match structural selectors differently.
+            ChildrenChanged();
+            // The new node is styled from scratch; this node's boxes change; its siblings may match structural selectors differently.
             child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
+            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if (TestsSiblingsOf(child))
+                SiblingsChanged(child.NextElementSibling, child.PreviousElementSibling);
             EmptinessChanged(empty);
         }
 
-        /// <summary>What a child's insertion or removal makes dirty besides layout: this subtree's style, when selectors test siblings or children.</summary>
-        private NodeFlags ChildrenChanged(Node child)
-            => child is Element && this is Element && OwnerDocument.StructuralSelectors ? NodeFlags.StyleDirty : 0;
+        /// <summary>Whether inserting or removing <paramref name="child"/> can change how its siblings match: selectors test siblings, and it is an element's element.</summary>
+        private bool TestsSiblingsOf(Node child) => child is Element && this is Element && OwnerDocument.StructuralSelectors;
+
+        /// <summary>Siblings marked one by one before an insertion or removal restyles the whole parent instead.</summary>
+        private const int SiblingsMarked = 16;
+
+        /// <summary>
+        /// A child element was inserted or removed (or changed whether it is <c>:empty</c>) between <paramref name="after"/>
+        /// and <paramref name="before"/>, the element siblings now after and before the place (Performance-Plan.md P10):
+        /// restyles those the rules can see change, each with its subtree, as many after and before the place as
+        /// <see cref="Document.SiblingReach"/> says. Past <see cref="SiblingsMarked"/> of them on a side, or with narrow
+        /// invalidation off, this element's subtree restyles instead, and later insertions and removals here mark nothing
+        /// until it has: inserting n rows at the start of a list with <c>:nth-child()</c> marks 16 siblings once, not n²/2.
+        /// </summary>
+        private void SiblingsChanged(Element after, Element before)
+        {
+            if ((Flags & NodeFlags.StyleDirty) != 0)
+                return;
+            Document document = OwnerDocument;
+            (int reachAfter, int reachBefore) = document.SiblingReach;
+            if (document.StyleInvalidation is { Narrow: false } || !MarkSiblings(after, reachAfter, forward: true) || !MarkSiblings(before, reachBefore, forward: false))
+                MarkDirty(NodeFlags.StyleDirty);
+        }
+
+        /// <summary>Marks up to <paramref name="reach"/> elements from <paramref name="from"/> on; false, having marked <see cref="SiblingsMarked"/>, when more were in reach.</summary>
+        private static bool MarkSiblings(Element from, int reach, bool forward)
+        {
+            int marked = 0;
+            for (Element sibling = from; sibling != null && marked < reach; sibling = forward ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+            {
+                if (marked++ == SiblingsMarked)
+                    return false;
+                sibling.MarkDirty(NodeFlags.StyleDirty);
+            }
+            return true;
+        }
 
         /// <summary>Whether <c>:empty</c> matches: no element child and no text.</summary>
         internal bool IsEmpty
@@ -177,14 +216,16 @@ namespace BlazorNative.Dom
 
         /// <summary>
         /// <c>:empty</c> may now match this element differently than when it was <paramref name="wasEmpty"/>: when selectors
-        /// test structure, this element and its siblings restyle (a sibling combinator or <c>:nth-child(… of :empty)</c>
-        /// relates them), through the parent's subtree.
+        /// test structure, this element restyles, and the siblings that a sibling combinator or <c>:nth-child(… of :empty)</c>
+        /// relates to it, as for an insertion in its place.
         /// </summary>
         internal void EmptinessChanged(bool wasEmpty)
         {
             if (this is not Element || !OwnerDocument.StructuralSelectors || IsEmpty == wasEmpty)
                 return;
-            (Parent as Element ?? (Node)this).MarkDirty(NodeFlags.StyleDirty);
+            MarkDirty(NodeFlags.StyleDirty);
+            if (Parent is Element parent)
+                parent.SiblingsChanged(NextElementSibling, PreviousElementSibling);
         }
 
         /// <summary>The parser's append: a new node at the end, everything about it still to do; no checks, no walk up the tree.</summary>
@@ -198,6 +239,7 @@ namespace BlazorNative.Dom
             else
                 FirstChild = child;
             LastChild = child;
+            ChildrenChanged();
             child.Flags = NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty;
             Flags |= NodeFlags.ChildStyleDirty | NodeFlags.ChildLayoutDirty;
         }
@@ -208,8 +250,12 @@ namespace BlazorNative.Dom
             if (child.Parent != this)
                 throw new ArgumentException("not a child of this node", nameof(child));
             bool wasEmpty = IsEmpty;
+            bool siblings = TestsSiblingsOf(child);
+            (Element after, Element before) = siblings ? (child.NextElementSibling, child.PreviousElementSibling) : (null, null);
             Unlink(child);
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty | ChildrenChanged(child));
+            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if (siblings)
+                SiblingsChanged(after, before);
             EmptinessChanged(wasEmpty);
         }
 
@@ -226,6 +272,7 @@ namespace BlazorNative.Dom
             child.Parent = null;
             child.PreviousSibling = null;
             child.NextSibling = null;
+            ChildrenChanged();
         }
 
         private Document OwnerDocument => this as Document ?? Document;

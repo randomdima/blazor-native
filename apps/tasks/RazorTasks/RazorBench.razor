@@ -19,6 +19,9 @@
     [Parameter] public bool RowComponents { get; set; }
     [Parameter] public Action<RazorBench> Ready { get; set; }
 
+    /// <summary>The first row's key, which its text shows: a round of edits gives its rows texts no earlier round shaped.</summary>
+    [Parameter] public int FirstKey { get; set; }
+
     private sealed class Row(int key, string text)
     {
         public int Key { get; } = key;
@@ -28,7 +31,11 @@
     private List<Row> rows = [];
     private int nextKey;
 
-    protected override void OnInitialized() => rows = NewRows(Count);
+    protected override void OnInitialized()
+    {
+        nextKey = FirstKey;
+        rows = NewRows(Count);
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {

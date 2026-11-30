@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace BlazorNative.Dom
 {
@@ -81,6 +83,47 @@ namespace BlazorNative.Dom
         public FormControl Control => ControlState ?? FormControl.Of(this);
 
         internal FormControl ControlState;
+
+        // The element's positions among its parent's element children, counted from 1 (Performance-Plan.md P10), valid
+        // while the parent's children are as they were numbered: see Positions.
+        private int _position, _positionFromEnd, _typePosition, _typePositionFromEnd;
+
+        /// <summary>
+        /// The element's position among its siblings that are elements, from the first or the last, and among those of its
+        /// type, as <c>:nth-child()</c>, <c>:nth-last-child()</c>, <c>:nth-of-type()</c> and <c>:nth-last-of-type()</c>
+        /// count them. Worked out for every sibling at once, and again only after the parent's children change, so matching
+        /// every child of a long list against them is linear in its length, not quadratic.
+        /// </summary>
+        internal (int Position, int FromEnd, int TypePosition, int TypeFromEnd) Positions
+        {
+            get
+            {
+                ParentNode parent = Parent;
+                if (parent == null)
+                    return (1, 1, 1, 1);
+                if (parent.NumberedVersion != parent.ChildrenVersion)
+                    Number(parent);
+                return (_position, _positionFromEnd, _typePosition, _typePositionFromEnd);
+            }
+        }
+
+        private void Number(ParentNode parent)
+        {
+            Dictionary<int, int> ofType = Document.TypeCounts;
+            ofType.Clear();
+            int count = 0;
+            for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                ref int typeCount = ref CollectionsMarshal.GetValueRefOrAddDefault(ofType, child.Tag, out _);
+                (child._position, child._typePosition) = (++count, ++typeCount);
+            }
+            for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                child._positionFromEnd = count - child._position + 1;
+                child._typePositionFromEnd = ofType[child.Tag] - child._typePosition + 1;
+            }
+            parent.NumberedVersion = parent.ChildrenVersion;
+        }
 
         /// <summary>Sets or clears <paramref name="state"/>; true when that changed it. The caller tells the style engine (StyleEngine.StateChanged).</summary>
         internal bool SetState(ElementState state, bool on)

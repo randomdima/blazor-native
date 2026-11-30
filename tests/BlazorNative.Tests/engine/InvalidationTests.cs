@@ -310,6 +310,204 @@ public class InvalidationTests
         AssertEqualsFullRestyle(document, engine, "the element moved away");
     }
 
+    /// <summary>
+    /// Rules whose matches follow elements' places among their siblings (Performance-Plan.md P10): each structural
+    /// pseudo-class and sibling combinator, on the subject, in an ancestor's compound, in an argument and composed with
+    /// <c>+</c>. Each is tested alone, so that what an insertion restyles is what that rule reaches, not the most any reaches.
+    /// </summary>
+    public static readonly TheoryData<string> StructuralRules =
+    [
+        "li:first-child { color: #aa0000; }",
+        "li:last-child { color: #00aa00; }",
+        "li:only-child { color: #0000aa; }",
+        ":only-child > span { color: #0a0a0a; }",
+        "li:nth-child(odd) { background-color: #eeeeee; }",
+        "li:nth-last-child(2) { font-weight: bold; }",
+        "li:nth-last-child(odd of .sel) { margin-left: 2px; }",
+        "li:nth-child(2 of .sel) { background-color: #ffff00; }",
+        ":nth-of-type(2) { margin-top: 1px; }",
+        "span:nth-last-of-type(1) { margin-bottom: 1px; }",
+        "p:first-of-type { padding-left: 1px; }",
+        "p:last-of-type { padding-right: 1px; }",
+        "li + li { border-top: 1px solid; }",
+        ".a + .b + li { font-style: italic; }",
+        ".a ~ li { opacity: 0.5; }",
+        "li:empty { height: 5px; }",
+        "li:empty + li { height: 7px; }",
+        "li:first-child span { color: #123456; }",
+        "li:nth-child(3) + li span { color: #654321; }",
+        "li:first-child + li { padding-bottom: 2px; }",
+        "li:nth-last-child(3) + li { padding-bottom: 3px; }",
+        "li:last-child + li, li:only-child ~ li { padding-bottom: 4px; }",
+        "li:not(:last-child) { margin-right: 3px; }",
+        "li:is(:first-child + li) { padding-top: 2px; }",
+    ];
+
+    private static string StructuralPage(string rule) => $$"""
+        <!DOCTYPE html>
+        <html><head><style>
+        li { color: #222222; }
+        {{rule}}
+        </style></head>
+        <body>
+        <ul><li>1</li><li>2</li><li>3</li></ul>
+        <ul><li>1</li></ul>
+        <ul><li class="sel">1</li><li>2</li><li class="sel">3</li><li class="sel">4</li><li>5</li></ul>
+        <ul><li class="a">1</li><li class="b">2</li><li>3</li><li class="a">4</li><li>5</li></ul>
+        <ul><li></li><li>x</li><li></li><li>y</li></ul>
+        <ul><li><span>1</span></li><li><span>2</span><span>2b</span></li><li><span>3</span></li><li><span>4</span></li><li><span>5</span></li></ul>
+        <div><span>a</span><p>b</p><span>c</span><p>d</p><span>e</span></div>
+        </body></html>
+        """;
+
+    [Theory]
+    [MemberData(nameof(StructuralRules))]
+    public void InsertsAndRemovesRestyleWhatAFullRestyleWouldWithStructuralSelectors(string rule)
+    {
+        (Document document, StyleEngine engine, _) = Load(StructuralPage(rule), "structural.html", 800, 600);
+        InsertAndRemoveEverywhere(document, engine);
+    }
+
+    /// <summary>
+    /// In every list: an item (plain, with each class the rules test, and empty) inserted at each place and removed again;
+    /// each item removed and put back, and emptied and filled again; the first item moved to the end and into the next list, and back; a text node
+    /// inserted; the list emptied and filled again.
+    /// </summary>
+    private static void InsertAndRemoveEverywhere(Document document, StyleEngine engine)
+    {
+        List<Element> lists = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
+            .Where(e => e.Parent is Element { Tag: KnownAtoms.Body }).ToList();
+        for (int l = 0; l < lists.Count; l++)
+        {
+            Element list = lists[l];
+            string name = $"list {l}";
+            foreach (string classes in new[] { null, "a", "b", "sel", "" })
+            {
+                for (int at = 0; at <= Items(list).Count; at++)
+                {
+                    Element added = document.CreateElement(Items(list)[0].Tag);
+                    if (!string.IsNullOrEmpty(classes))
+                        added.SetAttribute(KnownAtoms.Class, classes);
+                    if (classes != "")
+                        added.AppendChild(document.CreateText("new"));
+                    list.InsertBefore(added, at < Items(list).Count ? Items(list)[at] : null);
+                    AssertEqualsFullRestyle(document, engine, $"{name}: {classes ?? "an item"} inserted at {at}");
+                    list.RemoveChild(added);
+                    AssertEqualsFullRestyle(document, engine, $"{name}: {classes ?? "an item"} removed from {at}");
+                }
+            }
+            for (int at = 0; at < Items(list).Count; at++)
+            {
+                Element item = Items(list)[at];
+                Node next = item.NextSibling;
+                list.RemoveChild(item);
+                AssertEqualsFullRestyle(document, engine, $"{name}: item {at} removed");
+                list.InsertBefore(item, next);
+                AssertEqualsFullRestyle(document, engine, $"{name}: item {at} put back");
+            }
+            foreach (Element item in Items(list))
+            {
+                if (item.FirstChild is TextNode text)
+                {
+                    string data = text.Data;
+                    text.Data = "";
+                    AssertEqualsFullRestyle(document, engine, $"{name}: an item's text cleared");
+                    text.Data = data;
+                    AssertEqualsFullRestyle(document, engine, $"{name}: and written again");
+                }
+                else if (item.FirstChild == null)
+                {
+                    item.AppendChild(document.CreateText("filled"));
+                    AssertEqualsFullRestyle(document, engine, $"{name}: an empty item given text");
+                    item.RemoveChild(item.FirstChild!);
+                    AssertEqualsFullRestyle(document, engine, $"{name}: and emptied again");
+                }
+            }
+            Element first = Items(list)[0];
+            list.AppendChild(first);
+            AssertEqualsFullRestyle(document, engine, $"{name}: the first item moved to the end");
+            list.InsertBefore(first, list.FirstChild);
+            AssertEqualsFullRestyle(document, engine, $"{name}: and back");
+            Element other = lists[(l + 1) % lists.Count];
+            other.InsertBefore(first, Items(other)[Items(other).Count / 2]);
+            AssertEqualsFullRestyle(document, engine, $"{name}: the first item moved into list {(l + 1) % lists.Count}");
+            list.InsertBefore(first, list.FirstChild);
+            AssertEqualsFullRestyle(document, engine, $"{name}: and back");
+            list.InsertBefore(document.CreateText(" "), Items(list)[^1]);
+            AssertEqualsFullRestyle(document, engine, $"{name}: a text inserted");
+            List<Node> children = [];
+            while (list.FirstChild != null)
+            {
+                children.Add(list.FirstChild);
+                list.RemoveChild(list.FirstChild);
+                AssertEqualsFullRestyle(document, engine, $"{name}: emptied, {children.Count} removed");
+            }
+            foreach (Node child in children)
+            {
+                list.AppendChild(child);
+                AssertEqualsFullRestyle(document, engine, $"{name}: filled again");
+            }
+        }
+
+        static List<Element> Items(Element list)
+        {
+            var items = new List<Element>();
+            for (Element item = list.FirstElementChild; item != null; item = item.NextElementSibling)
+                items.Add(item);
+            return items;
+        }
+    }
+
+    [Fact]
+    public void AnInsertOrRemoveRestylesOnlyTheSiblingsTheSelectorsReach()
+    {
+        (Document document, StyleEngine engine, _) = Load("""
+            <!DOCTYPE html>
+            <html><head><style>li:first-child { color: red; } li:last-child { color: blue; } li + li { margin-top: 1px; }</style></head>
+            <body><ul id="list"></ul></body></html>
+            """, "reach.html", 800, 600);
+        Element list = HitTestTests.ById(document, "list");
+        for (int i = 0; i < 100; i++)
+            list.AppendChild(Item());
+        engine.Style(document);
+
+        Assert.Equal(1 + 1, Restyled(() => list.AppendChild(Item())));                         // the new last, and the old last
+        Assert.Equal(1 + 1, Restyled(() => list.InsertBefore(Item(), list.FirstChild)));       // the new first, and the old first after it
+        Assert.Equal(1 + 2, Restyled(() => list.InsertBefore(Item(), list.FirstElementChild!.NextElementSibling)));    // + reaches the next only
+        Assert.Equal(1, Restyled(() => list.RemoveChild(list.LastChild!)));                     // the new last
+        Assert.Equal(100 + 1, Restyled(() =>
+        {
+            for (int i = 0; i < 100; i++)
+                list.InsertBefore(Item(), list.FirstChild);                                    // each insert marks the one it pushes on
+        }));
+
+        (document, engine, _) = Load("""
+            <!DOCTYPE html>
+            <html><head><style>li:nth-child(odd) { color: red; }</style></head>
+            <body><ul id="list"></ul></body></html>
+            """, "nth.html", 800, 600);
+        list = HitTestTests.ById(document, "list");
+        for (int i = 0; i < 100; i++)
+            list.AppendChild(Item());
+        engine.Style(document);
+        Assert.Equal(1, Restyled(() => list.AppendChild(Item())));                              // nothing after it moves
+        Assert.Equal(1 + 3, Restyled(() => list.InsertBefore(Item(), list.LastChild!.PreviousSibling!.PreviousSibling)));     // the three after it
+        Assert.Equal(1 + 103, Restyled(() => list.InsertBefore(Item(), list.FirstChild)));      // every item moves: the list and its 103 items
+
+        Element Item()
+        {
+            Element li = document.CreateElement(KnownAtoms.Li);
+            li.AppendChild(document.CreateText("item"));
+            return li;
+        }
+
+        int Restyled(Action change)
+        {
+            change();
+            return AssertEqualsFullRestyle(document, engine, "a change");
+        }
+    }
+
     [Fact]
     public void ASubjectOnlyChangeRestylesOneElementAndAnUntestedAttributeNone()
     {

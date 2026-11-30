@@ -140,7 +140,7 @@ namespace BlazorNative.Layout
             Collect(box, ref collapseSpace);
             ReadOnlySpan<char> text = _text.AsSpan(0, _textLength);
             Shape(text);
-            engine.Text.FindBreaks(text, _breaks);
+            FindBreaks(text);
             // break-all, and anywhere as Chromium lays it out, break between any two characters; word-break: break-word's
             // cuts count for min-content only.
             int wordBreak = box.Style.WordBreak.Keyword;
@@ -506,7 +506,7 @@ namespace BlazorNative.Layout
                 }
                 int start = head.Start, end = _items[last].End;
                 ReadOnlySpan<char> run = text.Slice(start, end - start);
-                TextGlyph[] glyphs = engine.Inline._runGlyphs.Get(engine.Text, head.Font, head.Style.FontSize, run);
+                TextGlyph[] glyphs = engine.Inline._runGlyphs.Get(engine, head.Font, head.Style.FontSize, run);
                 for (int i = first; i <= last; i++)
                 {
                     if (_items[i].Kind == ItemKind.Text)
@@ -607,30 +607,36 @@ namespace BlazorNative.Layout
         /// <remarks>The arrays are shared by fragments of every pass and never written: an item with spacing copies its glyphs.</remarks>
         private sealed class RunGlyphs
         {
-            private const int MaxRuns = 16384;      // past this the cache starts again, as TextPort's shaping cache does
-            private readonly Dictionary<(int Font, float Size), Dictionary<string, TextGlyph[]>> _bySize = new Dictionary<(int, float), Dictionary<string, TextGlyph[]>>();
+            private readonly Dictionary<(int Font, float Size), TextCache<TextGlyph[]>> _bySize = new Dictionary<(int, float), TextCache<TextGlyph[]>>();
             private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
-            private int _count;
 
-            public TextGlyph[] Get(ITextPort port, int font, float size, ReadOnlySpan<char> run)
+            public TextGlyph[] Get(LayoutEngine engine, int font, float size, ReadOnlySpan<char> run)
             {
-                if (!_bySize.TryGetValue((font, size), out Dictionary<string, TextGlyph[]> runs))
-                    _bySize[(font, size)] = runs = new Dictionary<string, TextGlyph[]>();
-                Dictionary<string, TextGlyph[]>.AlternateLookup<ReadOnlySpan<char>> lookup = runs.GetAlternateLookup<ReadOnlySpan<char>>();
-                if (lookup.TryGetValue(run, out TextGlyph[] glyphs))
+                if (!_bySize.TryGetValue((font, size), out TextCache<TextGlyph[]> runs))
+                    _bySize[(font, size)] = runs = new TextCache<TextGlyph[]>();
+                if (runs.TryGet(run, engine.Pass, out TextGlyph[] glyphs))
                     return glyphs;
-                if (_count >= MaxRuns)
-                {
-                    foreach (Dictionary<string, TextGlyph[]> each in _bySize.Values)
-                        each.Clear();
-                    _count = 0;
-                }
-                port.Shape(font, size, run, _shaped);
+                engine.Text.Shape(font, size, run, _shaped);
                 glyphs = _shaped.ToArray();
-                lookup[run] = glyphs;
-                _count++;
+                runs.Add(run, engine.Pass, glyphs);
                 return glyphs;
             }
+        }
+
+        // Break opportunities by container text, as the runs' glyphs: only the root's is used.
+        private readonly TextCache<(int Position, bool Mandatory)[]> _breakCache = new TextCache<(int, bool)[]>();
+
+        private void FindBreaks(ReadOnlySpan<char> text)
+        {
+            TextCache<(int Position, bool Mandatory)[]> cache = engine.Inline._breakCache;
+            if (!cache.TryGet(text, engine.Pass, out (int Position, bool Mandatory)[] found))
+            {
+                engine.Text.FindBreaks(text, _breaks);
+                cache.Add(text, engine.Pass, _breaks.ToArray());
+                return;
+            }
+            _breaks.Clear();
+            _breaks.AddRange(found);
         }
 
         /// <summary>The width of characters [from, to) of a text item, rounded up to the layout unit as Chromium snaps a text fragment's width.</summary>

@@ -290,6 +290,7 @@ namespace BlazorNative.Style
         private void Attach(Document document)
         {
             document.StructuralSelectors = _rules.StructuralSelectors;
+            document.SiblingReach = _rules.SiblingReach;
             document.StyleInvalidation = _rules.Invalidation;
             _rules.Invalidation.Narrow = UseNarrowInvalidation;
         }

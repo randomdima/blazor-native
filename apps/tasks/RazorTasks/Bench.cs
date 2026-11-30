@@ -111,33 +111,38 @@ public static class Bench
     /// <summary>
     /// Performance-Plan.md P7: n rows appended to an empty keyed list, n more prepended, all 2n put in a random order, then
     /// all removed; through Razor (rows as elements, and as a component each) and the direct API. Each step's edits and the
-    /// update after them per row, as the median of <see cref="EditRounds"/> rounds on a fresh page; a round at 1,000 warms first.
+    /// update after them per row, as the median of <see cref="EditRounds"/> rounds on a fresh page. A round of each at both sizes
+    /// warms first, so that neither size is measured while the JIT still compiles what the other has compiled (P10). The
+    /// update is split into style, layout and paint, with the collector's pauses inside it.
     /// </summary>
     private static int Edits(string app, TextPort text, GlyphCache glyphs)
     {
-        foreach (int rows in (int[])[1000, 10000])
+        int[] sizes = [1000, 10000];
+        foreach (int rows in sizes)
+        {
+            foreach (Way way in Enum.GetValues<Way>())
+                EditRound(app, text, glyphs, way, rows);
+        }
+        foreach (int rows in sizes)
         {
             foreach (Way way in Enum.GetValues<Way>())
             {
-                if (rows == 1000)
-                    EditRound(app, text, glyphs, way, rows);
-                var edits = new double[EditSteps, EditRounds];
-                var collecting = new double[EditSteps, EditRounds];
-                var updates = new double[EditSteps, EditRounds];
-                var bytes = new long[EditSteps];
+                var steps = new EditStep[EditSteps, EditRounds];
                 for (int round = 0; round < EditRounds; round++)
                 {
-                    (double[] e, double[] c, double[] u, long[] b) = EditRound(app, text, glyphs, way, rows);
-                    if (e == null)
+                    EditStep[] measured = EditRound(app, text, glyphs, way, rows);
+                    if (measured == null)
                         return 1;
                     for (int s = 0; s < EditSteps; s++)
-                        (edits[s, round], collecting[s, round], updates[s, round], bytes[s]) = (e[s], c[s], u[s], b[s]);
+                        steps[s, round] = measured[s];
                 }
                 var line = new System.Text.StringBuilder($"{app}: edits: {rows} rows, {way switch { Way.Razor => "Razor", Way.RazorComponents => "Razor, a component a row", _ => "direct API" }}, per row:");
                 for (int s = 0; s < EditSteps; s++)
                 {
-                    int count = s == 0 || s == 1 ? rows : 2 * rows;
-                    line.Append($" {EditStepNames[s]} {Median(edits, s) * 1000 / count:F2} µs (GC {Median(collecting, s) * 1000 / count:F2}), {bytes[s] / count} B, update {Median(updates, s) * 1000 / count:F2} µs;");
+                    double perRow = 1000.0 / (s == 0 || s == 1 ? rows : 2 * rows);
+                    line.Append($" {EditStepNames[s]} {Median(steps, s, e => e.Edits) * perRow:F2} µs (GC {Median(steps, s, e => e.EditsCollecting) * perRow:F2}), {steps[s, 0].Bytes * perRow / 1000:F0} B, " +
+                        $"update {Median(steps, s, e => e.Update) * perRow:F2} µs (GC {Median(steps, s, e => e.UpdateCollecting) * perRow:F2}, {Median(steps, s, e => e.Update - e.UpdateCollecting) * perRow:F2} without; style {Median(steps, s, e => e.Style) * perRow:F2}, " +
+                        $"layout {Median(steps, s, e => e.Layout) * perRow:F2}, paint {Median(steps, s, e => e.Paint) * perRow:F2}; {steps[s, 0].Styled} restyled);");
                 }
                 Console.WriteLine(line.ToString().TrimEnd(';'));
             }
@@ -145,16 +150,22 @@ public static class Bench
         return 0;
     }
 
-    private static double Median(double[,] values, int step)
+    /// <summary>One step of an edit round: the edits' time, the collector's pauses in it and their bytes; the update's time, pauses and stages (milliseconds), and the elements it restyled.</summary>
+    private readonly record struct EditStep(double Edits, double EditsCollecting, long Bytes, double Update, double UpdateCollecting, double Style, double Layout, double Paint, int Styled);
+
+    private static double Median(EditStep[,] steps, int step, Func<EditStep, double> value)
     {
-        var row = new double[values.GetLength(1)];
+        var row = new double[steps.GetLength(1)];
         for (int i = 0; i < row.Length; i++)
-            row[i] = values[step, i];
+            row[i] = value(steps[step, i]);
         return Median(row);
     }
 
-    /// <summary>One round of <see cref="Edits"/> on a fresh page: each step's edits, the collections' pauses in them and the update in milliseconds, and the edits' bytes.</summary>
-    private static (double[], double[], double[], long[]) EditRound(string app, TextPort text, GlyphCache glyphs, Way way, int rows)
+    // Rows' keys, and so their texts, go on from round to round: no round finds its texts shaped by an earlier one.
+    private static int s_firstKey;
+
+    /// <summary>One round of <see cref="Edits"/> on a fresh page.</summary>
+    private static EditStep[] EditRound(string app, TextPort text, GlyphCache glyphs, Way way, int rows)
     {
         var page = new UiPage(Path.Combine(AppContext.BaseDirectory, app + "-edits.html"), Shell, text, glyphs);
         Document document = page.Document;
@@ -166,13 +177,13 @@ public static class Bench
         {
             var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
             {
-                ["Count"] = 0, ["RowComponents"] = way == Way.RazorComponents, ["Ready"] = (Action<RazorBench>)(c => component = c),
+                ["Count"] = 0, ["RowComponents"] = way == Way.RazorComponents, ["FirstKey"] = s_firstKey, ["Ready"] = (Action<RazorBench>)(c => component = c),
             });
             Task rendered = renderer.AddComponentAsync<RazorBench>(document.GetElementById("app"), parameters);
             if (rendered.IsFaulted || component == null)
             {
                 Console.WriteLine($"{app}: edits: the component did not render ({rendered.Status}): {rendered.Exception?.InnerException}");
-                return (null, null, null, null);
+                return null;
             }
         }
         view.Update(1280, 800);
@@ -182,12 +193,10 @@ public static class Bench
             order[i] = i;
         new Random(7).Shuffle(order);
         var nodes = new Node[2 * rows];
-        int made = 0;
+        int made = s_firstKey;
+        s_firstKey += 2 * rows;
 
-        var edits = new double[EditSteps];
-        var collecting = new double[EditSteps];
-        var updates = new double[EditSteps];
-        var bytes = new long[EditSteps];
+        var steps = new EditStep[EditSteps];
         for (int step = 0; step < EditSteps; step++)
         {
             if (way == Way.Direct && step >= 2)
@@ -227,14 +236,16 @@ public static class Bench
                     component.Remove(0, 2 * rows);
                     break;
             }
-            long edited = Stopwatch.GetTimestamp();
-            collecting[step] = (GC.GetTotalPauseDuration() - pause).TotalMilliseconds;
-            bytes[step] = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            long edited = Stopwatch.GetTimestamp(), editBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            TimeSpan edit = GC.GetTotalPauseDuration();
+            int styled = view.Style.ElementsStyled;
             view.Update(1280, 800);
-            edits[step] = Milliseconds(start, edited);
-            updates[step] = Milliseconds(edited, Stopwatch.GetTimestamp());
+            long updated = Stopwatch.GetTimestamp();
+            steps[step] = new EditStep(Milliseconds(start, edited), (edit - pause).TotalMilliseconds, editBytes,
+                Milliseconds(edited, updated), (GC.GetTotalPauseDuration() - edit).TotalMilliseconds,
+                view.StyleMilliseconds, view.LayoutMilliseconds, view.PaintMilliseconds, view.Style.ElementsStyled - styled);
         }
-        return (edits, collecting, updates, bytes);
+        return steps;
 
         static Element Row(Document document, int key)
         {

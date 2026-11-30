@@ -161,6 +161,69 @@ namespace BlazorNative.Css
             }
         }
 
+        /// <summary>
+        /// Which siblings of an element inserted among them, or removed from them, may match differently (Performance-Plan.md
+        /// P10), as how many elements after it and before it; <see cref="int.MaxValue"/> for every one. A compound's own
+        /// tests reach after (<c>:first-child</c>, <c>:only-child</c>: one; <c>:nth-child()</c>, <c>:nth-of-type()</c>,
+        /// <c>:first-of-type</c>: every one) and before (<c>:last-child</c>, <c>:only-child</c>: one; the <c>nth-last</c>
+        /// pseudo-classes and <c>:last-of-type</c>: every one), arguments included. Sibling combinators between a compound and
+        /// the next descendant or child combinator towards the subject carry that further after (<c>+</c> by one, <c>~</c>
+        /// to every one), and reach after by themselves: the inserted element may be the one a compound left of them matches.
+        /// A compound related by a descendant or child combinator restyles with its element's subtree, which is marked whole.
+        /// <c>:empty</c> is not here: a change of emptiness is the parent's (<see cref="ParentNode.EmptinessChanged"/>).
+        /// </summary>
+        internal (int After, int Before) SiblingReach
+        {
+            get
+            {
+                int after = 0, before = 0;
+                for (int compound = 0; compound < CompoundCount; compound++)
+                {
+                    int distance = 0;
+                    for (int k = compound - 1; k >= 0 && Combinators[k] is Combinator.NextSibling or Combinator.SubsequentSibling; k--)
+                        distance = Combinators[k] == Combinator.SubsequentSibling ? int.MaxValue : Plus(distance, 1);
+                    (int ownAfter, int ownBefore) = CompoundReach(Compound(compound));
+                    after = Math.Max(after, Math.Max(distance, ownAfter > 0 ? Plus(ownAfter, distance) : 0));
+                    before = Math.Max(before, ownBefore);
+                }
+                return (after, before);
+
+                static int Plus(int a, int b) => a == int.MaxValue || b == int.MaxValue ? int.MaxValue : a + b;
+            }
+        }
+
+        private static (int After, int Before) CompoundReach(ReadOnlySpan<SimpleSelector> compound)
+        {
+            int after = 0, before = 0;
+            foreach (SimpleSelector simple in compound)
+            {
+                switch (simple.Kind)
+                {
+                    case SimpleSelectorKind.FirstChild:
+                        after = Math.Max(after, 1);
+                        break;
+                    case SimpleSelectorKind.LastChild:
+                        before = Math.Max(before, 1);
+                        break;
+                    case SimpleSelectorKind.OnlyChild:
+                        (after, before) = (Math.Max(after, 1), Math.Max(before, 1));
+                        break;
+                    case SimpleSelectorKind.FirstOfType or SimpleSelectorKind.NthChild or SimpleSelectorKind.NthOfType:
+                        after = int.MaxValue;
+                        break;
+                    case SimpleSelectorKind.LastOfType or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthLastOfType:
+                        before = int.MaxValue;
+                        break;
+                }
+                foreach (Selector argument in simple.Arguments ?? [])
+                {
+                    (int a, int b) = argument.SiblingReach;
+                    (after, before) = (Math.Max(after, a), Math.Max(before, b));
+                }
+            }
+            return (after, before);
+        }
+
         public ReadOnlySpan<SimpleSelector> Compound(int index) => Simples.AsSpan(CompoundStarts[index], CompoundStarts[index + 1] - CompoundStarts[index]);
 
         /// <summary>The subject's most selective test for bucketing: an id, else a class, else a type; null for a subject with none.</summary>
@@ -336,19 +399,9 @@ namespace BlazorNative.Css
                 case SimpleSelectorKind.OnlyChild:
                     return element.PreviousElementSibling == null && element.NextElementSibling == null;
                 case SimpleSelectorKind.FirstOfType:
-                    for (Element sibling = element.PreviousElementSibling; sibling != null; sibling = sibling.PreviousElementSibling)
-                    {
-                        if (sibling.Tag == element.Tag)
-                            return false;
-                    }
-                    return true;
+                    return element.Positions.TypePosition == 1;
                 case SimpleSelectorKind.LastOfType:
-                    for (Element sibling = element.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
-                    {
-                        if (sibling.Tag == element.Tag)
-                            return false;
-                    }
-                    return true;
+                    return element.Positions.TypeFromEnd == 1;
                 case SimpleSelectorKind.Empty:
                     return element.IsEmpty;
                 case SimpleSelectorKind.State:
@@ -391,13 +444,26 @@ namespace BlazorNative.Css
             if (simple.Arguments != null && !AnyMatches(simple.Arguments, element))
                 return false;                                   // "of S": only elements matching S are counted, and must match
             bool fromEnd = simple.Kind is SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthLastOfType;
-            bool ofType = simple.Kind is SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType;
             int position = 1;
-            for (Element sibling = fromEnd ? element.NextElementSibling : element.PreviousElementSibling; sibling != null;
-                 sibling = fromEnd ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+            if (simple.Arguments == null)
             {
-                if (ofType ? sibling.Tag == element.Tag : simple.Arguments == null || AnyMatches(simple.Arguments, sibling))
-                    position++;
+                (int first, int last, int firstOfType, int lastOfType) = element.Positions;
+                position = simple.Kind switch
+                {
+                    SimpleSelectorKind.NthChild => first,
+                    SimpleSelectorKind.NthLastChild => last,
+                    SimpleSelectorKind.NthOfType => firstOfType,
+                    _ => lastOfType,
+                };
+            }
+            else
+            {
+                for (Element sibling = fromEnd ? element.NextElementSibling : element.PreviousElementSibling; sibling != null;
+                     sibling = fromEnd ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+                {
+                    if (AnyMatches(simple.Arguments, sibling))
+                        position++;
+                }
             }
             // position = A·n + B for an integer n ≥ 0.
             int step = simple.Step, rest = position - simple.Offset;
