@@ -138,6 +138,63 @@ public class AnimationTests
         Assert.Equal(0x00FF00FFu, Id(document, "child").Style!.Color.Rgba);  // forwards: it stays
     }
 
+    /// <summary>
+    /// S52 (Performance-Plan.md P2): children that declare a property in the group their parent animates (text-align beside an animated
+    /// color, an em margin and a font-style under an animated font-size) take the parent's value on every frame, not a
+    /// cached style keyed on the parent's group, which the animator rewrites in place.
+    /// </summary>
+    [Fact]
+    public void AChildDeclaringInItsParentsAnimatedGroupFollowsItEveryFrame()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes tint { to { color: #00ff00 } }
+            @keyframes grow { to { font-size: 32px } }
+            #tint { color: #000000; animation: tint 1s linear forwards; }
+            #tint p { text-align: center; }
+            #grow { font-size: 16px; animation: grow 1s linear forwards; }
+            #grow p { font-style: italic; margin-left: 1em; }
+            </style></head>
+            <body><div id="tint"><p id="a">a</p><p id="b">b</p></div><div id="grow"><p id="c">c</p></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        view.Update(400, 300);
+        var seen = new List<string>();
+        for (int frame = 1; frame <= 4; frame++)
+        {
+            now = frame * 200;
+            view.Update(400, 300);
+            uint color = Id(document, "tint").Style!.Color.Rgba;
+            float size = Id(document, "grow").Style!.FontSize;
+            seen.Add($"{now} ms: tint {color:X8}, a {Id(document, "a").Style!.Color.Rgba:X8}, b {Id(document, "b").Style!.Color.Rgba:X8}; "
+                     + $"grow {size}, c {Id(document, "c").Style!.FontSize} with margin {Id(document, "c").Style![CssProperty.MarginLeft].Number}");
+            Assert.True(color != 0x000000FFu && size > 16, seen[^1]);
+            Assert.True(Id(document, "a").Style!.Color.Rgba == color && Id(document, "b").Style!.Color.Rgba == color, string.Join("\n", seen));
+            Assert.True(Id(document, "c").Style!.FontSize == size && Id(document, "c").Style![CssProperty.MarginLeft].Number == size, string.Join("\n", seen));
+        }
+    }
+
+    /// <summary>A keyframe value with an object (a gradient) written into a group that held none keeps its object; it was lost, and paint threw.</summary>
+    [Fact]
+    public void AnAnimatedGradientOnAnElementWithoutOneKeepsItsValue()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = HitTestTests.Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes g { from, to { background-image: linear-gradient(#ff0000, #0000ff) } }
+            #box { width: 40px; height: 40px; animation: g 1s linear infinite; }
+            </style></head>
+            <body><div id="box"></div></body></html>
+            """, v => v.Animations.Clock = () => now);
+        now = 300;
+        view.Update(400, 300);
+        CssValue value = Id(document, "box").Style![CssProperty.BackgroundImage];
+        Assert.Equal(CssValueKind.LinearGradient, value.Kind);
+        Assert.Equal(2, ((LinearGradient)value.Data!).Stops.Length);
+    }
+
     [Fact]
     public void AnAnimatedFrameAllocatesNothingOnceWarm()
     {

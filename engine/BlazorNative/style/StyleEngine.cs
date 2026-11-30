@@ -26,6 +26,7 @@ namespace BlazorNative.Style
         private readonly CssValue[] _initialComputed = new CssValue[CssProperties.Count];
         private readonly StyleGroup[] _initialGroups = new StyleGroup[CssProperties.GroupCount];
         private readonly Dictionary<(UnresolvedValue, string, CssProperty), CssValue> _substituted = new Dictionary<(UnresolvedValue, string, CssProperty), CssValue>();
+        private readonly Dictionary<SubstitutionKey, CssValue> _resolved = new Dictionary<SubstitutionKey, CssValue>();
         private int _declaredGroups;                // a bit per CssGroup the cascade gave a value
 
         /// <summary>Groups all of whose properties inherit, and groups none of whose do; the rest are mixed.</summary>
@@ -39,6 +40,11 @@ namespace BlazorNative.Style
         private readonly CssValue[] _computed = new CssValue[CssProperties.Count];
         private readonly CompactValue[][] _groupScratch = Scratch();
         private readonly object[][] _objectScratch = ObjectScratch();
+        private readonly StyleGroup[] _groups = new StyleGroup[CssProperties.GroupCount];
+        private int[] _customNames = new int[16];
+        private string[] _customValues = new string[16];
+        private int _customCount;
+        private ComputedStyle _sibling;            // the previous sibling's style while an element's groups are shared
         private int[] _ancestorCounts = new int[256];
 
         // The ancestor atoms' signature: how many ancestor atoms hash to each of 64 bits, and the bits with any.
@@ -47,6 +53,9 @@ namespace BlazorNative.Style
 
         private readonly Dictionary<CacheKey, ComputedStyle> _cache = new Dictionary<CacheKey, ComputedStyle>();
         private int[] _keyScratch = new int[16];
+        private int[] _keyArena = new int[4096];    // the cached keys' rule indices, from the start until the cache is cleared
+        private int _keyArenaUsed;
+        private bool _attributesUseViewportUnits;
         private float _rootFontSize = DefaultFontSize;
 
         private const float DefaultFontSize = 16;
@@ -115,22 +124,65 @@ namespace BlazorNative.Style
         public long RestyledBytes { get; private set; }
 
         /// <summary>
-        /// A new viewport: vw and vh change, so every cached style goes and the whole document is restyled; the rules come
-        /// anew when an <c>@media</c> starts or stops matching.
+        /// A new viewport. The rules come anew when an <c>@media</c> starts or stops matching; then, or when a sheet or a
+        /// style attribute has a viewport unit anywhere, every cached style goes and the whole document is restyled.
+        /// Otherwise no style depends on the size, and nothing is restyled (Performance-Plan.md P2).
         /// </summary>
         public void SetViewport(float width, float height, Document document)
         {
             ViewportWidth = width;
             ViewportHeight = height;
-            bool[] matched = MediaMatched();
-            if (!matched.AsSpan().SequenceEqual(_mediaMatched))
+            bool flipped = MediaFlipped();
+            if (flipped)
             {
                 _rules = new RuleSet(_sheets, width, height);
-                _mediaMatched = matched;
+                _mediaMatched = MediaMatched();
             }
-            _cache.Clear();
+            if (!flipped && !UsesViewportUnits())
+                return;
+            ClearCache();
             if (document.DocumentElement != null)
                 document.DocumentElement.MarkDirty(NodeFlags.StyleDirty);
+        }
+
+        /// <summary>Empties the shared-style cache and marks the whole document for restyle (a bench's pass without hits).</summary>
+        public void RestyleAll(Document document)
+        {
+            ClearCache();
+            document.DocumentElement?.MarkDirty(NodeFlags.StyleDirty);
+        }
+
+        private bool UsesViewportUnits()
+        {
+            if (_attributesUseViewportUnits)
+                return true;
+            foreach (CssStyleSheet sheet in _sheets)
+            {
+                if (sheet.UsesViewportUnits)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool MediaFlipped()
+        {
+            int i = 0;
+            foreach (CssStyleSheet sheet in _sheets)
+            {
+                foreach (CssMedia media in sheet.Media)
+                {
+                    if (i >= _mediaMatched.Length || media.Matches(ViewportWidth, ViewportHeight) != _mediaMatched[i])
+                        return true;
+                    i++;
+                }
+            }
+            return i != _mediaMatched.Length;
+        }
+
+        private void ClearCache()
+        {
+            _cache.Clear();
+            _keyArenaUsed = 0;
         }
 
         private bool[] MediaMatched()
@@ -253,7 +305,7 @@ namespace BlazorNative.Style
                 if (element.Parent is Document && element.Style.FontSize != _rootFontSize)
                 {
                     _rootFontSize = element.Style.FontSize;
-                    _cache.Clear();                     // rem lengths of every cached style were resolved against the old size
+                    ClearCache();                       // rem lengths of every cached style were resolved against the old size
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
                 StyleChange generated = GeneratedStyles(element);
@@ -293,10 +345,10 @@ namespace BlazorNative.Style
         private StyleChange GeneratedStyles(Element element)
         {
             ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
-            element.BeforeStyle = _rules.Before.Length > 0 ? Generated(element, _rules.Before) : null;
-            element.AfterStyle = _rules.After.Length > 0 ? Generated(element, _rules.After) : null;
+            element.BeforeStyle = _rules.Before.Length > 0 ? Generated(element, _rules.Before, before) : null;
+            element.AfterStyle = _rules.After.Length > 0 ? Generated(element, _rules.After, after) : null;
             element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
-                ? InheritedOnly(element) : null;
+                ? InheritedOnly(element, marker) : null;
             StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
             StyleChange most = first > second ? first : second;
             return third > most ? third : most;
@@ -306,23 +358,23 @@ namespace BlazorNative.Style
         }
 
         /// <summary>A style inheriting from the element and setting nothing else: a list marker's (no ::marker rules are read yet).</summary>
-        private ComputedStyle InheritedOnly(Element element)
+        private ComputedStyle InheritedOnly(Element element, ComputedStyle previous)
         {
             _matched.Clear();
             Cascade([]);
-            return ComputeValues(element, element.Style, CascadeCustom(element.Style, []), isRoot: false);
+            return ComputeValues(element.Style, CascadeCustom(element.Style, [], previous?.Custom), isRoot: false, previous);
         }
 
-        private ComputedStyle Generated(Element element, RuleEntry[] rules)
+        private ComputedStyle Generated(Element element, RuleEntry[] rules, ComputedStyle previous)
         {
             _matched.Clear();
             Collect(rules, element);
             if (_matched.Count == 0)
                 return null;
-            _matched.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+            SortMatched();
             Cascade([]);
-            CustomProperties custom = CascadeCustom(element.Style, []);
-            ComputedStyle style = ComputeValues(element, element.Style, custom, isRoot: false);
+            CustomProperties custom = CascadeCustom(element.Style, [], previous?.Custom);
+            ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous);
             return style.Content.Kind == CssValueKind.Content && style.Display.Keyword != CssKeywords.None ? style : null;
         }
 
@@ -378,7 +430,12 @@ namespace BlazorNative.Style
                 Collect(_rules.ByClass(atom), element);
             Collect(_rules.ByTag(element.Tag), element);
             Collect(_rules.Universal, element);
-            // Few matches per element: an insertion sort into cascade order, stable for equal priorities.
+            SortMatched();
+        }
+
+        /// <summary>Few matches per element: an insertion sort into cascade order, stable for equal priorities.</summary>
+        private void SortMatched()
+        {
             for (int i = 1; i < _matched.Count; i++)
             {
                 RuleEntry entry = _matched[i];
@@ -409,15 +466,21 @@ namespace BlazorNative.Style
 
         // ---- the cascade ----
 
+        /// <summary>
+        /// The element's style under <paramref name="parent"/>. Groups equal to the element's present style's are kept, and
+        /// that style itself when all are, so a restyle that changes nothing allocates nothing; groups equal to the previous
+        /// sibling's are shared.
+        /// </summary>
         private ComputedStyle Compute(Element element, ComputedStyle parent)
         {
             ElementsStyled++;
             Match(element);
             CssDeclaration[] inline = StyleAttribute(element);
             bool isRoot = element.Parent is Document;
+            CssValue? ratio = AttributeRatio(element);
             CacheKey key = default;
-            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && inline.Length == 0 && !_matched.Exists(e => e.InheritsNonInherited)
-                             && AttributeRatio(element) == null;
+            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && inline.Length == 0 && ratio == null
+                             && !MatchedInheritNonInherited() && !KeyedGroupIsPrivate(parent);
             if (cacheable)
             {
                 if (_keyScratch.Length < _matched.Count)
@@ -430,21 +493,55 @@ namespace BlazorNative.Style
                 }
             }
             Cascade(inline);
-            if (AttributeRatio(element) is { } ratio && _declaredState[(int)CssProperty.AspectRatio] == 0)
+            if (ratio != null && _declaredState[(int)CssProperty.AspectRatio] == 0)
             {
-                _declared[(int)CssProperty.AspectRatio] = ratio;            // a presentational hint: below every rule
+                _declared[(int)CssProperty.AspectRatio] = ratio.Value;      // a presentational hint: below every rule
                 _declaredState[(int)CssProperty.AspectRatio] = 1;
                 _declaredGroups |= 1 << (int)CssProperties.Group(CssProperty.AspectRatio);
             }
-            CustomProperties custom = CascadeCustom(parent, inline);
-            ComputedStyle style = ComputeValues(element, parent, custom, isRoot);
+            ComputedStyle previous = element.Style;
+            CustomProperties custom = CascadeCustom(parent, inline, previous?.Custom);
+            _sibling = element.PreviousElementSibling?.Style;
+            ComputedStyle style = ComputeValues(parent, custom, isRoot, previous);
+            _sibling = null;
             if (cacheable)
             {
                 if (_cache.Count >= CacheCapacity)
-                    _cache.Clear();
-                _cache[key.Owned()] = style;
+                    ClearCache();
+                _cache[Own(key)] = style;
             }
             return style;
+        }
+
+        private bool MatchedInheritNonInherited()
+        {
+            foreach (RuleEntry entry in _matched)
+            {
+                if (entry.InheritsNonInherited)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A group the cache keys on is an animated parent's own, rewritten in place each frame: a key on it would find
+        /// a style computed from an earlier frame's values (S52, Performance-Plan.md P2).
+        /// </summary>
+        private static bool KeyedGroupIsPrivate(ComputedStyle parent)
+            => parent.Group(CssGroup.Text).IsPrivate || parent.Group(CssGroup.Font).IsPrivate || parent.Group(CssGroup.Visual).IsPrivate;
+
+        /// <summary>The key with its rule indices copied into the arena, to insert.</summary>
+        private CacheKey Own(CacheKey key)
+        {
+            if (_keyArenaUsed + key.Count > _keyArena.Length)
+            {
+                // Keys already in the cache keep the old array; the new one is free from its start.
+                _keyArena = new int[Math.Max(_keyArena.Length * 2, key.Count)];
+                _keyArenaUsed = 0;
+            }
+            CacheKey owned = key.CopyTo(_keyArena, _keyArenaUsed);
+            _keyArenaUsed += key.Count;
+            return owned;
         }
 
         /// <summary>
@@ -468,8 +565,9 @@ namespace BlazorNative.Style
             if (!ReferenceEquals(text, element.StyleAttributeText))
             {
                 string source = (element.Document.Source ?? "(document)") + " style attribute";
-                element.StyleAttributeDeclarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics);
+                element.StyleAttributeDeclarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics, out bool viewportUnits);
                 element.StyleAttributeText = text;
+                _attributesUseViewportUnits |= viewportUnits;
             }
             return element.StyleAttributeDeclarations;
         }
@@ -483,7 +581,10 @@ namespace BlazorNative.Style
             Array.Clear(_declaredState);
             _declaredGroups = 0;
             foreach (RuleEntry entry in _matched)
-                Apply(entry.Rule.Declarations, important: false);
+            {
+                if (entry.HasLonghands)
+                    Apply(entry.Rule.Declarations, important: false);
+            }
             Apply(inline, important: false);
             foreach (RuleEntry entry in _matched)
             {
@@ -510,33 +611,106 @@ namespace BlazorNative.Style
             }
         }
 
-        /// <summary>Custom properties inherit; the element's own, in the same cascade order as longhands, override them.</summary>
-        private CustomProperties CascadeCustom(ComputedStyle parent, CssDeclaration[] inline)
+        /// <summary>
+        /// Custom properties inherit; the element's own, normal then important, each in matched order then the style
+        /// attribute's, override them. Merged in scratch, so the result is the parent's or <paramref name="previous"/>
+        /// when it equals either, and allocated once otherwise.
+        /// </summary>
+        private CustomProperties CascadeCustom(ComputedStyle parent, CssDeclaration[] inline, CustomProperties previous)
         {
-            CustomProperties custom = parent?.Custom ?? CustomProperties.Empty;
+            CustomProperties inherited = parent?.Custom ?? CustomProperties.Empty;
+            bool rules = false, important = false;
+            foreach (RuleEntry entry in _matched)
+            {
+                rules |= entry.HasCustom;
+                important |= entry.HasCustom && entry.HasImportant;
+            }
+            bool attribute = HasCustom(inline);
+            if (!rules && !attribute)
+                return inherited;
+            _customCount = inherited.Count;
+            if (_customCount > _customNames.Length)
+            {
+                _customNames = new int[_customCount * 2];
+                _customValues = new string[_customCount * 2];
+            }
+            inherited.Names.CopyTo(_customNames);
+            inherited.Values.CopyTo(_customValues);
             for (int pass = 0; pass < 2; pass++)
             {
-                bool important = pass == 1;
+                bool importantPass = pass == 1;
+                if (importantPass && !important && !attribute)
+                    break;
                 foreach (RuleEntry entry in _matched)
-                    custom = ApplyCustom(custom, entry.Rule.Declarations, important);
-                custom = ApplyCustom(custom, inline, important);
+                {
+                    if (entry.HasCustom && (!importantPass || entry.HasImportant))
+                        MergeCustom(entry.Rule.Declarations, importantPass);
+                }
+                if (attribute)
+                    MergeCustom(inline, importantPass);
             }
-            return custom;
+            ReadOnlySpan<int> names = _customNames.AsSpan(0, _customCount);
+            ReadOnlySpan<string> values = _customValues.AsSpan(0, _customCount);
+            if (inherited.SameAs(names, values))
+                return inherited;
+            if (previous != null && previous.SameAs(names, values))
+                return previous;
+            return new CustomProperties(names.ToArray(), values.ToArray());
         }
 
-        private static CustomProperties ApplyCustom(CustomProperties custom, CssDeclaration[] declarations, bool important)
+        private static bool HasCustom(CssDeclaration[] declarations)
+        {
+            foreach (CssDeclaration declaration in declarations)
+            {
+                if (declaration.IsCustom)
+                    return true;
+            }
+            return false;
+        }
+
+        private void MergeCustom(CssDeclaration[] declarations, bool important)
         {
             foreach (CssDeclaration declaration in declarations)
             {
                 if (declaration.IsCustom && declaration.Important == important)
-                    custom = custom.With(declaration.CustomName, declaration.CustomText);
+                    SetCustom(declaration.CustomName, declaration.CustomText);
             }
-            return custom;
+        }
+
+        /// <summary>Sets <paramref name="name"/> in the scratch, kept sorted by atom; a null value removes it.</summary>
+        private void SetCustom(int name, string value)
+        {
+            int index = Array.BinarySearch(_customNames, 0, _customCount, name);
+            if (index >= 0)
+            {
+                if (value != null)
+                {
+                    _customValues[index] = value;
+                    return;
+                }
+                _customCount--;
+                Array.Copy(_customNames, index + 1, _customNames, index, _customCount - index);
+                Array.Copy(_customValues, index + 1, _customValues, index, _customCount - index);
+                return;
+            }
+            if (value == null)
+                return;
+            if (_customCount == _customNames.Length)
+            {
+                Array.Resize(ref _customNames, _customCount * 2);
+                Array.Resize(ref _customValues, _customCount * 2);
+            }
+            int at = ~index;
+            Array.Copy(_customNames, at, _customNames, at + 1, _customCount - at);
+            Array.Copy(_customValues, at, _customValues, at + 1, _customCount - at);
+            _customNames[at] = name;
+            _customValues[at] = value;
+            _customCount++;
         }
 
         // ---- computed values ----
 
-        private ComputedStyle ComputeValues(Element element, ComputedStyle parent, CustomProperties custom, bool isRoot)
+        private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous)
         {
             // Groups the cascade left alone are taken whole: an inherited group from the parent, a non-inherited one as
             // initial. Values are worked out only for the rest: groups with declarations, every group at the root, the
@@ -599,23 +773,28 @@ namespace BlazorNative.Style
             }
             ValueComputer.Adjust(_computed, parent, isRoot, compute);
 
-            var groups = new StyleGroup[CssProperties.GroupCount];
-            for (int g = 0; g < groups.Length; g++)
+            bool unchanged = previous != null && !previous.HasPrivateGroups && ReferenceEquals(custom, previous.Custom);
+            for (int g = 0; g < _groups.Length; g++)
             {
                 if ((compute & 1 << g) == 0)
-                    groups[g] = (InheritedGroups & 1 << g) != 0 ? parent.Groups[g] : _initialGroups[g];
+                    _groups[g] = (InheritedGroups & 1 << g) != 0 ? parent.Groups[g] : _initialGroups[g];
                 else
-                    groups[g] = Share(g, parent);
+                    _groups[g] = Share(g, parent, previous);
+                unchanged &= ReferenceEquals(_groups[g], previous?.Groups[g]);
             }
-            return new ComputedStyle(groups, custom);
+            return unchanged ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), custom);
         }
 
         /// <summary>A mixed group's inherited properties have their initial values in the parent, so the initial group fits.</summary>
         private bool InheritedPartIsInitial(int group, ComputedStyle parent)
         {
-            foreach (CssProperty property in CssProperties.PropertiesOf((CssGroup)group))
+            StyleGroup parents = parent.Groups[group], initial = _initialGroups[group];
+            if (ReferenceEquals(parents, initial))
+                return true;
+            ReadOnlySpan<CssProperty> members = CssProperties.PropertiesOf((CssGroup)group);
+            for (int slot = 0; slot < members.Length; slot++)
             {
-                if (CssProperties.IsInherited(property) && !parent[property].Equals(_initialComputed[(int)property]))
+                if (CssProperties.IsInherited(members[slot]) && !parents.SameSlot(initial, slot))
                     return false;
             }
             return true;
@@ -678,17 +857,26 @@ namespace BlazorNative.Style
         private StyleGroup NewGroup(int group, bool anyObject)
             => new StyleGroup((CompactValue[])_groupScratch[group].Clone(), anyObject ? (object[])_objectScratch[group].Clone() : null);
 
-        /// <summary>The group's computed values as the parent's or the initial group when equal; only a new combination is allocated.</summary>
-        private StyleGroup Share(int group, ComputedStyle parent)
+        /// <summary>
+        /// The group's computed values as the parent's, the initial, the previous style's or the previous sibling's group
+        /// when equal; only a new combination is allocated. An animated style's own groups are never taken (S52, Performance-Plan.md P2).
+        /// </summary>
+        private StyleGroup Share(int group, ComputedStyle parent, ComputedStyle previous)
         {
             bool anyObject = GroupValues(group);
             ReadOnlySpan<CompactValue> values = _groupScratch[group];
             ReadOnlySpan<object> objects = _objectScratch[group];
             StyleGroup parentGroup = parent?.Groups[group];
-            if (parentGroup != null && parentGroup.SameValues(values, objects))
+            if (parentGroup != null && !parentGroup.IsPrivate && parentGroup.SameValues(values, objects))
                 return parentGroup;
             if (_initialGroups[group].SameValues(values, objects))
                 return _initialGroups[group];
+            StyleGroup previousGroup = previous?.Groups[group];
+            if (previousGroup != null && !previousGroup.IsPrivate && previousGroup.SameValues(values, objects))
+                return previousGroup;
+            StyleGroup siblingGroup = _sibling?.Groups[group];
+            if (siblingGroup != null && !siblingGroup.IsPrivate && siblingGroup.SameValues(values, objects))
+                return siblingGroup;
             return NewGroup(group, anyObject);
         }
 
@@ -698,19 +886,46 @@ namespace BlazorNative.Style
         /// The value with var() substituted from <paramref name="custom"/> and parsed by the property's grammar (a shorthand's
         /// text by the shorthand's, this longhand's part taken); invalid at computed-value time, it is unset (CSS Variables §3).
         /// </summary>
-        /// <summary>Parsing the substituted text is the expensive part: it is cached by the text, which repeats far more than the sets of custom properties it comes from.</summary>
+        /// <remarks>
+        /// Cached by the declaration's and the custom properties' identities, which elements share, so a hit allocates
+        /// nothing; on a miss, the parse (the expensive part) is cached by the substituted text, which repeats far more
+        /// than the sets of custom properties it comes from.
+        /// </remarks>
         private CssValue Substitute(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)
         {
+            var key = new SubstitutionKey(unresolved, custom, property);
+            if (_resolved.TryGetValue(key, out CssValue value))
+                return value;
             string text = Resolve(unresolved.Text, custom, depth: 0);
             if (text == null)
-                return CssValue.Unset;
-            if (_substituted.TryGetValue((unresolved, text, property), out CssValue cached))
-                return cached;
-            CssValue value = Parse(property, unresolved, text);
-            if (_substituted.Count >= CacheCapacity)
-                _substituted.Clear();
-            _substituted[(unresolved, text, property)] = value;
+                value = CssValue.Unset;
+            else if (!_substituted.TryGetValue((unresolved, text, property), out value))
+            {
+                value = Parse(property, unresolved, text);
+                if (_substituted.Count >= CacheCapacity)
+                    _substituted.Clear();
+                _substituted[(unresolved, text, property)] = value;
+            }
+            if (_resolved.Count >= CacheCapacity)
+                _resolved.Clear();
+            _resolved[key] = value;
             return value;
+        }
+
+        /// <summary>A var() substitution's inputs by identity: the declared value, the custom properties in effect, the longhand.</summary>
+        private readonly struct SubstitutionKey(UnresolvedValue unresolved, CustomProperties custom, CssProperty property) : IEquatable<SubstitutionKey>
+        {
+            private readonly UnresolvedValue _unresolved = unresolved;
+            private readonly CustomProperties _custom = custom;
+            private readonly CssProperty _property = property;
+
+            public bool Equals(SubstitutionKey other)
+                => ReferenceEquals(_unresolved, other._unresolved) && ReferenceEquals(_custom, other._custom) && _property == other._property;
+
+            public override bool Equals(object obj) => obj is SubstitutionKey other && Equals(other);
+
+            public override int GetHashCode()
+                => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_unresolved), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_custom), _property);
         }
 
         private CssValue Parse(CssProperty property, UnresolvedValue unresolved, string text)
@@ -805,13 +1020,13 @@ namespace BlazorNative.Style
         private readonly struct CacheKey : IEquatable<CacheKey>
         {
             private readonly int[] _entries;
-            private readonly int _count;
+            private readonly int _offset, _count;
             private readonly StyleGroup _text, _font, _visual;
             private readonly CustomProperties _custom;
             private readonly bool _flexParent;
             private readonly int _hash;
 
-            /// <summary>A key over <paramref name="scratch"/> (grown as needed), to look up with; <see cref="Owned"/> copies it to insert.</summary>
+            /// <summary>A key over <paramref name="scratch"/> (grown as needed), to look up with; <see cref="CopyTo"/> copies it to insert.</summary>
             public CacheKey(List<RuleEntry> matched, ComputedStyle parent, int[] scratch)
             {
                 _entries = scratch;
@@ -835,17 +1050,27 @@ namespace BlazorNative.Style
                 _hash = hash.ToHashCode();
             }
 
-            private CacheKey(CacheKey key, int[] entries)
+            private CacheKey(CacheKey key, int[] entries, int offset)
             {
                 this = key;
                 _entries = entries;
+                _offset = offset;
             }
 
-            public CacheKey Owned() => new CacheKey(this, _entries.AsSpan(0, _count).ToArray());
+            public int Count => _count;
+
+            /// <summary>This key with its rule indices copied into <paramref name="entries"/> at <paramref name="offset"/>.</summary>
+            public CacheKey CopyTo(int[] entries, int offset)
+            {
+                Entries.CopyTo(entries.AsSpan(offset));
+                return new CacheKey(this, entries, offset);
+            }
+
+            private ReadOnlySpan<int> Entries => _entries.AsSpan(_offset, _count);
 
             public bool Equals(CacheKey other) => _hash == other._hash && ReferenceEquals(_text, other._text) && ReferenceEquals(_font, other._font)
                                                   && ReferenceEquals(_visual, other._visual) && ReferenceEquals(_custom, other._custom)
-                                                  && _flexParent == other._flexParent && _entries.AsSpan(0, _count).SequenceEqual(other._entries.AsSpan(0, other._count));
+                                                  && _flexParent == other._flexParent && Entries.SequenceEqual(other.Entries);
 
             public override bool Equals(object obj) => obj is CacheKey other && Equals(other);
 

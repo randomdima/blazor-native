@@ -87,8 +87,8 @@ namespace BlazorNative
             }
             if (Animations.Count > 0)
                 Animations.Apply();                     // this frame's values, marking what they change
-            if ((document.Flags & NodeFlags.AnyDirty) == 0)
-                return ViewChange.None;
+            if (!resized && (document.Flags & NodeFlags.AnyDirty) == 0)
+                return ViewChange.None;                 // a new size lays out again even when it restyles nothing
             long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
             style.Style(document);
             if ((document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0)

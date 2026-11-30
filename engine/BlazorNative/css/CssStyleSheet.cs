@@ -48,8 +48,9 @@ namespace BlazorNative.Css
     /// </summary>
     public sealed class CssStyleSheet
     {
-        private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media)
+        private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, bool usesViewportUnits = false)
         {
+            UsesViewportUnits = usesViewportUnits;
             Source = source;
             Origin = origin;
             Rules = rules;
@@ -63,6 +64,9 @@ namespace BlazorNative.Css
 
         /// <summary>Every <c>@media</c> of the sheet, nested ones included: what a new viewport size may switch on or off.</summary>
         public CssMedia[] Media { get; }
+
+        /// <summary>Whether the sheet's text has a viewport unit anywhere (<see cref="CssSyntax.HasViewportUnits"/>).</summary>
+        public bool UsesViewportUnits { get; }
 
         /// <summary>The sheet's <c>@keyframes</c> rules, in order (a later one of a name replaces an earlier one).</summary>
         public Keyframes[] Keyframes { get; }
@@ -109,7 +113,7 @@ namespace BlazorNative.Css
                 }
             }
             Add(syntax.Rules, null);
-            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray());
+            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), syntax.HasViewportUnits());
         }
 
         /// <summary>
@@ -170,8 +174,14 @@ namespace BlazorNative.Css
 
         /// <summary>A style attribute's declarations (its location is the element's, given as <paramref name="source"/>).</summary>
         public static CssDeclaration[] ParseStyleAttribute(string text, string source, AtomTable atoms, Diagnostics diagnostics)
+            => ParseStyleAttribute(text, source, atoms, diagnostics, out _);
+
+        /// <inheritdoc cref="ParseStyleAttribute(string, string, AtomTable, Diagnostics)"/>
+        /// <param name="usesViewportUnits">Whether the text has a viewport unit anywhere (<see cref="CssSyntax.HasViewportUnits"/>).</param>
+        public static CssDeclaration[] ParseStyleAttribute(string text, string source, AtomTable atoms, Diagnostics diagnostics, out bool usesViewportUnits)
         {
             (CssSyntax syntax, CssDeclarationSyntax[] declarations) = CssSyntax.ParseDeclarations(text, source, diagnostics);
+            usesViewportUnits = syntax.HasViewportUnits();
             return Declarations(syntax, new CssValueParser(syntax, atoms), declarations, atoms, diagnostics);
         }
 

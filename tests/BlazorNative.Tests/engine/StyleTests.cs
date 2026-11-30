@@ -319,6 +319,87 @@ public class CascadeTests
         Assert.True(engine.SelectorsRejectedByFilter > 0 || engine.CacheHits >= 0);
     }
 
+    /// <summary>P2's bound on what restyling allocates per element restyled (Performance-Plan.md §9; ~850 B before P2).</summary>
+    private const double RestyleBytesPerElement = 450;
+
+    /// <summary>
+    /// A paint-only change on body, which restyles every element, warm: what that costs per element restyled. The animator
+    /// is attached, as in a view. Each change parses body's style attribute anew, which counts too.
+    /// </summary>
+    private static (double BytesPerElement, int Restyled) RestyleCost(Document document, StyleEngine engine)
+    {
+        _ = new Animation.Animations(engine);
+        engine.Style(document);
+        Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+        int style = document.Atoms.Intern("style");
+        string[] variants = ["outline-color: #102030", "outline-color: #203040"];
+        for (int i = 0; i < 4; i++)
+        {
+            body.SetAttribute(style, variants[i % 2]);
+            engine.Style(document);
+        }
+        const int Changes = 10;
+        int styled = engine.ElementsStyled;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Changes; i++)
+        {
+            body.SetAttribute(style, variants[i % 2]);
+            engine.Style(document);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        int restyled = engine.ElementsStyled - styled;
+        return ((double)allocated / restyled, restyled / Changes);
+    }
+
+    [Theory]
+    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    public void ARestyleAllocatesWithinItsBoundPerElementOnTheReferencePages(string page)
+    {
+        (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
+        (double perElement, int restyled) = RestyleCost(document, engine);
+        Assert.True(perElement <= RestyleBytesPerElement, $"{perElement:F0} B per element over {restyled} elements restyled");
+    }
+
+    /// <summary>
+    /// The bound on a page shaped like the spike's (Performance-Plan.md §1): sections of lists and cards, nearly every
+    /// element with classes of its own, var() under overridden custom properties, list markers and ::before.
+    /// </summary>
+    [Fact]
+    public void ARestyleAllocatesWithinItsBoundPerElementOnASpikeLikePage()
+    {
+        var css = new System.Text.StringBuilder(":root { --accent: #2e6da4; } body { color: var(--accent); background-color: #cc22a8; }\n");
+        var html = new System.Text.StringBuilder();
+        const int Classes = 96;
+        for (int i = 0; i < Classes; i++)
+        {
+            css.Append($".c{i} {{ padding: {i % 7}px {i % 5}px; color: var(--accent); }}\n");
+            css.Append($".card.c{i} {{ --accent: #{i * 9 % 256:x2}40{i * 5 % 256:x2}; width: {40 + i}px; font-weight: bold; }}\n");
+            css.Append($"li.c{i} > span {{ line-height: 1.4; margin: 0 {i % 3}em; }}\n");
+            css.Append($".c{i}.card::before {{ content: \"{i}\"; }}\n");
+        }
+        html.Append("<!DOCTYPE html><html><head><style>").Append(css).Append("</style></head><body>");
+        for (int s = 0; s < 8; s++)
+        {
+            html.Append($"<section class=\"c{s}\"><header class=\"card c{s + 1}\">head</header><ul>");
+            for (int l = 0; l < 12; l++)
+            {
+                int c = (s * 12 + l) * 7 % Classes;
+                html.Append($"<li class=\"c{c}\"><span class=\"c{(c + 5) % Classes}\">item</span><div class=\"card c{(c + 11) % Classes}\"><p>text</p></div></li>");
+            }
+            html.Append("</ul></section>");
+        }
+        html.Append("</body></html>");
+        var atoms = new AtomTable();
+        var diagnostics = new Diagnostics();
+        Document document = MarkupParser.Parse(html.ToString(), "spike-like.html", atoms, diagnostics)!;
+        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics), CssStyleSheet.Parse(css.ToString(), "spike-like.html", CssOrigin.Author, atoms, diagnostics) };
+        Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
+        var engine = new StyleEngine(atoms, sheets, 1280, 800, diagnostics);
+        (double perElement, int restyled) = RestyleCost(document, engine);
+        Assert.True(restyled > 400, $"{restyled} elements restyled");
+        Assert.True(perElement <= RestyleBytesPerElement, $"{perElement:F0} B per element over {restyled} elements restyled");
+    }
+
     [Fact]
     public void GroupsAreSharedAndRestylingFollowsTheDirtyFlags()
     {

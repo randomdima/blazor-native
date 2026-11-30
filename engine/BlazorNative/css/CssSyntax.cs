@@ -74,6 +74,24 @@ namespace BlazorNative.Css
 
         public ReadOnlySpan<char> Value(int token) => Tokens[token].Value(Text);
 
+        /// <summary>
+        /// Whether any token is a dimension in a viewport unit (vw, vh, vmin, vmax), wherever it stands: in a value, a
+        /// custom property's text or a keyframe. Styles from text without one do not depend on the viewport's size.
+        /// </summary>
+        public bool HasViewportUnits()
+        {
+            for (int i = 0; i < Tokens.Length; i++)
+            {
+                if (Tokens[i].Kind != CssTokenKind.Dimension)
+                    continue;
+                ReadOnlySpan<char> unit = Value(i);
+                if (unit.Equals("vw", StringComparison.OrdinalIgnoreCase) || unit.Equals("vh", StringComparison.OrdinalIgnoreCase)
+                    || unit.Equals("vmin", StringComparison.OrdinalIgnoreCase) || unit.Equals("vmax", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
         private void Warn(int token, string message) => _diagnostics.Warn(Locate(token), message);
 
         /// <summary>The index after the component value at <paramref name="i"/>: a block or function with its contents, else one token.</summary>

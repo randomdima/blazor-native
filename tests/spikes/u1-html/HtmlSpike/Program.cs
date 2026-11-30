@@ -132,7 +132,7 @@ if (args.Length > 2 && args[2] == "style")
     var uiEngine = new BlazorNative.Style.StyleEngine(uiAtoms, sheets, 1280, 800, uiDiagnostics);
     Bench.Run(P, "ui.style_all", iterations, () =>
     {
-        uiEngine.SetViewport(1280, 800, uiDocument);        // every element dirty, the cache empty: a cold pass
+        uiEngine.RestyleAll(uiDocument);                    // every element dirty, the cache empty (equal groups are still kept)
         int before = uiEngine.ElementsStyled;
         uiEngine.Style(uiDocument);
         return uiEngine.ElementsStyled - before;

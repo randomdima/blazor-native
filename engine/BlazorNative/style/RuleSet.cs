@@ -21,6 +21,10 @@ namespace BlazorNative.Style
         /// <summary>Whether any declaration is !important: the cascade's important passes skip the rule otherwise.</summary>
         public bool HasImportant { get; } = Array.Exists(rule.Declarations, d => d.Important);
 
+        /// <summary>Whether any declaration sets a custom property, and any a longhand: the cascade's passes skip the rule for what it lacks.</summary>
+        public bool HasCustom { get; } = Array.Exists(rule.Declarations, d => d.IsCustom);
+        public bool HasLonghands { get; } = Array.Exists(rule.Declarations, d => !d.IsCustom);
+
         /// <summary>A bit per ancestor atom, hashed into 64 (<see cref="AncestorBit"/>): one AND rejects most selectors before their atoms are counted.</summary>
         public ulong AncestorSignature { get; } = Signature(selector.AncestorAtoms);
 

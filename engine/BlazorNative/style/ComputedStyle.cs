@@ -10,14 +10,21 @@ namespace BlazorNative.Style
     /// </summary>
     public sealed class StyleGroup
     {
-        internal StyleGroup(CompactValue[] values, object[] objects)
+        internal StyleGroup(CompactValue[] values, object[] objects, bool isPrivate = false)
         {
             Values = values;
             Objects = objects;
+            IsPrivate = isPrivate;
         }
 
         internal CompactValue[] Values { get; }
         internal object[] Objects { get; }
+
+        /// <summary>
+        /// An animated style's own group (<see cref="ComputedStyle.PrivateCopy"/>), rewritten in place each frame: never
+        /// shared into another style by value, nor keyed on by reference (S52, Performance-Plan.md P2).
+        /// </summary>
+        internal bool IsPrivate { get; }
 
         internal CssValue Get(int slot) => Values[slot].ToCssValue(Objects?[slot]);
 
@@ -79,41 +86,20 @@ namespace BlazorNative.Style
             return index >= 0 ? _values[index] : null;
         }
 
-        /// <summary>These properties with <paramref name="name"/> set to <paramref name="value"/> (null removes it).</summary>
-        internal CustomProperties With(int name, string value)
+        internal ReadOnlySpan<int> Names => _names;
+        internal ReadOnlySpan<string> Values => _values;
+
+        /// <summary>Whether these are exactly <paramref name="names"/> with <paramref name="values"/>.</summary>
+        internal bool SameAs(ReadOnlySpan<int> names, ReadOnlySpan<string> values)
         {
-            int index = Array.BinarySearch(_names, name);
-            if (index >= 0)
+            if (!names.SequenceEqual(_names))
+                return false;
+            for (int i = 0; i < values.Length; i++)
             {
-                if (value == _values[index])
-                    return this;
-                if (value == null)
-                    return new CustomProperties(Remove(_names, index), Remove(_values, index));
-                string[] values = (string[])_values.Clone();
-                values[index] = value;
-                return new CustomProperties(_names, values);
+                if (!string.Equals(values[i], _values[i], StringComparison.Ordinal))
+                    return false;
             }
-            if (value == null)
-                return this;
-            int at = ~index;
-            return new CustomProperties(Insert(_names, at, name), Insert(_values, at, value));
-        }
-
-        private static T[] Insert<T>(T[] array, int at, T item)
-        {
-            var result = new T[array.Length + 1];
-            Array.Copy(array, result, at);
-            result[at] = item;
-            Array.Copy(array, at, result, at + 1, array.Length - at);
-            return result;
-        }
-
-        private static T[] Remove<T>(T[] array, int at)
-        {
-            var result = new T[array.Length - 1];
-            Array.Copy(array, result, at);
-            Array.Copy(array, at + 1, result, at, array.Length - at - 1);
-            return result;
+            return true;
         }
     }
 
@@ -123,13 +109,17 @@ namespace BlazorNative.Style
     /// </summary>
     public sealed partial class ComputedStyle
     {
-        internal ComputedStyle(StyleGroup[] groups, CustomProperties custom)
+        internal ComputedStyle(StyleGroup[] groups, CustomProperties custom, bool hasPrivateGroups = false)
         {
             Groups = groups;
             Custom = custom;
+            HasPrivateGroups = hasPrivateGroups;
         }
 
         internal StyleGroup[] Groups { get; }
+
+        /// <summary>Made by <see cref="PrivateCopy"/>: an animated element's shown style, whose own groups change in place.</summary>
+        internal bool HasPrivateGroups { get; }
 
         public CustomProperties Custom { get; }
 
@@ -148,9 +138,13 @@ namespace BlazorNative.Style
             for (int g = 0; g < copied.Length; g++)
             {
                 if ((groups >> g & 1) != 0)
-                    copied[g] = new StyleGroup((CompactValue[])copied[g].Values.Clone(), (object[])copied[g].Objects?.Clone());
+                {
+                    // Objects always: a frame may write a value with one (a gradient) into a group that had none.
+                    object[] objects = (object[])copied[g].Objects?.Clone() ?? new object[copied[g].Values.Length];
+                    copied[g] = new StyleGroup((CompactValue[])copied[g].Values.Clone(), objects, isPrivate: true);
+                }
             }
-            return new ComputedStyle(copied, Custom);
+            return new ComputedStyle(copied, Custom, hasPrivateGroups: true);
         }
 
         /// <summary>Writes a value into a group made private by <see cref="PrivateCopy"/>; true when that changed it.</summary>

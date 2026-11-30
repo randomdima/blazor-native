@@ -92,19 +92,24 @@ namespace BlazorNative.Animation
 
         // ---- starting and stopping, as the cascade changes ----
 
+        /// <remarks>An element with nothing running and nothing to start gets no record (Performance-Plan.md P2).</remarks>
         private void OnRestyled(Element element, ComputedStyle before, ComputedStyle after)
         {
             _elements.TryGetValue(element, out Animated animated);
             ComputedStyle previous = animated != null && before == animated.Shown ? animated.Base : before;
             long now = Clock();
-            animated ??= new Animated();
-            foreach (Running running in animated.Animations)
+            if (animated != null)
             {
-                running.Computed.Clear();               // em, rem and the like may resolve differently now
-                running.Identities?.Clear();
+                foreach (Running running in animated.Animations)
+                {
+                    running.Computed.Clear();           // em, rem and the like may resolve differently now
+                    running.Identities?.Clear();
+                }
             }
-            UpdateTransitions(animated, previous, after, now);
-            UpdateAnimations(animated, after, now);
+            UpdateTransitions(ref animated, previous, after, now);
+            UpdateAnimations(ref animated, after, now);
+            if (animated == null)
+                return;
             if (animated.Transitions.Count == 0 && animated.Animations.Count == 0)
             {
                 _elements.Remove(element);
@@ -131,13 +136,21 @@ namespace BlazorNative.Animation
             Write(element, animated, now);
         }
 
-        private void UpdateTransitions(Animated animated, ComputedStyle before, ComputedStyle after, long now)
+        /// <summary>Transitions stopped and started by the change; <paramref name="animated"/> is made when the first starts.</summary>
+        private static void UpdateTransitions(ref Animated animated, ComputedStyle before, ComputedStyle after, long now)
         {
             ValueList properties = (ValueList)after[CssProperty.TransitionProperty].Data;
             ValueList durations = (ValueList)after[CssProperty.TransitionDuration].Data, delays = (ValueList)after[CssProperty.TransitionDelay].Data;
             ValueList timings = (ValueList)after[CssProperty.TransitionTimingFunction].Data;
-            // Transitions whose property is no longer transitioned go (CSS Transitions §3).
-            animated.Transitions.RemoveAll(t => Index(properties, t.Property) < 0);
+            if (animated != null)
+            {
+                // Transitions whose property is no longer transitioned go (CSS Transitions §3).
+                for (int t = animated.Transitions.Count - 1; t >= 0; t--)
+                {
+                    if (Index(properties, animated.Transitions[t].Property) < 0)
+                        animated.Transitions.RemoveAt(t);
+                }
+            }
             if (before == null || !AnyDuration(durations, delays))
                 return;
             for (int p = 0; p < CssProperties.Count; p++)
@@ -154,10 +167,11 @@ namespace BlazorNative.Animation
                 CssValue from = Resolve(before, property), to = Resolve(after, property);
                 if (from.Equals(to) || !Interpolable(from, to))
                     continue;
-                Transition running = animated.Transitions.Find(t => t.Property == property);
+                Transition running = animated != null ? Find(animated.Transitions, property) : null;
                 if (running != null && running.To.Equals(to))
                     continue;
                 CssValue shown = running != null && animated.Shown != null ? Resolve(animated.Shown, property) : from;
+                animated ??= new Animated();
                 animated.Transitions.Remove(running);
                 if (Transforms(shown, to, out TransformFunction[] start, out TransformFunction[] end))
                     (shown, to) = (CssValue.Transform(new TransformList(start)), CssValue.Transform(new TransformList(end)));     // none expanded once, not each frame
@@ -169,18 +183,50 @@ namespace BlazorNative.Animation
             }
         }
 
-        private void UpdateAnimations(Animated animated, ComputedStyle after, long now)
+        private static Transition Find(List<Transition> transitions, CssProperty property)
+        {
+            foreach (Transition transition in transitions)
+            {
+                if (transition.Property == property)
+                    return transition;
+            }
+            return null;
+        }
+
+        /// <summary>Animations stopped and started by the change; <paramref name="animated"/> is made when the first starts.</summary>
+        private void UpdateAnimations(ref Animated animated, ComputedStyle after, long now)
         {
             ValueList names = (ValueList)after[CssProperty.AnimationName].Data;
-            animated.Animations.RemoveAll(r => r.Index >= names.Items.Length || names.Items[r.Index].Keyword != r.Name);
+            if (animated != null)
+            {
+                for (int r = animated.Animations.Count - 1; r >= 0; r--)
+                {
+                    Running running = animated.Animations[r];
+                    if (running.Index >= names.Items.Length || names.Items[running.Index].Keyword != running.Name)
+                        animated.Animations.RemoveAt(r);
+                }
+            }
             for (int i = 0; i < names.Items.Length; i++)
             {
                 int name = names.Items[i].Keyword;
-                if (name == CssKeywords.None || animated.Animations.Exists(r => r.Index == i))
+                if (name == CssKeywords.None || (animated != null && Runs(animated.Animations, i)))
                     continue;
                 if (_style.FindKeyframes(name) is { } keyframes)
+                {
+                    animated ??= new Animated();
                     animated.Animations.Add(new Running { Name = name, Index = i, Keyframes = keyframes, Start = now });
+                }
             }
+        }
+
+        private static bool Runs(List<Running> animations, int index)
+        {
+            foreach (Running running in animations)
+            {
+                if (running.Index == index)
+                    return true;
+            }
+            return false;
         }
 
         private static bool AnyDuration(ValueList durations, ValueList delays)

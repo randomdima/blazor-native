@@ -140,4 +140,34 @@ public class IncrementalTests
         Assert.Equal(ViewChange.LaidOut, view.Update(width - 100, height));
         Assert.Equal(ViewChange.None, view.Update(width - 100, height));
     }
+
+    /// <summary>
+    /// A resize restyles only when an @media flips (MediaTests) or a viewport unit appears somewhere: in a sheet, in a
+    /// custom property a var() may bring in, or in a style attribute (Performance-Plan.md P2).
+    /// </summary>
+    [Theory]
+    [InlineData("", "", false)]
+    [InlineData("#box { width: 50vw; }", "", true)]
+    [InlineData(":root { --half: 50vh; } #box { height: var(--half); }", "", true)]
+    [InlineData("@keyframes grow { to { width: 10vmax } }", "", true)]
+    [InlineData("", "width: 25vw", true)]
+    public void AResizeRestylesOnlyWhatViewportUnitsOrMediaCanChange(string css, string attribute, bool restyles)
+    {
+        (Document document, DocumentView view) = HitTestTests.Page($"""
+            <!DOCTYPE html>
+            <html><head><style>#box {"{"} height: 10px; {"}"} {css}</style></head>
+            <body><div id="box" style="{attribute}"><p>text</p></div></body></html>
+            """);
+        Element box = HitTestTests.ById(document, "box");
+        float width = box.Style!.Width.Number, height = box.Style.Height.Number;
+        int styled = view.Style.ElementsStyled;
+        Assert.Equal(ViewChange.LaidOut, view.Update(200, 600));
+        Assert.Equal(restyles, view.Style.ElementsStyled > styled);
+        if (css.Contains("50vw"))
+            Assert.Equal((200f / 2, width), (box.Style!.Width.Number, 400f / 2));
+        if (css.Contains("50vh"))
+            Assert.Equal((600f / 2, height), (box.Style!.Height.Number, 300f / 2));
+        if (attribute.Length > 0)
+            Assert.Equal((200f / 4, width), (box.Style!.Width.Number, 400f / 4));
+    }
 }
