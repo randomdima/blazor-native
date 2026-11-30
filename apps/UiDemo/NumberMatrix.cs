@@ -9,7 +9,7 @@ namespace UiDemo;
 /// </summary>
 /// <remarks>
 /// Decimal, so totals kept by adding each change's difference stay equal to a fresh sum. A cell is at most
-/// <see cref="Largest"/> in size, so 10,000 of them cannot overflow a total.
+/// <see cref="Largest"/> in size, so the 10^8 cells of the largest grid cannot overflow a total.
 /// </remarks>
 public sealed class NumberMatrix
 {

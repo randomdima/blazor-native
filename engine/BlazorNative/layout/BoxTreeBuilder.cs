@@ -29,6 +29,9 @@ namespace BlazorNative.Layout
         private List<LayoutBox> _otherGeneration = new List<LayoutBox>();
         private int _rented;
 
+        /// <summary>The pool's first boxes, which may still describe an element: those an earlier build rented.</summary>
+        private int _described;
+
         /// <summary>Builds the tree of <paramref name="root"/>, recycling the boxes of the tree built before, which becomes invalid.</summary>
         /// <param name="poison">Poison the previous tree's boxes rather than rent them straight away (<see cref="LayoutEngine.PoisonRecycledBoxes"/>).</param>
         public LayoutBox Build(Element root, ImageStore images, bool poison)
@@ -40,6 +43,7 @@ namespace BlazorNative.Layout
                 for (int i = 0; i < _rented; i++)
                     _pool[i].Poison();
                 (_pool, _otherGeneration) = (_otherGeneration, _pool);
+                _described = _pool.Count;
             }
             _rented = 0;
             LayoutBox box = Rent(BoxKind.Block, root, root.Style);
@@ -48,6 +52,10 @@ namespace BlazorNative.Layout
             // A tree that shrank to a quarter gives back what it no longer needs, keeping twice its size for one that grows again.
             if (_pool.Count > 4 * _rented + 256)
                 _pool.RemoveRange(2 * _rented + 256, _pool.Count - (2 * _rented + 256));
+            // The boxes kept but not rented: through their elements a subtree removed from the document would stay alive.
+            for (int i = _rented; i < Math.Min(_described, _pool.Count); i++)
+                _pool[i].Reset(BoxKind.Block, null, null, null);
+            _described = _rented;
             return box;
         }
 

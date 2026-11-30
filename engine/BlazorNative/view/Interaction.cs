@@ -450,7 +450,7 @@ namespace BlazorNative
         /// A key in a focused text control (Interaction-Plan.md §4.7): text replaces the selection; Backspace and Delete
         /// remove it or a character (a word with Ctrl); the arrows move the caret (by words with Ctrl, extending the
         /// selection with Shift); Home and End go to the line's ends (the text's with Ctrl), Up and Down to the lines
-        /// around in a text area; Enter breaks a text area's line; Ctrl+A, C, X and V select all, copy, cut and paste.
+        /// around in a text area; Enter breaks a text area's line and commits a field's value (its change); Ctrl+A, C, X and V select all, copy, cut and paste.
         /// </summary>
         private void Edit(FormControl control, UiKey key, UiModifiers modifiers, int text)
         {
@@ -479,6 +479,13 @@ namespace BlazorNative
                     case UiKey.Enter when control.Kind == ControlKind.TextArea:
                         control.Insert("\n");
                         break;
+                    case UiKey.Enter:
+                        if (control.Value != _valueAtFocus)
+                        {
+                            _valueAtFocus = control.Value;
+                            Dispatch(UiEventType.Change, control.Element, 0, 0, -1);
+                        }
+                        return;
                     case UiKey.Backspace:
                         control.Delete(forward: false, word: control_);
                         break;

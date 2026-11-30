@@ -54,6 +54,25 @@ public class AnimationTests
     }
 
     [Fact]
+    public void AnElementRemovedWhileAnimatedStopsAskingForFrames()
+    {
+        (Document document, DocumentView view, Func<long, long> advance) = Setup();
+        Element pulse = Id(document, "pulse"), fade = Id(document, "fade");
+        fade.SetAttribute(document.Atoms.Intern("class"), "on");
+        advance(100);
+        view.Update(400, 300);
+        int animated = view.Animations.Count;
+        pulse.Parent!.RemoveChild(pulse);                               // its animation runs 4 s
+        fade.Parent!.RemoveChild(fade);                                 // its transitions 2.5 s
+        advance(16);
+        view.Update(400, 300);
+        Assert.Equal(animated - 2, view.Animations.Count);
+        advance(2000);                                                  // what is left has ended
+        view.Update(400, 300);
+        Assert.False(view.Animations.NeedsFrames);
+    }
+
+    [Fact]
     public void ATransitionItemNamingAShorthandBecomesOneItemPerLonghand()
     {
         var atoms = new AtomTable();

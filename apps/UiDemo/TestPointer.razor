@@ -1,7 +1,8 @@
 @* Styles that follow a cursor over an area: the pointer, or a virtual one the arrow keys move. The area's style attribute
-   holds custom properties as finished values (calc() makes no angles or colours, Tech-Debt E9), which the stylesheet's
-   var()s read: the dot's translate, the needle's and the arrows' rotate, the area's and the needle's hues. Everything is
-   transforms and colours, so a move restyles and repaints and lays nothing out. *@
+   holds custom properties as finished values (calc() makes no angles, Tech-Debt E9), which the stylesheet's var()s read:
+   the dot's translate and the arrows' rotate. A move restyles and repaints and lays nothing out. The field of arrows
+   fills the area without scrolling, in a grid as near square as its cells can be; the count field rebuilds it when it
+   commits a new count (Enter or leaving it), so typing a count builds nothing on the way. *@
 @using System.Globalization
 @using BlazorNative.Components
 @inject UiWindow Window
@@ -10,39 +11,114 @@
         <button class="@(inline ? "seg" : "seg on")" id="ptr-vars" @onclick="() => Mode(false)">Custom properties</button>
         <button class="@(inline ? "seg on" : "seg")" id="ptr-inline" @onclick="() => Mode(true)">Inline styles</button>
     </div>
-    <span class="muted">Small arrows: @(inline ? "a transform each, computed in C#, toward the cursor" : "one --angle, the needle's")</span>
+    <span class="sizefield">
+        <label class="label" for="ptr-count">Arrows</label>
+        <input id="ptr-count" class="@(Count(countText) == 0 ? "input msize invalid" : "input msize")" value="@countText" @onchange="recount" />
+    </span>
+    <span class="muted" id="ptr-grid">@(columns > 0 ? $"{Cells(count)} arrows, {Cells(FieldRows)} × {Cells(columns)}" : ""): @(inline ? "a transform each, computed in C#, toward the cursor" : "one --angle from the area's style")</span>
 </div>
 <div class="ptrarea" id="ptrarea" tabindex="0" style="@Properties" @ref="area"
      @onpointermove="Move" @onpointerleave="Leave" @onkeydown="Key">
-    <PointerField Inline="inline" X="@(inline ? dx : 0)" Y="@(inline ? dy : 0)" Width="@(inline ? width : 0)" Height="@(inline ? height : 0)" Active="@(inline && active)" />
-    <div class="ptrneedle" id="ptrneedle"></div>
-    <div class="ptrhub"></div>
+    <div class="@(inline ? "ptrfield" : "ptrfield vars")" id="ptrfield" style="@fieldStyle" @ref="field">
+        @if (columns > 0)
+        {
+            <PointerField @key="built" Count="count" Columns="columns" Inline="inline" X="@(inline ? dx : 0)" Y="@(inline ? dy : 0)"
+                          Width="@(inline ? fittedWidth : 0)" Height="@(inline ? fittedHeight : 0)" Active="@(inline && active)" />
+        }
+    </div>
     <div class="ptrdot" id="ptrdot"></div>
 </div>
-<p class="muted ptrhint">Point at the area, or focus it and use the arrow keys (Shift: further); Escape, or the pointer leaving, puts everything back.</p>
+<p class="muted ptrhint">Arrows 1 to @Cells(MaxCount), each a real element that every move restyles: 100,000 take about a fifth of a second a move, a million about two seconds, by inline styles three times as long. Point at the area, or focus it and use the arrow keys (Shift: further); Escape, or the pointer leaving, puts everything back.</p>
 
 @code {
+    public const int MaxCount = 1_000_000;
     private const int Step = 10, LongStep = 40;
+
+    /// <summary>An arrow's length as a share of its cell's shorter side: turned any way, it stays inside its cell.</summary>
+    private const double ArrowShare = 0.8;
 
     [CascadingParameter] public TestsTab Tests { get; set; }
 
-    private ElementReference area;
+    private ElementReference area, field;
     private bool inline, active;
     private double dx, dy, width, height;
 
-    /// <summary>
-    /// The cursor from the area's centre (--dx, --dy), the angle from the centre to it (--angle), and a hue by x and a
-    /// lightness by y; with no cursor, the centre and 0deg.
-    /// </summary>
+    private string countText = "240";
+    private int count = 240, columns, built;
+
+    /// <summary>The count field's change handler, made once: @bind's would be a new one each render, an edit on every move.</summary>
+    private readonly Action<ChangeEventArgs> recount;
+
+    public TestPointer() => recount = e =>
+    {
+        countText = e.Value as string ?? "";
+        Recount();
+    };
+
+    /// <summary>The field's size its arrows were last fitted to, in pixels.</summary>
+    private double fittedWidth, fittedHeight;
+    private string fieldStyle;
+
+    private int FieldRows => (count + columns - 1) / columns;
+
+    /// <summary>A whole number from 1 to <see cref="MaxCount"/>, or 0 for anything else.</summary>
+    private static int Count(string text)
+        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1 && n <= MaxCount ? n : 0;
+
+    private static string Cells(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
+
+    /// <summary>The cursor from the area's centre (--dx, --dy) and the angle from the centre to it (--angle); with no cursor, the centre and 0deg.</summary>
     private string Properties
     {
         get
         {
-            double fx = width > 0 ? Math.Clamp(dx / width + 0.5, 0, 1) : 0.5, fy = height > 0 ? Math.Clamp(dy / height + 0.5, 0, 1) : 0.5;
             double angle = active ? Math.Atan2(dy, dx) * 180 / Math.PI : 0;
-            return FormattableString.Invariant(
-                $"--dx: {dx:0.#}px; --dy: {dy:0.#}px; --angle: {angle:0.#}deg; --hue: {fx * 360:0}; --light: {94 - 30 * fy:0}%");
+            return FormattableString.Invariant($"--dx: {dx:0.#}px; --dy: {dy:0.#}px; --angle: {angle:0.#}deg");
         }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        Build();                                    // part of opening the scenario, measured with it
+        StateHasChanged();
+    }
+
+    private void Recount()
+    {
+        int n = Count(countText);
+        if (n == 0 || n == count)
+            return;
+        count = n;
+        Build();
+        Tests.Measure($"built {Cells(count)} arrows, {Cells(FieldRows)} × {Cells(columns)}");
+    }
+
+    /// <summary>
+    /// Lays out <see cref="count"/> arrows in rows by the columns whose cells are largest in the field, and fits them
+    /// to it.
+    /// </summary>
+    private void Build()
+    {
+        UiRect box = field.GetBoundingClientRect(), around = area.GetBoundingClientRect();
+        (width, height) = (around.Width, around.Height);
+        double ideal = Math.Sqrt(count * Math.Max(box.Width, 1) / Math.Max(box.Height, 1));
+        int fewer = Math.Clamp((int)ideal, 1, count), more = Math.Clamp(fewer + 1, 1, count);
+        columns = Cell(box, fewer) >= Cell(box, more) ? fewer : more;
+        built++;
+        Fit(box);
+    }
+
+    /// <summary>The shorter side of a cell with <paramref name="cellColumns"/> columns.</summary>
+    private double Cell(UiRect box, int cellColumns)
+        => Math.Min(box.Width / cellColumns, box.Height / ((count + cellColumns - 1) / cellColumns));
+
+    /// <summary>The arrows' length in pixels (--len); the rows space them across the field whatever its size.</summary>
+    private void Fit(UiRect box)
+    {
+        (fittedWidth, fittedHeight) = (box.Width, box.Height);
+        fieldStyle = FormattableString.Invariant($"--len: {ArrowShare * Cell(box, columns):0.###}px");
     }
 
     private void Mode(bool inlineStyles)
@@ -56,7 +132,10 @@
         UiRect box = area.GetBoundingClientRect();
         if (box.Width <= 0)
             return;
-        Place(e.ClientX - box.X - box.Width / 2, e.ClientY - box.Y - box.Height / 2, box);
+        (width, height) = (box.Width, box.Height);
+        if (columns > 0 && field.GetBoundingClientRect() is var inside && (Math.Abs(inside.Width - fittedWidth) >= 1 || Math.Abs(inside.Height - fittedHeight) >= 1))
+            Fit(inside);                                            // the window was resized since
+        Place(e.ClientX - box.X - width / 2, e.ClientY - box.Y - height / 2);
         Tests.Measure(inline ? "moved the pointer: inline styles" : "moved the pointer: custom properties");
     }
 
@@ -76,14 +155,13 @@
         if (x == 0 && y == 0)
             return;
         Window.PreventDefault();                                    // the arrows move the cursor, not the page
-        UiRect box = area.GetBoundingClientRect();
-        Place(dx + x, dy + y, box);
+        Place(dx + x, dy + y);                                      // the size known: keys come faster than frames, and a measure would restyle every arrow now
         Tests.Measure(inline ? "moved the cursor by key: inline styles" : "moved the cursor by key: custom properties");
     }
 
-    private void Place(double x, double y, UiRect box)
+    private void Place(double x, double y)
     {
-        (width, height, active) = (box.Width, box.Height, true);
+        active = true;
         (dx, dy) = (Math.Clamp(x, -width / 2, width / 2), Math.Clamp(y, -height / 2, height / 2));
     }
 

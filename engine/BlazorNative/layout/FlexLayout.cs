@@ -159,6 +159,7 @@ namespace BlazorNative.Layout
                 crossOffset += lineCross + crossGap;
                 crossExtra += crossBetween;
             }
+            Release(items);
             _itemsUsed = itemsMark;
             _lines.RemoveRange(linesMark, _lines.Count - linesMark);
             return row ? containerCross : main;
@@ -172,8 +173,19 @@ namespace BlazorNative.Layout
         /// <summary>Empties the scratch stacks at a pass's start, whatever an exception left on them.</summary>
         public void Begin()
         {
+            Release(_items.AsSpan(0, _itemsUsed));
             _itemsUsed = 0;
             _lines.Clear();
+        }
+
+        /// <summary>
+        /// Drops the items' boxes as they go back on the stack: the stack keeps its largest size, and a box held there would
+        /// keep its element and the tree around it alive after they left the document.
+        /// </summary>
+        private static void Release(ReadOnlySpan<FlexItem> items)
+        {
+            foreach (FlexItem item in items)
+                item.Box = null;
         }
 
         private FlexItem RentItem()

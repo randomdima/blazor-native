@@ -1,21 +1,24 @@
 @* A grid of text fields that take numbers, rows by columns, with its totals: the whole above it, each column's in its
    first row and each row's in its first column, kept as cells change (NumberMatrix). Rows are components that render
-   again only when their own state changes; the grid is built anew, keyed by its matrix, when its size changes. *@
+   again only when their own state changes; the grid is built anew, keyed by its matrix, when a size field commits a new
+   size (its change: Enter or leaving it), so typing a size builds nothing on the way. *@
 @using System.Globalization
 <div class="toolbar">
-    <label class="label" for="matrix-rows">Rows</label>
-    <input id="matrix-rows" class="@SizeClass(rowsText)" @bind="rowsText" @bind:event="oninput" />
-    <label class="label" for="matrix-columns">Columns</label>
-    <input id="matrix-columns" class="@SizeClass(columnsText)" @bind="columnsText" @bind:event="oninput" />
-    <button id="matrix-build" class="primary" disabled="@(Size(rowsText) == 0 || Size(columnsText) == 0)" @onclick="Build">Build</button>
-    <button id="matrix-20x10" @onclick="() => Preset(20, 10)">20 × 10</button>
-    <button id="matrix-100x100" @onclick="() => Preset(100, 100)">100 × 100</button>
+    <span class="sizefield">
+        <label class="label" for="matrix-rows">Rows</label>
+        <input id="matrix-rows" class="@SizeClass(rowsText, MaxRows)" @bind="rowsText" @bind:after="Resize" />
+    </span>
+    <span class="sizefield">
+        <label class="label" for="matrix-columns">Columns</label>
+        <input id="matrix-columns" class="@SizeClass(columnsText, MaxColumns)" @bind="columnsText" @bind:after="Resize" />
+    </span>
     <button id="matrix-random" @onclick="Fill">Random values</button>
     <button id="matrix-clear" class="danger" @onclick="Clear">Clear</button>
 </div>
+<p class="muted msizes">Rows 1 to @Cells(MaxRows), columns 1 to @MaxColumns; Enter or leaving a field builds the grid. Every cell is a real field, and every keystroke lays out the whole grid (Tech-Debt S51): 100,000 rows of 10 take seconds and gigabytes to build and over a second a keystroke; a million rows need more memory than most machines have (S61).</p>
 <div class="msummary">
     Total <MatrixFigure Matrix="matrix" Class="mgrand" Id="matrix-total" />
-    <span class="muted"> over @Cells(matrix.Rows * matrix.Columns) cells (@matrix.Rows × @matrix.Columns); not numbers, left out: </span>
+    <span class="muted"> over @Cells(matrix.Rows * matrix.Columns) cells (@Cells(matrix.Rows) × @matrix.Columns); not numbers, left out: </span>
     <MatrixFigure Matrix="matrix" Invalid="true" Class="minvalid" Id="matrix-invalid" />
 </div>
 <div class="matrix" id="matrix" @key="matrix">
@@ -35,7 +38,7 @@
 </div>
 
 @code {
-    private const int MaxSize = 100;
+    public const int MaxRows = 1_000_000, MaxColumns = 100;
 
     [CascadingParameter] public TestsTab Tests { get; set; }
 
@@ -43,27 +46,22 @@
     private NumberMatrix matrix = new NumberMatrix(20, 10);
     private string rowsText = "20", columnsText = "10";
 
-    /// <summary>A size from 1 to <see cref="MaxSize"/>, or 0 for anything else.</summary>
-    private static int Size(string text)
-        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= MaxSize ? n : 0;
+    /// <summary>A whole number from 1 to <paramref name="max"/>, or 0 for anything else.</summary>
+    private static int Size(string text, int max)
+        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1 && n <= max ? n : 0;
 
-    private static string SizeClass(string text) => Size(text) == 0 ? "input msize invalid" : "input msize";
+    private static string SizeClass(string text, int max) => Size(text, max) == 0 ? "input msize invalid" : "input msize";
 
     private static string Cells(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
-    private void Build()
+    /// <summary>Builds the grid anew once both fields hold a valid size other than its own.</summary>
+    private void Resize()
     {
-        int rows = Size(rowsText), columns = Size(columnsText);
-        if (rows == 0 || columns == 0)
+        int rows = Size(rowsText, MaxRows), columns = Size(columnsText, MaxColumns);
+        if (rows == 0 || columns == 0 || (rows == matrix.Rows && columns == matrix.Columns))
             return;
         matrix = new NumberMatrix(rows, columns);
-        Tests.Measure($"built {rows} × {columns} = {Cells(rows * columns)} inputs");
-    }
-
-    private void Preset(int rows, int columns)
-    {
-        (rowsText, columnsText) = (rows.ToString(CultureInfo.InvariantCulture), columns.ToString(CultureInfo.InvariantCulture));
-        Build();
+        Tests.Measure($"built {Cells(rows)} × {columns} = {Cells(rows * columns)} inputs");
     }
 
     private void Fill()

@@ -297,7 +297,8 @@ public static class DemoShell
         .p3 { top: 0; bottom: 0; right: 10px; width: 90px; height: 25%; margin: auto 0; background: #059669; }
         .p4 { top: 98px; bottom: 10px; left: 10px; width: 25%; background: #b45309; }
         .p5 { left: 32%; top: 104px; width: 30%; padding: 4%; background: #9333ea; }
-        .toolbar .input.msize { width: 56px; }
+        .toolbar .input.msize { width: 84px; }
+        .sizefield { display: flex; align-items: center; gap: 10px; }
         .msummary { margin-bottom: 10px; font-size: 15px; }
         .mgrand { font-size: 18px; font-weight: bold; color: #3730a3; }
         .minvalid { font-weight: bold; color: #dc2626; }
@@ -308,16 +309,16 @@ public static class DemoShell
         .mtotal { flex-shrink: 0; box-sizing: border-box; width: 56px; padding: 4px 5px; border-radius: 4px; background: #eef2ff; color: #3730a3; font-size: 12px; font-weight: bold; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .mrowtotal, .mcorner { position: sticky; left: 0; width: 76px; background: #e0e7ff; }
         .mhead { position: sticky; top: 0; z-index: 1; background: #ffffff; }
-        .ptrarea { position: relative; height: 380px; overflow: hidden; touch-action: none; border: 1px solid #cbd5e1; border-radius: 10px; background-color: hsl(var(--hue), 70%, var(--light)); cursor: crosshair; }
+        .msizes { margin: 0 0 8px 0; }
+        .ptrarea { position: relative; height: 380px; overflow: hidden; touch-action: none; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; cursor: crosshair; }
         .ptrarea:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
         .ptrfield { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; }
         .ptrrow { display: flex; flex: 1 1 0; align-items: center; justify-content: space-around; }
-        .ptrarrow { position: relative; width: 14px; height: 3px; border-radius: 2px; background: #1e293b; }
-        .ptrarrow::after { content: ""; position: absolute; left: 11px; top: -4px; width: 0; height: 0; border-left: 7px solid #1e293b; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+        .ptrarrow { position: relative; flex: none; width: calc(var(--len) * 0.62); height: calc(var(--len) * 0.16); margin-right: calc(var(--len) * 0.38); border-radius: calc(var(--len) * 0.08); background: #1e293b; transform-origin: 80.6% 50%; }
+        .ptrgap { flex: none; width: calc(var(--len) * 0.62); margin-right: calc(var(--len) * 0.38); }
+        .ptrarrow::after { content: ""; position: absolute; left: 90%; top: calc(var(--len) * -0.14); width: 0; height: 0; border-left: calc(var(--len) * 0.44) solid #1e293b; border-top: calc(var(--len) * 0.22) solid transparent; border-bottom: calc(var(--len) * 0.22) solid transparent; }
         .ptrfield.vars .ptrarrow { transform: rotate(var(--angle)); }
-        .ptrneedle { position: absolute; left: 50%; top: 50%; width: 130px; height: 10px; margin-top: -5px; border-radius: 5px; transform-origin: 0 50%; transform: rotate(var(--angle)); background-image: linear-gradient(90deg, #111827, hsl(var(--hue), 80%, 35%)); pointer-events: none; }
-        .ptrhub { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #111827; pointer-events: none; }
-        .ptrdot { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #ffffff; border-radius: 50%; background: hsl(var(--hue), 85%, 45%); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4); transform: translate(var(--dx), var(--dy)); pointer-events: none; }
+        .ptrdot { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #ffffff; border-radius: 50%; background: #4f46e5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4); transform: translate(var(--dx), var(--dy)); pointer-events: none; }
         .ptrhint { margin: 8px 0 0 0; }
 
         @media (max-width: 960px) {
@@ -352,11 +353,9 @@ public static class DemoShell
             .scenarios { flex-direction: row; flex-wrap: wrap; width: auto; }
             .scenario { padding: 5px 9px; }
             .rows { height: 50vh; }
-            .toolbar .input.msize { flex: none; width: 56px; }
+            .toolbar .input.msize { flex: none; width: 84px; }
             .matrix { max-height: 60vh; }
             .ptrarea { height: 300px; }
-            .ptrarrow { width: 9px; }
-            .ptrarrow::after { left: 6px; }
         }
         @media (max-height: 500px) {
             .demo { height: auto; }

@@ -351,6 +351,14 @@ public class UiDemoTests
         demo.Type(field, text);
     }
 
+    /// <summary>Retypes a field and commits it by Enter: its change, on which a size field rebuilds.</summary>
+    private static void Commit(Demo demo, Element field, string text)
+    {
+        Retype(demo, field, text);
+        demo.Press(UiKey.Enter);
+        demo.Frame();
+    }
+
     [Fact]
     public void TheInputMatrixTotalsWhatIsTypedAndLeavesOutWhatIsNotANumber()
     {
@@ -385,21 +393,38 @@ public class UiDemoTests
     }
 
     [Fact]
-    public void TheInputMatrixResizesAndAKeystrokeRendersOnlyTheTotalsAtAnySize()
+    public void TheInputMatrixRebuildsWhenASizeIsCommittedAndAKeystrokeRendersOnlyTheTotalsAtAnySize()
     {
         using var demo = new Demo();
         demo.Click(demo.Id("tab-tests"));
         demo.Click(demo.Id("scenario-matrix"));
-        Retype(demo, demo.Id("matrix-rows"), "30");
-        Retype(demo, demo.Id("matrix-columns"), "40");
-        demo.Click(demo.Id("matrix-build"));
+        Assert.Null(demo.Document.GetElementById("matrix-build"));
+        Element rows = demo.Id("matrix-rows"), columns = demo.Id("matrix-columns");
+        Retype(demo, rows, "30");
+        demo.Frame();
+        Assert.Equal(20 * 10, demo.Class("mcell").Count());            // typing builds nothing
+        demo.Press(UiKey.Enter);
+        demo.Frame();
+        Assert.Equal(30 * 10, demo.Class("mcell").Count());
+        Retype(demo, columns, "40");
+        demo.Interaction.Focus(null, visible: false);                 // leaving the field commits it too
+        demo.Frame();
         Assert.Equal(30 * 40, demo.Class("mcell").Count());
         Assert.Equal(30, demo.Class("mrowtotal").Count());
-        Retype(demo, demo.Id("matrix-rows"), "101");
-        Assert.True(demo.Id("matrix-rows").HasClass("invalid"));
-        Assert.NotNull(demo.Id("matrix-build").GetAttribute(demo.Document.Atoms.Intern("disabled")));
 
-        demo.Click(demo.Id("matrix-100x100"));
+        demo.Type(demo.Id("m-0-0"), "5");
+        foreach ((Element field, string text) in new[] { (rows, "0"), (rows, "1000001"), (rows, "2.5"), (rows, "-3"), (rows, "1,000"), (rows, "x"), (columns, "101"), (columns, "0") })
+        {
+            Commit(demo, field, text);
+            Assert.True(field.HasClass("invalid"), text);
+            Assert.Equal(30 * 40, demo.Class("mcell").Count());
+            Commit(demo, field, field == rows ? "30" : "40");          // the same size: valid again, nothing rebuilt
+            Assert.False(field.HasClass("invalid"), text);
+        }
+        Assert.Equal("5", demo.Text("matrix-total"));                 // never rebuilt
+
+        Commit(demo, rows, "100");
+        Commit(demo, columns, "100");
         demo.Frame();
         Assert.Equal(10_000, demo.Class("mcell").Count());
         Assert.Equal("built 100 × 100 = 10,000 inputs", demo.Text("cost-change"));
@@ -425,14 +450,17 @@ public class UiDemoTests
     }
 
     [Fact]
-    public void PointerMovesTurnTheNeedleAndArrowsByCustomPropertiesOrInlineStylesWithoutALayout()
+    public void PointerMovesTurnTheArrowsByCustomPropertiesOrInlineStylesWithoutALayout()
     {
         using var demo = new Demo();
         demo.Click(demo.Id("tab-tests"));
         demo.Click(demo.Id("scenario-pointer"));
         Element area = demo.Id("ptrarea");
         List<Element> arrows = demo.Class("ptrarrow").ToList();
-        Assert.Equal(UiDemo.PointerField.FieldRows * UiDemo.PointerField.FieldColumns, arrows.Count);
+        Assert.Equal(240, arrows.Count);
+        Assert.Null(demo.Document.GetElementById("ptrneedle"));
+        Assert.Empty(demo.Class("ptrhub"));
+        string background = demo.Css("ptrarea", CssProperty.BackgroundColor);
         string Style(Element e) => e.GetAttribute(demo.Document.Atoms.Intern("style")) ?? "";
         double Property(Element e, string name)
         {
@@ -454,10 +482,12 @@ public class UiDemoTests
         Assert.Equal("not laid out", demo.Text("cost-laidout"));
         Assert.True(Figure(demo, "cost-restyled") >= arrows.Count, demo.Text("cost-restyled"));   // what inherits the properties
         Assert.Equal((1, 1), RazorFigures(demo));                                                  // the area's style attribute
-        string needle = Transform(demo.Id("ptrneedle"));
-        Assert.StartsWith("matrix(0.7", needle);
-        Assert.All(arrows, arrow => Assert.Equal(needle, Transform(arrow)));
+        string turned = Transform(arrows[0]);
+        Assert.StartsWith("matrix(0.7", turned);
+        Assert.All(arrows, arrow => Assert.Equal(turned, Transform(arrow)));
         Assert.StartsWith("matrix(1, 0, 0, 1, ", Transform(demo.Id("ptrdot")));
+        Assert.Equal(background, demo.Css("ptrarea", CssProperty.BackgroundColor));                // no colour follows the cursor
+        Assert.DoesNotContain("hue", Style(area));
 
         demo.Click(demo.Id("ptr-inline"));
         demo.Interaction.PointerMove(x, y);
@@ -470,16 +500,87 @@ public class UiDemoTests
         (int components, int edits) = RazorFigures(demo);
         Assert.Equal(2, components);                                                             // the area and its field
         Assert.True(edits > arrows.Count / 2, demo.Text("cost-rendered"));
-        // Just right of the centre: the left middle arrow points right, the right middle one left.
+        // Just right of the centre: the middle row's first arrow points right, its last one left.
         double Angle(Element arrow) => double.Parse(Style(arrow).Split('(', 'd')[^2], System.Globalization.CultureInfo.InvariantCulture);
-        int middle = UiDemo.PointerField.FieldRows / 2 * UiDemo.PointerField.FieldColumns;
-        Assert.InRange(Angle(arrows[middle]), -15, 15);
-        Assert.True(Math.Abs(Angle(arrows[middle + UiDemo.PointerField.FieldColumns - 1])) > 165, Style(arrows[middle + UiDemo.PointerField.FieldColumns - 1]));
-        Assert.NotEqual(Transform(arrows[middle]), Transform(arrows[middle + UiDemo.PointerField.FieldColumns - 1]));
+        List<Element> rows = demo.Class("ptrrow").ToList();
+        Element left = rows[rows.Count / 2].FirstElementChild!, right = Children(rows[rows.Count / 2]).Last();
+        Assert.InRange(Angle(left), -15, 15);
+        Assert.True(Math.Abs(Angle(right)) > 165, Style(right));
+        Assert.NotEqual(Transform(left), Transform(right));
 
         demo.Interaction.PointerMove(4, 4);                                                     // leaving resets
-        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg;", Style(area));
-        Assert.Equal("transform: rotate(0deg)", Style(arrows[middle]));
+        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg", Style(area));
+        Assert.Equal("transform: rotate(0deg)", Style(left));
+    }
+
+    [Fact]
+    public void TheArrowCountRebuildsTheFieldToFitTheAreaAndMovesStillLayNothingOut()
+    {
+        using var demo = new Demo(800, 600);
+        demo.Click(demo.Id("tab-tests"));
+        demo.Click(demo.Id("scenario-pointer"));
+        Element count = demo.Id("ptr-count"), area = demo.Id("ptrarea");
+        Retype(demo, count, "1999");
+        demo.Frame();
+        Assert.Equal(240, demo.Class("ptrarrow").Count());                 // typing builds nothing
+        demo.Press(UiKey.Enter);
+        demo.Frame();
+        demo.Frame();
+        Assert.Equal(1999, demo.Class("ptrarrow").Count());
+        Assert.StartsWith("built 1,999 arrows", demo.Text("cost-change"));
+        Assert.True(demo.Diagnostics.Count == 0, string.Join("\n", demo.Diagnostics));
+
+        // Every arrow inside the area, the whole length it reserves too, in a grid of near-square cells.
+        Layout.LayoutRect inside = demo.View.Layout.BoxOf(demo.Id("ptrfield")), outside = demo.View.Layout.BoxOf(area);
+        Assert.True(inside.X >= outside.X && inside.Y >= outside.Y && inside.X + inside.Width <= outside.X + outside.Width && inside.Y + inside.Height <= outside.Y + outside.Height);
+        List<Element> rows = demo.Class("ptrrow").ToList();
+        int columns = Children(rows[0]).Count();
+        Assert.Equal((1999 + columns - 1) / columns, rows.Count);
+        double cellWidth = inside.Width / (double)columns, cellHeight = inside.Height / (double)rows.Count;
+        Assert.InRange(cellWidth / cellHeight, 0.5, 2);
+        foreach (Element arrow in demo.Class("ptrarrow"))
+        {
+            Layout.LayoutRect box = demo.View.Layout.BoxOf(arrow);
+            int reserved = box.Width * 100 / 62;                                // the shaft is 62% of the arrow
+            Assert.True(box.X >= inside.X && box.Y >= inside.Y && box.X + reserved <= inside.X + inside.Width + 1 && box.Y + box.Height <= inside.Y + inside.Height,
+                $"{box.X},{box.Y} {reserved}x{box.Height} outside {inside.X},{inside.Y} {inside.Width}x{inside.Height}");
+            Assert.True(reserved <= Math.Min(cellWidth, cellHeight) + 1);
+        }
+        List<Element> last = Children(rows[^1]).Where(a => a.HasClass("ptrarrow")).ToList();
+        Assert.Equal(Children(rows[0]).Select(a => demo.View.Layout.BoxOf(a).X).Take(last.Count), last.Select(a => demo.View.Layout.BoxOf(a).X));    // in the columns above
+        Layout.LayoutRect end = demo.View.Layout.BoxOf(Children(rows[0]).Last());
+        double centre = end.X + end.Width * 100 / 62 / 2.0, expected = inside.X + inside.Width - cellWidth / 2;
+        Assert.True(Math.Abs(centre - expected) <= 64, $"the row's last arrow is centred at {centre}, its cell at {expected}");   // spread over the whole width
+
+        foreach (string text in new[] { "0", "1000001", "1.5", "-4", "x" })
+        {
+            Commit(demo, count, text);
+            Assert.True(count.HasClass("invalid"), text);
+            Assert.Equal(1999, demo.Class("ptrarrow").Count());
+        }
+        Commit(demo, count, "1999");
+        Assert.False(count.HasClass("invalid"));
+
+        demo.Interaction.Focus(area, visible: true);
+        demo.Press(UiKey.ArrowRight);
+        demo.Press(UiKey.ArrowUp);
+        demo.Frame();
+        demo.Frame();
+        Assert.Equal("moved the cursor by key: custom properties", demo.Text("cost-change"));
+        Assert.Equal("not laid out", demo.Text("cost-laidout"));
+        Assert.Equal(-45, double.Parse(area.GetAttribute(demo.Document.Atoms.Intern("style")).Split("--angle:")[1].TrimEnd('d', 'e', 'g', ' ', ';'), System.Globalization.CultureInfo.InvariantCulture));
+        demo.Interaction.Focus(demo.Id("ptr-inline"), visible: true);     // by the keyboard: on this window it may be above the fold
+        demo.Press(UiKey.Enter);
+        demo.Interaction.Focus(area, visible: true);
+        demo.Frame();
+        (int x, int y) = demo.Centre(area);
+        demo.Interaction.PointerMove(x, y);
+        demo.Frame();
+        demo.Interaction.PointerMove(x + 1, y);
+        demo.Frame();
+        demo.Frame();
+        Assert.Equal("moved the pointer: inline styles", demo.Text("cost-change"));
+        Assert.Equal("not laid out", demo.Text("cost-laidout"));
     }
 
     [Fact]
@@ -505,7 +606,7 @@ public class UiDemoTests
         Assert.Equal("moved the cursor by key: custom properties", demo.Text("cost-change"));
         Assert.Equal("not laid out", demo.Text("cost-laidout"));
         demo.Press(UiKey.Escape);
-        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg;", Style());
+        Assert.Contains("--dx: 0px; --dy: 0px; --angle: 0deg", Style());
         demo.Press(UiKey.Tab);                                                                  // Tab still leaves it
         Assert.NotEqual(area, demo.Interaction.Focused);
     }
@@ -728,27 +829,34 @@ public class UiDemoTests
             demo.Settle();
             Png.Write(Path.Combine(directory, $"uidemo.{tab}.{width}x{height}.png"), width, height, RenderTests.Frame(device, demo.View));
         }
-        // Each scenario with its figures, after its representative control; the animations mid-way. A second picture of a
-        // scenario (matrix100, pointerinline) keeps it open and adds to what the first did.
+        // Each scenario with its figures, after its representative control; the animations mid-way. A later picture of a
+        // scenario (matrix100, pointerinline, pointerlarge) keeps it open and adds to what the one before did.
         foreach ((string scenario, string control) in new[] { ("list", "list-highlight"), ("restyle", "restyle-ancestor"), ("selectors", "sel-mark"),
             ("animations", "anim-play"), ("paint", "paint-turn"), ("flex", "flex-longer"), ("text", "text-w-medium"), ("positioned", "pos-360"),
-            ("matrix", "matrix-random"), ("matrix100", "matrix-100x100"), ("pointer", "ptr-vars"), ("pointerinline", "ptr-inline") })
+            ("matrix", "matrix-random"), ("matrix100", null), ("pointer", "ptr-vars"), ("pointerinline", "ptr-inline"), ("pointerlarge", "ptr-vars") })
         {
             // By the keyboard, which scrolls the control into view: on a short window it may be below the fold.
-            if (scenario is not ("list" or "matrix100" or "pointerinline"))
+            if (scenario is not ("list" or "matrix100" or "pointerinline" or "pointerlarge"))
                 Activate(demo.Id("scenario-" + scenario));
-            Activate(demo.Id(control));
+            if (control != null)
+                Activate(demo.Id(control));
             demo.Frame();
             if (scenario == "matrix100")
             {
+                Commit(demo, demo.Id("matrix-rows"), "100");
+                Commit(demo, demo.Id("matrix-columns"), "100");
                 Activate(demo.Id("matrix-random"));
                 demo.Type(demo.Id("m-60-40"), "x");                 // scrolled to it: the sticky totals beside and above it
                 demo.Frame();
             }
             else if (scenario.StartsWith("pointer"))
             {
+                if (scenario == "pointerlarge")
+                    Commit(demo, demo.Id("ptr-count"), "100000");
                 // The cursor up and to the right of the centre, by the keys.
                 demo.Interaction.Focus(demo.Id("ptrarea"), visible: true);
+                demo.Press(UiKey.Escape);                           // from the centre, as a picture before this one may have moved it
+                demo.Frame();
                 for (int i = 0; i < 4; i++)
                     demo.Interaction.KeyDown(i % 2 == 0 ? UiKey.ArrowRight : UiKey.ArrowUp, UiModifiers.Shift);
                 demo.Frame();

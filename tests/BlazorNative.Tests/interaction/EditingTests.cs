@@ -132,6 +132,28 @@ public class EditingTests
     }
 
     [Fact]
+    public void EnterCommitsAFieldsValueOnceAndBreaksATextAreasLine()
+    {
+        (Document document, _, Interaction interaction, List<UiEvent> events) = Setup();
+        FormControl field = Control(document, "field");
+        interaction.Focus(field.Element, visible: true);
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);
+        Assert.DoesNotContain(events, e => e.Type == UiEventType.Change);       // unchanged: nothing to commit
+        Type(interaction, "!");
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);
+        interaction.Focus(null, visible: false);
+        Assert.Single(events, e => e.Type == UiEventType.Change && e.Target == field.Element);
+
+        FormControl area = Control(document, "area");
+        int lines = area.Value.Count(c => c == '\n');
+        interaction.Focus(area.Element, visible: true);
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);
+        Assert.DoesNotContain(events, e => e.Type == UiEventType.Change && e.Target == area.Element);
+        Assert.Equal(lines + 1, area.Value.Count(c => c == '\n'));
+    }
+
+    [Fact]
     public void ChangeComesWhenTheEditedFieldLosesTheFocus()
     {
         (Document document, _, Interaction interaction, List<UiEvent> events) = Setup();

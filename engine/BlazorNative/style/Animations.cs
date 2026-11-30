@@ -271,6 +271,11 @@ namespace BlazorNative.Animation
             _nextFrameAt = long.MaxValue;
             foreach ((Element element, Animated animated) in _elements)
             {
+                if (!element.IsConnected)
+                {
+                    _finished.Add(element);                     // removed from the document: what runs on it ends with it
+                    continue;
+                }
                 if (element.Style != animated.Shown)
                 {
                     element.Style = animated.Shown;

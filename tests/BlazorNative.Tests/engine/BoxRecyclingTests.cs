@@ -109,6 +109,43 @@ public class BoxRecyclingTests
         Assert.DoesNotContain(kept, PreOrder(view.Layout.Root));
     }
 
+    /// <summary>
+    /// A subtree removed from the document is not kept alive by the boxes of a larger tree laid out before: neither by the
+    /// pool's boxes the smaller tree does not rent, nor by the flex items' stack, both kept at their largest.
+    /// </summary>
+    [Fact]
+    public void BoxesKeptForReuseDoNotKeepARemovedSubtreeAlive()
+    {
+        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        WeakReference removed = AddFlexRowsLayOutAndRemove(document, view);
+        for (int i = 0; i < 3 && removed.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(removed.IsAlive);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference AddFlexRowsLayOutAndRemove(Document document, DocumentView view)
+    {
+        Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+        Element rows = document.CreateElement(document.Atoms.Intern("div"));
+        for (int r = 0; r < 200; r++)
+        {
+            Element row = document.CreateElement(document.Atoms.Intern("div"));
+            row.SetAttribute(document.Atoms.Intern("class"), "row");
+            for (int c = 0; c < 5; c++)
+                row.AppendChild(document.CreateElement(document.Atoms.Intern("span")));
+            rows.AppendChild(row);
+        }
+        body.AppendChild(rows);
+        view.Update(400, 300);
+        body.RemoveChild(rows);
+        view.Update(400, 300);
+        return new WeakReference(rows.FirstChild);
+    }
+
     private static List<LayoutBox> PreOrder(LayoutBox root)
     {
         var boxes = new List<LayoutBox>();
