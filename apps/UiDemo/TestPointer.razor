@@ -1,9 +1,9 @@
 @* Styles that follow a cursor over an area: the pointer, or a virtual one the arrow keys move. The area's style attribute
    holds custom properties as finished values (calc() makes no angles, Tech-Debt E9), which the stylesheet's var()s read:
    the dot's translate and the arrows' rotate. A move restyles and repaints and lays nothing out. The field of arrows
-   fills the area without scrolling, in a grid as near square as its cells can be, each arrow laid out at one size and
-   scaled to its cell by its transform; the count field rebuilds it when it commits a new count (Enter or leaving it), so
-   typing a count builds nothing on the way. *@
+   fills the area without scrolling, in a grid of square cells as large as the area allows, laid out at the arrows' own
+   size and scaled to the area by one transform; the count field rebuilds it when it commits a new count (Enter or
+   leaving it), so typing a count builds nothing on the way. *@
 @using System.Globalization
 @using BlazorNative.Components
 @inject UiWindow Window
@@ -20,12 +20,13 @@
 </div>
 <div class="ptrarea" id="ptrarea" tabindex="0" style="@Properties" @ref="area"
      @onpointermove="Move" @onpointerleave="Leave" @onkeydown="Key">
-    <div class="@(inline ? "ptrfield" : "ptrfield vars")" id="ptrfield" style="@fieldStyle" @ref="field">
+    <div class="@(inline ? "ptrfield" : "ptrfield vars")" id="ptrfield" @ref="field">
         @if (columns > 0)
         {
-            <PointerField @key="built" Count="count" Columns="columns" Inline="inline" X="@(inline ? dx : 0)" Y="@(inline ? dy : 0)"
-                          Width="@(inline ? fittedWidth : 0)" Height="@(inline ? fittedHeight : 0)" Scale="@(inline ? scale : 0)"
-                          Active="@(inline && active)" />
+            <div class="ptrgrid" id="ptrgrid" style="@gridStyle">
+                <PointerField @key="built" Count="count" Columns="columns" Inline="inline" X="@(inline ? dx : 0)" Y="@(inline ? dy : 0)"
+                              Active="@(inline && active)" FirstX="@(inline ? firstX : 0)" FirstY="@(inline ? firstY : 0)" Pitch="@(inline ? pitch : 0)" />
+            </div>
         }
     </div>
     <div class="ptrdot" id="ptrdot"></div>
@@ -36,16 +37,15 @@
     public const int MaxCount = 1_000_000;
     private const int Step = 10, LongStep = 40;
 
-    /// <summary>An arrow's length as a share of its cell's shorter side: turned any way, it stays inside its cell.</summary>
-    private const double ArrowShare = 0.8;
-
     /// <summary>
-    /// The length in pixels the stylesheet lays an arrow out at (.ptrarrow), its shaft and head in whole pixels; its transform
-    /// scales it to --len.
+    /// The length in pixels the stylesheet lays an arrow out at (.ptrarrow), its shaft and head in whole pixels, and the side
+    /// of its square cell (.ptrrow); the grid's transform scales them all to the area. Turned about its middle, an arrow
+    /// stays inside its cell.
     /// </summary>
     /// <remarks>
-    /// Lengths computed from a small --len would each round on their own, and the head's border widths floor to whole
-    /// pixels, so heads would shrink and slip off their shafts.
+    /// Boxes snap to whole pixels, transformed ones too (as in Chromium), so cells of a fractional pitch would round
+    /// unevenly and gather in visible blocks; and the head's border widths floor to whole pixels, so a head sized from a
+    /// small length would shrink and slip off its shaft. Laid out in whole pixels and scaled as one, neither happens.
     /// </remarks>
     public const double ArrowLayoutLength = 40;
 
@@ -67,9 +67,12 @@
         Recount();
     };
 
-    /// <summary>The field's size its arrows were last fitted to, in pixels, and their scale for it.</summary>
-    private double fittedWidth, fittedHeight, scale;
-    private string fieldStyle;
+    /// <summary>The field's size the grid was last fitted to, in pixels.</summary>
+    private double fittedWidth, fittedHeight;
+
+    /// <summary>Where the first arrow's middle shows, from the field's centre, and a cell's side as shown, in pixels.</summary>
+    private double firstX, firstY, pitch;
+    private string gridStyle;
 
     private int FieldRows => (count + columns - 1) / columns;
 
@@ -108,34 +111,31 @@
     }
 
     /// <summary>
-    /// Lays out <see cref="count"/> arrows in rows by the columns whose cells are largest in the field, and fits them
-    /// to it.
+    /// Lays out <see cref="count"/> arrows in rows of square cells, the largest the field holds, and of those the most
+    /// columns that fit, so that the grid falls short of the field by less than a cell each way; then fits it to the field.
     /// </summary>
     private void Build()
     {
         UiRect box = field.GetBoundingClientRect(), around = area.GetBoundingClientRect();
         (width, height) = (around.Width, around.Height);
-        double ideal = Math.Sqrt(count * Math.Max(box.Width, 1) / Math.Max(box.Height, 1));
-        int fewer = Math.Clamp((int)ideal, 1, count), more = Math.Clamp(fewer + 1, 1, count);
-        columns = Cell(box, fewer) >= Cell(box, more) ? fewer : more;
+        double fieldWidth = Math.Max(box.Width, 1), fieldHeight = Math.Max(box.Height, 1), cell = 0;
+        for (int c = 1; c <= count; c++)
+            cell = Math.Max(cell, Math.Min(fieldWidth / c, fieldHeight / ((count + c - 1) / c)));
+        columns = Math.Clamp((int)(fieldWidth / cell + 1e-9), 1, count);
         built++;
         Fit(box);
     }
 
-    /// <summary>The shorter side of a cell with <paramref name="cellColumns"/> columns.</summary>
-    private double Cell(UiRect box, int cellColumns)
-        => Math.Min(box.Width / cellColumns, box.Height / ((count + cellColumns - 1) / cellColumns));
-
-    /// <summary>
-    /// The arrows' length in pixels (--len), which the cells take, and their scale from <see cref="ArrowLayoutLength"/>
-    /// (--scale); the rows space them across the field whatever its size.
-    /// </summary>
+    /// <summary>The grid's transform: scaled from <see cref="ArrowLayoutLength"/> to the largest square cells the field holds, and centred in it.</summary>
     private void Fit(UiRect box)
     {
         (fittedWidth, fittedHeight) = (box.Width, box.Height);
-        double length = ArrowShare * Cell(box, columns);
-        scale = length / ArrowLayoutLength;
-        fieldStyle = FormattableString.Invariant($"--len: {length:0.###}px; --scale: {scale:0.#####}");
+        double gridWidth = columns * ArrowLayoutLength, gridHeight = FieldRows * ArrowLayoutLength;
+        double scale = Math.Min(Math.Max(box.Width, 1) / gridWidth, Math.Max(box.Height, 1) / gridHeight);
+        double left = (box.Width - gridWidth * scale) / 2, top = (box.Height - gridHeight * scale) / 2;
+        pitch = ArrowLayoutLength * scale;
+        (firstX, firstY) = (left + pitch / 2 - box.Width / 2, top + pitch / 2 - box.Height / 2);
+        gridStyle = FormattableString.Invariant($"width: {gridWidth}px; transform: translate({left:0.###}px, {top:0.###}px) scale({scale:0.#########})");
     }
 
     private void Mode(bool inlineStyles)

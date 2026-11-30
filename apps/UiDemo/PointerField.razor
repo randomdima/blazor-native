@@ -1,10 +1,8 @@
-@* The pointer area's field of small arrows: rows of Columns spaced evenly, the last filled out with empty gaps so that
-   its arrows stand in the columns above. Flex spacing fills each row exactly; a margin computed per arrow is rounded
-   to a layout unit on its own, and over a thousand columns falls pixels short. An arrow is laid out at
-   TestPointer.ArrowLayoutLength, its middle at its cell's centre, and its transform scales it to the cell. With custom
-   properties every arrow scales by the field's --scale and turns by the area's --angle (the stylesheet's .ptrfield.vars
-   rule); with inline styles each gets its own transform, the same scale and a turn toward the cursor from where it sits.
-   Its parameters stay the same while it follows custom properties, so then the area's moves do not render it again. *@
+@* The pointer area's field of small arrows: rows of Columns, each arrow in a cell of TestPointer.ArrowLayoutLength, so
+   that every box sits on whole pixels; the field's grid scales them all to the area by one transform. With custom
+   properties every arrow turns by the area's --angle (the stylesheet's .ptrfield.vars rule); with inline styles each
+   gets its own turn toward the cursor from where it shows. Its parameters stay the same while it follows custom
+   properties, so then the area's moves do not render it again. *@
 @for (int r = 0, first = 0; first < Count; r++, first += Columns)
 {
     int inRow = Math.Min(Columns, Count - first);
@@ -12,10 +10,6 @@
         @for (int c = 0; c < inRow; c++)
         {
             <div class="ptrarrow" style="@(Inline ? Turn(r, c) : null)"></div>
-        }
-        @for (int c = inRow; c < Columns; c++)
-        {
-            <div class="ptrgap"></div>
         }
     </div>
 }
@@ -28,25 +22,18 @@
     /// <summary>The cursor relative to the field's centre, in pixels; with <see cref="Active"/> false, no cursor.</summary>
     [Parameter] public double X { get; set; }
     [Parameter] public double Y { get; set; }
-
-    /// <summary>The field's size in pixels.</summary>
-    [Parameter] public double Width { get; set; }
-    [Parameter] public double Height { get; set; }
     [Parameter] public bool Active { get; set; }
 
-    /// <summary>The arrows' scale from their layout length to their cells'.</summary>
-    [Parameter] public double Scale { get; set; }
+    /// <summary>The first arrow's middle as shown, relative to the field's centre, in pixels.</summary>
+    [Parameter] public double FirstX { get; set; }
+    [Parameter] public double FirstY { get; set; }
 
-    /// <summary>The arrow's turn toward the cursor: arrow (r, c)'s centre is at ((c + ½) / columns, (r + ½) / rows) of the field.</summary>
+    /// <summary>A cell's side as shown, in pixels.</summary>
+    [Parameter] public double Pitch { get; set; }
+
     private string Turn(int row, int column)
     {
-        double angle = 0;
-        if (Active)
-        {
-            int rows = (Count + Columns - 1) / Columns;
-            double x = (column + 0.5) / Columns * Width - Width / 2, y = (row + 0.5) / rows * Height - Height / 2;
-            angle = Math.Atan2(Y - y, X - x) * 180 / Math.PI;
-        }
-        return FormattableString.Invariant($"transform: scale({Scale:0.#####}) rotate({angle:0.#}deg)");
+        double angle = Active ? Math.Atan2(Y - FirstY - row * Pitch, X - FirstX - column * Pitch) * 180 / Math.PI : 0;
+        return FormattableString.Invariant($"transform: rotate({angle:0.#}deg)");
     }
 }

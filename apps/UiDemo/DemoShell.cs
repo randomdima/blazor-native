@@ -312,12 +312,12 @@ public static class DemoShell
         .msizes { margin: 0 0 8px 0; }
         .ptrarea { position: relative; height: 380px; overflow: hidden; touch-action: none; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; cursor: crosshair; }
         .ptrarea:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-        .ptrfield { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; pointer-events: none; }
-        .ptrrow { display: flex; flex: 1 1 0; align-items: center; justify-content: space-around; }
-        .ptrarrow { position: relative; flex: none; width: 24px; height: 6px; margin: 0 calc(var(--len) / 2 - 4px) 0 calc(var(--len) / 2 - 20px); border-radius: 3px; background: #1e293b; transform-origin: 20px 50%; }
-        .ptrgap { flex: none; width: var(--len); }
+        .ptrfield { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; pointer-events: none; }
+        .ptrgrid { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+        .ptrrow { display: flex; height: 40px; align-items: center; }
+        .ptrarrow { position: relative; flex: none; width: 24px; height: 6px; margin: 0 16px 0 0; border-radius: 3px; background: #1e293b; transform-origin: 20px 50%; }
         .ptrarrow::after { content: ""; position: absolute; left: 22px; top: -6px; width: 0; height: 0; border-left: 18px solid #1e293b; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
-        .ptrfield.vars .ptrarrow { transform: scale(var(--scale)) rotate(var(--angle)); }
+        .ptrfield.vars .ptrarrow { transform: rotate(var(--angle)); }
         .ptrdot { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #ffffff; border-radius: 50%; background: #4f46e5; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4); transform: translate(var(--dx), var(--dy)); pointer-events: none; }
         .ptrhint { margin: 8px 0 0 0; }
 
