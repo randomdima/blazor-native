@@ -103,6 +103,23 @@ public static class Bench
         return Edits(app, text, glyphs);
     }
 
+    /// <summary>
+    /// The bench's page with <paramref name="rows"/> rows in its direct list, the middle one <c>li#row</c>: htmlview's
+    /// <c>--changes N --target row</c> on it measures one row's text changed with the frame (Performance-Plan.md P13).
+    /// </summary>
+    public static int WritePage(string app, int rows, string path)
+    {
+        var list = new System.Text.StringBuilder();
+        for (int i = 0; i < rows; i++)
+            list.Append(i == rows / 2 ? "<li id=\"row\">" : "<li>").Append("Row ").Append(i).Append("</li>");
+        string directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(path, Shell.Replace("<ul id=\"direct-rows\"></ul>", "<ul id=\"direct-rows\">" + list + "</ul>", StringComparison.Ordinal));
+        Console.WriteLine($"{app}: bench page of {rows} rows written to {path}");
+        return 0;
+    }
+
     private enum Way { Razor, RazorComponents, Direct }
 
     private const int EditSteps = 4, EditRounds = 3;

@@ -254,6 +254,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - **The startup check probes Vulkan on another thread** (`UiSystemCheck.Begin`) while the app loads its fonts and page: 30–35 ms off UiDemo's first frame, whose page and components take long enough to hide it; htmlview, whose page loads in 20–25 ms with ReadyToRun, still waits 12–13 ms for it.
   - **No pipeline cache:** the renderer's pipelines take 2–5 ms on RADV, where Mesa keeps its own shader cache; 12–16 ms only on lavapipe.
   - **Startup data stays as it is:** with ReadyToRun the page's parse, sheets and tables take 9–10 ms, the fonts 11–13 ms.
+- Whether layout by dirty subtree (S51 option A) is built now (P13). **Decided in P13: not now.** The budget, one row's text in a 10,000-row list within a 60 Hz frame (16.7 ms) with layout at most half of it, is met by the full pass: 8.4–9.3 ms in all, layout 5.2–5.7 ms (§9). It comes back when a budget needs it: 120 Hz at 10,000 rows (8.3 ms: missed by 0.1–1.0 ms on lavapipe, and on RADV, whose frame takes 0.5 ms, met in two runs of three), or 60 Hz at 20,000 (20–22 ms). Paint, a full pass too, is then a third of what is left, so the two go together.
 
 ## 9. Results
 
@@ -698,3 +699,21 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 - **In a window** (Wayland, RX 9070 XT, RADV): htmlview on the spike page in its frame with the shadow (`--frames 200`), before and after: GPU 0.152 ms per frame (shadows alone 0.115) and 0.047 ms (shadows 0.016). UiDemo (`make window`, `BLAZOR_NATIVE_METRICS=1`) drew its opening animation, 19 frames, at a GPU median of 0.18 ms before and 0.07 after. Not tried: UiDemo's other tabs or input in a window (nothing here drives the pointer; the probe drew the tabs off screen on both drivers), the 1.1 path in a window (W22: it runs off screen only), os.net's guest (its packages were not rebuilt; timing is off there unless asked for, and skipped where the front end lacks the entry points).
 - **Left:** fills, 0.6–1.0 ms of a lavapipe frame at about 0.4 ms per screen of their area, which overdraw multiplies (§8, S50); glyphs on text-heavy pages (a frame of UiDemo's scroll tab drawing its 1,406 glyphs alone takes 0.51 ms, 0.36 more than the clear).
 - **Checks:** `make test` passes (883, 1 skipped). Pages, CSS and text did not change, so `make ui-reference-check` was not run; the render tests compare every frame with Chromium's as before.
+
+**P13 result (measured, not needed, 2026-11-30).** One row's text changed in a 10,000-row list fits a 60 Hz frame with a full layout pass, so layout by dirty subtree (S51 option A) is not built (§8). The budget: the whole change, update and frame, within 16.7 ms, layout at most half of it (8.35 ms). Measured: 8.4–9.3 ms, layout 5.2–5.7 ms.
+
+- **The measurement.** `razortasks --bench-page ROWS PATH` writes the bench's page (its sheet and markup, rows of `Row n` text) with ROWS rows, the middle one `li#row`; htmlview's `--changes N` now also changes the target's text when its first child is text, as the direct API does (`TextNode.Data`), between two texts, after as many changes to warm up. Off screen on lavapipe at 1280×800, 50 changes, four runs at 10,000 rows (one of them `make perf`'s) and three at 1,000 and 20,000:
+
+  | Rows | Layout | Paint | Instances | Frame (record, submit, wait) | Whole change | Layout per row |
+  |---|---|---|---|---|---|---|
+  | 1,000 | 0.60–1.08 ms | 0.19–0.21 ms | 0.03 ms | 0.70–0.80 ms | 1.6–2.0 ms | 0.60–1.08 µs |
+  | 10,000 | 5.17–5.70 ms | 2.26–2.57 ms | 0.11 ms | 0.87–0.92 ms | 8.4–9.3 ms | 0.52–0.57 µs |
+  | 20,000 | 13.2–14.4 ms | 5.89–6.29 ms | 0.22 ms | 0.93–0.96 ms | 20.3–21.7 ms | 0.66–0.72 µs |
+
+  Style is 0 (a text change restyles nothing) and every change allocates 0 B. Layout lays each block out once (10,004 layouts of 30,004 boxes at 10,000 rows) and measures nothing: the cost is the pass's size, not repeats. Per row it is flat between 1,000 and 10,000 (the 1,000-row figure moves with the JIT still tiering after 50 changes) and grows past it as the list leaves the cache (P10). On RADV off screen the frame takes 0.49–0.55 ms (GPU 0.023 ms) and the whole change 7.9–9.2 ms.
+- **Against the budgets:**
+  - 60 Hz (16.7 ms): met at 1,000 and 10,000 rows, with layout at 31–34% of the frame at 10,000; missed at 20,000, by layout alone (13–14 ms against 8.35).
+  - This machine's 120 Hz (8.3 ms): met at 1,000; missed at 10,000 by 0.1–1.0 ms on lavapipe, layout taking 62–68% of it; on RADV met in two runs of three (7.9 and 8.0 ms, 9.2 in the third).
+- **Found: paint is a full pass too, a third of the change.** At 10,000 rows the painter writes 30,001 commands for a frame whose renderer draws 36 quads and 165 glyphs (it culls to the viewport, the painter does not): 2.3–2.6 ms per change, and a paint-only change on the row takes 2.6–3.1 ms of paint (6 ms at 20,000), past U3's 2 ms for a paint-only change. So option A alone would leave a 10,000-row change at about 3.5 ms, and a list twice as long would still pay 6 ms of paint; when a budget brings S51 back, painting only what changed or what is visible (S50's partitions) belongs with it. Recorded in S50 and S51.
+- **`make perf`** writes `.tmp/perf/rows-10000.html` and runs the 10,000-row changes after razortasks' bench (`.tmp/perf/20261130-161853-5df0417-dirty.txt`), about 3 s more. Nothing else changed: the spike page's changes allocate the same bytes; their times, with layout's code unchanged, move as runs do (layout change on `body` 2.23 ms and on `p4` 2.05 ms against P11's 1.94 ms, under this session's load; steady frame 1.13 ms; razortasks' row 1.29 ms, 0 B).
+- **Checks:** `make test` passes (882, 1 skipped). No engine, platform or host code changed (htmlview's and razortasks' measuring options only), so `make ui-reference-check` was not needed and no app was run in a window.

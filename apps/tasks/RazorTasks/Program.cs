@@ -1,11 +1,14 @@
 using BlazorNative.Components;
 using RazorTasks;
 
-// razortasks [SECONDS] | --bench N [FONTDIR]: apps/tasks/TaskList's task list as a Razor component, rendered into the engine's DOM by DomRenderer
-// (Components-Plan.md U4.3, U4.4). RazorHost reports what the first render cost, and at the end what the last event cost.
+// razortasks [SECONDS] | --bench N [FONTDIR] | --bench-page ROWS PATH: apps/tasks/TaskList's task list as a Razor component, rendered into the
+// engine's DOM by DomRenderer (Components-Plan.md U4.3, U4.4). RazorHost reports what the first render cost, and at the end what the last
+// event cost. --bench-page writes the bench's list of ROWS rows as a page, for htmlview's changes (Performance-Plan.md P13).
 const string App = "razortasks";
 if (args.Length >= 2 && args[0] == "--bench" && int.TryParse(args[1], out int changes) && changes > 0)
     return Bench.Run(App, changes, args.Length > 2 ? args[2] : null);
+if (args.Length == 3 && args[0] == "--bench-page" && int.TryParse(args[1], out int rows) && rows > 0)
+    return Bench.WritePage(App, rows, args[2]);
 int seconds = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 0;
 
 const string Shell = """

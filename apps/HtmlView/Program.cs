@@ -21,7 +21,8 @@ using BlazorNative.App;
 // fonts directory. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
 // steady frames: the page painted and presented N more times, with what each costs the app thread and allocates, and the
 // GPU's time per frame, whole and by kind of command. --changes N measures a paint-only and a layout change N times each,
-// with each stage's cost and the GPU's, on the element with id --target ID (default: the one under the viewport's middle).
+// and a text change when the element's first child is text, with each stage's cost and the GPU's, on the element with id
+// --target ID (default: the one under the viewport's middle).
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 const string App = "htmlview";
 UiStartup.Mark("runtime");

@@ -252,7 +252,8 @@ public sealed class UiPage
 
     /// <summary>
     /// The change paths (Interaction-Plan.md U3.0): the element under the viewport's middle gets a paint-only change (its
-    /// background) and a layout change (its left padding), <paramref name="changes"/> times each after as many to warm up;
+    /// background), a layout change (its left padding) and, when its first child is text, a text change (Performance-Plan.md
+    /// P13: a row of a long list), <paramref name="changes"/> times each after as many to warm up;
     /// what each stage and the frame cost per change, and what a change allocates on this thread. Then the paint-only change
     /// made by a click handler (Components-Plan.md §4.6): a press and release over the element, dispatched to a listener on
     /// it, which toggles the background as a class whose rule sets a colour would.
@@ -264,11 +265,23 @@ public sealed class UiPage
         target ??= _document.DocumentElement;
         int styleAttribute = _atoms.Intern("style");
         string original = target.GetAttribute(styleAttribute);
-        string[][] variants = [["background-color: #fedcba", "background-color: #abcdef"], ["padding-left: 1px", "padding-left: 2px"]];
-        string[] names = ["paint-only", "layout"];
+        var text = target.FirstChild as TextNode;
+        string originalText = text?.Data;
+        string[][] variants = [["background-color: #fedcba", "background-color: #abcdef"], ["padding-left: 1px", "padding-left: 2px"], ["Changed row", "Row changed again"]];
+        string[] names = ["paint-only", "layout", "text"];
+        const int TextKind = 2;
+        void Change(int kind, int variant)
+        {
+            if (kind == TextKind)
+                text.Data = variants[kind][variant];
+            else
+                target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variants[kind][variant]);
+        }
         StyleEngine styleEngine = _view.Style;
         for (int kind = 0; kind < variants.Length; kind++)
         {
+            if (kind == TextKind && text == null)
+                continue;
             double style = 0, layout = 0, paint = 0, instances = 0, present = 0;
             long allocated = 0, styleBytes = 0, layoutBytes = 0, paintBytes = 0, instancesBytes = 0, restyledBytes = 0, buildBytes = 0, flowBytes = 0, placeBytes = 0;
             int styled = 0, hits = 0, changed = 0;
@@ -279,7 +292,7 @@ public sealed class UiPage
                 bool measured = i >= changes;
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 (int styledBefore, int hitsBefore, int changedBefore, long restyledBefore) = (styleEngine.ElementsStyled, styleEngine.CacheHits, styleEngine.ElementsChanged, styleEngine.RestyledBytes);
-                target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variants[kind][i % 2]);
+                Change(kind, i % 2);
                 Render(renderer, width, height);
                 double shown = frame();
                 if (!measured)
@@ -315,13 +328,15 @@ public sealed class UiPage
             {
                 // One more change with each box counted apart: its dictionary would weigh on the measured ones.
                 _layout.Counters.PerBox = true;
-                target.SetAttribute(styleAttribute, (original != null ? original + "; " : "") + variants[kind][0]);
+                Change(kind, 0);
                 Render(renderer, width, height);
                 Console.WriteLine($"{app}:   layout per change: {LayoutCountersText(_layout.Counters)}");
                 _layout.Counters.PerBox = false;
             }
         }
         MeasureClicks(renderer, width, height, frame, changes, target, original, variants[0], app);
+        if (text != null)
+            text.Data = originalText;
         if (original != null)
             target.SetAttribute(styleAttribute, original);
         else

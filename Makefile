@@ -109,11 +109,14 @@ ui-reference-check:
 
 # The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release: the U1
 # spike's page (2,852 elements) with htmlview's steady frames and its changes on body and on a leaf (section#p4), then
-# razortasks' 1,000-row bench; each stage's time, bytes and counters; last, htmlview's cold first frame again as a
-# release has it, ReadyToRun (P9). Printed and kept as .tmp/perf/<time>-<commit>.txt.
+# razortasks' 1,000-row bench, and one row's text changed in its list at 10,000 rows with the frame (P13); each stage's
+# time, bytes and counters; last, htmlview's cold first frame again as a release has it, ReadyToRun (P9). Printed and
+# kept as .tmp/perf/<time>-<commit>.txt.
 # Times move ±15% between runs (Engineering-Notes.md); bytes are exact.
 PERF_DIR := .tmp/perf
-PERF_PAGE = $(PERF_DIR)/spike-page.html --offscreen --size 1280x800 --device llvmpipe
+PERF_OFFSCREEN = --offscreen --size 1280x800 --device llvmpipe
+PERF_PAGE = $(PERF_DIR)/spike-page.html $(PERF_OFFSCREEN)
+PERF_ROWS = $(PERF_DIR)/rows-10000.html $(PERF_OFFSCREEN)
 PERF_HTMLVIEW = dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_PAGE)
 PERF_READY_TO_RUN := $(BUILD)/perf/htmlview-$(RID)
 perf: SHELL := /bin/bash
@@ -124,9 +127,11 @@ perf:
 	dotnet publish apps/HtmlView -c Release $(READY_TO_RUN) -o $(PERF_READY_TO_RUN) --nologo -v q
 	mkdir -p $(PERF_DIR)
 	dotnet run --project tests/spikes/u1-html/HtmlSpike -c Release --no-build -- 4 1 page $(PERF_DIR)/spike-page.html
+	dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench-page 10000 $(PERF_DIR)/rows-10000.html
 	set -o pipefail; run=$(PERF_DIR)/$$(date +%Y%m%d-%H%M%S)-$$(git describe --always --dirty).txt; \
 	{ $(PERF_HTMLVIEW) --frames 200 --changes 50 && $(PERF_HTMLVIEW) --changes 50 --target p4 \
 		&& dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench 200 \
+		&& dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_ROWS) --changes 50 --target row \
 		&& echo "htmlview, ReadyToRun ($(RID)):" && dotnet $(PERF_READY_TO_RUN)/htmlview.dll $(PERF_PAGE); } 2>&1 | grep -v '^WARNING: radv' | tee $$run && \
 	echo "perf: $$run"
 
