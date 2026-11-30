@@ -326,7 +326,7 @@ namespace BlazorNative.Paint
             {
                 // The image fills the content box (object-fit: fill).
                 if (box.ImageId >= 0 && Visible(box.Style))
-                    _list.DrawImage(Snap(x + box.ContentLeft, y + box.ContentTop, box.ContentWidth, box.ContentHeight), box.ImageId);
+                    Image(box, Snap(x + box.ContentLeft, y + box.ContentTop, box.ContentWidth, box.ContentHeight));
                 return;
             }
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
@@ -724,6 +724,48 @@ namespace BlazorNative.Paint
                     _list.FillRect(rect, default, color);
                     break;
             }
+        }
+
+        /// <summary>
+        /// A replaced element's image in its content box (CSS Images 3 §5.5, §5.6): sized by object-fit from its natural
+        /// size (fill stretches it to the box; contain and cover scale it whole to fit or to cover; none keeps it;
+        /// scale-down is the smaller of none and contain), placed by object-position, and clipped to the box.
+        /// </summary>
+        private void Image(LayoutBox box, PixelRect content)
+        {
+            int fit = box.Style.ObjectFit.Keyword;
+            float naturalWidth = LayoutUnits.ToPixels(box.IntrinsicWidth), naturalHeight = LayoutUnits.ToPixels(box.IntrinsicHeight);
+            if (fit == CssKeywords.Fill || naturalWidth <= 0 || naturalHeight <= 0)
+            {
+                _list.DrawImage(content, box.ImageId);
+                return;
+            }
+            float contain = Math.Min(content.Width / naturalWidth, content.Height / naturalHeight);
+            float scale = fit switch
+            {
+                CssKeywords.Contain => contain,
+                CssKeywords.Cover => Math.Max(content.Width / naturalWidth, content.Height / naturalHeight),
+                CssKeywords.ScaleDown => Math.Min(1, contain),
+                _ => 1,
+            };
+            float width = naturalWidth * scale, height = naturalHeight * scale;
+            CssValue[] position = ((ValueList)box.Style.ObjectPosition.Data).Items;
+            float left = content.X + Offset(position[0], content.Width - width), top = content.Y + Offset(position[1], content.Height - height);
+            var image = new PixelRect((int)MathF.Round(left), (int)MathF.Round(top), (int)MathF.Round(left + width) - (int)MathF.Round(left), (int)MathF.Round(top + height) - (int)MathF.Round(top));
+            bool clips = image.X < content.X || image.Y < content.Y || image.Right > content.Right || image.Bottom > content.Bottom;
+            if (clips)
+                _list.PushClip(content, default);
+            _list.DrawImage(image, box.ImageId);
+            if (clips)
+                _list.PopClip();
+
+            // A position's offset of the image in the free space: a percentage of it, a length from the start, or both (calc()).
+            static float Offset(CssValue value, float free) => value.Kind switch
+            {
+                CssValueKind.Percentage => free * value.Number / 100,
+                CssValueKind.Sum => value.Number + free * value.Percent / 100,
+                _ => value.Number,
+            };
         }
 
         /// <summary>The colour of a checked control's mark: Chromium's default accent.</summary>

@@ -180,7 +180,7 @@ def accessors():
             out.append(f'        public float {name} => {at}.Values[{slot}].Number;')
         elif p['grammar'] == 'font-family':
             out.append(f'        public FontFamily[] FontFamilies => (FontFamily[]){at}.Objects[{slot}];')
-        elif p['grammar'] in ('image', 'transform', 'origin', 'shadow', 'content'):
+        elif p['grammar'] in ('image', 'transform', 'origin', 'shadow', 'content', 'ratio'):
             out.append(f'        public CssValue {name} => {at}.Get({slot});')
         else:
             out.append(f'        public CompactValue {name} => {at}.Values[{slot}];')

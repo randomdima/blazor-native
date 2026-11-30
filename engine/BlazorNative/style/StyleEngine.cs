@@ -405,7 +405,8 @@ namespace BlazorNative.Style
             CssDeclaration[] inline = StyleAttribute(element);
             bool isRoot = element.Parent is Document;
             CacheKey key = default;
-            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && inline.Length == 0 && !_matched.Exists(e => e.InheritsNonInherited);
+            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && inline.Length == 0 && !_matched.Exists(e => e.InheritsNonInherited)
+                             && AttributeRatio(element) == null;
             if (cacheable)
             {
                 if (_keyScratch.Length < _matched.Count)
@@ -418,6 +419,12 @@ namespace BlazorNative.Style
                 }
             }
             Cascade(inline);
+            if (AttributeRatio(element) is { } ratio && _declaredState[(int)CssProperty.AspectRatio] == 0)
+            {
+                _declared[(int)CssProperty.AspectRatio] = ratio;            // a presentational hint: below every rule
+                _declaredState[(int)CssProperty.AspectRatio] = 1;
+                _declaredGroups |= 1 << (int)CssProperties.Group(CssProperty.AspectRatio);
+            }
             CustomProperties custom = CascadeCustom(parent, inline);
             ComputedStyle style = ComputeValues(element, parent, custom, isRoot);
             if (cacheable)
@@ -427,6 +434,19 @@ namespace BlazorNative.Style
                 _cache[key.Owned()] = style;
             }
             return style;
+        }
+
+        /// <summary>
+        /// An img's width and height attributes as its aspect-ratio, auto w / h (HTML §15.4.4's mapping); null without
+        /// both as numbers.
+        /// </summary>
+        private static CssValue? AttributeRatio(Element element)
+        {
+            if (element.Tag != KnownAtoms.Img
+                || !float.TryParse(element.GetAttribute(KnownAtoms.Width), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float width)
+                || !float.TryParse(element.GetAttribute(KnownAtoms.Height), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float height))
+                return null;
+            return CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.Auto), CssValue.FromNumber(width), CssValue.FromNumber(height)]));
         }
 
         private CssDeclaration[] StyleAttribute(Element element)

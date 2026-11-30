@@ -171,6 +171,8 @@ namespace BlazorNative.Css
                 return Shadow(components, out value);
             if (grammar == CssGrammar.Content)
                 return Content(components, out value);
+            if (grammar == CssGrammar.Ratio)
+                return Ratio(components, out value);
             if (grammar == CssGrammar.Origin)
                 return Origin(components, out value);
             if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.TimingList or CssGrammar.NameList
@@ -204,6 +206,35 @@ namespace BlazorNative.Css
                 CssGrammar.Length => Length(start, negative: true, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
+        }
+
+        // ---- aspect-ratio (CSS Sizing 4 §5.1) ----
+
+        /// <summary>auto, a ratio (a number, or width / height), or both: a list of auto (when given) and the two numbers; auto alone a keyword.</summary>
+        private bool Ratio(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            var rest = new List<(int Start, int End)>(components);
+            if (rest.Count > 0 && Keyword(rest[0].Start) == CssKeywords.Auto)
+                rest.RemoveAt(0);
+            else if (rest.Count > 0 && Keyword(rest[^1].Start) == CssKeywords.Auto)
+                rest.RemoveAt(rest.Count - 1);
+            if (rest.Count == 0)
+                return components.Count == 1 ? KeywordOr(components[0].Start, CssKeywords.Auto, out value) : Fail(components[0].Start, "a ratio was expected");
+            if (!NonNegativeNumber(rest[0].Start, out CssValue width))
+                return false;
+            float height = 1;
+            if (rest.Count == 3 && _tokens[rest[1].Start].Kind == CssTokenKind.Delim && _tokens[rest[1].Start].Delim == '/')
+            {
+                if (!NonNegativeNumber(rest[2].Start, out CssValue second))
+                    return false;
+                height = second.Number;
+            }
+            else if (rest.Count != 1)
+                return Fail(rest[1].Start, "a ratio is a number, or width / height");
+            CssValue ratio = CssValue.FromNumber(height);
+            value = CssValue.List(new ValueList(rest.Count == components.Count ? [width, ratio] : [CssValue.FromKeyword(CssKeywords.Auto), width, ratio]));
+            return true;
         }
 
         // ---- generated content (CSS Generated Content 3 §1) ----

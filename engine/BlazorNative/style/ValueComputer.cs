@@ -66,7 +66,7 @@ namespace BlazorNative.Style
                 case CssValueKind.LinearGradient:
                     return CssValue.Gradient(Gradient((LinearGradient)value.Data, context));
                 case CssValueKind.Transform:
-                case CssValueKind.List when property == CssProperty.TransformOrigin:
+                case CssValueKind.List when property is CssProperty.TransformOrigin or CssProperty.ObjectPosition:
                 case CssValueKind.Shadow:
                     return Absolute(value, context);
             }

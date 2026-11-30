@@ -22,6 +22,8 @@ top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto
 min-width min-height | not | size | min-size | auto
 max-width max-height | not | size | max-size | none
+# A preferred width-to-height ratio (CSS Sizing 4 §5): a box with an auto height takes its width over the ratio.
+aspect-ratio | not | size | ratio | auto
 margin-top margin-right margin-bottom margin-left | not | margin | length-percentage-auto | 0
 padding-top padding-right padding-bottom padding-left | not | padding | non-negative-length-percentage | 0
 box-sizing | not | box | keyword: content-box border-box | content-box
@@ -43,6 +45,9 @@ background-image | not | background | image | none | paint
 opacity | not | visual | alpha | 1 | paint
 # What a ::before or ::after generates (CSS Generated Content 3 §1): none or normal generate nothing, on an element too.
 content | not | visual | content | normal
+# How a replaced element's image fits its content box (CSS Images 3 §5.5, §5.6): painting only.
+object-fit | not | visual | keyword: fill contain cover none scale-down | fill | paint
+object-position | not | visual | origin | 50% 50% | paint
 # Shadows (CSS Backgrounds 3 §7): outer ones painted under the background, inset ones over it; they take no layout space.
 box-shadow | not | visual | shadow | none | paint
 visibility | inherited | visual | keyword: visible hidden | visible | paint

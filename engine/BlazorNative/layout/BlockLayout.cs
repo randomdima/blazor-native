@@ -136,7 +136,24 @@ namespace BlazorNative.Layout
             int? height = box.Element != null ? Resolve(style.Height, containingHeight) : null;
             if (height != null && BorderBox(style))
                 height = Math.Max(0, height.Value - vertical);
+            if (height == null && box.Element != null && RatioOf(style) is { } ratio)
+            {
+                // aspect-ratio (CSS Sizing 4 §5.1): the height from the width, on the box-sizing box; content that is
+                // taller still grows the box unless it clips its overflow (the automatic minimum, §5.2).
+                int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
+                int fromRatio = BorderBox(style) ? Math.Max(0, (int)MathF.Round((content + horizontal) / ratio) - vertical) : (int)MathF.Round(content / ratio);
+                height = style.OverflowY.Keyword == CssKeywords.Visible ? Math.Max(fromRatio, contentHeight) : fromRatio;
+            }
             box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
+        }
+
+        /// <summary>The box's aspect-ratio as width over height; null for auto.</summary>
+        public static float? RatioOf(ComputedStyle style)
+        {
+            if (style.AspectRatio.Data is not ValueList { Items: var items } || items.Length < 2)
+                return null;
+            float width = items[^2].Number, height = items[^1].Number;
+            return width > 0 && height > 0 ? width / height : null;
         }
 
         /// <summary>
