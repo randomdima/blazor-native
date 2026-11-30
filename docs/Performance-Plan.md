@@ -245,6 +245,14 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 - Where measurements live: decided in P0, `make perf` over htmlview's and razortasks' own options (§9).
 - How Wayland paces frames (P8): frame callbacks, wp_fifo_v1 with FIFO, or wp_presentation. **Decided in P8:** MAILBOX, with a `wl_surface.frame` asked for before each present and the next frame drawn when it comes, or 100 ms after the present if it does not (`FramePacer`). FIFO through wp_fifo_v1 (offered here, used by Mesa 26 for FIFO) would pace in the driver, but it queues frames, which §3.3 of Design.md rules out for latency, it blocks the UI thread in the present or acquire while it waits, and a compositor without the protocol makes Mesa fall back to waiting on frame callbacks that a hidden window never gets. Frame callbacks are core protocol, so every compositor has them, and the host keeps taking input while it waits. wp_presentation (feedback with each frame's real presentation time) and commit-timing are not needed to pace; presentation feedback is the way to measure input to shown later.
 - Whether `ITextPort` stays an interface on the inline path (P6, by measurement). **Decided in P6:** it stays. Dispatch was 0–0.7 ns of a call's 5.5–8 ns (against the sealed class); the cost was the port's dictionary lookups behind `MatchFont` and `Metrics`, about 11,000 of each per pass on the spike page (8% of layout), 21,000 on rich text (11%). `InlineLayout` keeps the port's last four answers of each, keyed by the call's own arguments, so they cannot go stale: 0 and 347 calls per pass on the spike page (0.1%), 0 and 1,805 on rich text (0.4%). Shaping and breaks were already cached by text.
+- How the first frame is made cheaper (P9): ReadyToRun where, the runtime's switches, startup data, a pipeline cache. **Decided in P9,** by the split in §9:
+  - **ReadyToRun in release builds, per RID** (`make release`, `RID=linux-x64` by default), with crossgen2's `--opt-cross-module:*` and `--non-local-generics-module:*`, which compile the framework's generics over the engine's structs (`List<DisplayCommand>` and the like) into its images: without them ReadyToRun left 858 methods to the JIT, with them 117. The runtime checks each such body's IL against the framework it runs on (its `VERIFY_IL_BODY` check) and compiles it itself when they differ. An image is for one OS: another OS's runtime refuses it (`BadImageFormatException`, tried with a win-x64 image here), so the one zip for Linux and Windows is now `RID=any`, without ReadyToRun.
+  - **Not in the packages.** An app's `PublishReadyToRun` compiles the packages' assemblies with its own; images in a package would have to be one per RID or break the other OSes; os.net's guest cannot run them (its object model is NativeAOT's, OS-Plan.md). `make pack` is unchanged.
+  - **Not in `make window`, the SDK's lib or the tests:** they are builds to change and debug, where publishing would cost each change seconds; the JIT's first frame stays measured beside the release's in `make perf`.
+  - **The runtime's switches stay as they are:** without tiered compilation, quick JIT for loops or quick JIT the first frame is slower (370–454 ms against 272–297); without tiered PGO, 30 ms faster under the JIT and no different with ReadyToRun, so it is left on for steady frames.
+  - **The startup check probes Vulkan on another thread** (`UiSystemCheck.Begin`) while the app loads its fonts and page: 30–35 ms off UiDemo's first frame, whose page and components take long enough to hide it; htmlview, whose page loads in 20–25 ms with ReadyToRun, still waits 12–13 ms for it.
+  - **No pipeline cache:** the renderer's pipelines take 2–5 ms on RADV, where Mesa keeps its own shader cache; 12–16 ms only on lavapipe.
+  - **Startup data stays as it is:** with ReadyToRun the page's parse, sheets and tables take 9–10 ms, the fonts 11–13 ms.
 
 ## 9. Results
 
@@ -561,3 +569,43 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - `…WaylandEventTimesBecomeStopwatchTicksAcrossTheWrapAndElseTheDispatchTime`.
 - **Not tried:** input-driven frames by hand (nothing here drives the pointer: `PacingTests` only), a window on another workspace or covered by another, the 60 Hz output, other compositors. A hidden window still draws its 10 frames a second; xdg-shell 6's `suspended` state could stop them (W9). A component frame callback that changes nothing still waits 16 ms, there being no frame to pace by (W23).
 - **Checks:** `make test` passes (814, 1 skipped). `make perf` is unaffected off screen (`.tmp/perf/20261130-144154-b16c6d9-dirty.txt`): steady frame 1.948 ms, 0 B; the changes' bytes the same; razortasks' row 1.26 ms, 0 B. `tests/tools/wayland-info.py` lists the compositor's globals and outputs.
+
+**P9 result (done, 2026-11-30).** A release build's cold first frame takes less than half as long as before, by ReadyToRun with the framework's generics compiled in, and by the startup check probing Vulkan while the page loads. The target, set from the measurement as the cold first frame of a release build halved, is met: htmlview on the spike page 111–121 ms (from 272–297; target ≤ 140), UiDemo in a window 96–107 ms (from 255–265; target ≤ 130). Under the JIT alone (`make window`, os.net's guest) htmlview is unchanged and UiDemo takes 221–230 ms.
+
+- **The split** (`UiStartup`: each app prints `startup: first frame N ms after the process started: phase ms (JIT ms), …` with the first frame; a phase's JIT is the app thread's compiling inside it). Before, five runs of each, cold, Release:
+
+  | Phase | htmlview, spike page, off screen on lavapipe | UiDemo, a window on RADV |
+  |---|---|---|
+  | Runtime: process start to `Main` | 11–22 ms | 15–21 ms |
+  | Fonts (`TextPort.Load`) | 15 (JIT 6) | 14 (JIT 6) |
+  | Page: markup, user-agent and author sheets, style and layout engines | 45–47 (JIT 37) | 46 (JIT 41) |
+  | Components: Razor's services and first render | — | 40–43 (JIT 18) |
+  | Startup check (`VulkanSupport.Probe`: a Vulkan instance and every GPU) | 31–33 (JIT 9) | 32–33 (JIT 10) |
+  | Window, device, renderer's pipelines, swapchain | —, 29–30 (JIT 9), 15–16 (JIT 5), — | 5–6, 25–26 (JIT 8), 5 (JIT 5), 3 |
+  | Update: style, layout, paint, instances | 110–123 (JIT 48–53) | 61–62 (JIT 52) |
+  | Frame: record, submit, wait or present | 12–17 (JIT 5–8) | 6–7 (JIT 6) |
+  | First frame | 272–297 | 255–265 |
+  | JIT, all threads | 2,263 methods, 121–130 ms | 3,006 methods, 154–155 ms |
+
+  So 45–50% of the time is the app thread compiling, and much of the rest is code running at tier 0 before it is compiled again: the update's stages took 35.5, 52 and 10.4 ms against 13, 20 and 4 ms with the same code precompiled. Native work is the rest: a Vulkan instance with its GPUs costs 20 ms the first time in a process and 13 ms after (timed through ctypes), and the check and the device each make one; lavapipe's pipelines take 12 ms, RADV's 2.
+- **The runtime's switches, A/B** (htmlview, five runs each): tiered compilation off 448–451 ms; quick JIT off 439–454; quick JIT for loops off 370–376; tiered PGO off 244–258; the framework's own ReadyToRun off (`DOTNET_ReadyToRun=0`) 390–399, which shows what precompiled code is worth. None of them is a remedy (§8).
+- **ReadyToRun, step by step** (htmlview, `dotnet publish -r linux-x64`, five runs each): plain 151–157 ms, still compiling 858 methods (28 ms): framework generics over the engine's structs (`List<DisplayCommand>`, `Dictionary<CacheKey, …>`), which a per-assembly version bubble keeps out of its images. With `--opt-cross-module:*` 118–129 ms, 309 methods; with `--non-local-generics-module:*` too, 110–121 ms, 117 methods in 4–5 ms. The whole test suite passes on such images (814, 1 skipped), also with tiered compilation off, so that the precompiled code is what runs.
+- **The check on another thread** (`UiSystemCheck.Begin`, which `RazorHost.Run`, htmlview, tasklist and settings call first; `Run` takes its result, printing on the app thread, and waits for it even when it checked something else, so two probes never initialise Vortice's loader at once): UiDemo's check went from 27–33 ms to 0–1, its first frame under the JIT from 255–265 to 221–230 ms. htmlview gains nothing under the JIT (the threads' compiling contends) and waits 12–13 ms for the probe with ReadyToRun. Nothing changes on os.net, which is not checked.
+- **What changed:**
+  - `make release` publishes for `RID` (linux-x64 by default) with ReadyToRun and the two crossgen2 options (`READY_TO_RUN` in the Makefile), as `<app>-<date>-<commit>-<rid>.zip`; `RID=any` makes the IL zip for Linux and Windows as before. Releases of UiDemo: 2.95 MB zipped against 1.98 MB.
+  - `make perf` ends with htmlview's cold first frame as a release has it (`htmlview, ReadyToRun (linux-x64):`), and every htmlview run prints the startup line.
+  - The SDK's README shows the ReadyToRun publish: the SDK's UiDemo, published so, opened in 125–135 ms (plain ReadyToRun).
+  - `make window`, `make sdk`, the tests and the packages are unchanged (§8).
+- **After** (`make perf`, three runs, `.tmp/perf/…-d7059b7-dirty.txt` from 15:00; UiDemo from `make release APP=UiDemo`, six runs in a window):
+
+  | Case | Before | After |
+  |---|---|---|
+  | htmlview's first frame, ReadyToRun | — | 111–121 ms: runtime 10–19, fonts 12–13, page 9–10, check 12–13, device 21, renderer 12, update 26–27, frame 7–8; JIT 117 methods in 4 ms |
+  | Its first load's style, layout, paint, instances | 35.5–39.7, 52.3–58.9, 10.4–12.3, 10.7–12.0 ms (the JIT) | 8.4–8.5, 13.2–13.8, 2.0, 1.8–2.1 ms |
+  | htmlview's first frame, the JIT (`dotnet run`) | 272–297 ms | 245–290 ms |
+  | UiDemo's first frame, release | 255–265 ms | 96–107 ms: runtime 12–20, fonts 11, page 9, components 33–40 (JIT 12), window 2–3, device 16–17, renderer 2, update 8, present 1; JIT 355 methods in 16 ms |
+  | Steady frame; changes; razortasks' row | 1.95–2.0 ms, 0 B; P8's | 1.93–2.67 ms, 0 B; the same bytes and times |
+
+- **Left:** UiDemo's largest phase is Razor's own start (33–40 ms: its service provider and renderer, generics compiled at first use); the host's runtime start (10–20 ms); two Vulkan instances (the check's and the device's, about 13 ms that one shared instance would save); the fonts (11–13 ms). NativeAOT (59 ms to UiDemo's first frame, Cross-Platform-Plan.md) is the step after, waiting for the platforms to be found without reflection (W12). A win-x64 release (`RID=win-x64`) is built by crossgen2 here but never run (W1).
+- **os.net, the consumer under the JIT:** the packages hold IL as before (`make pack`: `BlazorNative.dll` 509,952 B). With them, os.net's `make unit` passes, and `make venus-test` passes (165 tests; every UI step: htmlview's pages, settings, tasklist, desktop, razorsettings, uidemo, razortasks, the harness's page dumps). In the guest the startup line prints, its JIT counters at 0 (NativeAOT's CoreLib), and its phases after the first: fonts 6–22, page 28–107, device 24–34, update 28–71 ms; `UiSystemCheck.Begin` does nothing there.
+- **Checks:** `make test` passes (815, 1 skipped). UiDemo opened in a window (Wayland) for a second at a time, from the JIT's build, the release and the SDK's publish, and htmlview from the JIT's build, each drawing its first frame (UiDemo its opening animation); no input was driven.

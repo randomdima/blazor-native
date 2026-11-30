@@ -35,6 +35,7 @@ const string Markup = """
     </div></body></html>
     """;
 
+UiSystemCheck.Begin();
 (var text, var glyphs) = UiHost.LoadText();
 var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "settings.html"), Markup, text, glyphs);
 foreach (Diagnostic diagnostic in page.Diagnostics)

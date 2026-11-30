@@ -30,15 +30,29 @@ APP_DIR = $(patsubst %/,%,$(dir $(firstword $(shell find apps platforms -name $(
 window:
 	dotnet run --project $(APP_DIR) -c $(CONFIG) -- $(ARGS)
 
-# A UI app as customers get it (Cross-Platform-Plan.md §9): one framework-dependent build for Linux and Windows, without
-# debug symbols, with its README ($(APP_DIR)/README.md) and the fonts' licence, zipped as build/release/<app>-<date>-<commit>.zip.
+# ReadyToRun for one RID (Performance-Plan.md P9): each assembly's code compiled ahead of time beside its IL, which the JIT
+# still takes where the code cannot be used. An image is for its RID's OS only: another OS's runtime refuses to load it.
+# The extra arguments let crossgen2 compile the framework's generics over the engine's types (List<T> of its structs) into
+# the engine's images; the runtime checks each one's IL against the framework it runs on and falls back to the JIT if changed.
+RID ?= linux-x64
+READY_TO_RUN = -r $(RID) --self-contained false -p:PublishReadyToRun=true \
+	"-p:PublishReadyToRunCrossgen2ExtraArgs=--opt-cross-module:*%3B--non-local-generics-module:*"
+# A project's compiled images, removed before publishing: the SDK compiles again only for changed assemblies, not for
+# changed arguments.
+R2R_OBJ = $(BUILD)/obj/$(1)/Release/net11.0/$(RID)/R2R
+
+# A UI app as customers get it (Cross-Platform-Plan.md §9): a framework-dependent build for RID (linux-x64 by default,
+# win-x64 for Windows), ReadyToRun, without debug symbols, with its README ($(APP_DIR)/README.md) and the fonts' licence,
+# zipped as build/release/<app>-<date>-<commit>-<rid>.zip. RID=any makes the one build, without ReadyToRun, that runs on
+# Linux and Windows both.
 RELEASE_NAME = $(shell echo $(APP) | tr A-Z a-z)-$(shell date +%Y-%m-%d)-$(shell git rev-parse --short HEAD)
+RELEASE_RID_NAME = $(RELEASE_NAME)-$(RID)
 release:
-	rm -rf $(BUILD)/release/$(RELEASE_NAME) $(BUILD)/release/$(RELEASE_NAME).zip
-	dotnet publish $(APP_DIR) -c Release -o $(BUILD)/release/$(RELEASE_NAME) -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false
-	cp $(APP_DIR)/README.md $(BUILD)/release/$(RELEASE_NAME)/
-	cd $(BUILD)/release && zip -qr $(RELEASE_NAME).zip $(RELEASE_NAME)
-	@echo "release: $(BUILD)/release/$(RELEASE_NAME).zip"
+	rm -rf $(BUILD)/release/$(RELEASE_RID_NAME) $(BUILD)/release/$(RELEASE_RID_NAME).zip $(call R2R_OBJ,$(APP))
+	dotnet publish $(APP_DIR) -c Release $(if $(filter any,$(RID)),,$(READY_TO_RUN)) -o $(BUILD)/release/$(RELEASE_RID_NAME) -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false
+	cp $(APP_DIR)/README.md $(BUILD)/release/$(RELEASE_RID_NAME)/
+	cd $(BUILD)/release && zip -qr $(RELEASE_RID_NAME).zip $(RELEASE_RID_NAME)
+	@echo "release: $(BUILD)/release/$(RELEASE_RID_NAME).zip"
 
 # The SDK as a zip for app developers without a package feed (framework/sdk/README.md): apps/UiDemo as a standalone
 # project, with the assemblies and their XML docs, Vortice.Vulkan and the fonts in its lib/ beside an MSBuild import that
@@ -95,19 +109,25 @@ ui-reference-check:
 
 # The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release: the U1
 # spike's page (2,852 elements) with htmlview's steady frames and its changes on body and on a leaf (section#p4), then
-# razortasks' 1,000-row bench; each stage's time, bytes and counters. Printed and kept as .tmp/perf/<time>-<commit>.txt.
+# razortasks' 1,000-row bench; each stage's time, bytes and counters; last, htmlview's cold first frame again as a
+# release has it, ReadyToRun (P9). Printed and kept as .tmp/perf/<time>-<commit>.txt.
 # Times move ±15% between runs (Engineering-Notes.md); bytes are exact.
 PERF_DIR := .tmp/perf
-PERF_HTMLVIEW = dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_DIR)/spike-page.html --offscreen --size 1280x800 --device llvmpipe
+PERF_PAGE = $(PERF_DIR)/spike-page.html --offscreen --size 1280x800 --device llvmpipe
+PERF_HTMLVIEW = dotnet run --project apps/HtmlView -c Release --no-build -- $(PERF_PAGE)
+PERF_READY_TO_RUN := $(BUILD)/perf/htmlview-$(RID)
 perf: SHELL := /bin/bash
 perf:
 	dotnet build BlazorNative.slnx -c Release --nologo -v q
 	dotnet build tests/spikes/u1-html/HtmlSpike -c Release --nologo -v q
+	rm -rf $(call R2R_OBJ,HtmlView)
+	dotnet publish apps/HtmlView -c Release $(READY_TO_RUN) -o $(PERF_READY_TO_RUN) --nologo -v q
 	mkdir -p $(PERF_DIR)
 	dotnet run --project tests/spikes/u1-html/HtmlSpike -c Release --no-build -- 4 1 page $(PERF_DIR)/spike-page.html
 	set -o pipefail; run=$(PERF_DIR)/$$(date +%Y%m%d-%H%M%S)-$$(git describe --always --dirty).txt; \
 	{ $(PERF_HTMLVIEW) --frames 200 --changes 50 && $(PERF_HTMLVIEW) --changes 50 --target p4 \
-		&& dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench 200; } 2>&1 | grep -v '^WARNING: radv' | tee $$run && \
+		&& dotnet run --project apps/tasks/RazorTasks -c Release --no-build -- --bench 200 \
+		&& echo "htmlview, ReadyToRun ($(RID)):" && dotnet $(PERF_READY_TO_RUN)/htmlview.dll $(PERF_PAGE); } 2>&1 | grep -v '^WARNING: radv' | tee $$run && \
 	echo "perf: $$run"
 
 clean:

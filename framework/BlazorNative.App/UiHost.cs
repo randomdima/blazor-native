@@ -149,6 +149,7 @@ public static class UiHost
         UiSystemCheck.Result check = UiSystemCheck.Run(app);
         if (!check.Display || !check.Vulkan)
             return 3;
+        UiStartup.Mark("check");
         (int width, int height) = WindowSize(page);
         using UiPlatform platform = OpenPlatform(app, width, height, out string noDisplay);
         if (platform == null)
@@ -156,18 +157,22 @@ public static class UiHost
             Console.WriteLine($"{app}: {noDisplay}");
             return 3;
         }
+        UiStartup.Mark("window");
         for (int attempt = 0; ; attempt++)
         {
             try
             {
                 using UiDevice gpu = UiDevice.Create(app, platform.Surface, device);
+                UiStartup.Mark("device");
                 using var renderer = new UiRenderer(gpu, page.Glyphs, page.Images);
+                UiStartup.Mark("renderer");
                 using UiScreen screen = OpenScreen(platform, gpu, renderer, mailbox, out string reason);
                 if (screen == null)
                 {
                     Console.WriteLine($"{app}: no screen ({reason})");
                     return 3;
                 }
+                UiStartup.Mark("swapchain");
                 Show(app, platform, gpu, renderer, screen, page, seconds, platform.Stopping);
                 return 0;
             }
@@ -209,8 +214,10 @@ public static class UiHost
         frame?.Render(renderer);
         page.Render(renderer, width, height, app);
         pointer.Settle();
+        UiStartup.Mark("update");
         double cost = Present(platform, screen, readBack);
         Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {SinceStart()}");
+        UiStartup.FirstFrame(app, "present");
         UiMetrics.FirstFrame(app);
         afterFirstFrame?.Invoke(page);
         var clock = Stopwatch.StartNew();
@@ -293,12 +300,7 @@ public static class UiHost
     /// process's start time, since the machine's uptime says nothing about the app there.
     /// </summary>
     private static string SinceStart()
-    {
-        if (AppContext.GetData(UiPlatform.OsNetSystemData) != null)
-            return $"{Environment.TickCount64} ms after boot";
-        using Process process = Process.GetCurrentProcess();
-        return $"{(DateTime.Now - process.StartTime).TotalMilliseconds:F0} ms after the process started";
-    }
+        => $"{UiStartup.SinceStartMilliseconds():F0} ms after {(AppContext.GetData(UiPlatform.OsNetSystemData) != null ? "boot" : "the process started")}";
 
     /// <summary>
     /// Asks the screen for the window's size, with the frame the app draws if any; the page's size inside that frame, else

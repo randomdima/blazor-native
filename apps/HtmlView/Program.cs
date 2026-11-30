@@ -24,6 +24,7 @@ using BlazorNative.App;
 // --target ID (default: the one under the viewport's middle).
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 const string App = "htmlview";
+UiStartup.Mark("runtime");
 ViewerOptions options = ViewerOptions.Parse(args, out string error);
 if (options == null)
 {
@@ -40,10 +41,13 @@ if (!Directory.Exists(options.Fonts))
     Console.WriteLine($"{App}: no fonts at {options.Fonts} (--fonts DIR)");
     return 2;
 }
+UiSystemCheck.Begin(display: !options.Offscreen);
 
 var clock = Stopwatch.StartNew();
 var text = TextPort.Load(options.Fonts);
+UiStartup.Mark("fonts");
 var page = new UiPage(options.Path, text, new GlyphCache(text));
+UiStartup.Mark("page");
 foreach (Diagnostic diagnostic in page.Diagnostics)
     Console.WriteLine($"{App}: {diagnostic}");
 Console.WriteLine($"{App}: {options.Path}: {page.Diagnostics.Errors} errors, {page.Diagnostics.Count - page.Diagnostics.Errors} warnings, loaded in {clock.Elapsed.TotalMilliseconds:F1} ms");
@@ -53,9 +57,12 @@ if (options.Check && page.Diagnostics.Errors > 0)
 UiSystemCheck.Result check = UiSystemCheck.Run(App, display: !options.Offscreen);
 if (!check.Vulkan)
     return 3;
+UiStartup.Mark("check");
 string noDisplay = options.Offscreen ? "asked for" : "the display's requirements are missing";
 (int windowWidth, int windowHeight) = options.Size ?? UiHost.WindowSize(page);
 using UiPlatform platform = options.Offscreen || !check.Display ? null : UiHost.OpenPlatform(App, windowWidth, windowHeight, out noDisplay);
+if (platform != null)
+    UiStartup.Mark("window");
 CancellationToken stopping = options.Hold || platform == null ? CancellationToken.None : platform.Stopping;
 // A lost device is made anew once, from the page as it is; a second loss gives the screen back to the console.
 for (int attempt = 0; ; attempt++)
@@ -78,17 +85,22 @@ for (int attempt = 0; ; attempt++)
 static int Show(UiPage page, ViewerOptions options, UiPlatform platform, string reason, CancellationToken stopping)
 {
     using UiDevice device = UiDevice.Create(App, platform?.Surface, options.Device);
+    UiStartup.Mark("device");
     using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+    UiStartup.Mark("renderer");
     using UiScreen screen = platform == null ? null : UiHost.OpenScreen(platform, device, renderer, options.Mailbox, out reason);
     if (screen == null)
     {
         (int width, int height) = options.Size ?? page.Viewport ?? (1280, 800);
         Console.WriteLine($"{App}: off screen ({reason}): {width}x{height} on {device.Name}");
         page.Render(renderer, width, height, App);
+        UiStartup.Mark("update");
         using var target = new UiOffscreen(device, width, height);
+        UiStartup.Mark("target");
         long started = Stopwatch.GetTimestamp();
         ReadOnlySpan<uint> frame = target.Render(renderer);
         Console.WriteLine($"{App}: frame drawn in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F2} ms (record, submit, wait)");
+        UiStartup.FirstFrame(App, "frame");
         if (options.Frames > 0)
         {
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -111,6 +123,7 @@ static int Show(UiPage page, ViewerOptions options, UiPlatform platform, string 
         return 0;
     }
 
+    UiStartup.Mark("swapchain");
     UiHost.Show(App, platform, device, renderer, screen, page, options.Seconds, stopping, readBack: options.Dump != null, afterFirstFrame: shown =>
     {
         if (options.Frames > 0)

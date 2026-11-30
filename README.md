@@ -36,7 +36,7 @@ Needs the .NET 11 SDK, `glslc` (shaderc) and Python 3; the tests draw on lavapip
 | `make` | Builds everything but Android. |
 | `make test` | The generators' checks, the docs' links and `BlazorNative.Tests`. |
 | `make window APP=UiDemo` | Runs a sample in a window (`ARGS=` its arguments). |
-| `make release APP=UiDemo` | A framework-dependent zip of one app for Linux and Windows. |
+| `make release APP=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `RID` (linux-x64; `RID=any`: IL for Linux and Windows). |
 | `make sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`. |
 | `make android APP=UiDemo` | An APK of one app (needs the android workload and SDK). |
 | `make pack` | The packages, in `build/packages`. |

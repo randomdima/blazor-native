@@ -19,8 +19,12 @@ public static class RazorHost
     public static int Run<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string app, string shell, int seconds, string containerId = "app", Action<IServiceCollection> configureServices = null,
         Action<UiPage> started = null) where T : IComponent
     {
+        UiStartup.Mark("runtime");
+        UiSystemCheck.Begin();
         (var text, var glyphs) = UiHost.LoadText();
+        UiStartup.Mark("fonts");
         var page = new UiPage(Path.Combine(UiHost.AppDirectory, app + ".html"), shell, text, glyphs);
+        UiStartup.Mark("page");
         foreach (BlazorNative.Diagnostic diagnostic in page.Diagnostics)
             Console.WriteLine($"{app}: {diagnostic}");
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
@@ -41,6 +45,7 @@ public static class RazorHost
         }
         page.BeforeFrame = renderer.Pump;
         started?.Invoke(page);
+        UiStartup.Mark("components");
         int code = UiHost.Run(app, page, seconds);
         Console.WriteLine($"{app}: last event {renderer.LastEventMilliseconds:F3} ms, {renderer.LastEventAllocated} B allocated (handler, re-render, diff, DOM edits)");
         return code;

@@ -315,7 +315,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: shipping and the startup check.**
 
-- **Shipping:** `make release APP=…` builds one framework-dependent zip for Linux and Windows. It has no debug symbols, includes the app's README and the fonts' licence, and is named by date and commit. This answers §7's shipping question for now; self-contained and NativeAOT builds stay open.
+- **Shipping:** `make release APP=…` builds one framework-dependent zip for Linux and Windows. It has no debug symbols, includes the app's README and the fonts' licence, and is named by date and commit. This answers §7's shipping question for now; self-contained and NativeAOT builds stay open. Since Performance-Plan.md P9 (2026-11-30) a release is for one RID with ReadyToRun (`RID=linux-x64` by default, `<app>-<date>-<commit>-<rid>.zip`), which opens UiDemo's window in less than half the time; `RID=any` still makes the one IL zip for Linux and Windows, since a ReadyToRun image fails to load on another OS.
 - **The startup check:** `UiSystemCheck` runs before a desktop app opens its window, and os.net skips it. It checks:
   - the platform's own needs (`UiPlatform.Check`): on Wayland, the session's socket, `libwayland-client` and `libxkbcommon`;
   - the fonts;

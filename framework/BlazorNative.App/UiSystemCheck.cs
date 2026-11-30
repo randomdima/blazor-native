@@ -14,13 +14,28 @@ public static class UiSystemCheck
     /// <summary>What the check allows: a window (or the screen), and Vulkan to draw with.</summary>
     public readonly record struct Result(bool Display, bool Vulkan);
 
+    private static (bool Display, Task<(List<UiRequirement> Display, List<UiRequirement> Draw)> Needs)? s_begun;
+
+    /// <summary>
+    /// Starts the check on another thread, for <see cref="Run"/> to take: its Vulkan probe loads and starts the GPU drivers
+    /// (20–30 ms), which can overlap the app loading its fonts and page (Performance-Plan.md P9). Nothing on os.net.
+    /// </summary>
+    public static void Begin(bool display = true)
+    {
+        if (s_begun == null && AppContext.GetData(UiPlatform.OsNetSystemData) == null)
+            s_begun = (display, Task.Run(() => Find(display)));
+    }
+
+    /// <summary>The check, begun here unless <see cref="Begin"/> began it; prints what is missing, as <paramref name="app"/>.</summary>
     public static Result Run(string app, bool display = true)
     {
         if (AppContext.GetData(UiPlatform.OsNetSystemData) != null)
             return new Result(true, true);
-        List<UiRequirement> displayNeeds = display ? DisplayRequirements() : [];
-        UiSurface surface = display ? SurfaceOf(UiHost.DesktopPlatform) : null;
-        List<UiRequirement> drawNeeds = [Fonts(UiHost.DefaultFonts), .. Evaluate(VulkanSupport.Probe(surface), surface != null, OperatingSystem.IsWindows(), LinuxPackages.Current)];
+        // A begun probe is waited for whatever it checked: two probes at once would initialise Vortice's loader together.
+        var begun = s_begun;
+        s_begun = null;
+        var begunNeeds = begun?.Needs.GetAwaiter().GetResult();
+        (List<UiRequirement> displayNeeds, List<UiRequirement> drawNeeds) = begun?.Display == display ? begunNeeds.Value : Find(display);
         bool verbose = Environment.GetEnvironmentVariable("BLAZOR_NATIVE_CHECK") == "1";
         foreach (UiRequirement need in displayNeeds.Concat(drawNeeds))
         {
@@ -30,6 +45,13 @@ public static class UiSystemCheck
                 Console.WriteLine($"{app}: found {need.What}: {need.Found}");
         }
         return new Result(displayNeeds.All(n => n.State != UiRequirementState.Missing), drawNeeds.All(n => n.State != UiRequirementState.Missing));
+    }
+
+    private static (List<UiRequirement> Display, List<UiRequirement> Draw) Find(bool display)
+    {
+        List<UiRequirement> displayNeeds = display ? DisplayRequirements() : [];
+        UiSurface surface = display ? SurfaceOf(UiHost.DesktopPlatform) : null;
+        return (displayNeeds, [Fonts(UiHost.DefaultFonts), .. Evaluate(VulkanSupport.Probe(surface), surface != null, OperatingSystem.IsWindows(), LinuxPackages.Current)]);
     }
 
     private static List<UiRequirement> DisplayRequirements()

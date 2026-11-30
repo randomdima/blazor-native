@@ -71,3 +71,19 @@ public class SystemCheckTests
     public void MissingFontsAreMissing()
         => Assert.Equal(UiRequirementState.Missing, UiSystemCheck.Fonts(Path.Combine(Path.GetTempPath(), "no-fonts-here")).State);
 }
+
+/// <summary>The check begun on another thread (Performance-Plan.md P9); with the tests that make devices, as it probes Vulkan.</summary>
+[Collection(TextPorts.Collection)]
+public class BegunSystemCheckTests
+{
+    [Fact]
+    public void ACheckBegunEarlierGivesWhatRunWouldAndOneOfAnotherKindIsMadeAgain()
+    {
+        UiSystemCheck.Result made = UiSystemCheck.Run("test", display: false);
+        Assert.True(made.Vulkan);
+        UiSystemCheck.Begin(display: false);
+        Assert.Equal(made, UiSystemCheck.Run("test", display: false));
+        UiSystemCheck.Begin(display: true);
+        Assert.Equal(made, UiSystemCheck.Run("test", display: false));
+    }
+}
