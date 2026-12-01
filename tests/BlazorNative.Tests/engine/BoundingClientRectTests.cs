@@ -81,4 +81,81 @@ public class BoundingClientRectTests
         Assert.True(view.TryGetBoundingClientRect(tall, out var bounds));
         Assert.Equal((client.X / 64f, client.Y / 64f, client.Width / 64f, client.Height / 64f), bounds);
     }
+
+    private const string Inlines = """
+        <!DOCTYPE html>
+        <html><head><style>
+        body { margin: 0; }
+        p { margin: 0; }
+        #wrap { position: absolute; left: 10px; top: 30px; width: 110px; }
+        #links { position: absolute; left: 10px; top: 130px; width: 180px; }
+        #link { padding: 3px 6px; border: 2px solid; margin: 0 4px; }
+        #spin { position: absolute; left: 220px; top: 20px; width: 150px; transform: rotate(30deg); }
+        #sc { position: absolute; left: 200px; top: 150px; width: 150px; height: 60px; overflow: auto; }
+        .gap { height: 100px; }
+        #sc2 { position: absolute; left: 20px; top: 200px; width: 150px; height: 60px; overflow: auto; }
+        #fx { position: fixed; left: 220px; top: 240px; width: 150px; height: 50px; overflow: auto; }
+        #pinblock { height: 10px; width: 30px; }
+        </style></head><body>
+        <p id="first">Hello <span id="one">world</span></p>
+        <div id="wrap">Some text <span id="three">a span that wraps over three lines or more</span> end</div>
+        <div id="links">Go <a id="link" href="#x">to the page</a> now</div>
+        <div id="spin">text <span id="inrot">turned</span> here</div>
+        <div id="sc"><div class="gap"></div>before <span id="deep">deep down</span> after<div class="gap"></div></div>
+        <div id="sc2"><div class="gap"></div>before <span id="seen">scrolled</span> after<div class="gap"></div></div>
+        <div id="fx"><div class="gap"></div><div id="pinblock"></div>in <span id="pinned">fixed</span><div class="gap"></div></div>
+        </body></html>
+        """;
+
+    private static (Document Document, DocumentView View) InlinesPage()
+    {
+        (Document document, DocumentView view) = HitTestTests.Page(Inlines);
+        view.Scroll.ScrollTo(document.GetElementById("sc2")!, 0, 70);
+        view.Scroll.ScrollTo(document.GetElementById("fx")!, 0, 80);
+        return (document, view);
+    }
+
+    /// <summary>
+    /// Headless Chromium 158's <c>getBoundingClientRect()</c> on <see cref="Inlines"/>, #sc2 scrolled by 70 px and #fx by 80:
+    /// the union of an inline element's pieces (five lines for #three), through an ancestor's transform and scroll offsets.
+    /// </summary>
+    public static TheoryData<string, double, double, double, double> ChromiumInlines => new()
+    {
+        { "one", 40.90625, 0, 38.234375, 17 },
+        { "three", 10, 30, 92.5, 89 },
+        { "link", 39.796875, 125, 96.078125, 27 },
+        { "inrot", 252.23182678222656, -1.1770411729812622, 47.79591369628906, 37.40993118286133 },
+        { "seen", 69.8125, 230, 55.140625, 17 },
+        { "pinblock", 220, 260, 30, 10 },
+        { "pinned", 236.90625, 270, 33.796875, 17 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ChromiumInlines))]
+    public void AnInlineElementsBoundsAreItsPiecesAsChromiumHasThem(string id, double x, double y, double width, double height)
+    {
+        (Document document, DocumentView view) = InlinesPage();
+        Assert.True(view.TryGetBoundingClientRect(document.GetElementById(id)!, out var bounds));
+        const double tolerance = 0.001;
+        Assert.Equal(x, bounds.X, tolerance);
+        Assert.Equal(y, bounds.Y, tolerance);
+        Assert.Equal(width, bounds.Width, tolerance);
+        Assert.Equal(height, bounds.Height, tolerance);
+    }
+
+    /// <summary>Chromium 158: <c>scrollIntoView()</c> scrolls #sc to 100, <c>scrollIntoView(false)</c> from 0 to 57.</summary>
+    [Theory]
+    [InlineData(true, 100, 150)]
+    [InlineData(false, 57, 193)]
+    public void AnInlineElementScrollsIntoViewAsInChromium(bool start, int scrolled, double y)
+    {
+        (Document document, DocumentView view) = InlinesPage();
+        var interaction = new Interaction(view, view.Style);
+        Element deep = document.GetElementById("deep")!;
+        interaction.ScrollIntoView(deep, start);
+        Assert.Equal((0, scrolled), view.Scroll.Offset(document.GetElementById("sc")!));
+        Assert.Equal((0, 0), view.Scroll.Offset(document.DocumentElement!));
+        Assert.True(view.TryGetBoundingClientRect(deep, out var bounds));
+        Assert.Equal((249.8125f, (float)y, 78.296875f, 17f), bounds);
+    }
 }

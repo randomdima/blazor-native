@@ -221,6 +221,9 @@ namespace BlazorNative.Layout
         /// <summary>The border box of <paramref name="element"/> in the page (an inline element's spans its pieces on every line); empty when it generated no box.</summary>
         public LayoutRect BoxOf(Element element) => _boxes.TryGetValue(element, out LayoutRect rect) ? rect : default;
 
+        /// <summary>Whether <paramref name="element"/> generated a box: a principal box, or an inline element's pieces.</summary>
+        public bool HasBox(Element element) => _boxes.ContainsKey(element);
+
         /// <summary>The element's block-level or atomic box; null for an inline element or one without a box.</summary>
         /// <remarks>Valid until the next <see cref="Layout"/>, which recycles it (<see cref="LayoutBox"/>): look it up again rather than keep it.</remarks>
         public LayoutBox BoxFor(Element element) => _principal.TryGetValue(element, out LayoutBox box) ? box : null;

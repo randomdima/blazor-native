@@ -1,4 +1,4 @@
-@* What the engine's element calls are tested on (Cross-Platform-Plan.md X3): fields, a nested scroller, a fixed bar, a list the test grows, and a frame callback. *@
+@* What the engine's element calls are tested on (Cross-Platform-Plan.md X3): fields, a nested scroller with a block and a span in it, a fixed bar, a list the test grows, and a frame callback. *@
 @using BlazorNative.Components
 @inject UiWindow Window
 <div id="bar" @ref="Bar">Bar</div>
@@ -10,6 +10,8 @@
     <div id="inner">
         <div class="spacer"></div>
         <div id="deep" tabindex="0" @ref="Deep">Deep</div>
+        <div class="spacer"></div>
+        <span id="word" @ref="Word">Word</span>
     </div>
 </div>
 @foreach (int row in Enumerable.Range(0, rows))
@@ -29,7 +31,7 @@
     [Parameter] public Action<ElementProbe> Ready { get; set; }
 
     public List<Line> Log { get; } = new();
-    public ElementReference Bar, First, Second, Plain, Deep, After, Gone;
+    public ElementReference Bar, First, Second, Plain, Deep, Word, After, Gone;
 
     private int rows, frames;
     private bool removed;

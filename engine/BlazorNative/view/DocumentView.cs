@@ -237,18 +237,42 @@ namespace BlazorNative
         /// <summary>
         /// <paramref name="element"/>'s border box relative to the viewport, in layout units, as the DOM's
         /// <c>getBoundingClientRect</c>: layout brought up to date first, then moved by the scroll offsets of the scrollers
-        /// around it, as painting moves it. False, with an empty rectangle, for an element that is removed or not rendered.
+        /// around it, as painting moves it. An inline element's is the union of its pieces' border boxes on every line
+        /// (CSSOM View: of its <c>getClientRects</c>). False, with an empty rectangle, for an element that is removed or not
+        /// rendered.
         /// </summary>
         /// <remarks>Transforms are not applied: the rectangle is the untransformed box (<see cref="TryGetBoundingClientRect"/> applies them).</remarks>
         public bool TryGetClientRect(Element element, out LayoutRect rect)
         {
             rect = default;
             EnsureLayout();
-            LayoutBox box = element != null && element.IsConnected ? layout.BoxFor(element) : null;
+            LayoutBox box = Anchor(element, out bool inline);
             if (box == null)
                 return false;
-            rect = ClientRect(box);
+            rect = Moved(layout.BoxOf(element), box, inside: inline);
             return true;
+        }
+
+        /// <summary>
+        /// The box <paramref name="element"/>'s client rect is moved from: its principal box, or for an inline element, which
+        /// has none, its nearest ancestor's, whose content holds its pieces (<paramref name="inline"/>). Null when it has no box.
+        /// </summary>
+        private LayoutBox Anchor(Element element, out bool inline)
+        {
+            inline = false;
+            if (element == null || !element.IsConnected)
+                return null;
+            if (layout.BoxFor(element) is { } box)
+                return box;
+            if (!layout.HasBox(element))
+                return null;
+            inline = true;
+            for (Element a = element.Parent as Element; a != null; a = a.Parent as Element)
+            {
+                if (layout.BoxFor(a) is { } outer)
+                    return outer;
+            }
+            return null;
         }
 
         /// <summary>
@@ -266,7 +290,7 @@ namespace BlazorNative
             if (!TryGetClientRect(element, out LayoutRect rect))
                 return false;
             Affine matrix = Affine.Identity;
-            for (LayoutBox b = layout.BoxFor(element); b != null; b = b.Parent)
+            for (LayoutBox b = Anchor(element, out _); b != null; b = b.Parent)       // an inline's own transform does not apply (TransformOf)
             {
                 if (TransformOf(b) is { } own)
                     matrix = own.Then(matrix);
@@ -303,11 +327,21 @@ namespace BlazorNative
         }
 
         /// <summary>The border box of <paramref name="box"/>, an element's principal box, moved as <see cref="TryGetClientRect"/> says.</summary>
-        private LayoutRect ClientRect(LayoutBox box)
+        private LayoutRect ClientRect(LayoutBox box) => Moved(layout.BoxOf(box.Element), box, inside: false);
+
+        /// <summary>
+        /// <paramref name="rect"/>, in the page, moved by the scroll and sticky offsets of <paramref name="box"/> and its
+        /// ancestors: by <paramref name="box"/>'s own scroll offset only when the rectangle is <paramref name="inside"/> its content.
+        /// </summary>
+        private LayoutRect Moved(LayoutRect rect, LayoutBox box, bool inside)
         {
-            LayoutRect rect = layout.BoxOf(box.Element);
             for (LayoutBox b = box; b != null; b = b.Parent)
             {
+                if ((b != box || inside) && b.Element != null && (b == layout.Root || b.Style.OverflowX.Keyword != CssKeywords.Visible))
+                {
+                    (int x, int y) = Scroll.Offset(b.Element);
+                    rect = rect with { X = rect.X - x * LayoutUnits.PerPixel, Y = rect.Y - y * LayoutUnits.PerPixel };
+                }
                 // A fixed box stays where layout put it in the viewport: nothing that scrolls around it moves it.
                 if (b.Element != null && b.Style.Position.Keyword == CssKeywords.Fixed)
                     break;
@@ -316,10 +350,6 @@ namespace BlazorNative
                     (int sx, int sy) = layout.StickyOffset(b, Scroll);    // its geometry has the offset unscrolled; scrolling moves it on
                     rect = rect with { X = rect.X + sx - b.StickyX, Y = rect.Y + sy - b.StickyY };
                 }
-                if (b == box || b.Element == null || (b != layout.Root && b.Style.OverflowX.Keyword == CssKeywords.Visible))
-                    continue;
-                (int x, int y) = Scroll.Offset(b.Element);
-                rect = rect with { X = rect.X - x * LayoutUnits.PerPixel, Y = rect.Y - y * LayoutUnits.PerPixel };
             }
             return rect;
         }

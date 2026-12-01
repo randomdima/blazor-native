@@ -102,6 +102,19 @@ public class ElementApiTests
     }
 
     [Fact]
+    public void AnInlineElementScrollsIntoViewAndMeasures()
+    {
+        Setup s = Render();
+        UiRect before = s.Probe.Word.GetBoundingClientRect();
+        Assert.True(before.Y > 300 && before.Width > 0 && before.Height > 0);
+        s.Probe.Word.ScrollIntoView(alignToTop: false);
+        UiRect shown = s.Probe.Word.GetBoundingClientRect();
+        Assert.Equal((before.X, before.Width, before.Height), (shown.X, shown.Width, shown.Height));
+        Assert.InRange(shown.Y, 0, 300 - shown.Height);
+        Assert.NotEqual((0, 0), s.View.Scroll.Offset(s.Document.GetElementById("inner")!));
+    }
+
+    [Fact]
     public void MeasuresAreViewportRelativeAfterScrollingAndAfterPendingChanges()
     {
         Setup s = Render();

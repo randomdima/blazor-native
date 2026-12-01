@@ -54,12 +54,8 @@ public static class UiElementReferenceExtensions
     /// </summary>
     public static void ScrollIntoView(this ElementReference reference, bool alignToTop = true)
     {
-        if (Resolve(reference, out Element element, out Interaction interaction))
-        {
-            interaction.View.EnsureLayout();
-            if (interaction.View.Layout.BoxFor(element) != null)
-                interaction.ScrollIntoView(element, alignToTop);
-        }
+        if (Resolve(reference, out Element element, out Interaction interaction) && interaction.View.TryGetClientRect(element, out _))
+            interaction.ScrollIntoView(element, alignToTop);
     }
 
     /// <summary>
