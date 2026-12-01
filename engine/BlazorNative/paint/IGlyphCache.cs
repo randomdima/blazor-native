@@ -30,6 +30,16 @@ namespace BlazorNative.Paint
         /// <summary>Changes when the cache starts again empty: sprites from before are gone and every page is new.</summary>
         int Generation { get; }
 
+        /// <summary>
+        /// While set, a full cache adds pages, to a bound, rather than start again, and past the bound gives a glyph no sprite
+        /// (counted in <see cref="LeftOut"/>). A renderer sets it for a build that follows the cache starting again, so a frame
+        /// needing more masks than the cache holds ends (Tech-Debt S79).
+        /// </summary>
+        bool Grows { get; set; }
+
+        /// <summary>Glyphs given no sprite, ever, as a growing cache had no room for them.</summary>
+        int LeftOut { get; }
+
         ReadOnlySpan<byte> Page(int page);
 
         /// <summary>The page's area written since last taken (empty: Width 0), and now clean.</summary>

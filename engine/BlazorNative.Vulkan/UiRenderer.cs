@@ -370,6 +370,12 @@ namespace BlazorNative.Vulkan
         /// </summary>
         public int TransformsRewritten { get; private set; } = -1;
 
+        /// <summary>
+        /// Glyphs the last build of instances left out: its frame needed more masks than the glyph cache holds grown
+        /// (<see cref="IGlyphCache.Grows"/>, Tech-Debt S79).
+        /// </summary>
+        public int GlyphsLeftOut { get; private set; }
+
         /// <summary>Changes with every list given: a screen shows a new frame only when it did.</summary>
         public int Version { get; private set; }
 
@@ -469,49 +475,58 @@ namespace BlazorNative.Vulkan
                 TrackMotion(_list, ref now);
             TransformsRewritten = -1;
             bool whole = _frameChanged || _builtGeneration != _glyphs.Generation;
-            int generation;
+            int generation, leftOut = _glyphs.LeftOut;
             (_placesText, _samplesMovingText) = (true, false);
-            do
+            try
             {
-                generation = _glyphs.Generation;
-                _placedArea = 0;
-                if (whole)
+                do
                 {
-                    _quads.Clear();
-                    _glyphInstances.Clear();
-                    _imageInstances.Clear();
-                    _stops.Clear();
-                    _batches.Clear();
-                    _transformInstances.Clear();
-                    _transformPlacesText.Clear();
-                    _roundedClips.Clear();
-                    _roundedClips.Add(default);
-                    _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
-                    _transformPlacesText.Add(false);
-                    if (_windowFrame != null)
-                        Build(_windowFrame);
-                    _pageBatch = _batches.Count;
-                    _frameEnd = new InstanceCounts(_quads.Count, _glyphInstances.Count, _imageInstances.Count, _stops.Count, _transformInstances.Count, _roundedClips.Count);
+                    generation = _glyphs.Generation;
+                    _placedArea = 0;
+                    if (whole)
+                    {
+                        _quads.Clear();
+                        _glyphInstances.Clear();
+                        _imageInstances.Clear();
+                        _stops.Clear();
+                        _batches.Clear();
+                        _transformInstances.Clear();
+                        _transformPlacesText.Clear();
+                        _roundedClips.Clear();
+                        _roundedClips.Add(default);
+                        _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
+                        _transformPlacesText.Add(false);
+                        if (_windowFrame != null)
+                            Build(_windowFrame);
+                        _pageBatch = _batches.Count;
+                        _frameEnd = new InstanceCounts(_quads.Count, _glyphInstances.Count, _imageInstances.Count, _stops.Count, _transformInstances.Count, _roundedClips.Count);
+                    }
+                    else
+                    {
+                        Truncate(_quads, _frameEnd.Quads);
+                        Truncate(_glyphInstances, _frameEnd.Glyphs);
+                        Truncate(_imageInstances, _frameEnd.Images);
+                        Truncate(_stops, _frameEnd.Stops);
+                        Truncate(_transformInstances, _frameEnd.Transforms);
+                        Truncate(_transformPlacesText, _frameEnd.Transforms);
+                        Truncate(_roundedClips, _frameEnd.RoundedClips);
+                        Truncate(_batches, _pageBatch);
+                    }
+                    if (_list != null)
+                        Build(_list);
+                    // The atlas started again while glyphs were placed: place them all anew, transformed text sampled so that
+                    // what one frame draws fits, and the atlas grown rather than started again, so the next build is the last.
+                    whole = true;
+                    _placesText = false;
+                    _glyphs.Grows = true;
                 }
-                else
-                {
-                    Truncate(_quads, _frameEnd.Quads);
-                    Truncate(_glyphInstances, _frameEnd.Glyphs);
-                    Truncate(_imageInstances, _frameEnd.Images);
-                    Truncate(_stops, _frameEnd.Stops);
-                    Truncate(_transformInstances, _frameEnd.Transforms);
-                    Truncate(_transformPlacesText, _frameEnd.Transforms);
-                    Truncate(_roundedClips, _frameEnd.RoundedClips);
-                    Truncate(_batches, _pageBatch);
-                }
-                if (_list != null)
-                    Build(_list);
-                // The atlas started again while glyphs were placed: place them all anew, transformed text sampled so that
-                // what one frame draws fits.
-                whole = true;
-                _placesText = false;
+                while (generation != _glyphs.Generation);
             }
-            while (generation != _glyphs.Generation);
+            finally
+            {
+                _glyphs.Grows = false;
+            }
+            GlyphsLeftOut = _glyphs.LeftOut - leftOut;
             (_builtGeneration, _pageChanged, _frameChanged) = (generation, false, false);
             (_builtList, _builtPainted, _builtTransformsRewritten) = (_list, _list?.Painted ?? 0, _list?.TransformsRewritten ?? 0);
             UploadImages();

@@ -80,4 +80,31 @@ public class FontSetTests
         Assert.False(atlas.TakeDirty(0).IsEmpty);
         Assert.True(atlas.TakeDirty(0).IsEmpty);
     }
+
+    /// <summary>
+    /// A growing atlas (Tech-Debt S79) adds pages past its maximum to a bound, then leaves glyphs out without starting again;
+    /// once it no longer grows, the next glyph without room starts it again at one page.
+    /// </summary>
+    [Fact]
+    public void AGrowingAtlasAddsPagesToItsBoundAndThenLeavesGlyphsOut()
+    {
+        Font font = Load().Match(["sans-serif"], 400, false).Font;
+        var atlas = new GlyphAtlas(pageSize: 64, maxPages: 1) { Grows = true };
+        int given = 0;
+        for (int size = 9; size < 40; size++)
+        {
+            foreach (char c in "abcdefghijklmnopqrstuvwxyz")
+                given += atlas.Get(font, font.GlyphFor(c), size, 0) != null ? 1 : 0;
+        }
+        Assert.Equal(0, atlas.Generation);
+        Assert.Equal(GlyphAtlas.GrowthFactor, atlas.PageCount);
+        Assert.Equal(given, atlas.GlyphCount);
+        Assert.Equal(31 * 26 - given, atlas.LeftOut);
+        Assert.True(atlas.LeftOut > 0);
+
+        atlas.Grows = false;
+        Assert.NotNull(atlas.Get(font, font.GlyphFor('W'), 60, 0));
+        Assert.Equal(1, atlas.Generation);
+        Assert.Equal(1, atlas.PageCount);
+    }
 }

@@ -294,6 +294,8 @@ public static class UiHost
         // Allocation per frame is counted after the first second, past first-use costs (JIT, caches filling).
         long loopAllocated = -1;
         int warmFrames = 0;
+        bool reportedLeftOut = false;
+        ReportLeftOut();
         // A frame is drawn only when the page changed (Interaction-Plan.md §4.1): input, or the screen's size, which is polled.
         try
         {
@@ -334,6 +336,7 @@ public static class UiHost
                 Present(platform, screen);
                 long presented = Stopwatch.GetTimestamp();
                 page.OnPresented(Stopwatch.GetElapsedTime(frameStart, presented).TotalMilliseconds);
+                ReportLeftOut();
                 frames++;
                 timings.Frame(frameStart, presented, pointer.OldestInput);
                 metrics?.Frame(new FrameCosts(page.View.StyleMilliseconds, page.View.LayoutMilliseconds, page.View.PaintMilliseconds, page.LastInstancesMilliseconds,
@@ -348,6 +351,14 @@ public static class UiHost
         {
             pointer.Detach();
             Report(app, clock, frames, loopAllocated, warmFrames, timings);
+        }
+
+        void ReportLeftOut()
+        {
+            if (renderer.GlyphsLeftOut == 0 || reportedLeftOut)
+                return;
+            Console.WriteLine($"{app}: a frame needed more glyph masks than the atlas holds: {renderer.GlyphsLeftOut} glyphs left out (Tech-Debt S79)");
+            reportedLeftOut = true;
         }
     }
 

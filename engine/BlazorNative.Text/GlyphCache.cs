@@ -13,6 +13,13 @@ namespace BlazorNative.Text
         public int PageSize => atlas.PageSize;
         public int PageCount => atlas.PageCount;
         public int Generation => atlas.Generation;
+        public int LeftOut => atlas.LeftOut;
+
+        public bool Grows
+        {
+            get => atlas.Grows;
+            set => atlas.Grows = value;
+        }
 
         public bool TryGet(int font, int glyph, float size, int subpixel, out GlyphSprite sprite)
         {

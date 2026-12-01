@@ -26,7 +26,10 @@ namespace BlazorNative.Text
     /// <remarks>
     /// When every page is full the atlas starts again empty (<see cref="Generation"/> changes), and the renderer asks for
     /// the glyphs it draws anew: U1's pages hold far more glyphs than a screen shows, so this is rare, and simpler than
-    /// evicting per glyph.
+    /// evicting per glyph. While <see cref="Grows"/>, a full atlas adds pages instead, up to <see cref="GrowthFactor"/>
+    /// times <see cref="MaxPages"/>, and past that gives a glyph no entry and counts it (<see cref="LeftOut"/>): one frame
+    /// that needs more masks than the pages hold would otherwise start it again forever (Tech-Debt S79). The extra pages
+    /// go when it next starts again.
     /// </remarks>
     public sealed class GlyphAtlas
     {
@@ -55,6 +58,14 @@ namespace BlazorNative.Text
 
         /// <summary>Changes each time the atlas starts again empty: entries from before are gone.</summary>
         public int Generation { get; private set; }
+
+        /// <summary>A full atlas adds pages, up to <see cref="GrowthFactor"/> times <see cref="MaxPages"/>, rather than start again.</summary>
+        public bool Grows { get; set; }
+
+        public const int GrowthFactor = 4;
+
+        /// <summary>Glyphs given no entry, ever, as a growing atlas had no room for them.</summary>
+        public int LeftOut { get; private set; }
 
         /// <summary>Subpixel positions: a glyph is rasterised at one of this many offsets within a pixel.</summary>
         public const int SubpixelSteps = 4;
@@ -127,6 +138,11 @@ namespace BlazorNative.Text
                 throw new ArgumentOutOfRangeException(nameof(key), "a glyph larger than an atlas page");
             if (!TryPlace(mask.Width + 2 * Padding, mask.Height + 2 * Padding, out int page, out int x, out int y))
             {
+                if (Grows)
+                {
+                    LeftOut++;
+                    return null;
+                }
                 Reset();
                 TryPlace(mask.Width + 2 * Padding, mask.Height + 2 * Padding, out page, out x, out y);
             }
@@ -156,7 +172,7 @@ namespace BlazorNative.Text
             }
             if (_pages.Count == 0 || _nextShelfY + shelfHeight > PageSize)
             {
-                if (_pages.Count == MaxPages)
+                if (_pages.Count >= (Grows ? GrowthFactor * MaxPages : MaxPages))
                 {
                     (page, x, y) = (0, 0, 0);
                     return false;
