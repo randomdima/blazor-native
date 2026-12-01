@@ -125,11 +125,25 @@ public sealed class UiPage
     public IGlyphCache Glyphs { get; }
     public ImageStore Images { get; } = new ImageStore();
 
-    /// <summary>The size the page asks to be seen at (its bn-viewport), if any.</summary>
+    /// <summary>The size the page asks to be seen at (its bn-viewport), if any, in CSS px.</summary>
     public (int Width, int Height)? Viewport { get; }
 
     /// <summary>
-    /// Brings the renderer up to date with the page at this size; false when nothing changed. <paramref name="app"/>: print
+    /// The device pixel ratio the page is drawn at (<see cref="DocumentView.DeviceScale"/>): <see cref="Render"/>'s size is
+    /// in device px, which are this many CSS px. 1 until set; setting it restyles the page.
+    /// </summary>
+    public float DeviceScale
+    {
+        get => _view.DeviceScale;
+        set => _view.DeviceScale = value;
+    }
+
+    /// <summary>A size in CSS px as device px at <paramref name="ratio"/>, rounded half up as Chromium sizes its frame (641 px at 1.5: 962).</summary>
+    public static (int Width, int Height) DeviceSize((int Width, int Height) css, float ratio)
+        => ((int)MathF.Floor(css.Width * ratio + 0.5f), (int)MathF.Floor(css.Height * ratio + 0.5f));
+
+    /// <summary>
+    /// Brings the renderer up to date with the page at this size in device px; false when nothing changed. <paramref name="app"/>: print
     /// what each stage cost, with its bytes and counters when <see cref="PerformanceDiagnostics"/> are on.
     /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)

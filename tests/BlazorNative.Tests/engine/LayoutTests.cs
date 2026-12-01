@@ -9,23 +9,33 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class LayoutTests
 {
-    internal static (Document Document, LayoutEngine Engine) Layout(string page)
+    /// <summary>The reference's name: the page's, with <c>@ratio</c> for a set rendered at a device pixel ratio (HiDPI-Plan.md H1).</summary>
+    internal static string ReferenceName(string page, float ratio) => ratio == 1 ? page : FormattableString.Invariant($"{page}@{ratio:0.###}");
+
+    /// <summary>
+    /// The page laid out as Chromium's geometry run had it: at its viewport, or at a ratio at the device viewport its
+    /// geometry was measured at (<c>geometry_viewport</c>: the window's height steps by device px, ui_reference.py).
+    /// </summary>
+    internal static (Document Document, LayoutEngine Engine) Layout(string page, float ratio = 1, bool forGeometry = false)
     {
-        (Document document, _, _, Diagnostics diagnostics) = StyleTests.Style(page);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        (Document document, _, _, Diagnostics diagnostics) = StyleTests.Style(page, ratio: ratio);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", ReferenceName(page, ratio) + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
+        (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
+        if (forGeometry && geometry.RootElement.TryGetProperty("geometry_viewport", out JsonElement measured))
+            (width, height) = (measured[0].GetSingle(), measured[1].GetSingle());
         var images = new ImageStore();
         images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images };
-        engine.Layout(document, viewport[0].GetSingle(), viewport[1].GetSingle());
+        engine.Layout(document, width, height);
         return (document, engine);
     }
 
-    /// <summary>The elements whose box differs from Chromium's, as "path: ours, Chromium's" in px.</summary>
-    internal static List<string> Differences(string page)
+    /// <summary>The elements whose box differs from Chromium's, as "path: ours, Chromium's" in px (device px at a ratio).</summary>
+    internal static List<string> Differences(string page, float ratio = 1)
     {
-        (Document document, LayoutEngine engine) = Layout(page);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        (Document document, LayoutEngine engine) = Layout(page, ratio, forGeometry: true);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", ReferenceName(page, ratio) + ".json")));
         var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
             .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => (int)Math.Round(v.GetDouble() * 64)).ToArray());
         var lines = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("lines", out _))

@@ -115,13 +115,15 @@ pack:
 
 # The engine's Chromium references (tests/reference/expected): screenshots and geometry of tests/reference/pages,
 # rendered with the vendored fonts only. Run on purpose (PAGES="02-text" for some) and look at them before committing;
-# the check renders again and reports drift, as after a Chromium update.
+# the check renders again and reports drift, as after a Chromium update. Some pages are rendered at device pixel ratios
+# too (HiDPI-Plan.md H1, NAME@R.*); RATIO="2 1.5" limits a run to those ratios (1: the plain references).
 PAGES ?=
+RATIO ?=
 ui-reference:
-	python3 -I tests/tools/ui_reference.py references $(PAGES)
+	python3 -I tests/tools/ui_reference.py references $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
 
 ui-reference-check:
-	python3 -I tests/tools/ui_reference.py check $(PAGES)
+	python3 -I tests/tools/ui_reference.py check $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
 
 # The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release: the U1
 # spike's page (2,852 elements) with htmlview's steady frames and its changes on body and on a leaf (section#p4), then

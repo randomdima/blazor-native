@@ -13,10 +13,12 @@ using BlazorNative.Text;
 using BlazorNative.Vulkan;
 using BlazorNative.App;
 
-// htmlview PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]:
+// htmlview PATH [SECONDS] [--size WxH] [--offscreen] [--ratio R] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]:
 // shows a markup file full screen (UI-Engine-Plan.md §4.11), drawing a frame only when something changed: the page, or
 // the screen's size. SECONDS (before or after PATH) 0, the default, runs until the app is stopped; --hold ignores the
 // stop request. Off screen (--offscreen, or no screen) it renders one frame at --size, or at the page's bn-viewport.
+// --ratio R draws off screen at device pixel ratio R (HiDPI-Plan.md H1): the size stays in CSS px, the frame is R times
+// as many device px (rounded half up, as Chromium's), and the page's lengths are zoomed by R.
 // --dump writes the first frame as a binary PPM. --check fails when the page has errors. --fonts defaults to the app's
 // fonts directory. --device prefers a Vulkan device by name (llvmpipe: lavapipe). --frames N measures
 // steady frames: the page painted and presented N more times, with what each costs the app thread and allocates, and the
@@ -31,7 +33,7 @@ UiStartup.Mark("runtime");
 ViewerOptions options = ViewerOptions.Parse(args, out string error);
 if (options == null)
 {
-    Console.WriteLine($"{App}: {error}; usage: {App} PATH [SECONDS] [--size WxH] [--offscreen] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]");
+    Console.WriteLine($"{App}: {error}; usage: {App} PATH [SECONDS] [--size WxH] [--offscreen] [--ratio R] [--dump PATH] [--check] [--hold] [--fonts DIR] [--device NAME] [--frames N] [--changes N [--target ID]] [--whole] [--mailbox]");
     return 2;
 }
 if (options.Frames > 0 || options.Changes > 0)
@@ -53,6 +55,7 @@ var text = TextPort.Load(options.Fonts);
 UiStartup.Mark("fonts");
 var page = new UiPage(options.Path, text, new GlyphCache(text));
 page.View.Culls = !options.Whole;
+page.DeviceScale = options.Ratio;
 UiStartup.Mark("page");
 foreach (Diagnostic diagnostic in page.Diagnostics)
     Console.WriteLine($"{App}: {diagnostic}");
@@ -103,8 +106,8 @@ static int Show(UiPage page, ViewerOptions options, UiPlatform platform, string 
     using UiScreen screen = platform == null ? null : UiHost.OpenScreen(platform, device, renderer, options.Mailbox, out reason);
     if (screen == null)
     {
-        (int width, int height) = options.Size ?? page.Viewport ?? (1280, 800);
-        Console.WriteLine($"{App}: off screen ({reason}): {width}x{height} on {device.Name}");
+        (int width, int height) = UiPage.DeviceSize(options.Size ?? page.Viewport ?? (1280, 800), options.Ratio);
+        Console.WriteLine($"{App}: off screen ({reason}): {width}x{height}{(options.Ratio != 1 ? $" device px at ratio {options.Ratio:0.###}" : "")} on {device.Name}");
         page.Render(renderer, width, height, App);
         UiStartup.Mark("update");
         using var target = new UiOffscreen(device, width, height);
@@ -163,6 +166,7 @@ internal sealed class ViewerOptions
     public string Path;
     public int Seconds, Frames, Changes;
     public (int Width, int Height)? Size;
+    public float Ratio = 1;
     public bool Offscreen, Check, Hold, Mailbox, Whole;
     public string Dump, Device, Target;
     public string Fonts = UiHost.DefaultFonts;
@@ -194,6 +198,11 @@ internal sealed class ViewerOptions
                     break;
                 case "--size" when UiPage.ParseSize(value) is { } size:
                     options.Size = size;
+                    i++;
+                    break;
+                case "--ratio" when float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ratio) && ratio > 0 && float.IsFinite(ratio):
+                    options.Ratio = ratio;
+                    options.Offscreen = true;                   // a window's ratio is its output's (HiDPI-Plan.md H3)
                     i++;
                     break;
                 case "--dump" when value != null:

@@ -318,7 +318,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 - **Inline layout is where engines get hard:** line breaking with mixed fonts and inline boxes, baselines, `white-space`, margins and borders across line breaks. Mitigations: Ladybird's and Parley's designs as references, the reference pages per feature, and exact geometry comparison from the first line of code.
 - **Text metrics disagree with Chromium** even with the same font files: hinting, rounding of advances, line-height quirks. Mitigations:
-  - Chromium runs with `--font-render-hinting=none`, `--disable-font-subpixel-positioning`, `--disable-lcd-text`, `--force-device-scale-factor=1` and `--force-color-profile=srgb`.
+  - Chromium runs with `--font-render-hinting=none`, `--disable-font-subpixel-positioning`, `--disable-lcd-text`, `--force-device-scale-factor=1` and `--force-color-profile=srgb` (the references at a ratio set the scale factor to it, HiDPI-Plan.md H1).
   - Geometry is compared first; pixels with a tolerance or with text masked.
   - Checked in U1.0 (Chromium 158 headless): only `--disable-font-subpixel-positioning` changes anything. With it, text advances are fractional and unhinted, in 1/64 px, as the engine lays text out; without it they snap to whole pixels, geometry included. Headless already renders unhinted grayscale text in sRGB, so the other flags change nothing and stay only to pin that down.
   - Chromium sees the vendored fonts and nothing else (a fontconfig file of its own), so references do not depend on the machine's fonts.

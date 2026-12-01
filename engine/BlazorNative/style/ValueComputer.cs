@@ -3,13 +3,21 @@ using BlazorNative.Css;
 
 namespace BlazorNative.Style
 {
-    /// <summary>What lengths resolve against: the element's font size, the root's, and the viewport.</summary>
-    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight);
+    /// <summary>
+    /// What lengths resolve against: the element's font size, the root's and the viewport, all in device px, and the zoom
+    /// absolute lengths are multiplied by to reach device px (the device pixel ratio, HiDPI-Plan.md §3.1 C).
+    /// </summary>
+    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight, float Zoom);
 
     /// <summary>
     /// Specified values to computed ones (CSS Cascade §4.4 and each property's "computed value" line): lengths to px,
     /// font sizes and weights resolved, currentcolor resolved, border widths snapped; percentages kept for layout.
     /// </summary>
+    /// <remarks>
+    /// Computed lengths are device px: absolute ones are multiplied by <see cref="ValueContext.Zoom"/> here, and only here,
+    /// as Blink applies its device scale factor as zoom. em, rem and the viewport units resolve against bases already in
+    /// device px and are not multiplied again; a math function's px are zoomed as it is evaluated, so its result is not.
+    /// </remarks>
     internal static class ValueComputer
     {
         /// <summary>The absolute-size keywords at a 16 px default, as Chromium's table has them (CSS Fonts §2.5).</summary>
@@ -34,34 +42,38 @@ namespace BlazorNative.Style
             CssUnit.Rem => length.Number * context.RootFontSize,
             CssUnit.Vw => length.Number * context.ViewportWidth / 100,
             CssUnit.Vh => length.Number * context.ViewportHeight / 100,
-            _ => length.Number,
+            _ => length.Number * context.Zoom,
         };
 
         public static float FontSize(CssValue value, float parentFontSize, ValueContext context) => value.Kind switch
         {
             CssValueKind.Length => Pixels(value, context, parentFontSize),       // em on font-size is the parent's
             CssValueKind.Percentage => parentFontSize * value.Number / 100,
-            CssValueKind.Sum => value.Number + parentFontSize * value.Percent / 100,
+            CssValueKind.Sum => value.Number * context.Zoom + parentFontSize * value.Percent / 100,
             CssValueKind.Calc when Evaluate(value, context, parentFontSize) is { Type: CalcType.Length } size => size.Value + parentFontSize * size.Percent / 100,
             CssValueKind.Keyword when value.Keyword == CssKeywords.Smaller => parentFontSize / SizeStep,
             CssValueKind.Keyword when value.Keyword == CssKeywords.Larger => parentFontSize * SizeStep,
-            CssValueKind.Keyword => AbsoluteSize(value.Keyword),
+            CssValueKind.Keyword => AbsoluteSize(value.Keyword) * context.Zoom,
             _ => parentFontSize,
         };
 
         /// <remarks>currentcolor stays a keyword (CSS Color 4 §6.4: it computes to itself), resolved against color where it is used.</remarks>
         /// <summary>A math function's value, its relative lengths resolved against <paramref name="emBase"/> and the context.</summary>
         private static CalcResult? Evaluate(CssValue value, ValueContext context, float emBase)
-            => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight));
+            => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight, context.Zoom));
 
         public static CssValue Compute(CssProperty property, CssValue value, ValueContext context, ComputedStyle parent)
         {
-            if (value.Kind == CssValueKind.Calc)
+            bool evaluated = value.Kind == CssValueKind.Calc;
+            if (evaluated)
                 value = Evaluate(value, context, context.FontSize) is { } result ? CssValue.Of(result) : CssValue.Length(0, CssUnit.Px);
             switch (value.Kind)
             {
-                case CssValueKind.Length:
+                case CssValueKind.Length when !evaluated:
                     value = CssValue.Length(Pixels(value, context, context.FontSize), CssUnit.Px);
+                    break;
+                case CssValueKind.Sum when !evaluated && context.Zoom != 1:
+                    value = CssValue.Sum(value.Number * context.Zoom, value.Percent);
                     break;
                 case CssValueKind.LinearGradient:
                     return CssValue.Gradient(Gradient((LinearGradient)value.Data, context));
@@ -81,7 +93,7 @@ namespace BlazorNative.Style
                 case CssProperty.LineHeight when value.Kind == CssValueKind.Sum:
                     return CssValue.Length(value.Number + context.FontSize * value.Percent / 100, CssUnit.Px);
                 case CssProperty.BorderTopWidth or CssProperty.BorderRightWidth or CssProperty.BorderBottomWidth or CssProperty.BorderLeftWidth or CssProperty.OutlineWidth:
-                    return CssValue.Length(BorderWidth(value), CssUnit.Px);
+                    return CssValue.Length(BorderWidth(value, context.Zoom), CssUnit.Px);
             }
             return value;
         }
@@ -99,10 +111,11 @@ namespace BlazorNative.Style
                 TransformFunction[] resolved = null;
                 for (int f = 0; f < functions.Length; f++)
                 {
-                    if (!AnyRelative(functions[f].Arguments))
+                    bool zoomsMatrix = functions[f].Kind == TransformKind.Matrix && context.Zoom != 1;
+                    if (!zoomsMatrix && !AnyRelative(functions[f].Arguments, context.Zoom))
                         continue;
                     resolved ??= (TransformFunction[])functions.Clone();
-                    resolved[f] = functions[f] with { Arguments = Lengths(functions[f].Arguments, context) };
+                    resolved[f] = functions[f] with { Arguments = zoomsMatrix ? MatrixTranslation(functions[f].Arguments, context.Zoom) : Lengths(functions[f].Arguments, context) };
                 }
                 return resolved == null ? value : CssValue.Transform(new TransformList(resolved));
             }
@@ -113,7 +126,8 @@ namespace BlazorNative.Style
                 for (int s = 0; s < shadows.Length; s++)
                 {
                     BoxShadow shadow = shadows[s];
-                    if (!IsRelative(shadow.OffsetX) && !IsRelative(shadow.OffsetY) && !IsRelative(shadow.Blur) && !IsRelative(shadow.Spread))
+                    float zoom = context.Zoom;
+                    if (!IsRelative(shadow.OffsetX, zoom) && !IsRelative(shadow.OffsetY, zoom) && !IsRelative(shadow.Blur, zoom) && !IsRelative(shadow.Spread, zoom))
                         continue;
                     resolved ??= (BoxShadow[])shadows.Clone();
                     resolved[s] = shadow with { OffsetX = Length(shadow.OffsetX, context), OffsetY = Length(shadow.OffsetY, context), Blur = Length(shadow.Blur, context), Spread = Length(shadow.Spread, context) };
@@ -121,20 +135,31 @@ namespace BlazorNative.Style
                 return resolved == null ? value : CssValue.Shadows(new ShadowList(resolved));
             }
             CssValue[] items = ((ValueList)value.Data).Items;
-            return AnyRelative(items) ? CssValue.List(new ValueList(Lengths(items, context))) : value;
+            return AnyRelative(items, context.Zoom) ? CssValue.List(new ValueList(Lengths(items, context))) : value;
         }
 
-        /// <summary>What <see cref="Length"/> changes: a math function, or a length in a unit other than px.</summary>
-        private static bool IsRelative(CssValue value) => value.Kind == CssValueKind.Calc || (value.Kind == CssValueKind.Length && value.Unit != CssUnit.Px);
+        /// <summary>What <see cref="Length"/> changes: a math function, a length in a unit other than px, or any length or sum under a zoom.</summary>
+        private static bool IsRelative(CssValue value, float zoom)
+            => value.Kind == CssValueKind.Calc || (value.Kind == CssValueKind.Length && (value.Unit != CssUnit.Px || zoom != 1))
+               || (value.Kind == CssValueKind.Sum && zoom != 1);
 
-        private static bool AnyRelative(CssValue[] values)
+        private static bool AnyRelative(CssValue[] values, float zoom)
         {
             foreach (CssValue value in values)
             {
-                if (IsRelative(value))
+                if (IsRelative(value, zoom))
                     return true;
             }
             return false;
+        }
+
+        /// <summary>matrix()'s arguments with its translation (e, f: numbers that are px) zoomed.</summary>
+        private static CssValue[] MatrixTranslation(CssValue[] arguments, float zoom)
+        {
+            var zoomed = (CssValue[])arguments.Clone();
+            zoomed[4] = CssValue.FromNumber(arguments[4].Number * zoom);
+            zoomed[5] = CssValue.FromNumber(arguments[5].Number * zoom);
+            return zoomed;
         }
 
         private static CssValue[] Lengths(CssValue[] values, ValueContext context)
@@ -149,6 +174,7 @@ namespace BlazorNative.Style
         {
             CssValueKind.Length => CssValue.Length(Pixels(value, context, context.FontSize), CssUnit.Px),
             CssValueKind.Calc => Evaluate(value, context, context.FontSize) is { } result ? CssValue.Of(result) : CssValue.Length(0, CssUnit.Px),
+            CssValueKind.Sum => CssValue.Sum(value.Number * context.Zoom, value.Percent),
             _ => value,
         };
 
@@ -166,10 +192,13 @@ namespace BlazorNative.Style
             };
         }
 
-        /// <summary>thin, medium, thick as 1, 3, 5 px; a width between 0 and 1 px is 1, a larger one floored to whole pixels (CSS Values 4 §6.1).</summary>
-        private static float BorderWidth(CssValue value)
+        /// <summary>
+        /// thin, medium, thick as 1, 3, 5 px; a width between 0 and 1 device px is 1, a larger one floored to whole device
+        /// pixels (CSS Values 4 §6.1). <paramref name="value"/>, a length, is already zoomed; a keyword is zoomed here.
+        /// </summary>
+        private static float BorderWidth(CssValue value, float zoom)
         {
-            float width = value.Kind == CssValueKind.Keyword ? value.Keyword == CssKeywords.Thin ? 1 : value.Keyword == CssKeywords.Thick ? 5 : 3 : value.Number;
+            float width = value.Kind == CssValueKind.Keyword ? (value.Keyword == CssKeywords.Thin ? 1 : value.Keyword == CssKeywords.Thick ? 5 : 3) * zoom : value.Number;
             return width <= 0 ? 0 : width < 1 ? 1 : MathF.Floor(width);
         }
 
@@ -179,7 +208,12 @@ namespace BlazorNative.Style
             for (int i = 0; i < stops.Length; i++)
             {
                 ColorStop stop = gradient.Stops[i];
-                CssValue position = stop.Position.Kind == CssValueKind.Length ? CssValue.Length(Pixels(stop.Position, context, context.FontSize), CssUnit.Px) : stop.Position;
+                CssValue position = stop.Position.Kind switch
+                {
+                    CssValueKind.Length => CssValue.Length(Pixels(stop.Position, context, context.FontSize), CssUnit.Px),
+                    CssValueKind.Sum when context.Zoom != 1 => CssValue.Sum(stop.Position.Number * context.Zoom, stop.Position.Percent),
+                    _ => stop.Position,
+                };
                 stops[i] = new ColorStop(stop.Color, position);
             }
             return gradient with { Stops = stops };

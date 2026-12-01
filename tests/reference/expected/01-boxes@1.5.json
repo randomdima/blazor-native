@@ -1,0 +1,25 @@
+{
+  "page": "01-boxes",
+  "viewport": [640, 520],
+  "ratio": 1.5,
+  "geometry_viewport": [960, 782],
+  "nodes": [
+    {"path": "html:0", "tag": "html", "box": [0, 0, 960, 729]},
+    {"path": "html:0>head:0", "tag": "head", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>meta:0", "tag": "meta", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>title:0", "tag": "title", "box": [0, 0, 0, 0]},
+    {"path": "html:0>head:0>style:0", "tag": "style", "box": [0, 0, 0, 0]},
+    {"path": "html:0>body:0", "tag": "body", "box": [24, 24, 912, 681]},
+    {"path": "html:0>body:0>div:0", "tag": "div", "box": [24, 24, 300, 60]},
+    {"path": "html:0>body:0>div:1", "tag": "div", "box": [24, 99, 456, 36]},
+    {"path": "html:0>body:0>div:2", "tag": "div", "box": [24, 150, 342, 87]},
+    {"path": "html:0>body:0>div:2>div:0", "tag": "div", "box": [60, 171, 270, 45]},
+    {"path": "html:0>body:0>div:3", "tag": "div", "box": [24, 267, 912, 15]},
+    {"path": "html:0>body:0>div:4", "tag": "div", "box": [24, 312, 912, 15]},
+    {"path": "html:0>body:0>div:5", "tag": "div", "box": [24, 357, 450, 45]},
+    {"path": "html:0>body:0>div:6", "tag": "div", "box": [24, 417, 180, 90]},
+    {"path": "html:0>body:0>div:7", "tag": "div", "box": [24, 522, 168, 78]},
+    {"path": "html:0>body:0>div:8", "tag": "div", "box": [24, 615, 360, 45]},
+    {"path": "html:0>body:0>div:9", "tag": "div", "box": [69, 666, 90, 30]}
+  ]
+}

@@ -45,8 +45,11 @@ namespace BlazorNative.Css
         Angle,
     }
 
-    /// <summary>What relative lengths resolve against: em, rem, vw and vh in px.</summary>
-    public readonly record struct CalcBasis(float Em, float Rem, float ViewportWidth, float ViewportHeight)
+    /// <summary>
+    /// What lengths resolve against: em, rem, vw and vh in px, and the zoom px are multiplied by (the device pixel ratio,
+    /// HiDPI-Plan.md §3.1 C). The bases are already zoomed, so relative units are not multiplied again.
+    /// </summary>
+    public readonly record struct CalcBasis(float Em, float Rem, float ViewportWidth, float ViewportHeight, float Zoom = 1)
     {
         /// <summary>Every relative unit one px: for an expression's type, or the value of one without relative lengths.</summary>
         public static readonly CalcBasis Ones = new CalcBasis(1, 1, 100, 100);
@@ -57,7 +60,7 @@ namespace BlazorNative.Css
             CssUnit.Rem => length.Number * Rem,
             CssUnit.Vw => length.Number * ViewportWidth / 100,
             CssUnit.Vh => length.Number * ViewportHeight / 100,
-            _ => length.Number,
+            _ => length.Number * Zoom,
         };
     }
 

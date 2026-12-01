@@ -32,8 +32,8 @@ public class RenderTests(ITestOutputHelper output)
 
     internal static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
 
-    /// <summary>The frame of <paramref name="page"/>, or null when there is no Vulkan.</summary>
-    internal (uint[] Pixels, int Width, int Height)? Render(string page)
+    /// <summary>The frame of <paramref name="page"/> at a device pixel ratio, or null when there is no Vulkan.</summary>
+    internal (uint[] Pixels, int Width, int Height)? Render(string page, float ratio = 1)
     {
         (UiDevice device, string problem) = Device.Value;
         if (device == null)
@@ -41,7 +41,7 @@ public class RenderTests(ITestOutputHelper output)
             output.WriteLine($"no Vulkan: {problem}");
             return null;
         }
-        (Document _, LayoutEngine engine) = LayoutTests.Layout(page);
+        (Document _, LayoutEngine engine) = LayoutTests.Layout(page, ratio);
         var list = new DisplayList();
         new Painter(engine).Paint(list);
         using var renderer = new UiRenderer(device, Glyphs.Value, engine.Images);
@@ -288,7 +288,7 @@ public class RenderTests(ITestOutputHelper output)
     }
 
     /// <summary>A frame against the Chromium screenshot <paramref name="name"/>.png, within the budgets below.</summary>
-    private void Compare(string name, uint[] pixels, int width, int height)
+    internal void Compare(string name, uint[] pixels, int width, int height)
     {
         string page = name;
         (int refWidth, int refHeight, uint[] reference) = Png.Read(Repository.Path("tests/reference/expected", name + ".png"));

@@ -78,7 +78,9 @@ namespace BlazorNative.Style
         private Dictionary<string, CssDeclaration[]> _olderAttributeBlocks = new Dictionary<string, CssDeclaration[]>(StringComparer.Ordinal);
         private bool _attributesUseViewportUnits;
         private float _rootFontSize = DefaultFontSize;
+        private float _mediumFontSize = DefaultFontSize;   // the initial font size in device px: the root's parent's, and rem at the root
 
+        /// <summary>The initial font size (medium), in CSS px.</summary>
         private const float DefaultFontSize = 16;
 
         public StyleEngine(AtomTable atoms, IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, Diagnostics diagnostics)
@@ -99,11 +101,19 @@ namespace BlazorNative.Style
                 if (!parser.ParseLonghand(property, declarations[0].ValueStart, declarations[0].ValueEnd, out _initial[i]))
                     throw new InvalidOperationException($"the initial value of {CssProperties.Name(property)} does not parse: {parser.Error}");
             }
-            // Initial values need no context (none is relative), so they and the groups of them are computed once.
-            var context = new ValueContext(DefaultFontSize, DefaultFontSize, viewportWidth, viewportHeight);
+            ComputeInitials();
+        }
+
+        /// <summary>
+        /// Initial values need no context but the zoom (none is relative), so they and the groups of them are computed once
+        /// for each device pixel ratio.
+        /// </summary>
+        private void ComputeInitials()
+        {
+            var context = new ValueContext(_mediumFontSize, _mediumFontSize, ViewportWidth, ViewportHeight, DeviceScale);
             for (int i = 0; i < CssProperties.Count; i++)
                 _initialComputed[i] = ValueComputer.Compute((CssProperty)i, _initial[i], context, null);
-            _initialComputed[(int)CssProperty.FontSize] = CssValue.Length(ValueComputer.FontSize(_initial[(int)CssProperty.FontSize], DefaultFontSize, context), CssUnit.Px);
+            _initialComputed[(int)CssProperty.FontSize] = CssValue.Length(ValueComputer.FontSize(_initial[(int)CssProperty.FontSize], _mediumFontSize, context), CssUnit.Px);
             Array.Copy(_initialComputed, _computed, _computed.Length);
             ValueComputer.Adjust(_computed, null, isRoot: false, AllGroups);
             for (int g = 0; g < _initialGroups.Length; g++)
@@ -124,8 +134,39 @@ namespace BlazorNative.Style
             return groups;
         }
 
+        /// <summary>The viewport in device px: what viewport units resolve against.</summary>
         public float ViewportWidth { get; private set; }
         public float ViewportHeight { get; private set; }
+
+        /// <summary>
+        /// The device pixel ratio: device px per CSS px, the zoom every absolute length is computed at (HiDPI-Plan.md §3.1 C).
+        /// Computed values, and so layout, paint and the renderer, are in device px; <c>@media</c> sees the viewport in CSS px.
+        /// </summary>
+        public float DeviceScale { get; private set; } = 1;
+
+        private float CssViewportWidth => ViewportWidth / DeviceScale;
+        private float CssViewportHeight => ViewportHeight / DeviceScale;
+
+        /// <summary>
+        /// A new device pixel ratio: the initial values, the rules for the viewport in CSS px, and the whole document's styles
+        /// are computed again, as for a new font; the viewport stays in device px. Not a per-frame path: a window changes
+        /// outputs, or the desktop's scale changes.
+        /// </summary>
+        public void SetDeviceScale(float ratio, Document document)
+        {
+            if (!(ratio > 0) || float.IsInfinity(ratio))
+                throw new ArgumentOutOfRangeException(nameof(ratio), ratio, "a device pixel ratio is positive and finite");
+            if (ratio == DeviceScale)
+                return;
+            DeviceScale = ratio;
+            _mediumFontSize = DefaultFontSize * ratio;
+            ComputeInitials();
+            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, _atoms);
+            _mediaMatched = MediaMatched();
+            Attach(document);
+            ClearCache();
+            document.DocumentElement?.MarkDirty(NodeFlags.StyleDirty);
+        }
 
         /// <summary>Rejects selectors whose ancestors cannot match before matching them (§4.5); off only to show it changes nothing.</summary>
         public bool UseAncestorFilter { get; set; } = true;
@@ -241,7 +282,7 @@ namespace BlazorNative.Style
         public StylePhases Phases => new StylePhases(_matching, _attributeParsing, _cascade, _custom, _values, _substitution);
 
         /// <summary>
-        /// A new viewport. The rules come anew when an <c>@media</c> starts or stops matching; then, or when a sheet or a
+        /// A new viewport, in device px. The rules come anew when an <c>@media</c> starts or stops matching; then, or when a sheet or a
         /// style attribute has a viewport unit anywhere, every cached style goes and the whole document is restyled.
         /// Otherwise no style depends on the size, and nothing is restyled (Performance-Plan.md P2).
         /// </summary>
@@ -252,7 +293,7 @@ namespace BlazorNative.Style
             bool flipped = MediaFlipped();
             if (flipped)
             {
-                _rules = new RuleSet(_sheets, width, height, _atoms);
+                _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, _atoms);
                 _mediaMatched = MediaMatched();
                 Attach(document);
             }
@@ -289,7 +330,7 @@ namespace BlazorNative.Style
             {
                 foreach (CssMedia media in sheet.Media)
                 {
-                    if (i >= _mediaMatched.Length || media.Matches(ViewportWidth, ViewportHeight) != _mediaMatched[i])
+                    if (i >= _mediaMatched.Length || media.Matches(CssViewportWidth, CssViewportHeight) != _mediaMatched[i])
                         return true;
                     i++;
                 }
@@ -310,7 +351,7 @@ namespace BlazorNative.Style
             foreach (CssStyleSheet sheet in _sheets)
             {
                 foreach (CssMedia media in sheet.Media)
-                    matched.Add(media.Matches(ViewportWidth, ViewportHeight));
+                    matched.Add(media.Matches(CssViewportWidth, CssViewportHeight));
             }
             return matched.ToArray();
         }
@@ -375,8 +416,8 @@ namespace BlazorNative.Style
         {
             ComputedStyle style = element.Style;
             ComputedStyle parent = (element.Parent as Element)?.Style;
-            float fontSize = style?.FontSize ?? DefaultFontSize;
-            var context = new ValueContext(fontSize, element.Parent is Document ? DefaultFontSize : _rootFontSize, ViewportWidth, ViewportHeight);
+            float fontSize = style?.FontSize ?? _mediumFontSize;
+            var context = new ValueContext(fontSize, element.Parent is Document ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
             if (value.Kind is CssValueKind.Initial or CssValueKind.Unset && !CssProperties.IsInherited(property))
                 return _initialComputed[(int)property];
             if (value.Kind is CssValueKind.Inherit or CssValueKind.Unset)
@@ -1109,7 +1150,7 @@ namespace BlazorNative.Style
                 }
             }
 
-            float fontSize = parent?.FontSize ?? DefaultFontSize;
+            float fontSize = parent?.FontSize ?? _mediumFontSize;
             if ((compute & 1 << (int)CssGroup.Font) != 0)
             {
                 fontSize = ComputeFontSize(_computed[(int)CssProperty.FontSize], parent, fontSize);
@@ -1117,7 +1158,7 @@ namespace BlazorNative.Style
             }
             if ((compute & 1 << (int)CssGroup.Text) != 0)
                 _computed[(int)CssProperty.Color] = CssValue.Color(ComputeColor(parent));
-            var context = new ValueContext(fontSize, isRoot ? DefaultFontSize : _rootFontSize, ViewportWidth, ViewportHeight);
+            var context = new ValueContext(fontSize, isRoot ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
 
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -1174,7 +1215,7 @@ namespace BlazorNative.Style
                 return parentFontSize;
             if (value.Kind == CssValueKind.Initial)
                 value = _initial[(int)CssProperty.FontSize];
-            var context = new ValueContext(parentFontSize, parent == null ? DefaultFontSize : _rootFontSize, ViewportWidth, ViewportHeight);
+            var context = new ValueContext(parentFontSize, parent == null ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
             return ValueComputer.FontSize(value, parentFontSize, context);
         }
 

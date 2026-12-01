@@ -33,7 +33,7 @@ namespace BlazorNative.Css
         /// <summary>A query: its tests all hold, unless <see cref="Never"/> (print, or outside the subset); negated by not.</summary>
         private readonly record struct Query(bool Not, bool Never, Test[] Tests);
 
-        /// <summary>CSS's em and rem in a media query: the initial font size, not any element's.</summary>
+        /// <summary>CSS's em and rem in a media query: the initial font size, not any element's, in CSS px as the viewport a query sees.</summary>
         private const float InitialFontSize = 16;
 
         private readonly Query[] _queries;

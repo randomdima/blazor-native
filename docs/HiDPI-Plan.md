@@ -18,7 +18,7 @@ Draw every app at the output's native resolution, one buffer pixel per device pi
 
 ### 1.3 Px constants outside the style system
 
-Some lengths are not CSS and would not follow a scale applied to style: the wheel and arrow steps (`Interaction.WheelStep`, `ArrowStep`), the scroll thumb (`ScrollState.ThumbSize`, `ThumbInset`), the window frame's title bar and shadow margin (`UiWindowFrame.TitleHeight`, `Margin`), the default font size (`StyleEngine.DefaultFontSize`, and `CssMedia`'s for `em` in queries), images' natural sizes, and whatever the painter draws on its own (caret, focus ring, select popup, scrollbars). The full list is part of the work (§5, H2).
+Some lengths are not CSS and would not follow a scale applied to style: the wheel and arrow steps (`Interaction.WheelStep`, `ArrowStep`), the scroll thumb (`ScrollState.ThumbSize`, `ThumbInset`), the window frame's title bar and shadow margin (`UiWindowFrame.TitleHeight`, `Margin`), the default font size (`StyleEngine.DefaultFontSize`, and `CssMedia`'s for `em` in queries), images' natural sizes, and whatever the painter draws on its own (caret, select popup, scrollbars). The full list is part of the work (§5, H2); what H1 found is in §9. (The focus ring is the user-agent sheet's `outline`, so style zooms it.)
 
 ## 2. Goal and success criteria
 
@@ -70,7 +70,7 @@ C is recommended: it is the only option with an oracle at a ratio, it keeps the 
   - The page boundary converts CSS ↔ device; the platform converts logical ↔ device. Logical coordinates do not reach the engine, and CSS px do not reach the renderer.
 - **The ratio belongs to a document view.** Each `UiPage` (the page and the window frame's chrome alike) is styled at the window's ratio; offscreen rendering takes it as a parameter (HtmlView gains a way to ask for one). Whether it is a property of the view, the style engine or the page is an implementation choice (§7).
 - **Zoom applies to absolute lengths only.** `em`, `rem`, percentages and viewport units resolve against values that are already in device px (a zoomed font size, a viewport in device px), so they must not be multiplied again. `@media` compares the viewport divided back to CSS px.
-- **px constants outside style are CSS px** and are multiplied where they are used: wheel and arrow steps, scroll thumb, caret and focus ring, select popup rows, the frame's title bar, shadow margin and grips, default font sizes, images' natural sizes (images are then upscaled: the subset has no `srcset` or `image-set`, Design.md §3.4).
+- **px constants outside style are CSS px** and are multiplied where they are used: wheel and arrow steps, scroll thumb, caret, select popup rows, the frame's title bar, shadow margin and grips, default font sizes, images' natural sizes (images are then upscaled: the subset has no `srcset` or `image-set`, Design.md §3.4).
 - **The page sees CSS px.** Event coordinates, `GetBoundingClientRect` (and every rectangle the component API returns, Cross-Platform-Plan.md X3), scroll positions read and written, and touch pan distances are divided or multiplied at the page boundary, and nowhere else.
 - **The seam carries the ratio.** `UiPlatform` reports the ratio and the size in device px; the platform keeps logical sizes for its protocol. A platform that has not been taught a ratio reports 1, so Win32, X11 and Android keep compiling and behaving as today (the scope rule: they are not extended).
 - **The viewport's destination goes with the buffer it describes.** On Wayland the destination is double-buffered state applied at the commit Mesa makes inside `vkQueuePresentKHR`; a request sent on the same thread before the present is in that commit (Engineering-Notes.md, Platforms). It must be sent before every present that brings a new size or ratio. `UiHost.Present` calls `platform.Presenting` only under display pacing, so the hook as it stands is not enough.
@@ -99,13 +99,13 @@ C is recommended: it is the only option with an oracle at a ratio, it keeps the 
 - **Cost of four times the pixels.** At 2 a frame fills four times the area: on lavapipe fills cost about 0.4 ms per 1280×800 screen of area (Tech-Debt S50), so a maximised 4K window costs several screens' worth per frame. Swapchain and read-back memory grow fourfold. The glyph atlas holds a quarter as many glyphs (Tech-Debt S79). H5 measures all of it; UiDemo's Tests tab numbers shift, and that is recorded, not tuned away.
 - **Test time.** UiTests at ratio 2 render four times the pixels on lavapipe; the ratio-2 set is kept to what proves the boundary, not every test twice.
 - **Layout range.** Layout units at ratio 2 halve the largest page in CSS px (still far above the 1,000,000-arrow demo, Engineering-Notes.md).
-- **Chromium at a ratio.** Odd CSS sizes at 1.5 give half device pixels; reference pages at 1.5 use even CSS sizes. `--force-device-scale-factor` changes the screenshot's size, which the reference tooling must expect.
+- **Chromium at a ratio.** Odd CSS sizes at 1.5 give half device pixels. H1 found both snap them alike (the pages at 1.5 match Chromium's geometry exactly, odd sizes included); the one difference seen is a dotted border's phase on a side of odd length (Tech-Debt S85). `--force-device-scale-factor` changes the screenshot's size, which the reference tooling expects (§9).
 - **Fractional ratios and text.** At 1.25 text sizes become fractional device sizes, and more distinct sizes fill the atlas. Chromium does the same; the oracle decides.
 - **The display heuristic.** Physical sizes from EDID are missing or wrong on some displays (projectors, some TVs, virtual GPUs like the Venus guest's). Absent or implausible values give 1, and the override exists.
 
 ## 7. Open decisions
 
-- Where the ratio lives: on the document view, the style engine, or the page; and how a ratio change reaches style (a full restyle, or a dedicated path that skips what cannot change).
+- ~~Where the ratio lives, and how a ratio change reaches style.~~ Decided in H1 (2026-12-01): the style engine holds it (`StyleEngine.DeviceScale`), as style is the only stage that reads it; `DocumentView.DeviceScale` and `UiPage.DeviceScale` set it for a view, and H2's page boundary reads it from the view. A change is a full restyle (`SetDeviceScale`: the initial values computed again at the new zoom, the rules matched again for the viewport in CSS px, the shared-style cache emptied, the document marked), as a font or a media flip is: a ratio changes when a window changes outputs, not per frame, and a dedicated path would have to know which computed values hold no length. The viewport style and layout are given is in device px; `@media` divides it back. Offscreen, HtmlView's `--ratio R` draws at R, the size in CSS px and the frame rounded half up to device px, as Chromium sizes its frame (641 px at 1.5: 962; at 1.25: 801).
 - Whether the seam reports sizes in device px and converts its own protocol coordinates, or reports logical sizes and a ratio for the host to multiply. §4's rule (logical coordinates do not reach the engine) holds either way.
 - The rounding of the buffer size from a logical size and a fractional scale: from `wp_fractional_scale_v1`'s text, and what Mutter accepts without a protocol error.
 - How the destination is sent before every present: a hook that runs on both pacing paths, or the destination set by whatever recreates the swapchain.
@@ -126,4 +126,34 @@ C is recommended: it is the only option with an oracle at a ratio, it keeps the 
 
 ## 9. Progress
 
-Nothing built yet.
+**H1 result (2026-12-01).** The ratio is zoom at style, and the engine's renders at 2 and 1.5 match Chromium's geometry exactly and its frames within the ratio-1 budgets. Ratio 1 is unchanged: no ratio-1 reference regenerated, `make test` and `make ui-reference-check` green.
+
+*Built.*
+- `ValueContext.Zoom` and `CalcBasis.Zoom`: `ValueComputer.Pixels` and a math function's px multiply by the ratio, and only px do; em, rem and the viewport units resolve against bases already in device px (a zoomed font size, the viewport in device px). A math function is zoomed as it is evaluated, so its result is not zoomed again; a sum folded when parsed (`calc(50% - 10px)`) is zoomed as a sum.
+- Beyond plain lengths: transform arguments (lengths, sums, and matrix()'s translation, which is two numbers), transform and object origins, shadows, gradient stops, font-size keywords and `medium`, border-width keywords. Border widths floor in device px (`BorderWidth`): 1 px is 1 device px at 1.5, 1.5 px is 3 at 2.
+- `StyleEngine`: the initial font size in device px (`_mediumFontSize`, the root's parent's size and rem at the root), the initial values computed per ratio, `@media` and the rule set matched against the viewport divided back to CSS px; `CssMedia`'s em stays 16 CSS px, as the viewport it compares is CSS. `SetDeviceScale` (§7).
+- HtmlView `--ratio R` (off screen; a window's ratio is H3's). `UiPage.DeviceSize` rounds a CSS size to device px.
+- `tests/tools/ui_reference.py`: pages in its `RATIOS` are also rendered at 2 and 1.5 (`NAME@R.png`, `NAME@R.json`, geometry in device px); `make ui-reference RATIO="2 1.5"` renders only those. `DeviceScaleTests`: geometry exactly and frames within `RenderTests`' budgets at each ratio, relative units and `@media` equal in CSS px at 1, 1.5 and 2, border widths, the px inside transforms, shadows, origins and gradients, and a ratio change against a fresh view.
+
+*References at a ratio.* Nine pages: boxes (01), text (02), flex (03), transforms (11), border styles (15), math functions mixing %, em, rem and vw (18), triangles (25), inline pieces with radii (32) and sliced decorations (34). Their CSS sizes are as at 1, odd ones included. Every box and line matches Chromium's in device 1/64 px at both ratios (text included: 02's html is 472 device px tall at 1.5, not 312 × 1.5 = 468, as both round font metrics in device px). Frames, share of pixels off by more than 8 / more than 32 (budgets 2% / 0.2%):
+
+| Page | 1 | 2 | 1.5 |
+|---|---|---|---|
+| 01-boxes | 0.067 / 0.003 | 0.037 / 0.004 | 0.044 / 0.008 |
+| 02-text | 1.606 / 0.104 | 1.030 / 0.084 | 1.210 / 0.068 |
+| 03-flex | 0.301 / 0.019 | 0.169 / 0.014 | 0.218 / 0.014 |
+| 11-transforms | 0.432 / 0.012 | 0.258 / 0.010 | 0.329 / 0.010 |
+| 15-border-styles | 0.254 / 0.091 | 0.242 / 0.093 | 0.263 / 0.061 |
+| 18-calc | 0.157 / 0.004 | 0.104 / 0.024 | 0.146 / 0.009 |
+| 25-triangles | 0.469 / 0.017 | 0.218 / 0.010 | 0.274 / 0.014 |
+| 32-inline-radii | 0.892 / 0.073 | 0.546 / 0.048 | 0.609 / 0.043 |
+| 34-inline-slice | 1.806 / 0.149 | 1.079 / 0.059 | 1.284 / 0.127 |
+
+Shares fall at a ratio, as edges are a smaller part of more pixels. What is left over 32 is glyph edges, and:
+- 34 at 1.5: a 5 px spread is 7.5 device px; Chromium fills a square, unblurred shadow without anti-aliasing (7 px, sharp), the engine anti-aliases its half pixel (Tech-Debt S84).
+- 15 at 1.5: the 1 px dotted box is 77 device px tall, an odd length the ratio-1 page never has; Chromium starts the side's dots a pixel later (Tech-Debt S85).
+- 18 at 2 first showed a translation 10 device px off, within the budgets (0.09% over 32): `translateX(calc(50% - 10px))` is a sum folded when parsed, and transform arguments zoomed only lengths. Geometry references are untransformed and cannot see it, so `DeviceScaleTests` checks the computed values.
+
+*Found for H2* (CSS px outside style, from a sweep of layout, paint, view and the host; §1.3's list confirmed besides): an `<img>`'s `width` and `height` attributes go to layout unzoomed (`BoxTreeBuilder.Dimension`), as natural sizes do; the scroll thumb's 20 px minimum (`ScrollState`); `Interaction.DoubleClickSlop`; the list marker's 8 px and 1 px offsets (`InlineLayout`) and the bullet's inset and ring (`Painter`), whose zoom in Chromium a `21-lists` reference at 2 should settle; the select's chevron, popup padding, frame and row insets, and the check and radio marks' insets (`Painter`); the frame's grips, radius and minimum size, and its CSS written from the window's geometry in px (`WindowFrame`), to be divided if the window is in device px; `DocumentView.TryGetBoundingClientRect` returns device px; the default window size and the 8192 px cap on `bn-viewport` are CSS px. `UiPage` is still made with a 1280×800 style viewport, replaced at the first render.
+
+*Left as it is.* At a ratio other than 1, every transform, shadow and origin holding px is copied when computed, losing P19's sharing (Tech-Debt S83, to measure in H5). A running transition or animation keeps the values it started with across a ratio change (H3, which brings run-time changes).

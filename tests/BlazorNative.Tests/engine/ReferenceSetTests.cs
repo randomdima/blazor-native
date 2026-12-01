@@ -19,8 +19,10 @@ public class ReferenceSetTests
         JsonElement pages = Manifest().GetProperty("pages");
         string[] names = Directory.GetFiles(Repository.Path("tests/reference/pages"), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
         Assert.NotEmpty(names);
-        Assert.Equal(names, pages.EnumerateObject().Select(p => p.Name).Order().ToArray());
-        foreach (string name in names)
+        Assert.Equal(names, pages.EnumerateObject().Select(p => p.Name).Where(n => !n.Contains('@')).Order().ToArray());
+        string[] atRatios = pages.EnumerateObject().Select(p => p.Name).Where(n => n.Contains('@')).ToArray();
+        Assert.All(atRatios, n => Assert.Contains(n[..n.IndexOf('@')], names));
+        foreach (string name in names.Concat(atRatios))
         {
             string png = Path.Combine(References, name + ".png");
             Assert.True(File.Exists(png), name);

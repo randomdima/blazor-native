@@ -18,7 +18,8 @@ public class StyleTests
         "transform-origin",
     ];
 
-    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true, bool typed = true)
+    /// <param name="ratio">The device pixel ratio: the viewport in device px, lengths zoomed (HiDPI-Plan.md H1).</param>
+    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true, bool typed = true, float ratio = 1)
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
@@ -32,13 +33,14 @@ public class StyleTests
         }
         using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle(), viewport[1].GetSingle(), diagnostics)
+        var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio, diagnostics)
         {
             UseAncestorFilter = filter,
             UseMatchedPropertiesCache = cache,
             UseStyleAttributeCache = attributes,
             UseTypedSubstitution = typed,
         };
+        engine.SetDeviceScale(ratio, document);
         engine.Style(document);
         return (document, engine, atoms, diagnostics);
     }

@@ -4,8 +4,12 @@
 # text line, and every element's computed style, which the engine's tests compare against (geometry exactly, in
 # Chromium's 1/64 px units).
 #
-#   tests/tools/ui_reference.py references [NAMES]   render the references into tests/reference/expected (review before committing)
-#   tests/tools/ui_reference.py check [NAMES]        render again into build/ui-reference and report what differs
+#   tests/tools/ui_reference.py references [NAMES] [--ratio R]...   render the references into tests/reference/expected (review before committing)
+#   tests/tools/ui_reference.py check [NAMES] [--ratio R]...        render again into build/ui-reference and report what differs
+#
+# Pages in RATIOS are rendered at those device pixel ratios as well (HiDPI-Plan.md H1), as NAME@R.png and NAME@R.json:
+# the screenshot in device px, the geometry multiplied into device px (the engine's layout units at that ratio). They
+# have no style dump and no states. --ratio limits a run to the ratios named (1 is the plain references).
 #
 # A page sets its viewport with <meta name="bn-viewport" content="WIDTHxHEIGHT"> (640x400 otherwise). It may name
 # interaction states to render as well (Interaction-Plan.md U3.1), each <meta name="bn-state" content="NAME STATES #ID">:
@@ -41,6 +45,19 @@ GEOMETRY_ID = "__bn_geometry"
 FLAGS = ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
          "--font-render-hinting=none", "--disable-font-subpixel-positioning", "--disable-lcd-text",
          "--force-device-scale-factor=1", "--force-color-profile=srgb"]
+
+# The pages rendered at device pixel ratios besides 1 (HiDPI-Plan.md H1, §8): boxes, text, flex, borders and triangles,
+# transforms, inline pieces, and units mixed in calc(). No images or form controls: their px are the engine's own (H2).
+RATIOS = {name: (2, 1.5) for name in ("01-boxes", "02-text", "03-flex", "11-transforms", "15-border-styles", "18-calc",
+                                      "25-triangles", "32-inline-radii", "34-inline-slice")}
+
+
+def flags(ratio):
+    return [f"--force-device-scale-factor={ratio:g}" if f.startswith("--force-device-scale-factor=") else f for f in FLAGS]
+
+
+def variant_name(name, ratio):
+    return name if ratio == 1 else f"{name}@{ratio:g}"
 
 # The longhands of the engine's registry: Chromium's computed value of each is dumped for every element (U1.3's oracle).
 PROPERTIES = os.path.join(ROOT, "engine/BlazorNative/css/properties.txt")
@@ -101,7 +118,7 @@ window.addEventListener("load", function () {
   const result = document.createElement("script");
   result.type = "application/json";
   result.id = "%(id)s";
-  result.textContent = JSON.stringify({ viewport: [innerWidth, innerHeight], nodes: out, styles: styles });
+  result.textContent = JSON.stringify({ viewport: [innerWidth, innerHeight], visual: [visualViewport.width, visualViewport.height], nodes: out, styles: styles });
   document.body.appendChild(result);
 });
 </script>
@@ -221,36 +238,55 @@ PREFERENCES = {"webkit": {"webprefs": {
     "default_font_size": 16, "default_fixed_font_size": 16}}}
 
 
-def run(browser, work, size, arguments):
+def run(browser, work, size, arguments, ratio=1):
     env = dict(os.environ, FONTCONFIG_FILE=fonts_config(work))
     os.makedirs(os.path.join(work, "profile", "Default"), exist_ok=True)
     with open(os.path.join(work, "profile", "Default", "Preferences"), "w") as f:
         json.dump(PREFERENCES, f)
-    command = [browser, *FLAGS, f"--user-data-dir={os.path.join(work, 'profile')}", f"--window-size={size[0]},{size[1]}", *arguments]
+    command = [browser, *flags(ratio), f"--user-data-dir={os.path.join(work, 'profile')}", f"--window-size={size[0]},{size[1]}", *arguments]
     return subprocess.run(command, capture_output=True, text=True, timeout=120, env=env)
 
 
-_chrome_height = None
+_chrome_heights = {}
 
 
-def chrome_height(browser, work):
+def chrome_height(browser, work, ratio=1):
     """
     How much of a window's height headless Chromium keeps for its own chrome when dumping the DOM (143 px in Chromium
-    158), measured once: --screenshot renders the whole window, so --dump-dom needs a taller one for the same viewport.
+    158), measured once per ratio: --screenshot renders the whole window, so --dump-dom needs a taller one for the same
+    viewport. At a fractional ratio the chrome is rounded in device px, so it is a pixel off for some heights.
     """
-    global _chrome_height
-    if _chrome_height is None:
+    if ratio not in _chrome_heights:
         probe = os.path.join(work, "viewport-probe.html")
         with open(probe, "w") as f:
             f.write('<!DOCTYPE html><html><body><script>document.body.appendChild(Object.assign(document.createElement("pre"), '
                     '{id: "h", textContent: String(innerHeight)}));</script></body></html>')
-        result = run(browser, work, DEFAULT_VIEWPORT, ["--dump-dom", "file://" + probe])
-        _chrome_height = DEFAULT_VIEWPORT[1] - int(re.search(r'<pre id="h">(\d+)</pre>', result.stdout).group(1))
-    return _chrome_height
+        result = run(browser, work, DEFAULT_VIEWPORT, ["--dump-dom", "file://" + probe], ratio)
+        _chrome_heights[ratio] = DEFAULT_VIEWPORT[1] - int(re.search(r'<pre id="h">(\d+)</pre>', result.stdout).group(1))
+    return _chrome_heights[ratio]
 
 
-def render(browser, name, out_dir, work):
-    """Writes NAME.png and NAME.json into out_dir; returns the manifest entry, or raises with what went wrong."""
+def device_geometry(name, nodes, ratio):
+    """
+    Chromium's client rects at a ratio are its device-px layout divided by the ratio: multiplied back, each is on the 1/64
+    grid of the engine's layout units at that ratio (to a float's rounding of the division).
+    """
+    def device(v):
+        units = v * ratio * 64
+        if abs(units - round(units)) > 0.01:
+            raise ValueError(f"{name}@{ratio:g}: {v} px is off the device 1/64 px grid")
+        px = round(units) / 64
+        return int(px) if px == int(px) else px
+    for n in nodes:
+        if "box" in n:
+            n["box"] = [device(v) for v in n["box"]]
+        if "lines" in n:
+            n["lines"] = [[device(v) for v in line] for line in n["lines"]]
+    return nodes
+
+
+def render(browser, name, out_dir, work, ratio=1):
+    """Writes NAME.png and NAME.json (NAME@R.* at a ratio) into out_dir; returns the manifest entry, or raises with what went wrong."""
     source = os.path.join(PAGES, name + ".html")
     with open(source) as f:
         html = f.read()
@@ -265,18 +301,37 @@ def render(browser, name, out_dir, work):
     with open(instrumented, "w") as f:
         f.write(html.replace("</body>", GEOMETRY_SCRIPT + "</body>", 1))
 
-    shot = os.path.join(out_dir, name + ".png")
-    result = run(browser, work, size, [f"--screenshot={shot}", "file://" + source])
+    output = variant_name(name, ratio)
+    shot = os.path.join(out_dir, output + ".png")
+    result = run(browser, work, size, [f"--screenshot={shot}", "file://" + source], ratio)
     if not os.path.exists(shot):
-        raise RuntimeError(f"{name}: no screenshot: {result.stderr[-500:]}")
-    window = (size[0], size[1] + chrome_height(browser, work))
-    result = run(browser, work, window, ["--dump-dom", "file://" + instrumented])
+        raise RuntimeError(f"{output}: no screenshot: {result.stderr[-500:]}")
+    window = (size[0], size[1] + chrome_height(browser, work, ratio))
+    result = run(browser, work, window, ["--dump-dom", "file://" + instrumented], ratio)
     match = re.search(r'<script type="application/json" id="%s">(.*?)</script>' % GEOMETRY_ID, result.stdout, re.S)
     if not match:
         raise RuntimeError(f"{name}: the DOM dump has no geometry: {result.stderr[-500:]}")
     dumped = json.loads(match.group(1))                # a script's text is serialised raw, unescaped
+    if ratio != 1:
+        # At 1.5 a window's height steps by 3 device px, so the dump's viewport may be a device px or two off the
+        # screenshot's: allowed, and recorded in device px for the geometry's layout. The pages at a ratio have no
+        # geometry that depends on the viewport's height.
+        geometry_viewport = [round(v * ratio) for v in dumped["visual"]]
+        if dumped["viewport"][0] != size[0] or abs(geometry_viewport[1] - round(size[1] * ratio)) > 2:
+            raise RuntimeError(f"{output}: the DOM dump's viewport is {dumped['visual']}, not {list(size)}")
+        dumped["viewport"] = list(size)
     if dumped["viewport"] != list(size):
-        raise RuntimeError(f"{name}: the DOM dump's viewport is {dumped['viewport']}, not {list(size)}: the screenshot and the geometry would disagree")
+        raise RuntimeError(f"{output}: the DOM dump's viewport is {dumped['viewport']}, not {list(size)}: the screenshot and the geometry would disagree")
+    if ratio != 1:
+        nodes = device_geometry(name, dumped["nodes"], ratio)
+        geometry = {"page": name, "viewport": list(size), "ratio": ratio, "geometry_viewport": geometry_viewport, "nodes": nodes}
+        with open(os.path.join(out_dir, output + ".json"), "w") as f:
+            f.write("{\n" + f'  "page": {json.dumps(name)},\n  "viewport": {json.dumps(list(size))},\n  "ratio": {ratio:g},\n'
+                    f'  "geometry_viewport": {json.dumps(geometry_viewport)},\n  "nodes": [\n')
+            f.write(",\n".join("    " + json.dumps(n, ensure_ascii=False) for n in nodes))
+            f.write("\n  ]\n}\n")
+        return {"viewport": list(size), "ratio": ratio, "nodes": len(nodes), "png_sha256": hashlib.sha256(open(shot, "rb").read()).hexdigest(),
+                "geometry_sha256": hashlib.sha256(json.dumps(geometry, sort_keys=True).encode()).hexdigest()}
     variants = {}
     for state_name, wanted, target, scroll in states(html):
         variant = os.path.join(pages_copy, f"{name}.{state_name}.html")
@@ -315,7 +370,7 @@ def page_names(names):
     return names or found
 
 
-def render_all(names, out_dir):
+def render_all(names, out_dir, ratios):
     browser = chromium()
     if browser is None:
         print("ui-reference: no Chromium on the host (chromium-browser, chromium, google-chrome)")
@@ -324,13 +379,17 @@ def render_all(names, out_dir):
     os.makedirs(WORK, exist_ok=True)
     entries = {}
     for name in names:
-        entries[name] = render(browser, name, out_dir, WORK)
-        print(f"ui-reference: {name}: {entries[name]['viewport'][0]}x{entries[name]['viewport'][1]}, {entries[name]['nodes']} nodes")
+        for ratio in (1, *RATIOS.get(name, ())):
+            if ratios and ratio not in ratios:
+                continue
+            output = variant_name(name, ratio)
+            entries[output] = render(browser, name, out_dir, WORK, ratio)
+            print(f"ui-reference: {output}: {entries[output]['viewport'][0]}x{entries[output]['viewport'][1]}, {entries[output]['nodes']} nodes")
     return browser, entries
 
 
-def references(names):
-    browser, entries = render_all(names, REFERENCES)
+def references(names, ratios):
+    browser, entries = render_all(names, REFERENCES, ratios)
     if entries is None:
         return 1
     manifest_path = os.path.join(REFERENCES, "references.json")
@@ -347,10 +406,10 @@ def references(names):
     return 0
 
 
-def check(names):
+def check(names, ratios):
     with open(os.path.join(REFERENCES, "references.json")) as f:
         manifest = json.load(f)
-    _, entries = render_all(names, os.path.join(WORK, "check"))
+    _, entries = render_all(names, os.path.join(WORK, "check"), ratios)
     if entries is None:
         return 0                                # no Chromium: nothing to check against, as the GPU harness skips
     differing = []
@@ -372,9 +431,10 @@ def main():
     parser = argparse.ArgumentParser(description="The UI engine's Chromium references")
     parser.add_argument("command", choices=["references", "check"])
     parser.add_argument("names", nargs="*")
+    parser.add_argument("--ratio", type=float, action="append", default=[], help="only this device pixel ratio (repeatable)")
     args = parser.parse_args()
     names = page_names(args.names)
-    return references(names) if args.command == "references" else check(names)
+    return references(names, args.ratio) if args.command == "references" else check(names, args.ratio)
 
 
 if __name__ == "__main__":

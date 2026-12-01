@@ -65,6 +65,16 @@ namespace BlazorNative
 
         public Document Document => document;
         public StyleEngine Style => style;
+
+        /// <summary>
+        /// The device pixel ratio the document is styled at (<see cref="StyleEngine.DeviceScale"/>): <see cref="Update"/>'s
+        /// size, layout, the display list and the frame are in device px. Setting it restyles the whole document.
+        /// </summary>
+        public float DeviceScale
+        {
+            get => style.DeviceScale;
+            set => style.SetDeviceScale(value, document);
+        }
         public LayoutEngine Layout => layout;
         public DisplayList List { get; } = new DisplayList();
 
@@ -122,7 +132,7 @@ namespace BlazorNative
         /// <summary>The elements the last <see cref="Update"/>'s style stage restyled (<see cref="StyleEngine.ElementsStyled"/> over it); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int ElementsRestyled { get; private set; }
 
-        /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size.</summary>
+        /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size, in device px.</summary>
         public ViewChange Update(float width, float height)
         {
             ViewChange change = Run(width, height);
