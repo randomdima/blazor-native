@@ -1,11 +1,11 @@
-# Blazor Native's build: the libraries, the sample apps and the tests; window, release, sdk, android; packages; the
-# Chromium references.
+# Blazor Native's build: the libraries, the sample apps and the tests; window, release, sdk (and its NativeAOT build),
+# android; packages; the Chromium references.
 
 CONFIG ?= Release
 BUILD := build
 VERSION := $(shell sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' Directory.Build.props)-$(shell sed -n 's:.*<VersionSuffix>\(.*\)</VersionSuffix>.*:\1:p' Directory.Build.props)
 
-.PHONY: all build test window release sdk android pack ui-reference ui-reference-check perf clean
+.PHONY: all build test window release sdk sdk-aot android pack ui-reference ui-reference-check perf clean
 
 all: build
 
@@ -74,6 +74,22 @@ sdk:
 	cp apps/UiDemo/*.cs apps/UiDemo/*.razor $(SDK_DIR)/
 	cd $(BUILD)/release && zip -qr $(SDK_NAME).zip $(SDK_NAME)
 	@echo "sdk: $(SDK_DIR).zip"
+
+# The SDK's project published NativeAOT for RID (linux-x64; NativeAOT compiles only for the OS it runs on), from a copy
+# of it, as an app developer would: the executable, its fonts and uidemo's README, zipped as
+# build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang and zlib's headers (framework/sdk/README.md).
+SDK_AOT_NAME = $(RELEASE_NAME)-$(RID)-aot
+SDK_AOT_DIR = $(BUILD)/release/$(SDK_AOT_NAME)
+sdk-aot: sdk
+	rm -rf $(BUILD)/sdk-aot $(SDK_AOT_DIR) $(SDK_AOT_DIR).zip
+	cp -r $(SDK_DIR) $(BUILD)/sdk-aot
+	dotnet publish $(BUILD)/sdk-aot -c Release -r $(RID) -o $(BUILD)/sdk-aot/out --nologo -v q -p:DebugType=none -p:DebugSymbols=false
+	mkdir -p $(SDK_AOT_DIR)
+	cp $(BUILD)/sdk-aot/out/uidemo$(if $(findstring win,$(RID)),.exe) $(SDK_AOT_DIR)/
+	cp -r $(BUILD)/sdk-aot/out/fonts $(SDK_AOT_DIR)/
+	cp apps/UiDemo/README.md $(SDK_AOT_DIR)/
+	cd $(BUILD)/release && zip -qr $(SDK_AOT_NAME).zip $(SDK_AOT_NAME)
+	@echo "sdk-aot: $(SDK_AOT_DIR).zip"
 
 # A UI app as an Android APK (platforms/android/AndroidHost): APP's project with the Android platform, the class library
 # trimmed to what it uses, arm64, signed with this machine's debug key, as build/release/<app>-<date>-<commit>.apk. Needs

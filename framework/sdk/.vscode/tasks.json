@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build (release)",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/UiDemo.csproj", "-c", "Release", "--nologo", "-v", "q"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "build (debug)",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/UiDemo.csproj", "-c", "Debug", "--nologo", "-v", "q"],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      // NativeAOT compiles for the system it runs on only: linux-x64 on Linux, win-x64 on Windows (README.md).
+      "label": "publish NativeAOT",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["publish", "${workspaceFolder}/UiDemo.csproj", "-c", "Release", "-r", "linux-x64", "-o", "${workspaceFolder}/out", "--nologo"],
+      "windows": {
+        "args": ["publish", "${workspaceFolder}/UiDemo.csproj", "-c", "Release", "-r", "win-x64", "-o", "${workspaceFolder}/out", "--nologo"]
+      },
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "run NativeAOT",
+      "type": "process",
+      "command": "${workspaceFolder}/out/uidemo",
+      "windows": { "command": "${workspaceFolder}/out/uidemo.exe" },
+      "options": { "cwd": "${workspaceFolder}/out" },
+      "dependsOn": "publish NativeAOT",
+      "problemMatcher": []
+    }
+  ]
+}

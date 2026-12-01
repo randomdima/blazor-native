@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
-  <!-- A tour of what Razor components on Blazor Native can do. Its assemblies are in lib/, referenced by its targets. -->
+  <!-- A tour of what Razor components on Blazor Native can do. Its assemblies are in lib/, referenced by its targets.
+       `dotnet run` runs it under the JIT; `dotnet publish -c Release -r linux-x64` (win-x64 on Windows) compiles it with
+       NativeAOT into one executable beside its fonts. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>uidemo</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <PublishAot>true</PublishAot>
+    <!-- The fonts it uses: no italics. -->
+    <BlazorNativeFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</BlazorNativeFonts>
   </PropertyGroup>
   <Import Project="lib/BlazorNative.targets" />
 </Project>

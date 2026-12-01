@@ -4,10 +4,33 @@
   <PropertyGroup>
     <!-- No web root: the engine is not a browser, so the Razor SDK's static web asset manifests have no reader. -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <!-- The XML docs serve the editor from lib/; an app's users have no use for them. -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="$(MSBuildThisFileDirectory)*.dll" Private="true" />
-    <None Include="$(MSBuildThisFileDirectory)fonts/*" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- The fonts the project names in BlazorNativeFonts (file names without .ttf), else all of them; with their licence. -->
+  <ItemGroup>
+    <_BlazorNativeFont Include="$(BlazorNativeFonts)" />
+    <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'$(MSBuildThisFileDirectory)fonts/%(Identity).ttf')" />
+    <_BlazorNativeFontFile Include="$(MSBuildThisFileDirectory)fonts/*.ttf" Condition="'$(BlazorNativeFonts)' == ''" />
+    <None Include="@(_BlazorNativeFontFile);$(MSBuildThisFileDirectory)fonts/LICENSE" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="BlazorNativeCheckFonts" BeforeTargets="BeforeBuild" Condition="'$(BlazorNativeFonts)' != ''">
+    <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="BlazorNativeFonts names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
+  </Target>
+  <!-- NativeAOT (PublishAot): trim warnings show one by one, but for Microsoft's Components assembly, which reads component
+       types back through GetType(); safe since every component is made through an annotated generic (OpenComponent<T>,
+       RazorHost.Run<T>), so its warnings fold into one summary (IL2104), which is silenced. The app's assembly is kept whole:
+       components reached only through Razor's reflection (DynamicComponent, a type in a parameter) stay complete. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <IlcArg Include="--singlewarnassembly:Microsoft.AspNetCore.Components" />
+    <TrimmerRootAssembly Include="$([MSBuild]::ValueOrDefault('$(AssemblyName)', '$(MSBuildProjectName)'))" />
   </ItemGroup>
 </Project>

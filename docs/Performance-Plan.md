@@ -88,7 +88,7 @@ What it shows:
 
 What it shows:
 
-- **The first load is about 90% compiling the engine.** The same work warm takes a tenth of the time. Nothing ahead-of-time compiles the engine today: no ReadyToRun, no NativeAOT on the desktop (it is proven, W12).
+- **The first load is about 90% compiling the engine.** The same work warm takes a tenth of the time. Nothing ahead-of-time compiles the engine today: no ReadyToRun, no NativeAOT on the desktop (it is proven; since 2026-12-01 the SDK's project publishes it, Cross-Platform-Plan.md §9).
 - **An update after editing every row grows faster than the rows.** The edits themselves are flat since P7; the style and layout that follow are not. P3 left inserts restyling the parent's subtree when any selector looks at siblings, which is a lead.
 - **A layout change is a full pass** (S51 option A). At 2 ms for 2,852 elements, a list of 10,000 rows would take about 13 ms per one-row change, most of a 60 Hz frame. P13 measures that before it builds anything.
 - **A frame costs 1.8–2.0 ms on lavapipe whatever changed:** every pixel is redrawn (S50). Where that time goes on the GPU is not measured.
@@ -661,7 +661,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   | UiDemo's first frame, release | 255–265 ms | 96–107 ms: runtime 12–20, fonts 11, page 9, components 33–40 (JIT 12), window 2–3, device 16–17, renderer 2, update 8, present 1; JIT 355 methods in 16 ms |
   | Steady frame; changes; razortasks' row | 1.95–2.0 ms, 0 B; P8's | 1.93–2.67 ms, 0 B; the same bytes and times |
 
-- **Left:** UiDemo's largest phase is Razor's own start (33–40 ms: its service provider and renderer, generics compiled at first use); the host's runtime start (10–20 ms); two Vulkan instances (the check's and the device's, about 13 ms that one shared instance would save); the fonts (11–13 ms). NativeAOT (59 ms to UiDemo's first frame, Cross-Platform-Plan.md) is the step after, waiting for the platforms to be found without reflection (W12). A win-x64 release (`RID=win-x64`) is built by crossgen2 here but never run (W1).
+- **Left:** UiDemo's largest phase is Razor's own start (33–40 ms: its service provider and renderer, generics compiled at first use); the host's runtime start (10–20 ms); two Vulkan instances (the check's and the device's, about 13 ms that one shared instance would save); the fonts (11–13 ms). NativeAOT (59 ms to UiDemo's first frame, Cross-Platform-Plan.md) is the step after, waiting for the platforms to be found without reflection (W12; since 2026-12-01 they are, and the SDK's project publishes NativeAOT: 61–70 ms, Cross-Platform-Plan.md §9). A win-x64 release (`RID=win-x64`) is built by crossgen2 here but never run (W1).
 - **os.net, the consumer under the JIT:** the packages hold IL as before (`make pack`: `BlazorNative.dll` 509,952 B). With them, os.net's `make unit` passes, and `make venus-test` passes (165 tests; every UI step: htmlview's pages, settings, tasklist, desktop, razorsettings, uidemo, razortasks, the harness's page dumps). In the guest the startup line prints, its JIT counters at 0 (NativeAOT's CoreLib), and its phases after the first: fonts 6–22, page 28–107, device 24–34, update 28–71 ms; `UiSystemCheck.Begin` does nothing there.
 - **Checks:** `make test` passes (815, 1 skipped). UiDemo opened in a window (Wayland) for a second at a time, from the JIT's build, the release and the SDK's publish, and htmlview from the JIT's build, each drawing its first frame (UiDemo its opening animation); no input was driven.
 

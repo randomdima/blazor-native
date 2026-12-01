@@ -31,7 +31,7 @@ The figures come from the engine's diagnostics, which are off in every app unles
 
 ## Requirements
 
-- **The .NET 11 runtimes.** Install both:
+- **The .NET 11 runtimes,** except for a build whose name ends in `-aot`: that one is compiled ahead of time into one program and needs no .NET installed. Otherwise install both:
   - the .NET Runtime 11;
   - the ASP.NET Core Runtime 11.
 
@@ -48,12 +48,14 @@ Unpack the archive. Then, in a terminal in the unpacked folder, run:
 dotnet uidemo.dll
 ```
 
+A build whose name ends in `-aot` is started as a program instead: `./uidemo` on Linux, `uidemo.exe` on Windows. Keep the `fonts` folder next to it.
+
 To stop the app, close the window or press Ctrl+C in the terminal.
 
 If something the app needs is missing, the app says what is missing and how to install it, then stops. This covers Vulkan, the GPU driver, the desktop session, and the Wayland or X11 libraries.
 
 To list everything the app found, set `BLAZOR_NATIVE_CHECK=1` before starting it:
-- on Linux: `BLAZOR_NATIVE_CHECK=1 dotnet uidemo.dll`;
+- on Linux: `BLAZOR_NATIVE_CHECK=1 dotnet uidemo.dll` (`BLAZOR_NATIVE_CHECK=1 ./uidemo` for an `-aot` build);
 - on Windows: `set BLAZOR_NATIVE_CHECK=1` first, then start the app.
 
 ## Android (preview)

@@ -35,8 +35,8 @@ public static class UiHost
     /// session. Null with the reason when there is none (no display).
     /// </summary>
     /// <remarks>
-    /// Every platform is found by name (<see cref="PlatformName"/>), so an app carries only the platforms it is deployed
-    /// with; os.net's ships with os.net, not here.
+    /// Every platform is found by name (<see cref="PlatformName"/>, <see cref="PlatformType"/>), so an app carries only the
+    /// platforms it is deployed with; os.net's ships with os.net, not here.
     /// </remarks>
     public static UiPlatform OpenPlatform(string app, int width, int height, out string reason)
     {
@@ -86,13 +86,40 @@ public static class UiHost
             reason = "no display: neither os.net, Windows, a Wayland session (WAYLAND_DISPLAY) nor an X server (DISPLAY)";
             return null;
         }
-        Type type = Type.GetType($"BlazorNative.Platform.{name}.{name}Platform, BlazorNative.Platform.{name}", throwOnError: false);
+        Type type = PlatformType(name, out bool known);
         if (type == null)
         {
-            reason = $"no display: the {name} platform (BlazorNative.Platform.{name}) is not beside the app";
+            reason = known ? $"no display: the {name} platform (BlazorNative.Platform.{name}) is not beside the app"
+                : $"no display: there is no platform named {name} (BLAZOR_NATIVE_PLATFORM)";
             return null;
         }
         return (UiPlatform)Activator.CreateInstance(type);
+    }
+
+    /// <summary>
+    /// The platform named <paramref name="name"/>, <c>BlazorNative.Platform.{name}.{name}Platform</c>, when its assembly is
+    /// beside the app; null when it is not, or no platform has that name (<paramref name="known"/> false).
+    /// </summary>
+    /// <remarks>
+    /// Each name is a constant, so trimming and NativeAOT keep every platform the app's build references, with its
+    /// constructor, and the choice stays at run time (Cross-Platform-Plan.md §9, 2026-12-01). A platform not in the build
+    /// (os.net's, Android's on the desktop) is null there.
+    /// </remarks>
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+    internal static Type PlatformType(string name, out bool known)
+    {
+        known = true;
+        switch (name)
+        {
+            case "Wayland": return Type.GetType("BlazorNative.Platform.Wayland.WaylandPlatform, BlazorNative.Platform.Wayland", throwOnError: false);
+            case "X11": return Type.GetType("BlazorNative.Platform.X11.X11Platform, BlazorNative.Platform.X11", throwOnError: false);
+            case "Win32": return Type.GetType("BlazorNative.Platform.Win32.Win32Platform, BlazorNative.Platform.Win32", throwOnError: false);
+            case "Android": return Type.GetType("BlazorNative.Platform.Android.AndroidPlatform, BlazorNative.Platform.Android", throwOnError: false);
+            case "OsNet": return Type.GetType("BlazorNative.Platform.OsNet.OsNetPlatform, BlazorNative.Platform.OsNet", throwOnError: false);
+            default:
+                known = false;
+                return null;
+        }
     }
 
     /// <summary>The platform's name: OsNet on os.net, else the desktop's (<see cref="DesktopPlatform"/>).</summary>

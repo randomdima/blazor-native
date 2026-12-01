@@ -55,6 +55,24 @@ public class PlatformTests
         return page;
     }
 
+    /// <summary>
+    /// Each platform is named by a constant the trimmer resolves, so a NativeAOT build keeps it (Cross-Platform-Plan.md §9,
+    /// 2026-12-01); a platform not beside the app is null, an unknown name is not one.
+    /// </summary>
+    [Theory]
+    [InlineData("Wayland", typeof(WaylandPlatform))]
+    [InlineData("X11", typeof(X11Platform))]
+    [InlineData("Win32", typeof(Win32Platform))]
+    [InlineData("OsNet", null)]
+    [InlineData("Android", null)]
+    public void APlatformIsFoundByItsName(string name, Type expected)
+    {
+        Assert.Equal(expected, UiHost.PlatformType(name, out bool known));
+        Assert.True(known);
+        Assert.Null(UiHost.PlatformType("Cocoa", out known));
+        Assert.False(known);
+    }
+
     [Fact]
     public void MovesCoalesceAndAClickReachesItsTarget()
     {
