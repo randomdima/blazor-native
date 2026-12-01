@@ -375,7 +375,7 @@ namespace BlazorNative.Paint
                     || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0)
                     flags |= Decorated;
                 if (box.Control == ControlKind.TextField && box.Element.Control is { } field)
-                    Reveal(box, field);
+                    Reveal(box, field, LayoutUnits.DeviceLine(1, layout.DeviceScale));
             }
             else if (box.Kind == BoxKind.InlineBlock || IsFlexItem(box))
                 flags |= Atomic;
@@ -810,10 +810,10 @@ namespace BlazorNative.Paint
                                     DecorateText(fragment, x, y, CssValueParser.LineThrough);
                                 if (f == caret)
                                 {
-                                    // The caret: a pixel wide, the line's height, in the text's colour (no caret-color yet).
+                                    // The caret: a CSS pixel wide, the line's height, in the text's colour (no caret-color yet).
                                     int at = Round(LayoutUnits.ToPixels(x + CaretX(fragment, child.Placeholder ? fragment.Start : editing.Focus)));
                                     PixelRect line = Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height);
-                                    _list.FillRect(new PixelRect(at, line.Y, 1, line.Height), default, ColorOf(child.Style, child.Style.Color));
+                                    _list.FillRect(new PixelRect(at, line.Y, LayoutUnits.DeviceLine(1, layout.DeviceScale), line.Height), default, ColorOf(child.Style, child.Style.Color));
                                 }
                                 if (hittable)
                                     _list.AddHitRegion(Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height), child.Text.Parent as Element, HitPart.Text);
@@ -1111,9 +1111,9 @@ namespace BlazorNative.Paint
 
         /// <summary>
         /// Moves a field's text (its <see cref="FormControl.ScrollX"/>) by the least that shows the caret, after an edit or a
-        /// caret move, and never further left than its end allows.
+        /// caret move, and never further left than its end allows. The caret is <paramref name="caretWidth"/> device px wide.
         /// </summary>
-        private static void Reveal(LayoutBox box, FormControl field)
+        private static void Reveal(LayoutBox box, FormControl field, int caretWidth)
         {
             if (!field.RevealCaret)
                 return;
@@ -1126,7 +1126,7 @@ namespace BlazorNative.Paint
             }
             TextFragment fragment = text.Fragments[0];
             int caret = CaretX(fragment, field.Focus) / LayoutUnits.PerPixel, end = (fragment.Rect.X + fragment.Rect.Width) / LayoutUnits.PerPixel;
-            int left = box.ContentLeft / LayoutUnits.PerPixel, right = (box.ContentLeft + box.ContentWidth) / LayoutUnits.PerPixel - 1;
+            int left = box.ContentLeft / LayoutUnits.PerPixel, right = (box.ContentLeft + box.ContentWidth) / LayoutUnits.PerPixel - caretWidth;
             int scroll = field.ScrollX;
             if (caret - scroll < left)
                 scroll = caret - left;
@@ -1295,15 +1295,20 @@ namespace BlazorNative.Paint
         }
 
         /// <summary>
-        /// A select's arrow, for <c>appearance: auto</c>: a small downward triangle in the text's colour, in pixel rows, at the
-        /// box's right end. Chromium draws its native arrow there; the engine's is plainer.
+        /// A select's arrow, for <c>appearance: auto</c>: a small downward triangle in the text's colour, in rows of a CSS
+        /// pixel, at the box's right end. Chromium draws its native arrow there; the engine's is plainer.
         /// </summary>
         private void Chevron(LayoutBox box, PixelRect border)
         {
             uint color = ColorOf(box.Style, box.Style.Color);
-            int right = border.Right - (int)box.Style.BorderRightWidth.Number - 6, middle = border.Y + border.Height / 2;
+            float ratio = layout.DeviceScale;
+            int right = border.Right - (int)box.Style.BorderRightWidth.Number - LayoutUnits.DevicePixels(6, ratio), middle = border.Y + border.Height / 2;
             for (int row = 0; row < 4; row++)
-                _list.FillRect(new PixelRect(right - 7 + row, middle - 2 + row, 7 - 2 * row, 1), default, color);
+            {
+                int top = LayoutUnits.DevicePixels(row - 2, ratio), left = LayoutUnits.DevicePixels(row - 7, ratio);
+                _list.FillRect(new PixelRect(right + left, middle + top, LayoutUnits.DevicePixels(7 - 2 * row, ratio),
+                    LayoutUnits.DevicePixels(row - 1, ratio) - top), default, color);
+            }
         }
 
         /// <summary>The highlight of an open select's highlighted option, and its text: Chromium's list on Linux.</summary>
@@ -1321,26 +1326,28 @@ namespace BlazorNative.Paint
             ComputedStyle style = box.Style;
             int font = layout.Inline.FontOf(style);
             FontMetrics metrics = layout.Text.Metrics(font, style.FontSize);
-            int ascent = (int)MathF.Ceiling(metrics.Ascent), rowHeight = ascent + (int)MathF.Ceiling(metrics.Descent) + 4;
-            const int Padding = 4;
+            // Its padding, its rows' and its frame's lines are CSS px.
+            float ratio = layout.DeviceScale;
+            int padding = LayoutUnits.DevicePixels(4, ratio), line = LayoutUnits.DeviceLine(1, ratio), labelTop = LayoutUnits.DevicePixels(2, ratio);
+            int ascent = (int)MathF.Ceiling(metrics.Ascent), rowHeight = ascent + (int)MathF.Ceiling(metrics.Descent) + 2 * labelTop;
             int widest = 0;
             foreach (Element option in options)
                 widest = Math.Max(widest, Snap(layout.Inline.TextWidth(style, FormControl.LabelOf(option))));
-            int width = Math.Max(border.Width, widest + 2 * Padding + 2), height = options.Count * rowHeight + 2;
+            int width = Math.Max(border.Width, widest + 2 * padding + 2 * line), height = options.Count * rowHeight + 2 * line;
             int top = border.Bottom + height > _list.Height && border.Y - height >= 0 ? border.Y - height : border.Bottom;
             var frame = new PixelRect(border.X, top, width, height);
             _list.FillRect(frame, default, 0xFFFFFFFF);
-            _list.Border(frame, default, new BorderSides(1, 1, 1, 1, 0x767676FF, 0x767676FF, 0x767676FF, 0x767676FF,
+            _list.Border(frame, default, new BorderSides(line, line, line, line, 0x767676FF, 0x767676FF, 0x767676FF, 0x767676FF,
                 CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid));
             for (int i = 0; i < options.Count; i++)
             {
-                var row = new PixelRect(frame.X + 1, frame.Y + 1 + i * rowHeight, frame.Width - 2, rowHeight);
+                var row = new PixelRect(frame.X + line, frame.Y + line + i * rowHeight, frame.Width - 2 * line, rowHeight);
                 bool highlighted = i == control.Highlight;
                 if (highlighted)
                     _list.FillRect(row, default, ListHighlight);
                 _shaped.Clear();
                 layout.Text.Shape(font, style.FontSize, FormControl.LabelOf(options[i]), _shaped);
-                var label = new TextFragment(new LayoutRect(LayoutUnits.FromPixels(row.X + Padding), LayoutUnits.FromPixels(row.Y + 2), 0, LayoutUnits.FromPixels(rowHeight - 4)), 0, 0)
+                var label = new TextFragment(new LayoutRect(LayoutUnits.FromPixels(row.X + padding), LayoutUnits.FromPixels(row.Y + labelTop), 0, LayoutUnits.FromPixels(rowHeight - 2 * labelTop)), 0, 0)
                 {
                     Font = font, Size = style.FontSize, Ascent = LayoutUnits.FromPixels(ascent), Glyphs = _shaped.ToArray(),
                 };
@@ -1352,6 +1359,7 @@ namespace BlazorNative.Paint
         /// <summary>
         /// A list item's bullet in its marker's box (Chromium's ListMarker symbol rect): a square as wide as the box, 1 px in,
         /// <c>3·(ascent − ascent·2/3)/2</c> px down from its top; a filled circle for disc, a 1 px ring for circle, a square for square.
+        /// Its px are device px at every ratio, as Chromium's (21-lists@2): only the ascent is zoomed.
         /// </summary>
         private void Bullet(ComputedStyle style, PixelRect box)
         {
@@ -1427,11 +1435,11 @@ namespace BlazorNative.Paint
         private void Mark(LayoutBox box, PixelRect border)
         {
             bool radio = box.Control == ControlKind.Radio;
-            int inset = radio ? 3 : 2;
+            int inset = LayoutUnits.DevicePixels(radio ? 3 : 2, layout.DeviceScale);
             var rect = new PixelRect(border.X + inset, border.Y + inset, border.Width - 2 * inset, border.Height - 2 * inset);
             if (rect.Width <= 0 || rect.Height <= 0)
                 return;
-            float r = radio ? Math.Min(rect.Width, rect.Height) / 2f : 1;
+            float r = radio ? Math.Min(rect.Width, rect.Height) / 2f : layout.DeviceScale;
             var radius = new CornerRadius(r, r);
             _list.FillRect(rect, new CornerRadii(radius, radius, radius, radius), AccentColor);
         }
@@ -1478,19 +1486,21 @@ namespace BlazorNative.Paint
                 (LayoutBox box, PixelRect padding) = _thumbs[i];
                 (int rangeX, int rangeY) = scroll.Range(box.Element);
                 (int offsetX, int offsetY) = scroll.Offset(box.Element);
-                const int size = ScrollState.ThumbSize, inset = ScrollState.ThumbInset;
+                float ratio = layout.DeviceScale;
+                int size = LayoutUnits.DevicePixels(ScrollState.ThumbSize, ratio), inset = LayoutUnits.DevicePixels(ScrollState.ThumbInset, ratio);
+                int minimum = LayoutUnits.DevicePixels(ScrollState.ThumbMinimum, ratio);
                 var radii = new CornerRadii(new CornerRadius(size / 2f, size / 2f), new CornerRadius(size / 2f, size / 2f),
                     new CornerRadius(size / 2f, size / 2f), new CornerRadius(size / 2f, size / 2f));
                 if (rangeY > 0)
                 {
-                    (int start, int length) = ScrollState.Thumb(padding.Height - 2 * inset, padding.Height, rangeY, offsetY);
+                    (int start, int length) = ScrollState.Thumb(padding.Height - 2 * inset, padding.Height, rangeY, offsetY, minimum);
                     var thumb = new PixelRect(padding.X + padding.Width - inset - size, padding.Y + inset + start, size, length);
                     _list.FillRect(thumb, radii, ScrollState.ThumbColor);
                     _list.AddHitRegion(thumb, box.Element, HitPart.VerticalThumb);
                 }
                 if (rangeX > 0)
                 {
-                    (int start, int length) = ScrollState.Thumb(padding.Width - 2 * inset, padding.Width, rangeX, offsetX);
+                    (int start, int length) = ScrollState.Thumb(padding.Width - 2 * inset, padding.Width, rangeX, offsetX, minimum);
                     var thumb = new PixelRect(padding.X + inset + start, padding.Y + padding.Height - inset - size, length, size);
                     _list.FillRect(thumb, radii, ScrollState.ThumbColor);
                     _list.AddHitRegion(thumb, box.Element, HitPart.HorizontalThumb);

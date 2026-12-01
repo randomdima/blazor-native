@@ -47,9 +47,11 @@ FLAGS = ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          "--force-device-scale-factor=1", "--force-color-profile=srgb"]
 
 # The pages rendered at device pixel ratios besides 1 (HiDPI-Plan.md H1, §8): boxes, text, flex, borders and triangles,
-# transforms, inline pieces, and units mixed in calc(). No images or form controls: their px are the engine's own (H2).
-RATIOS = {name: (2, 1.5) for name in ("01-boxes", "02-text", "03-flex", "11-transforms", "15-border-styles", "18-calc",
-                                      "25-triangles", "32-inline-radii", "34-inline-slice")}
+# transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
+# markers, whose px are the engine's own. Form controls are left out: the pages style them with appearance: none, so
+# neither draws its own parts.
+RATIOS = {name: (2, 1.5) for name in ("01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles",
+                                      "18-calc", "21-lists", "25-triangles", "32-inline-radii", "34-inline-slice")}
 
 
 def flags(ratio):

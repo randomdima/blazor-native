@@ -1,5 +1,6 @@
 using System.Net;
 using BlazorNative.Dom;
+using BlazorNative.Layout;
 using BlazorNative.Platform;
 using BlazorNative.Text;
 using PixelRect = BlazorNative.Paint.PixelRect;
@@ -13,6 +14,10 @@ namespace BlazorNative.App;
 /// It is a document of its own, drawn under the page with the page's origin at <see cref="Content"/>. As the input sink it
 /// keeps the frame's input and passes the page's on, moved to the page's coordinates.
 /// </summary>
+/// <remarks>
+/// Its sizes below are CSS px. The window's size, every surface coordinate, the rectangles it reports and what it sends the
+/// platform are device px: its CSS px multiplied by <see cref="DeviceScale"/> and rounded (HiDPI-Plan.md §4).
+/// </remarks>
 public sealed class UiWindowFrame : IUiInputSink
 {
     public const int TitleHeight = 40;
@@ -63,8 +68,38 @@ public sealed class UiWindowFrame : IUiInputSink
         _close = document.GetElementById("close");
         _interaction = _chrome.Interaction;
         _interaction.Dispatched += OnChromeEvent;
-        platform.SetMinimumSize(3 * TitleHeight + 120, TitleHeight + 40);
+        SetMinimumSize();
     }
+
+    /// <summary>
+    /// The device pixel ratio the frame is drawn at, its page's: <see cref="UiPlatform.Size"/> is taken as device px. 1 until
+    /// set; setting it restyles the frame's document.
+    /// </summary>
+    public float DeviceScale
+    {
+        get => _chrome.DeviceScale;
+        set
+        {
+            if (value == _chrome.DeviceScale)
+                return;
+            _chrome.DeviceScale = value;
+            _placed = (-1, -1, -1, -1);
+            if (value == 1)
+                _titleBar.RemoveAttribute("style");
+            else
+                _titleBar.SetAttribute("style", $"height: {Css(Device(TitleHeight))}");     // as the frame rounds it, where 40 × ratio is not whole
+            SetMinimumSize();
+        }
+    }
+
+    private void SetMinimumSize() => _platform.SetMinimumSize(Device(3 * TitleHeight + 120), Device(TitleHeight + 40));
+
+    /// <summary>One of the frame's lengths in CSS px, in device px.</summary>
+    private int Device(int css) => LayoutUnits.DevicePixels(css, _chrome.DeviceScale);
+
+    /// <summary>A length in device px as the frame's document writes it, in CSS px: at a ratio, a device px is a fraction of one.</summary>
+    private string Css(int device)
+        => _chrome.DeviceScale == 1 ? $"{device}px" : FormattableString.Invariant($"{device / (double)_chrome.DeviceScale:0.#####}px");
 
     /// <summary>The surface's size: the window's with its shadow.</summary>
     public (int Width, int Height) Surface { get; private set; }
@@ -88,12 +123,12 @@ public sealed class UiWindowFrame : IUiInputSink
     {
         (int width, int height) = _platform.Size;
         bool fullscreen = (_platform.State & UiWindowState.Fullscreen) != 0;
-        int margin = Floating && _translucent ? Margin : 0, title = fullscreen ? 0 : TitleHeight;
+        int margin = Floating && _translucent ? Device(Margin) : 0, title = fullscreen ? 0 : Device(TitleHeight);
         Surface = (width + 2 * margin, height + 2 * margin);
         Window = (margin, margin, width, height);
         Content = (margin, margin + title, width, Math.Max(0, height - title));
-        _platform.SetWindowGeometry(margin, margin, width, height, margin > 0 ? OuterGrip : 0);
-        _platform.SetOpaqueRegion(OpaqueRegion(Surface, margin, pageOpaque));
+        _platform.SetWindowGeometry(margin, margin, width, height, margin > 0 ? Device(OuterGrip) : 0);
+        _platform.SetOpaqueRegion(OpaqueRegion(Surface, margin, pageOpaque, DeviceScale));
     }
 
     /// <summary>Brings the renderer's frame up to date with the layout and the state; false when nothing changed.</summary>
@@ -126,7 +161,7 @@ public sealed class UiWindowFrame : IUiInputSink
         {
             _placed = Window;
             (int x, int y, int width, int height) = Window;
-            _window.SetAttribute("style", $"left: {x}px; top: {y}px; width: {width}px; height: {height}px");
+            _window.SetAttribute("style", $"left: {Css(x)}; top: {Css(y)}; width: {Css(width)}; height: {Css(height)}");
         }
         if (!ReferenceEquals(_platform.Title, _shownTitle))
             _title.TextContent = _shownTitle = _platform.Title;
@@ -136,11 +171,11 @@ public sealed class UiWindowFrame : IUiInputSink
     /// <summary>
     /// The surface's opaque part (<see cref="UiPlatform.SetOpaqueRegion"/>): none when the page is not drawn opaque; else,
     /// with a shadow <paramref name="margin"/>, the window inside it below its rounded top corners (the title bar's rows
-    /// beside them are left out; the bottom corners are square, W14); without one, all of the surface.
+    /// beside them are left out; the bottom corners are square, W14); without one, all of the surface. In device px at <paramref name="ratio"/>.
     /// </summary>
-    public static PixelRect? OpaqueRegion((int Width, int Height) surface, int margin, bool pageOpaque)
+    public static PixelRect? OpaqueRegion((int Width, int Height) surface, int margin, bool pageOpaque, float ratio = 1)
     {
-        int corners = margin > 0 ? Radius : 0;
+        int corners = margin > 0 ? LayoutUnits.DevicePixels(Radius, ratio) : 0;
         var rect = new PixelRect(margin, margin + corners, surface.Width - 2 * margin, surface.Height - 2 * margin - corners);
         return pageOpaque && rect.Width > 0 && rect.Height > 0 ? rect : null;
     }
@@ -154,12 +189,12 @@ public sealed class UiWindowFrame : IUiInputSink
         if (!Floating)
             return UiEdges.None;
         (int wx, int wy, int width, int height) = Window;
-        int inner = wx > 0 ? InnerGrip : InnerGrip + OuterGrip;
+        int inner = Device(wx > 0 ? InnerGrip : InnerGrip + OuterGrip), corner = Device(CornerGrip);
         bool left = x < wx + inner, right = x >= wx + width - inner, top = y < wy + inner, bottom = y >= wy + height - inner;
         if (left || right)
-            (top, bottom) = (top || y < wy + CornerGrip, bottom || y >= wy + height - CornerGrip);
+            (top, bottom) = (top || y < wy + corner, bottom || y >= wy + height - corner);
         else if (top || bottom)
-            (left, right) = (x < wx + CornerGrip, x >= wx + width - CornerGrip);
+            (left, right) = (x < wx + corner, x >= wx + width - corner);
         return (left ? UiEdges.Left : 0) | (right ? UiEdges.Right : 0) | (top ? UiEdges.Top : 0) | (bottom ? UiEdges.Bottom : 0);
     }
 
@@ -186,7 +221,7 @@ public sealed class UiWindowFrame : IUiInputSink
     }
 
     private bool InTitleBar(int x, int y)
-        => x >= Window.X && x < Window.X + Window.Width && y >= Window.Y && y < Window.Y + TitleHeight && (_platform.State & UiWindowState.Fullscreen) == 0;
+        => x >= Window.X && x < Window.X + Window.Width && y >= Window.Y && y < Window.Y + Device(TitleHeight) && (_platform.State & UiWindowState.Fullscreen) == 0;
 
     private void OnChromeEvent(UiEvent e)
     {

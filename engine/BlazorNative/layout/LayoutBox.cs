@@ -17,6 +17,15 @@ namespace BlazorNative.Layout
         public static int FromPixels(float pixels) => (int)(pixels * PerPixel);
 
         public static float ToPixels(int units) => units / (float)PerPixel;
+
+        /// <summary>
+        /// One of the engine's own lengths, given in CSS px (a scrollbar's thickness, a mark's inset, a wheel step), as whole
+        /// device px at <paramref name="ratio"/>, rounded half up (HiDPI-Plan.md §4: px constants outside style).
+        /// </summary>
+        public static int DevicePixels(int css, float ratio) => ratio == 1 ? css : (int)MathF.Floor(css * ratio + 0.5f);
+
+        /// <summary>The width of one of the engine's own lines (a caret, a ring) in device px: floored and at least 1, as style floors border widths.</summary>
+        public static int DeviceLine(int css, float ratio) => ratio == 1 ? css : Math.Max(1, (int)MathF.Floor(css * ratio));
     }
 
     public enum BoxKind : byte

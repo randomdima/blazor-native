@@ -70,8 +70,11 @@ namespace BlazorNative
         Meta = 8,
     }
 
-    /// <summary>An event the engine dispatched: its target, the point in screen pixels, and the button (DOM numbering: 0 primary, 1 middle, 2 secondary).</summary>
-    public readonly record struct UiEvent(UiEventType Type, Element Target, int X, int Y, int Button);
+    /// <summary>
+    /// An event the engine dispatched: its target, the point in CSS pixels relative to the viewport, as the page sees it, and
+    /// the button (DOM numbering: 0 primary, 1 middle, 2 secondary).
+    /// </summary>
+    public readonly record struct UiEvent(UiEventType Type, Element Target, double X, double Y, int Button);
 
     /// <summary>
     /// Pointer and key input on a document (Interaction-Plan.md §4.2–§4.4, U3.1, U3.2): each event is hit-tested against the display
@@ -83,13 +86,21 @@ namespace BlazorNative
     /// tested against the frame on the screen, which is what the person sees. The engine's own default actions run here
     /// (focusing, following links); listeners, and with them cancelling a default action, are U4's. <see cref="Dispatched"/>
     /// reports each event.
+    /// <para>
+    /// Points and pan distances arrive in device px, the view's (<see cref="DocumentView.DeviceScale"/>); events reach the
+    /// page in CSS px, divided once, in <see cref="Dispatch"/> (HiDPI-Plan.md §4). The engine's own distances (steps, slop)
+    /// are CSS px, multiplied where used.
+    /// </para>
     /// </remarks>
     public sealed class Interaction(DocumentView view, StyleEngine style)
     {
         public const int PrimaryButton = 0;
 
-        /// <summary>Pixels a wheel notch scrolls, and an arrow key (Interaction-Plan.md §4.6).</summary>
+        /// <summary>CSS pixels a wheel notch scrolls, and an arrow key (Interaction-Plan.md §4.6).</summary>
         public const int WheelStep = 60, ArrowStep = 40;
+
+        /// <summary>A length of the engine's own, in CSS px, in the view's device px.</summary>
+        private int Device(int css) => Layout.LayoutUnits.DevicePixels(css, view.DeviceScale);
 
         private Element _hovered, _active, _pressed, _focused, _focusWithin, _target;
         private bool _overText;
@@ -172,7 +183,7 @@ namespace BlazorNative
             {
                 bool vertical = hit.Part == HitPart.VerticalThumb;
                 (int ox, int oy) = view.Scroll.Offset(hit.Element);
-                int track = (vertical ? ClientHeight(hit.Element) : ClientWidth(hit.Element)) - 2 * ScrollState.ThumbInset;
+                int track = (vertical ? ClientHeight(hit.Element) : ClientWidth(hit.Element)) - 2 * Device(ScrollState.ThumbInset);
                 _drag = (hit.Element, vertical, vertical ? y : x, vertical ? oy : ox, track, vertical ? hit.Rect.Height : hit.Rect.Width);
                 return;
             }
@@ -206,8 +217,8 @@ namespace BlazorNative
                 if (focus != null && FormControl.Of(focus) is { Kind: ControlKind.Select, Disabled: false } select && select != closed)
                     OpenSelect(select);
                 long now = Clock();
-                bool second = now - _lastPress.Time <= DoubleClickMilliseconds
-                              && Math.Abs(x - _lastPress.X) <= DoubleClickSlop && Math.Abs(y - _lastPress.Y) <= DoubleClickSlop;
+                int slop = Device(DoubleClickSlop);
+                bool second = now - _lastPress.Time <= DoubleClickMilliseconds && Math.Abs(x - _lastPress.X) <= slop && Math.Abs(y - _lastPress.Y) <= slop;
                 _lastPress = second ? (long.MinValue / 2, 0, 0) : (now, x, y);
                 if (text)
                 {
@@ -371,7 +382,7 @@ namespace BlazorNative
         private FormControl _selecting;
         private (long Time, int X, int Y) _lastPress = (long.MinValue / 2, 0, 0);
 
-        /// <summary>The longest time between the presses of a double click, and how far apart they may be, in pixels.</summary>
+        /// <summary>The longest time between the presses of a double click, and how far apart they may be, in CSS pixels.</summary>
         public const int DoubleClickMilliseconds = 500, DoubleClickSlop = 4;
 
         /// <summary>
@@ -811,11 +822,11 @@ namespace BlazorNative
         {
             Element target = Hover(x, y);
             if (Dispatch(UiEventType.Wheel, target, x, y, deltaX: notchesX, deltaY: notchesY))
-                ScrollChain(target, notchesX * WheelStep, notchesY * WheelStep);
+                ScrollChain(target, notchesX * Device(WheelStep), notchesY * Device(WheelStep));
         }
 
         /// <summary>
-        /// A finger dragged the content by (<paramref name="dx"/>, <paramref name="dy"/>) pixels, positive scrolling right and
+        /// A finger dragged the content by (<paramref name="dx"/>, <paramref name="dy"/>) device pixels, positive scrolling right and
         /// down, at (<paramref name="x"/>, <paramref name="y"/>): the scroller under it scrolls as the wheel's would, by exactly
         /// that much. No wheel event: a touch pans.
         /// </summary>
@@ -865,14 +876,14 @@ namespace BlazorNative
                 scroller = scroller.Parent as Element;
             if (scroller == null)
                 return false;
-            int page = Math.Max(ArrowStep, ClientHeight(scroller) - ArrowStep);
+            int step = Device(ArrowStep), page = Math.Max(step, ClientHeight(scroller) - step);
             (int maxX, int maxY) = view.Scroll.Range(scroller);
             (int dx, int dy) = key switch
             {
-                UiKey.ArrowDown => (0, ArrowStep),
-                UiKey.ArrowUp => (0, -ArrowStep),
-                UiKey.ArrowRight => (ArrowStep, 0),
-                UiKey.ArrowLeft => (-ArrowStep, 0),
+                UiKey.ArrowDown => (0, step),
+                UiKey.ArrowUp => (0, -step),
+                UiKey.ArrowRight => (step, 0),
+                UiKey.ArrowLeft => (-step, 0),
                 UiKey.PageDown => (0, page),
                 UiKey.PageUp => (0, -page),
                 UiKey.Space => (0, (modifiers & UiModifiers.Shift) != 0 ? -page : page),
@@ -892,7 +903,7 @@ namespace BlazorNative
             return units / Layout.LayoutUnits.PerPixel;
         }
 
-        /// <summary>The height of what a scroller shows, in pixels: the viewport's for the root, else its padding box's.</summary>
+        /// <summary>The height of what a scroller shows, in device pixels: the viewport's for the root, else its padding box's.</summary>
         private int ClientHeight(Element scroller)
         {
             Layout.LayoutBox box = view.Layout.BoxFor(scroller);
@@ -1096,13 +1107,15 @@ namespace BlazorNative
         /// Dispatches an event to the listeners along the target's path (DOM §2.9): capturing from the root down to the
         /// target's parent, at the target, then bubbling back up, until one stops it. Reports it through
         /// <see cref="Dispatched"/>. Returns whether the engine's default action should follow (no listener prevented it).
+        /// The point, in device px, reaches the page in CSS px: the one place input is divided by the ratio.
         /// </summary>
         private bool Dispatch(UiEventType type, Element target, int x = 0, int y = 0, int button = -1,
             UiKey key = UiKey.Other, UiModifiers modifiers = UiModifiers.None, int text = 0, int deltaX = 0, int deltaY = 0)
         {
             if (target == null)
                 return true;
-            Dispatched?.Invoke(new UiEvent(type, target, x, y, button));
+            double scale = view.DeviceScale, cssX = x / scale, cssY = y / scale;
+            Dispatched?.Invoke(new UiEvent(type, target, cssX, cssY, button));
             if (view.Document.ListenerCount == 0)
                 return true;
             if (_depth == _events.Count)
@@ -1116,7 +1129,7 @@ namespace BlazorNative
             try
             {
                 e.Reset(type, target);
-                (e.X, e.Y, e.Button, e.Key, e.Modifiers, e.Text, e.DeltaX, e.DeltaY) = (x, y, button, key, modifiers, text, deltaX, deltaY);
+                (e.X, e.Y, e.Button, e.Key, e.Modifiers, e.Text, e.DeltaX, e.DeltaY) = (cssX, cssY, button, key, modifiers, text, deltaX, deltaY);
                 e.Touch = Touch;
                 path.Clear();
                 for (Element element = target; element != null; element = element.Parent as Element)

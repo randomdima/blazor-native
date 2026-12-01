@@ -23,9 +23,12 @@ namespace BlazorNative.Dom
         public Element CurrentTarget { get; internal set; }
         public EventPhase Phase { get; internal set; }
 
-        /// <summary>The pointer's position in screen pixels (0 for events without one).</summary>
-        public int X { get; internal set; }
-        public int Y { get; internal set; }
+        /// <summary>
+        /// The pointer's position relative to the viewport in CSS pixels (0 for events without one): fractional at a device
+        /// pixel ratio other than 1, a device pixel being 1/ratio of one, as Chromium's pointer events are.
+        /// </summary>
+        public double X { get; internal set; }
+        public double Y { get; internal set; }
 
         /// <summary>The button, DOM-numbered (0 primary, 1 middle, 2 secondary); -1 for events without one.</summary>
         public int Button { get; internal set; }

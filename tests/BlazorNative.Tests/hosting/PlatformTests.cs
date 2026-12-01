@@ -166,12 +166,14 @@ public class PlatformTests
         public (int X, int Y)? Menu;
         public UiCursor Cursor;
         public PixelRect? Opaque;
+        public (int Width, int Height) Minimum;
+        public (int Width, int Height) WindowSize = (400, 300);
 
         public FramelessPlatform() => Title = "Jane's notes";
 
         public override string Name => "frameless";
         public override UiSurface Surface => UiSurface.Wayland(1, 1);
-        public override (int Width, int Height) Size => (400, 300);
+        public override (int Width, int Height) Size => WindowSize;
         public override bool DrawsNoFrame => true;
         public override UiWindowState State => WindowState;
 
@@ -190,6 +192,7 @@ public class PlatformTests
         public override void SetMaximized(bool maximized) => Maximised = maximized;
         public override void ShowWindowMenu(int x, int y) => Menu = (x, y);
         public override void SetCursor(UiCursor cursor) => Cursor = cursor;
+        public override void SetMinimumSize(int width, int height) => Minimum = (width, height);
     }
 
     private static (UiPage Page, UiInput Input, UiWindowFrame Frame) Framed(FramelessPlatform platform)

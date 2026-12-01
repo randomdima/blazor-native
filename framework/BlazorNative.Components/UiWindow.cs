@@ -77,10 +77,13 @@ public sealed class UiWindow
         }
     }
 
-    /// <summary>The viewport's width in CSS pixels, as the DOM's <c>innerWidth</c>: the size the page was last laid out at; 0 before.</summary>
-    public double InnerWidth => (Renderer?.Interaction?.View.Layout.ViewportWidth ?? 0) / (double)LayoutUnits.PerPixel;
+    /// <summary>
+    /// The viewport's width in CSS pixels, as the DOM's <c>innerWidth</c>: the size the page was last laid out at, divided by
+    /// its device pixel ratio; 0 before.
+    /// </summary>
+    public double InnerWidth => Renderer?.Interaction?.View is { } view ? view.Layout.ViewportWidth / (double)LayoutUnits.PerPixel / view.DeviceScale : 0;
 
-    public double InnerHeight => (Renderer?.Interaction?.View.Layout.ViewportHeight ?? 0) / (double)LayoutUnits.PerPixel;
+    public double InnerHeight => Renderer?.Interaction?.View is { } view ? view.Layout.ViewportHeight / (double)LayoutUnits.PerPixel / view.DeviceScale : 0;
 
     /// <summary>The window's title; one set here reaches the window at the next frame.</summary>
     public string Title

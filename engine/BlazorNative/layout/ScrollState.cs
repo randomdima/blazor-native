@@ -6,7 +6,7 @@ using BlazorNative.Layout;
 namespace BlazorNative
 {
     /// <summary>
-    /// Scroll offsets, in whole pixels (Interaction-Plan.md §4.6): kept apart from layout, so a scroll repaints and never
+    /// Scroll offsets, in whole device pixels (Interaction-Plan.md §4.6): kept apart from layout, so a scroll repaints and never
     /// restyles or lays out. The root element's offset is the viewport's. Offsets stay clamped to what the content allows;
     /// a layout that shrinks the content clamps them again.
     /// </summary>
@@ -55,20 +55,23 @@ namespace BlazorNative
             return true;
         }
 
-        /// <summary>An overlay scrollbar's thickness and its distance from the scroller's padding edge, in pixels.</summary>
-        public const int ThumbSize = 8, ThumbInset = 2;
+        /// <summary>
+        /// An overlay scrollbar's thickness, its distance from the scroller's padding edge and its least length, in CSS px:
+        /// drawn at <see cref="LayoutUnits.DevicePixels"/> of them.
+        /// </summary>
+        public const int ThumbSize = 8, ThumbInset = 2, ThumbMinimum = 20;
 
         /// <summary>The colour of a thumb: translucent black (RGBA).</summary>
         public const uint ThumbColor = 0x00000073;
 
         /// <summary>
         /// Where a thumb goes along a track of <paramref name="track"/> pixels, for a client of <paramref name="client"/>
-        /// pixels scrolled by <paramref name="offset"/> of <paramref name="range"/>: its start and its length (at least 20 px,
-        /// in proportion to what shows).
+        /// pixels scrolled by <paramref name="offset"/> of <paramref name="range"/>: its start and its length (at least
+        /// <paramref name="minimum"/>, in proportion to what shows).
         /// </summary>
-        public static (int Start, int Length) Thumb(int track, int client, int range, int offset)
+        public static (int Start, int Length) Thumb(int track, int client, int range, int offset, int minimum = ThumbMinimum)
         {
-            int length = System.Math.Min(track, System.Math.Max(20, (int)((long)track * client / System.Math.Max(1, client + range))));
+            int length = System.Math.Min(track, System.Math.Max(minimum, (int)((long)track * client / System.Math.Max(1, client + range))));
             int start = range > 0 ? (int)((long)(track - length) * offset / range) : 0;
             return (start, length);
         }

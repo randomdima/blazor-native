@@ -52,6 +52,7 @@ namespace BlazorNative
             Scroll = new ScrollState(document, layout);
             Animations = new Animation.Animations(style);
             _painter = new Painter(layout, Scroll);
+            layout.DeviceScale = style.DeviceScale;
         }
 
         /// <summary>The view's transitions and animations (Interaction-Plan.md §4.8): while <see cref="Animation.Animations.NeedsFrames"/>, call <see cref="Update"/> every frame.</summary>
@@ -68,12 +69,20 @@ namespace BlazorNative
 
         /// <summary>
         /// The device pixel ratio the document is styled at (<see cref="StyleEngine.DeviceScale"/>): <see cref="Update"/>'s
-        /// size, layout, the display list and the frame are in device px. Setting it restyles the whole document.
+        /// size, layout, the display list, hit testing, scroll offsets and the frame are in device px; what the page reads
+        /// (<see cref="TryGetBoundingClientRect"/>, events' coordinates) is in CSS px. Setting it restyles and lays out the whole document.
         /// </summary>
         public float DeviceScale
         {
             get => style.DeviceScale;
-            set => style.SetDeviceScale(value, document);
+            set
+            {
+                if (value == style.DeviceScale)
+                    return;
+                style.SetDeviceScale(value, document);
+                layout.DeviceScale = value;
+                document.DocumentElement?.MarkDirty(NodeFlags.LayoutDirty);   // images and markers size by it with no style changing
+            }
         }
         public LayoutEngine Layout => layout;
         public DisplayList List { get; } = new DisplayList();
@@ -292,7 +301,8 @@ namespace BlazorNative
         /// </summary>
         /// <remarks>
         /// From the current styles and layout at their fractional positions, as Chromium measures, not from the display
-        /// list's matrices, which are built about snapped borders and only for what was painted.
+        /// list's matrices, which are built about snapped borders and only for what was painted. Layout is in device px: the
+        /// bounds are divided by <see cref="DeviceScale"/> here, the page boundary for rectangles (HiDPI-Plan.md §4).
         /// </remarks>
         public bool TryGetBoundingClientRect(Element element, out (float X, float Y, float Width, float Height) bounds)
         {
@@ -307,18 +317,17 @@ namespace BlazorNative
             }
             const float unit = LayoutUnits.PerPixel;
             float left = rect.X / unit, top = rect.Y / unit, right = (rect.X + rect.Width) / unit, bottom = (rect.Y + rect.Height) / unit;
-            if (matrix.IsIdentity)
+            if (!matrix.IsIdentity)
             {
-                bounds = (left, top, right - left, bottom - top);
-                return true;
+                (float x0, float y0) = matrix.Apply(left, top);
+                (float x1, float y1) = matrix.Apply(right, top);
+                (float x2, float y2) = matrix.Apply(right, bottom);
+                (float x3, float y3) = matrix.Apply(left, bottom);
+                (left, top) = (MathF.Min(MathF.Min(x0, x1), MathF.Min(x2, x3)), MathF.Min(MathF.Min(y0, y1), MathF.Min(y2, y3)));
+                (right, bottom) = (MathF.Max(MathF.Max(x0, x1), MathF.Max(x2, x3)), MathF.Max(MathF.Max(y0, y1), MathF.Max(y2, y3)));
             }
-            (float x0, float y0) = matrix.Apply(left, top);
-            (float x1, float y1) = matrix.Apply(right, top);
-            (float x2, float y2) = matrix.Apply(right, bottom);
-            (float x3, float y3) = matrix.Apply(left, bottom);
-            float minX = MathF.Min(MathF.Min(x0, x1), MathF.Min(x2, x3)), minY = MathF.Min(MathF.Min(y0, y1), MathF.Min(y2, y3));
-            float maxX = MathF.Max(MathF.Max(x0, x1), MathF.Max(x2, x3)), maxY = MathF.Max(MathF.Max(y0, y1), MathF.Max(y2, y3));
-            bounds = (minX, minY, maxX - minX, maxY - minY);
+            float scale = DeviceScale;
+            bounds = scale == 1 ? (left, top, right - left, bottom - top) : (left / scale, top / scale, (right - left) / scale, (bottom - top) / scale);
             return true;
         }
 

@@ -26,7 +26,7 @@ public class LayoutTests
             (width, height) = (measured[0].GetSingle(), measured[1].GetSingle());
         var images = new ImageStore();
         images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images };
+        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, DeviceScale = ratio };
         engine.Layout(document, width, height);
         return (document, engine);
     }

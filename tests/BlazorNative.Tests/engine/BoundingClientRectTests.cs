@@ -9,7 +9,7 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class BoundingClientRectTests
 {
-    private const string Markup = """
+    internal const string Markup = """
         <!DOCTYPE html>
         <html><head><style>
         body { margin: 0; }

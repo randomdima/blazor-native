@@ -16,6 +16,9 @@ namespace BlazorNative.Layout
     {
         private ImageStore _images;
 
+        /// <summary>The device pixel ratio images' natural sizes and size attributes, in CSS px, are zoomed by (<see cref="LayoutEngine.DeviceScale"/>).</summary>
+        public float DeviceScale { get; set; } = 1;
+
         // Scratch kept across passes: an element's child boxes, one list per depth (its children's are built meanwhile), and
         // a run of inline-level boxes, which Arrange fills and empties without building anything.
         private readonly List<List<LayoutBox>> _children = new List<List<LayoutBox>>();
@@ -318,7 +321,10 @@ namespace BlazorNative.Layout
             return at == data.Length;
         }
 
-        /// <summary>An <c>img</c>: inline ones are atomic, like inline-blocks; its image's size and its size attributes, in layout units.</summary>
+        /// <summary>
+        /// An <c>img</c>: inline ones are atomic, like inline-blocks; its image's size and its size attributes, in layout units.
+        /// An image pixel is a CSS px (no <c>srcset</c>, Design.md §3.4), zoomed by the ratio as Chromium does, unrounded.
+        /// </summary>
         private void Replace(LayoutBox box, Element element)
         {
             if (box.Kind == BoxKind.Inline)
@@ -327,11 +333,11 @@ namespace BlazorNative.Layout
             if (_images != null && _images.TryGet(element, out int id, out DecodedImage image))
             {
                 box.ImageId = id;
-                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width);
-                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height);
+                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * DeviceScale);
+                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * DeviceScale);
             }
-            box.HintWidth = Dimension(element, "width");
-            box.HintHeight = Dimension(element, "height");
+            box.HintWidth = Dimension(element, "width", DeviceScale);
+            box.HintHeight = Dimension(element, "height", DeviceScale);
         }
 
         /// <summary>
@@ -362,13 +368,13 @@ namespace BlazorNative.Layout
             Adopt(box, textBox);
         }
 
-        /// <summary>A size attribute's non-negative integer pixels, in layout units; -1 when absent or not one.</summary>
-        private static int Dimension(Element element, string name)
+        /// <summary>A size attribute's non-negative integer CSS px, zoomed to layout units; -1 when absent or not one.</summary>
+        private static int Dimension(Element element, string name, float ratio)
         {
             int atom = element.Document.Atoms.Find(name);
             string value = atom != AtomTable.None ? element.GetAttribute(atom) : null;
             return int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int pixels)
-                ? LayoutUnits.FromPixels(pixels) : -1;
+                ? LayoutUnits.FromPixels(pixels * ratio) : -1;
         }
 
         /// <summary>

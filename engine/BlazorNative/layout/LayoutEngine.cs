@@ -68,6 +68,17 @@ namespace BlazorNative.Layout
         public int ViewportWidth { get; private set; }
         public int ViewportHeight { get; private set; }
 
+        /// <summary>
+        /// The device pixel ratio the document was styled at (<see cref="Style.StyleEngine.DeviceScale"/>), for what layout and
+        /// paint size on their own in CSS px: images' natural sizes and size attributes, list markers' offsets, scrollbars,
+        /// the caret and the controls' marks (HiDPI-Plan.md §4). <see cref="DocumentView"/> keeps it equal to its style's.
+        /// </summary>
+        public float DeviceScale
+        {
+            get => Builder.DeviceScale;
+            set => Builder.DeviceScale = value;
+        }
+
         public void Layout(Document document, float viewportWidth, float viewportHeight)
         {
             ViewportWidth = LayoutUnits.FromPixels(viewportWidth);

@@ -540,6 +540,10 @@ namespace BlazorNative.Layout
         /// starts <c>ascent·2/3 + 8</c> px before the content and takes no room on the line; inside, it starts 1 px back and
         /// is followed by <c>ascent·2/3 + 8</c> px. Returns the start edge's width.
         /// </summary>
+        /// <remarks>
+        /// At a device pixel ratio (HiDPI-Plan.md H2) the ascent is the zoomed font's, and Chromium zooms only 6 of the inside
+        /// marker's 8 px after it: the other px stay device px (21-lists@2 and @1.5).
+        /// </remarks>
         private int MarkerMargins(LayoutBox marker)
         {
             ComputedStyle style = marker.Style;
@@ -550,7 +554,7 @@ namespace BlazorNative.Layout
             int offset = ascent * 2 / 3, bullet = (offset + 1) / 2;
             marker.PaddingRight = LayoutUnits.FromPixels(bullet);
             marker.MarginLeft = LayoutUnits.FromPixels(outside ? -(offset + 8) : -1);
-            marker.MarginRight = LayoutUnits.FromPixels(outside ? offset + 8 - bullet : offset + 8);
+            marker.MarginRight = LayoutUnits.FromPixels(outside ? offset + 8 - bullet : offset + 2 + LayoutUnits.DevicePixels(6, engine.DeviceScale));
             return marker.MarginLeft;
         }
 

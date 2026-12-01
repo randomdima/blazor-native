@@ -6,7 +6,10 @@ using BlazorNative.Vulkan;
 
 namespace BlazorNative.Tests;
 
-/// <summary>apps/UiDemo's tab panel and its examples, driven by pointer and keyboard as a person would.</summary>
+/// <summary>
+/// apps/UiDemo's tab panel and its examples, driven by pointer and keyboard as a person would. Some run at device pixel
+/// ratios 2 and 1.5 too (HiDPI-Plan.md H2): the pointer in device px, what the page sees and does in CSS px.
+/// </summary>
 [Collection(TextPorts.Collection)]
 public class UiDemoTests
 {
@@ -16,13 +19,20 @@ public class UiDemoTests
         public readonly DocumentView View;
         public readonly DomRenderer Razor;
         public readonly Interaction Interaction;
+        /// <summary>The viewport in device px: the CSS size asked for times <see cref="Ratio"/>.</summary>
         public readonly int Width, Height;
+        public readonly float Ratio;
         private long _now;
 
-        public Demo(int width = 1280, int height = 800)
+        public Demo(int width = 1280, int height = 800, float ratio = 1)
         {
-            (Width, Height) = (width, height);
-            (Document, View) = HitTestTests.Page(UiDemo.DemoShell.Html, view => view.Animations.Clock = () => _now);
+            (Width, Height) = App.UiPage.DeviceSize((width, height), ratio);
+            Ratio = ratio;
+            (Document, View) = HitTestTests.Page(UiDemo.DemoShell.Html, view =>
+            {
+                view.Animations.Clock = () => _now;
+                view.DeviceScale = ratio;
+            });
             Interaction = new Interaction(View, View.Style);
             Razor = new DomRenderer(Document) { Interaction = Interaction };
             Razor.AddComponentAsync<UiDemo.DemoRoot>(Document.GetElementById("app")).GetAwaiter().GetResult();
@@ -48,7 +58,7 @@ public class UiDemoTests
             Frame();
         }
 
-        /// <summary>The element's centre in the viewport, in pixels.</summary>
+        /// <summary>The element's centre in the viewport, in device pixels.</summary>
         /// <remarks>Layout boxes are unscrolled: the offsets of the scrollers around the element are taken off.</remarks>
         public (int X, int Y) Centre(Element element)
         {
@@ -87,6 +97,16 @@ public class UiDemoTests
         }
 
         public Diagnostics Diagnostics => View.Layout.Diagnostics;
+
+        /// <summary>One of the engine's own lengths in CSS px, in device px.</summary>
+        public int Device(int css) => Layout.LayoutUnits.DevicePixels(css, Ratio);
+
+        /// <summary>The element's bounding client rect, as the page measures it: CSS px.</summary>
+        public (float X, float Y, float Width, float Height) Rect(Element element)
+        {
+            Assert.True(View.TryGetBoundingClientRect(element, out var rect));
+            return rect;
+        }
 
         public void Press(UiKey key, int text = 0)
         {
@@ -471,8 +491,8 @@ public class UiDemoTests
     }
 
     /// <summary>
-    /// Asserts that the arrows at the grid's corners turn toward the point (px from the field's top left) from where they
-    /// show: their cells' middles scaled and moved by the grid's transform.
+    /// Asserts that the arrows at the grid's corners turn toward the point (device px from the field's top left) from where
+    /// they show: their cells' middles scaled and moved by the grid's transform.
     /// </summary>
     private static void AssertCornersPointAt(Demo demo, (double X, double Y) cursor)
     {
@@ -482,7 +502,8 @@ public class UiDemoTests
         foreach ((int r, int c) in new[] { (0, 0), (0, columns - 1), (rows.Count - 1, 0), (rows.Count - 1, Children(rows[^1]).Count() - 1) })
         {
             Element arrow = Children(rows[r]).ElementAt(c);
-            double shownX = fit.E + fit.A * (c + 0.5) * UiDemo.TestPointer.ArrowLayoutLength, shownY = fit.F + fit.A * (r + 0.5) * UiDemo.TestPointer.ArrowLayoutLength;
+            double cell = UiDemo.TestPointer.ArrowLayoutLength * demo.Ratio;
+            double shownX = fit.E + fit.A * (c + 0.5) * cell, shownY = fit.F + fit.A * (r + 0.5) * cell;
             double expected = Math.Atan2(cursor.Y - shownY, cursor.X - shownX) * 180 / Math.PI, turned = Turn(arrow);
             Assert.True(Math.Abs(turned - expected) <= 0.2, $"arrow ({r}, {c}) turned {turned:0.##}°, toward the cursor {expected:0.##}°");
         }
@@ -673,10 +694,13 @@ public class UiDemoTests
         Assert.True(perArrow[1] <= 560, $"style allocated {perArrow[1]:N0} B an arrow typed, {perArrow[0]:N0} B as text");
     }
 
-    [Fact]
-    public void TheArrowCountRebuildsTheFieldToFitTheAreaAndMovesStillLayNothingOut()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void TheArrowCountRebuildsTheFieldToFitTheAreaAndMovesStillLayNothingOut(float ratio)
     {
-        using var demo = new Demo(800, 600);
+        using var demo = new Demo(800, 600, ratio);
         demo.Click(demo.Id("tab-tests"));
         demo.Click(demo.Id("scenario-pointer"));
         Element count = demo.Id("ptr-count"), area = demo.Id("ptrarea");
@@ -692,6 +716,8 @@ public class UiDemoTests
 
         // The grid laid out at the arrows' own size, each arrow in a cell of that side on whole pixels, which snapping leaves
         // where they are; one transform scales it to square cells and centres it, short of the field by under a cell each way.
+        // The page measures the field in CSS px and writes the grid's style in CSS px, which style zooms: in layout's device
+        // units a cell is the ratio times as long.
         Element field = demo.Id("ptrfield"), grid = demo.Id("ptrgrid");
         Layout.LayoutRect inside = demo.View.Layout.BoxOf(field), outside = demo.View.Layout.BoxOf(area), unscaled = demo.View.Layout.BoxOf(grid);
         Assert.True(inside.X >= outside.X && inside.Y >= outside.Y && inside.X + inside.Width <= outside.X + outside.Width && inside.Y + inside.Height <= outside.Y + outside.Height);
@@ -700,7 +726,7 @@ public class UiDemoTests
         List<Element> rows = demo.Class("ptrrow").ToList();
         int columns = Children(rows[0]).Count();
         Assert.Equal((1999 + columns - 1) / columns, rows.Count);
-        const int Cell = (int)UiDemo.TestPointer.ArrowLayoutLength * 64;
+        int Cell = Layout.LayoutUnits.FromPixels((float)UiDemo.TestPointer.ArrowLayoutLength * ratio);
         Assert.Equal((columns * Cell, rows.Count * Cell), (unscaled.Width, unscaled.Height));
         for (int r = 0; r < rows.Count; r++)
         {
@@ -708,7 +734,8 @@ public class UiDemoTests
             foreach (Element arrow in Children(rows[r]))
             {
                 Layout.LayoutRect box = demo.View.Layout.BoxOf(arrow);
-                Assert.Equal((c * Cell, r * Cell + 17 * 64, 24 * 64), (box.X - unscaled.X, box.Y - unscaled.Y, box.Width));   // its middle at its cell's
+                Assert.Equal((c * Cell, r * Cell + Layout.LayoutUnits.FromPixels(17 * ratio), Layout.LayoutUnits.FromPixels(24 * ratio)),
+                    (box.X - unscaled.X, box.Y - unscaled.Y, box.Width));                                                  // its middle at its cell's
                 c++;
             }
         }
@@ -756,8 +783,9 @@ public class UiDemoTests
         Assert.Equal("moved the pointer: inline styles", demo.Text("cost-change"));
         Assert.Equal("not laid out", demo.Text("cost-laidout"));
         // Each arrow turns toward the cursor from where it shows, its cell's middle scaled and moved by the grid's transform.
+        // The cursor is in CSS px, as the page computed it from the event and the area's client rect.
         string areaStyle = area.GetAttribute(demo.Document.Atoms.Intern("style"));
-        double Cursor(string name) => double.Parse(areaStyle.Split(name + ":")[1].Split("px")[0], System.Globalization.CultureInfo.InvariantCulture);
+        double Cursor(string name) => double.Parse(areaStyle.Split(name + ":")[1].Split("px")[0], System.Globalization.CultureInfo.InvariantCulture) * ratio;
         foreach ((int r, int c) in new[] { (0, 0), (0, columns - 1), (rows.Count - 1, 0) })
         {
             Element arrow = Children(rows[r]).ElementAt(c);
@@ -822,10 +850,13 @@ public class UiDemoTests
         Assert.NotEqual(before, string.Join(",", demo.Class("meterpct").Select(e => e.TextContent)));
     }
 
-    [Fact]
-    public void TheFormValidatesAsTypedAndCreatesTheAccount()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void TheFormValidatesAsTypedAndCreatesTheAccount(float ratio)
     {
-        using var demo = new Demo();
+        using var demo = new Demo(ratio: ratio);
         demo.Click(demo.Id("tab-form"));
         Assert.NotNull(demo.Id("create").GetAttribute(demo.Document.Atoms.Intern("disabled")));
 
@@ -895,10 +926,13 @@ public class UiDemoTests
         Assert.Null(demo.Document.GetElementById("details"));
     }
 
-    [Fact]
-    public void WidgetsAnswerPointerAndKeys()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void WidgetsAnswerPointerAndKeys(float ratio)
     {
-        using var demo = new Demo();
+        using var demo = new Demo(ratio: ratio);
         demo.Click(demo.Id("tab-widgets"));
         Assert.Single(demo.Class("foldbody"));
         demo.Click(demo.Class("foldhead").ElementAt(1));
@@ -931,20 +965,30 @@ public class UiDemoTests
         Assert.Empty(demo.Class("toastitem"));
     }
 
-    [Fact]
-    public void ThePadReportsPointerWheelAndKeys()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void ThePadReportsPointerWheelAndKeys(float ratio)
     {
-        using var demo = new Demo();
+        using var demo = new Demo(ratio: ratio);
         demo.Click(demo.Id("tab-events"));
         Layout.LayoutRect pad = demo.View.Layout.BoxOf(demo.Id("pad"));
-        int x = pad.X / 64 + 100, y = pad.Y / 64 + 100;
+        int x = pad.X / 64 + demo.Device(100), y = pad.Y / 64 + demo.Device(100);
         demo.Interaction.PointerMove(x, y);
-        Assert.Equal(x.ToString(), demo.Text("px"));
+        Assert.Equal(x / (double)ratio, double.Parse(demo.Text("px")), 9);                    // CSS px: a device px is a ratio's fraction of one
+        Assert.Equal(y / (double)ratio, double.Parse(demo.Text("py")), 9);
         demo.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
-        demo.Interaction.PointerMove(x + 10, y + 5);
-        demo.Interaction.PointerUp(Interaction.PrimaryButton, x + 10, y + 5);
-        Assert.Equal(2, demo.Class("dotmark").Count());
-        demo.View.Update(1280, 800);
+        demo.Interaction.PointerMove(x + demo.Device(10), y + demo.Device(5));
+        demo.Interaction.PointerUp(Interaction.PrimaryButton, x + demo.Device(10), y + demo.Device(5));
+        demo.Frame();
+        List<Element> dots = demo.Class("dotmark").ToList();
+        Assert.Equal(2, dots.Count);
+        // Each dot is put where its event was, in CSS px truncated by the page: 10 and 5 CSS px apart, to a px.
+        Assert.InRange(demo.Rect(dots[1]).X - demo.Rect(dots[0]).X, 9, 11);
+        Assert.InRange(demo.Rect(dots[1]).Y - demo.Rect(dots[0]).Y, 4, 6);
+        Assert.InRange(demo.Rect(dots[0]).X + 3 - x / ratio, -1, 0);
+        demo.View.Update(demo.Width, demo.Height);
         demo.Interaction.Wheel(0, 2, x, y);
         Assert.Equal("1", demo.Text("wheel"));
         demo.Press(UiKey.Other, 'q');
@@ -954,10 +998,13 @@ public class UiDemoTests
         Assert.Empty(demo.Class("dotmark"));
     }
 
-    [Fact]
-    public void ScrollersMoveByLinksKeysAndTheWheel()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void ScrollersMoveByLinksKeysAndTheWheel(float ratio)
     {
-        using var demo = new Demo();
+        using var demo = new Demo(ratio: ratio);
         demo.Click(demo.Id("tab-scroll"));
         Element article = demo.Id("article"), section = demo.Id("section-5");
         Assert.True(demo.View.Scroll.Range(article).Y > 0);
@@ -969,29 +1016,50 @@ public class UiDemoTests
         demo.Click(demo.Class("totop").ElementAt(5));
         Assert.Equal(0, demo.View.Scroll.Offset(article).Y);
 
+        // Hovered, the article shows its thumb, 8 CSS px wide and 2 in; dragged by 30 CSS px it moves the content in
+        // proportion to its track.
+        (int ax, int ay) = demo.Centre(article);
+        demo.Interaction.PointerMove(ax, ay);
+        demo.Frame();
+        Paint.HitRegion thumb = demo.View.List.HitRegions.ToArray().Single(r => r.Element == article && r.Part == Paint.HitPart.VerticalThumb);
+        Assert.True(demo.View.TryGetClientRect(article, out Layout.LayoutRect client));
+        Style.ComputedStyle style = article.Style!;
+        int borders = Layout.LayoutUnits.FromPixels(style.BorderTopWidth.Number + style.BorderBottomWidth.Number);
+        Assert.Equal(demo.Device(ScrollState.ThumbSize), thumb.Rect.Width);
+        Assert.InRange((client.X + client.Width) / 64.0 - style.BorderRightWidth.Number - thumb.Rect.Right - demo.Device(ScrollState.ThumbInset), -1, 1);
+        int track = (client.Height - borders) / 64 - 2 * demo.Device(ScrollState.ThumbInset);
+        (int tx, int ty) = (thumb.Rect.X + thumb.Rect.Width / 2, thumb.Rect.Y + thumb.Rect.Height / 2);
+        demo.Interaction.PointerDown(Interaction.PrimaryButton, tx, ty);
+        demo.Interaction.PointerMove(tx, ty + demo.Device(30));
+        demo.Interaction.PointerUp(Interaction.PrimaryButton, tx, ty + demo.Device(30));
+        Assert.Equal(demo.Device(30) * demo.View.Scroll.Range(article).Y / (track - thumb.Rect.Height), demo.View.Scroll.Offset(article).Y);
+        demo.Click(demo.Class("totop").ElementAt(0));
+
         demo.Click(demo.Id("more"));
         Assert.Equal("60 messages", demo.Text("messagecount"));
         demo.Type(demo.Id("message"), "hello");
         demo.Press(UiKey.Enter);
         Assert.Equal("hello", demo.Id("message-60").TextContent);
-        demo.View.Update(1280, 800);
+        demo.View.Update(demo.Width, demo.Height);
         demo.Click(demo.Class("toclink").Single(e => e.HasClass("inline")));
         Element messages = demo.Id("messages");
         Assert.Equal(demo.View.Scroll.Range(messages).Y, demo.View.Scroll.Offset(messages).Y);
 
         demo.Interaction.Focus(demo.Id("strip"), visible: true);
         demo.Press(UiKey.ArrowRight);
-        Assert.True(demo.View.Scroll.Offset(demo.Id("strip")).X > 0);
+        Assert.Equal(demo.Device(Interaction.ArrowStep), demo.View.Scroll.Offset(demo.Id("strip")).X);     // 40 CSS px
 
         // The wheel over the inner box moves it to its end, then the outer box.
         Element inner = demo.Id("inner"), outer = demo.Id("outer");
         Layout.LayoutRect box = demo.View.Layout.BoxOf(inner);
         int x = (box.X + box.Width / 2) / 64, y = (box.Y + box.Height / 2) / 64;
         demo.Interaction.PointerMove(x, y);
+        demo.Interaction.Wheel(0, 1, x, y);
+        Assert.Equal(Math.Min(demo.Device(Interaction.WheelStep), demo.View.Scroll.Range(inner).Y), demo.View.Scroll.Offset(inner).Y);   // 60 CSS px a notch
         for (int i = 0; i < 40 && demo.View.Scroll.Offset(outer).Y == 0; i++)
         {
             demo.Interaction.Wheel(0, 1, x, y);
-            demo.View.Update(1280, 800);
+            demo.View.Update(demo.Width, demo.Height);
         }
         Assert.Equal(demo.View.Scroll.Range(inner).Y, demo.View.Scroll.Offset(inner).Y);
         Assert.True(demo.View.Scroll.Offset(outer).Y > 0);
@@ -1093,18 +1161,21 @@ public class UiDemoTests
         }
     }
 
-    [Fact]
-    public void ATouchSwipeOverTheContentSwitchesTabsAndAMouseDragDoesNot()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(1.5f)]
+    public void ATouchSwipeOverTheContentSwitchesTabsAndAMouseDragDoesNot(float ratio)
     {
-        using var demo = new Demo(412, 860);
+        using var demo = new Demo(412, 860, ratio);
         Layout.LayoutRect body = demo.View.Layout.BoxOf(demo.Class("tabbody").Single());
         int x = (body.X + body.Width / 2) / 64, y = (body.Y + body.Height / 2) / 64;
-        void Swipe(int dx)
+        void Swipe(int dx)                                         // in CSS px: the page's threshold is
         {
             demo.Interaction.PointerMove(x, y);
             demo.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
-            demo.Interaction.PointerMove(x + dx, y + 10);
-            demo.Interaction.PointerUp(Interaction.PrimaryButton, x + dx, y + 10, click: false);
+            demo.Interaction.PointerMove(x + demo.Device(dx), y + demo.Device(10));
+            demo.Interaction.PointerUp(Interaction.PrimaryButton, x + demo.Device(dx), y + demo.Device(10), click: false);
             demo.Settle();
         }
         demo.Interaction.Touch = true;
