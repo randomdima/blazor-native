@@ -312,6 +312,16 @@
         640,
         400
       ]
+    },
+    "27-rounded-clips": {
+      "geometry_sha256": "92b237076556151430afa15db305a1e674ba32b6cd31c7384ba81be35d029bae",
+      "nodes": 30,
+      "png_sha256": "a0484cb5a5c07e2da5c2d865d7ee0e868da89e650ec53d364824e8669a833d05",
+      "style_sha256": "df549457eb9820f02c10ab85cdebb94198e8572d54ce53831663ee14e99b6afc",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

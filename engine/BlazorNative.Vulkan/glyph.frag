@@ -39,6 +39,8 @@ void main()
         }
         cover = mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
     }
+    if (TestsRoundedClips && glyph.paint.z != 0u)
+        cover *= roundedClipCover(glyph.paint.z, LIST_COORD);
     vec4 paint = unpackColour(glyph.paint.x);
     colour = vec4(paint.rgb, paint.a * cover * uintBitsToFloat(glyph.paint.y));
 }

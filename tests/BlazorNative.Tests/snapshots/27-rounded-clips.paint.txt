@@ -1,0 +1,60 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+rect 16,16 240x12 #e5e7ebff radii 6
+clip 16,16 240x12 radii 6
+  transform matrix(0.6, 0, 0, 1, 6.4, 0)
+    rect 16,16 240x12 #f59e0bff
+  end transform
+end clip
+rect 276,16 240x24 #e5e7ebff radii 12
+clip 276,16 240x24 radii 12
+  transform matrix(0.35, 0, 0, 1, 179.4, 0)
+    rect 276,16 240x24 #22c55eff
+  end transform
+end clip
+rect 16,60 100x70 #ffffffff radii 24
+clip 16,60 100x70 radii 24
+  rect 6,50 140x110 #2e6da4ff
+end clip
+rect 136,60 112x82 #ffffffff radii 56/41 8 24 0
+border 136,60 112x82 6 #374151ff solid radii 56/41 8 24 0
+clip 142,66 100x70 radii 50/35 2 18 0
+  rect 132,56 140x110 #2e6da4ff
+end clip
+rect 268,60 136x96 #c7d2feff radii 30
+clip 268,60 136x96 radii 30
+  rect 300,82 120x80 #ffffffff radii 16
+  clip 300,82 120x80 radii 16
+    rect 290,72 140x110 #dc2626ff
+  end clip
+end clip
+clip 424,60 48x48 radii 24
+  clip 416,52 64x64
+    image 416,52 64x64 #0
+  end clip
+end clip
+rect 16,176 90x50 #fde68aff radii 20
+clip 16,176 90x50 radii 20
+  glyphs 16,174 145x25 font Liberation Sans 400 22px #111827ff baseline 194: 58@16 58@36.75 58@57.50 58@78.25 58@99 58@119.75 58@140.50
+  glyphs 16,196 145x25 font Liberation Sans 400 22px #111827ff baseline 216: 58@16 58@36.75 58@57.50 58@78.25 58@99 58@119.75 58@140.50
+  glyphs 16,218 145x25 font Liberation Sans 400 22px #111827ff baseline 238: 58@16 58@36.75 58@57.50 58@78.25 58@99 58@119.75 58@140.50
+end clip
+rect 126,176 100x70 #ffffffff radii 24
+clip 126,176 100x70 radii 24
+  gradient 116,166 140x110 line 123.5,158.5 to 248.5,283.5 stops #4f46e5ff 0, #22c55eff 1
+end clip
+rect 246,176 128x98 #ffffffff radii 24
+clip 246,176 128x98 radii 24
+  shadow 229,159 122x102 shape 230,160 120x100 sigma 0 #a855f7ff cut 260,190 60x40
+  rect 260,190 60x40 #ffffffff
+end clip
+transform matrix(0.978, 0.208, -0.208, 0.978, 53.572, -87.702)
+  rect 394,176 100x70 #ffffffff radii 24
+  clip 394,176 100x70 radii 24
+    rect 384,166 140x110 #0ea5e9ff
+  end clip
+end transform
+partition 0 html [0,55)
+partition 1 div [3,6)
+partition 2 div [9,12)
+partition 3 div [49,55) in 0

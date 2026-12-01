@@ -84,6 +84,7 @@ public class LayoutTests
     [InlineData("24-positioned")]
     [InlineData("25-triangles")]
     [InlineData("26-trig")]
+    [InlineData("27-rounded-clips")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = Differences(page);

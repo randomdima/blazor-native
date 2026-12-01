@@ -200,7 +200,7 @@ namespace BlazorNative.Paint
 
         /// <summary>The topmost region holding pixel (<paramref name="x"/>, <paramref name="y"/>); no element when none does.</summary>
         /// <remarks>
-        /// Clips are rectangles here: a rounded clip's corners still hit. The painter leaves out what the viewport cannot show
+        /// Clips are rectangles here: a rounded clip's corners still hit (Tech-Debt S69). The painter leaves out what the viewport cannot show
         /// (Painter.Culls), so a point outside the viewport may find nothing where the page has something.
         /// </remarks>
         public HitResult HitTest(int x, int y)

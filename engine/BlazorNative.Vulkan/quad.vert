@@ -4,12 +4,14 @@
 #include "ui.glsl"
 
 layout(location = 0) flat out Quad instance;
+layout(location = 8) flat out uint rounded;
 
 void main()
 {
-    Quad quad = quads[gl_InstanceIndex];
+    Quad quad = quads[gl_InstanceIndex].quad;
     uint t = quad.mode.x >> 8;
     gl_Position = t == 0u ? toClip(quad.rect.xy + Corners[gl_VertexIndex] * quad.rect.zw)
                           : transformedCorner(transforms[t], quad.rect, Corners[gl_VertexIndex]);
     instance = quad;
+    rounded = quads[gl_InstanceIndex].rounded.x;
 }

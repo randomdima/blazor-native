@@ -23,6 +23,9 @@ void main()
     }
     if (clipped(picture.clip, p))
         discard;
+    float opacity = picture.paint.x;
+    if (TestsRoundedClips && picture.paint.z != 0.0)
+        opacity *= roundedClipCover(uint(picture.paint.z), LIST_COORD);
     vec4 texel = texture(image, (p - picture.dest.xy) / picture.dest.zw);
-    colour = texel * picture.paint.x;
+    colour = texel * opacity;
 }

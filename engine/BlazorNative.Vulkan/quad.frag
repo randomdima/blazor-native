@@ -6,35 +6,8 @@
 #include "ui.glsl"
 
 layout(location = 0) flat in Quad quad;
+layout(location = 8) flat in uint rounded;
 layout(location = 0) out vec4 colour;
-
-/// The distance from p to an ellipse of radii r about the origin (negative inside), to first order.
-float ellipse(vec2 p, vec2 r)
-{
-    vec2 q = p / r;
-    float f = length(q);
-    vec2 gradient = q / (r * max(f, 1e-6));
-    return (f - 1.0) / max(length(gradient), 1e-6);
-}
-
-/// The signed distance from p to the rounded rectangle (x0, y0, x1, y1) with per-corner radii.
-float roundedBox(vec2 p, vec4 box, vec4 rx, vec4 ry)
-{
-    if (rx.x > 0.0 && ry.x > 0.0 && p.x < box.x + rx.x && p.y < box.y + ry.x)
-        return ellipse(p - vec2(box.x + rx.x, box.y + ry.x), vec2(rx.x, ry.x));
-    if (rx.y > 0.0 && ry.y > 0.0 && p.x > box.z - rx.y && p.y < box.y + ry.y)
-        return ellipse(p - vec2(box.z - rx.y, box.y + ry.y), vec2(rx.y, ry.y));
-    if (rx.z > 0.0 && ry.z > 0.0 && p.x > box.z - rx.z && p.y > box.w - ry.z)
-        return ellipse(p - vec2(box.z - rx.z, box.w - ry.z), vec2(rx.z, ry.z));
-    if (rx.w > 0.0 && ry.w > 0.0 && p.x < box.x + rx.w && p.y > box.w - ry.w)
-        return ellipse(p - vec2(box.x + rx.w, box.w - ry.w), vec2(rx.w, ry.w));
-    return max(max(box.x - p.x, p.x - box.z), max(box.y - p.y, p.y - box.w));
-}
-
-float coverage(float distance)
-{
-    return clamp(0.5 - distance, 0.0, 1.0);
-}
 
 /// erf, to within 5e-4 (Abramowitz and Stegun 7.1.27), for both components.
 vec2 erf2(vec2 x)
@@ -212,13 +185,17 @@ void main()
     }
     if (clipped(quad.clip, p))
         discard;
+    float clipCover = TestsRoundedClips && rounded != 0u ? roundedClipCover(rounded, LIST_COORD) : 1.0;
+    if (clipCover == 0.0)
+        discard;
+    float opacity = uintBitsToFloat(quad.mode.w) * clipCover;
     if (kind >= 3u)
     {
         float shade = shadow(quad, p, kind == 4u, scale);
         if (shade == 0.0)
             discard;
         vec4 tint = unpackColour(quad.colours.x);
-        colour = vec4(tint.rgb, tint.a * shade * uintBitsToFloat(quad.mode.w));
+        colour = vec4(tint.rgb, tint.a * shade * opacity);
         return;
     }
     vec4 box = kind == 2u ? quad.line : vec4(quad.rect.xy, quad.rect.xy + quad.rect.zw);    // a border's rect may be a strip of its ring
@@ -261,5 +238,5 @@ void main()
         }
         paint = premultiplied.a > 0.0 ? vec4(premultiplied.rgb / premultiplied.a, premultiplied.a) : vec4(0.0);
     }
-    colour = vec4(paint.rgb, paint.a * cover * uintBitsToFloat(quad.mode.w));
+    colour = vec4(paint.rgb, paint.a * cover * opacity);
 }

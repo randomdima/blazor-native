@@ -213,7 +213,7 @@ flowchart LR
   - linear gradients;
   - glyph runs (glyph ids, positions, colour, font and size key);
   - images (resource id, destination, sampling);
-  - clip push and pop (rectangle in U1, rounded later);
+  - clip push and pop (rectangle in U1; rounded since 2026-12-01);
   - layer push and pop (opacity, U3).
 
   It holds resource ids, never GPU handles or font objects. Ladybird's command set is the reference for what comes later.
@@ -235,7 +235,7 @@ flowchart LR
   - an approximate inner edge for borders of unequal widths;
   - fast paths for straight edges and interiors.
 
-  Clips in U1 are a content rectangle per instance.
+  Clips in U1 are a content rectangle per instance. A clip with radii (since 2026-12-01) is also an entry in a table of rounded clips: its rectangle and radii in the coordinates of the transform in force where it was pushed, and the rounded clip around it. An instance names the innermost; the fragment shaders multiply in each one's anti-aliased coverage, out to the outermost. Only batches under a rounded clip are drawn by the pipelines that test them (a specialization constant), as the test costs lavapipe's fills about a tenth even where it is skipped.
 - **The atlas pages and images are sampled textures,** which needs S38. Instance and uniform data live in a few persistently mapped host-visible buffers the renderer allocates once and suballocates itself (rings per frame in flight), grown by replacement when outgrown: an allocation costs a few round trips (S39), never one per frame.
 - **Frames are drawn when something changed, and shown when ready** (Design.md §3.3; S41). A frame re-records one command buffer with a handful of draws, which is simpler than reusing recorded buffers and costs about 0.1 ms. Instance data is rewritten only for changed partitions.
 - **Presentation:** a `VK_KHR_display` swapchain on the leased screen, as the samples do. A mode change or `VK_SUBOPTIMAL_KHR` triggers a relayout at the new size. On device loss the renderer rebuilds everything from the current display list, or gives the screen back to the console when no device opens.
@@ -672,7 +672,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - **The atlas:** the pages go into one R8 array image. New pages are uploaded whole and changed ones by their dirty rectangle, through a staging buffer per slot.
   - **Shaders:** GLSL, compiled at build time by the samples' `Shaders.targets`, whose class name is now a property.
   - **Simplifications:**
-    - a clip is its rectangle, its radii ignored;
+    - a clip is its rectangle, its radii ignored (rounded since 2026-12-01, §4.9);
     - a layer multiplies its content's alpha, which is exact while that content does not overlap;
     - borders are solid whatever their style.
 - **Glyphs:** the core defines the glyph port (`IGlyphCache`), and the text library implements it (`GlyphCache`) over the atlas.

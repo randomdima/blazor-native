@@ -8,7 +8,7 @@ using static Vortice.Vulkan.Vulkan;
 
 namespace BlazorNative.Vulkan
 {
-    /// <summary>quad.frag's instance (ui.glsl's Quad): eight vec4s.</summary>
+    /// <summary>quad.frag's instance (ui.glsl's QuadEntry: its Quad, then its rounded clip): nine vec4s.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct QuadInstance
     {
@@ -20,6 +20,7 @@ namespace BlazorNative.Vulkan
         public uint Kind, FirstStop, StopCount;
         public float Opacity;
         public float StartX, StartY, EndX, EndY;
+        public int RoundedClip, Unused0, Unused1, Unused2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -36,7 +37,8 @@ namespace BlazorNative.Vulkan
         public int SourceX, SourceY, Page, Transform;
         public uint Colour;
         public float Opacity;
-        public uint Unused1, Unused2;
+        public int RoundedClip;
+        public uint Unused2;
         public int ClipX0, ClipY0, ClipX1, ClipY1;
     }
 
@@ -46,7 +48,19 @@ namespace BlazorNative.Vulkan
     {
         public float X, Y, Width, Height;
         public int ClipX0, ClipY0, ClipX1, ClipY1;
-        public float Opacity, Transform, Unused1, Unused2;
+        public float Opacity, Transform, RoundedClip, Unused2;
+    }
+
+    /// <summary>
+    /// ui.glsl's RoundedClip: a clip's rectangle and radii in the coordinates of the transform in force where it was
+    /// pushed, and the rounded clip around it; four vec4s. Entry 0 is none.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RoundedClipInstance
+    {
+        public float X0, Y0, X1, Y1;
+        public CornerFloats RadiiX, RadiiY;
+        public int Transform, Parent, Unused0, Unused1;
     }
 
     /// <summary>
@@ -113,9 +127,8 @@ namespace BlazorNative.Vulkan
     /// and grows by replacement; the atlas pages into one R8 array image, uploaded where they changed.
     /// </summary>
     /// <remarks>
-    /// U1's simplifications: a clip is its rectangle (radii ignored); a layer multiplies its content's alpha by its
-    /// opacity, which equals compositing the layer while its content does not overlap; borders are solid whatever
-    /// their style.
+    /// U1's simplification: a layer multiplies its content's alpha by its opacity, which equals compositing the layer
+    /// while its content does not overlap.
     /// </remarks>
     public sealed unsafe class UiRenderer : IDisposable
     {
@@ -125,15 +138,23 @@ namespace BlazorNative.Vulkan
 
         private enum Kind : byte { Quad, Glyph, Image }
 
-        /// <summary>Consecutive instances of one kind (and for images, one texture: an image id).</summary>
-        private readonly record struct Batch(Kind Kind, int First, int Count, int Texture = -1);
+        /// <summary>
+        /// Consecutive instances of one kind (and for images, one texture: an image id), all under a rounded clip or none:
+        /// those under one are drawn by the pipelines that test it.
+        /// </summary>
+        private readonly record struct Batch(Kind Kind, int First, int Count, bool Rounded, int Texture = -1);
+
+        /// <summary>A clip's rectangle, intersected with those around it, and the innermost rounded clip (0 for none).</summary>
+        private readonly record struct ClipInForce(int X0, int Y0, int X1, int Y1, int Rounded);
 
         private readonly Gpu _gpu;
         private readonly IGlyphCache _glyphs;
         private Images.ImageStore _images;
         private readonly VkDescriptorSetLayout _setLayout, _imageSetLayout;
         private readonly VkPipelineLayout _layout;
-        private readonly VkPipeline _quadPipeline, _glyphPipeline, _imagePipeline;
+        // By kind, then without and with the rounded clips' test (TestsRoundedClips in ui.glsl); those with it made when first drawn.
+        private readonly VkPipeline[] _pipelines = new VkPipeline[6];
+        private readonly VkPipelineColorBlendAttachmentState _blend, _premultipliedBlend;
         private readonly VkRenderPass _renderPass;     // Vulkan 1.1's in place of dynamic rendering; null on 1.3
         private readonly VkDescriptorPool _pool;
         private readonly VkSampler _sampler, _linear;
@@ -148,8 +169,10 @@ namespace BlazorNative.Vulkan
         private readonly List<ImageInstance> _imageInstances = new List<ImageInstance>();
         private readonly List<StopInstance> _stops = new List<StopInstance>();
         private readonly List<Batch> _batches = new List<Batch>();
-        private readonly List<(int X0, int Y0, int X1, int Y1)> _clips = new List<(int, int, int, int)>();
+        // The clips in force, innermost last: the rectangle in the current coordinates, and the innermost rounded clip.
+        private readonly List<ClipInForce> _clips = new List<ClipInForce>();
         private readonly List<float> _opacities = new List<float>();
+        private readonly List<RoundedClipInstance> _roundedClips = new List<RoundedClipInstance>();
 
         // Transforms (Interaction-Plan.md §4.8): the instances' table, and the entries in force (innermost last), each with
         // the clip stack's depth where it was pushed: clips inside a transform are in its coordinates.
@@ -188,7 +211,7 @@ namespace BlazorNative.Vulkan
         private sealed class Slot
         {
             public VkDescriptorSet Set;
-            public GpuBuffer Quads, Stops, Glyphs, Pictures, Transforms, Staging;
+            public GpuBuffer Quads, Stops, Glyphs, Pictures, Transforms, RoundedClips, Staging;
         }
 
         /// <param name="images">The document's images, which image commands refer to by id; none when null.</param>
@@ -199,14 +222,15 @@ namespace BlazorNative.Vulkan
             _images = images;
             Format = UiDevice.Format;
 
-            VkDescriptorSetLayoutBinding* bindings = stackalloc VkDescriptorSetLayoutBinding[6];
+            VkDescriptorSetLayoutBinding* bindings = stackalloc VkDescriptorSetLayoutBinding[7];
             VkShaderStageFlags both = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment;
             for (int i = 0; i < 3; i++)
                 bindings[i] = new VkDescriptorSetLayoutBinding { binding = (uint)i, descriptorType = VkDescriptorType.StorageBuffer, descriptorCount = 1, stageFlags = both };
             bindings[3] = new VkDescriptorSetLayoutBinding { binding = 3, descriptorType = VkDescriptorType.CombinedImageSampler, descriptorCount = 1, stageFlags = VkShaderStageFlags.Fragment };
             bindings[4] = new VkDescriptorSetLayoutBinding { binding = 4, descriptorType = VkDescriptorType.StorageBuffer, descriptorCount = 1, stageFlags = both };
             bindings[5] = new VkDescriptorSetLayoutBinding { binding = 5, descriptorType = VkDescriptorType.StorageBuffer, descriptorCount = 1, stageFlags = both };
-            var setInfo = new VkDescriptorSetLayoutCreateInfo { bindingCount = 6, pBindings = bindings };
+            bindings[6] = new VkDescriptorSetLayoutBinding { binding = 6, descriptorType = VkDescriptorType.StorageBuffer, descriptorCount = 1, stageFlags = VkShaderStageFlags.Fragment };
+            var setInfo = new VkDescriptorSetLayoutCreateInfo { bindingCount = 7, pBindings = bindings };
             VkDescriptorSetLayout setLayout;
             Gpu.Check(_gpu.Api.vkCreateDescriptorSetLayout(&setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
             _setLayout = setLayout;
@@ -238,11 +262,11 @@ namespace BlazorNative.Vulkan
             };
             if (!_gpu.Vulkan13)
                 _renderPass = CreateRenderPass(Format);
-            _quadPipeline = GraphicsPipelines.Create(_gpu, layout, Shaders.QuadVert, Shaders.QuadFrag, &vertexInput, blend, Format, renderPass: _renderPass);
-            _glyphPipeline = GraphicsPipelines.Create(_gpu, layout, Shaders.GlyphVert, Shaders.GlyphFrag, &vertexInput, blend, Format, renderPass: _renderPass);
+            _blend = blend;
             // Images are premultiplied, as they are filtered: a transparent texel's colour must not bleed into its neighbours.
-            var premultiplied = blend with { srcColorBlendFactor = VkBlendFactor.One };
-            _imagePipeline = GraphicsPipelines.Create(_gpu, layout, Shaders.ImageVert, Shaders.ImageFrag, &vertexInput, premultiplied, Format, renderPass: _renderPass);
+            _premultipliedBlend = blend with { srcColorBlendFactor = VkBlendFactor.One };
+            foreach (Kind kind in new[] { Kind.Quad, Kind.Glyph, Kind.Image })
+                Pipeline(kind, rounded: false);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -261,7 +285,7 @@ namespace BlazorNative.Vulkan
             _linear = sampler;
 
             VkDescriptorPoolSize* sizes = stackalloc VkDescriptorPoolSize[2];
-            sizes[0] = new VkDescriptorPoolSize { type = VkDescriptorType.StorageBuffer, descriptorCount = 5 * Slots };
+            sizes[0] = new VkDescriptorPoolSize { type = VkDescriptorType.StorageBuffer, descriptorCount = 6 * Slots };
             sizes[1] = new VkDescriptorPoolSize { type = VkDescriptorType.CombinedImageSampler, descriptorCount = Slots };
             var poolInfo = new VkDescriptorPoolCreateInfo { maxSets = Slots, poolSizeCount = 2, pPoolSizes = sizes };
             VkDescriptorPool pool;
@@ -274,7 +298,7 @@ namespace BlazorNative.Vulkan
                 VkDescriptorSet set;
                 Gpu.Check(_gpu.Api.vkAllocateDescriptorSets(&allocate, &set), "vkAllocateDescriptorSets");
                 _slots[i] = new Slot { Set = set };
-                Ensure(_slots[i], 256, 64, 1024, 16, 4);
+                Ensure(_slots[i], 256, 64, 1024, 16, 4, 4);
             }
         }
 
@@ -413,12 +437,14 @@ namespace BlazorNative.Vulkan
                     _batches.Clear();
                     _transformInstances.Clear();
                     _transformHoldsText.Clear();
+                    _roundedClips.Clear();
+                    _roundedClips.Add(default);
                     _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
                     _transformHoldsText.Add(false);
                     if (_windowFrame != null)
                         Build(_windowFrame);
                     _pageBatch = _batches.Count;
-                    _frameEnd = new InstanceCounts(_quads.Count, _glyphInstances.Count, _imageInstances.Count, _stops.Count, _transformInstances.Count);
+                    _frameEnd = new InstanceCounts(_quads.Count, _glyphInstances.Count, _imageInstances.Count, _stops.Count, _transformInstances.Count, _roundedClips.Count);
                 }
                 else
                 {
@@ -428,6 +454,7 @@ namespace BlazorNative.Vulkan
                     Truncate(_stops, _frameEnd.Stops);
                     Truncate(_transformInstances, _frameEnd.Transforms);
                     Truncate(_transformHoldsText, _frameEnd.Transforms);
+                    Truncate(_roundedClips, _frameEnd.RoundedClips);
                     Truncate(_batches, _pageBatch);
                 }
                 if (_list != null)
@@ -472,7 +499,7 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>Where the window frame's instances end and the page's begin, in each instance list.</summary>
-        private readonly record struct InstanceCounts(int Quads, int Glyphs, int Images, int Stops, int Transforms);
+        private readonly record struct InstanceCounts(int Quads, int Glyphs, int Images, int Stops, int Transforms, int RoundedClips);
 
         /// <summary>Appends <paramref name="list"/>'s instances and batches, in its own coordinates.</summary>
         private void Build(DisplayList list)
@@ -482,11 +509,11 @@ namespace BlazorNative.Vulkan
             _opacities.Clear();
             _transformStack.Clear();
             _transformsInForce.Clear();
-            _clips.Add((0, 0, list.Width, list.Height));
+            _clips.Add(new ClipInForce(0, 0, list.Width, list.Height, 0));
             _opacities.Add(1);
             foreach (DisplayCommand command in list.Commands)
             {
-                (int X0, int Y0, int X1, int Y1) clip = _clips[^1];
+                ClipInForce clip = _clips[^1];
                 float opacity = _opacities[^1];
                 PixelRect r = command.Rect;
                 int transform = _transformStack.Count > 0 ? _transformStack[^1] : 0;
@@ -503,7 +530,7 @@ namespace BlazorNative.Vulkan
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             RadiiX = new CornerFloats { TopLeft = command.Radii.TopLeft.X, TopRight = command.Radii.TopRight.X, BottomRight = command.Radii.BottomRight.X, BottomLeft = command.Radii.BottomLeft.X },
                             RadiiY = new CornerFloats { TopLeft = command.Radii.TopLeft.Y, TopRight = command.Radii.TopRight.Y, BottomRight = command.Radii.BottomRight.Y, BottomLeft = command.Radii.BottomLeft.Y },
-                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
+                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1, RoundedClip = clip.Rounded,
                             Opacity = opacity,
                             Colour0 = command.Color,
                         };
@@ -554,7 +581,7 @@ namespace BlazorNative.Vulkan
                             Top = s.Cut.X, Right = s.Cut.Y, Bottom = s.Cut.Right, Left = s.Cut.Bottom,
                             Colour0 = s.Color, Colour1 = BitConverter.SingleToUInt32Bits(s.Sigma),
                             Colour2 = Halves(shape.TopLeft.X, shape.TopRight.X), Colour3 = Halves(shape.BottomRight.X, shape.BottomLeft.X),
-                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
+                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1, RoundedClip = clip.Rounded,
                             Kind = (s.Inset ? 4u : 3u) | (uint)transform << 8,
                             FirstStop = Halves(shape.TopLeft.Y, shape.TopRight.Y), StopCount = Halves(shape.BottomRight.Y, shape.BottomLeft.Y),
                             Opacity = opacity,
@@ -583,10 +610,10 @@ namespace BlazorNative.Vulkan
                             {
                                 X = glyph.X + sprite.Left, Y = glyph.Y - sprite.Top, Width = sprite.Width, Height = sprite.Height,
                                 SourceX = sprite.X, SourceY = sprite.Y, Page = sprite.Page,
-                                Colour = run.Color, Opacity = opacity, Transform = transform,
+                                Colour = run.Color, Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
                                 ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             });
-                            Extend(Kind.Glyph, _glyphInstances.Count - 1);
+                            Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded);
                         }
                         break;
                     }
@@ -599,13 +626,14 @@ namespace BlazorNative.Vulkan
                         {
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
-                            Opacity = opacity, Transform = transform,
+                            Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
                         });
-                        Extend(Kind.Image, _imageInstances.Count - 1, command.Index);
+                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, command.Index);
                         break;
                     }
                     case DisplayCommandKind.PushClip:
-                        _clips.Add((Math.Max(clip.X0, r.X), Math.Max(clip.Y0, r.Y), Math.Min(clip.X1, r.Right), Math.Min(clip.Y1, r.Bottom)));
+                        _clips.Add(new ClipInForce(Math.Max(clip.X0, r.X), Math.Max(clip.Y0, r.Y), Math.Min(clip.X1, r.Right), Math.Min(clip.Y1, r.Bottom),
+                            command.Radii.IsZero ? clip.Rounded : AddRoundedClip(r, command.Radii, transform, clip.Rounded)));
                         break;
                     case DisplayCommandKind.PopClip:
                         _clips.RemoveAt(_clips.Count - 1);
@@ -618,13 +646,14 @@ namespace BlazorNative.Vulkan
                         break;
                     case DisplayCommandKind.PushTransform:
                     {
-                        // What follows is in the transform's coordinates: its clips start afresh, the target's go with the entry.
+                        // What follows is in the transform's coordinates: its clips start afresh, the target's go with the entry;
+                        // rounded clips keep their own coordinates.
                         DisplayTransform t = list.Transforms[command.Index];
                         _transformInstances.Add(TransformInstance.Of(t.Matrix, t.Outer));
                         _transformHoldsText.Add(false);
                         _transformStack.Add(_transformInstances.Count - 1);
                         _transformsInForce.Add(t);
-                        _clips.Add((-(1 << 24), -(1 << 24), 1 << 24, 1 << 24));
+                        _clips.Add(new ClipInForce(-(1 << 24), -(1 << 24), 1 << 24, 1 << 24, clip.Rounded));
                         break;
                     }
                     case DisplayCommandKind.PopTransform:
@@ -641,7 +670,7 @@ namespace BlazorNative.Vulkan
         /// rasterised at the scaled size and placed where the transform takes them, untransformed, as a browser rasterises
         /// text at its final scale. False for any other transform, whose glyphs are sampled through it instead.
         /// </summary>
-        private bool ScaledText(DisplayTransform transform, GlyphRun run, DisplayList list, (int X0, int Y0, int X1, int Y1) clip, float opacity)
+        private bool ScaledText(DisplayTransform transform, GlyphRun run, DisplayList list, ClipInForce clip, float opacity)
         {
             Affine m = transform.Matrix;
             if (!ScalesUniformly(m))
@@ -662,10 +691,10 @@ namespace BlazorNative.Vulkan
                 {
                     X = (quarters >> 2) + sprite.Left, Y = baseline - sprite.Top, Width = sprite.Width, Height = sprite.Height,
                     SourceX = sprite.X, SourceY = sprite.Y, Page = sprite.Page,
-                    Colour = run.Color, Opacity = opacity,
+                    Colour = run.Color, Opacity = opacity, RoundedClip = clip.Rounded,
                     ClipX0 = x0, ClipY0 = y0, ClipX1 = x1, ClipY1 = y1,
                 });
-                Extend(Kind.Glyph, _glyphInstances.Count - 1);
+                Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded);
             }
             return true;
         }
@@ -673,10 +702,23 @@ namespace BlazorNative.Vulkan
         /// <summary>Only scales uniformly and translates: what <see cref="ScaledText"/> rasterises text at its scale under.</summary>
         private static bool ScalesUniformly(Affine m) => !(MathF.Abs(m.B) > 1e-6f || MathF.Abs(m.C) > 1e-6f || MathF.Abs(m.A - m.D) > 1e-6f || m.A <= 0);
 
+        /// <summary>Adds a rounded clip in <paramref name="transform"/>'s coordinates inside <paramref name="parent"/>; its index.</summary>
+        private int AddRoundedClip(PixelRect rect, CornerRadii radii, int transform, int parent)
+        {
+            _roundedClips.Add(new RoundedClipInstance
+            {
+                X0 = rect.X, Y0 = rect.Y, X1 = rect.Right, Y1 = rect.Bottom,
+                RadiiX = new CornerFloats { TopLeft = radii.TopLeft.X, TopRight = radii.TopRight.X, BottomRight = radii.BottomRight.X, BottomLeft = radii.BottomLeft.X },
+                RadiiY = new CornerFloats { TopLeft = radii.TopLeft.Y, TopRight = radii.TopRight.Y, BottomRight = radii.BottomRight.Y, BottomLeft = radii.BottomLeft.Y },
+                Transform = transform, Parent = parent,
+            });
+            return _roundedClips.Count - 1;
+        }
+
         private void AddQuad(in QuadInstance quad)
         {
             _quads.Add(quad);
-            Extend(Kind.Quad, _quads.Count - 1);
+            Extend(Kind.Quad, _quads.Count - 1, quad.RoundedClip);
         }
 
         /// <summary>A border's hole (x0, y0, x1, y1), where quad.frag covers nothing: its padding box less the inner corners' radii.</summary>
@@ -741,13 +783,17 @@ namespace BlazorNative.Vulkan
             _ => UiDrawKinds.Images,
         }) != 0;
 
-        /// <summary>Adds instance <paramref name="index"/> of <paramref name="kind"/> to the last batch, or starts one where the kind or the texture changes.</summary>
-        private void Extend(Kind kind, int index, int texture = -1)
+        /// <summary>
+        /// Adds instance <paramref name="index"/> of <paramref name="kind"/> to the last batch, or starts one where the kind,
+        /// the texture or whether it is under a rounded clip changes.
+        /// </summary>
+        private void Extend(Kind kind, int index, int roundedClip, int texture = -1)
         {
-            if (_batches.Count > _listBatch && _batches[^1].Kind == kind && _batches[^1].Texture == texture)
+            bool rounded = roundedClip != 0;
+            if (_batches.Count > _listBatch && _batches[^1].Kind == kind && _batches[^1].Texture == texture && _batches[^1].Rounded == rounded)
                 _batches[^1] = _batches[^1] with { Count = _batches[^1].Count + 1 };
             else
-                _batches.Add(new Batch(kind, index, 1, texture));
+                _batches.Add(new Batch(kind, index, 1, rounded, texture));
         }
 
         /// <summary>
@@ -832,6 +878,23 @@ namespace BlazorNative.Vulkan
 
         // ---- recording a frame ----
 
+        private VkPipeline Pipeline(Kind kind, bool rounded)
+        {
+            ref VkPipeline pipeline = ref _pipelines[(int)kind * 2 + (rounded ? 1 : 0)];
+            if (pipeline != VkPipeline.Null)
+                return pipeline;
+            var vertexInput = new VkPipelineVertexInputStateCreateInfo();
+            (uint[] vertex, uint[] fragment) = kind switch
+            {
+                Kind.Quad => (Shaders.QuadVert, Shaders.QuadFrag),
+                Kind.Glyph => (Shaders.GlyphVert, Shaders.GlyphFrag),
+                _ => (Shaders.ImageVert, Shaders.ImageFrag),
+            };
+            pipeline = GraphicsPipelines.Create(_gpu, _layout, vertex, fragment, &vertexInput, kind == Kind.Image ? _premultipliedBlend : _blend, Format,
+                renderPass: _renderPass, fragmentConstant: rounded ? 1u : null);
+            return pipeline;
+        }
+
         /// <summary>Vulkan 1.1's render pass the frames draw in, which a target's framebuffers are made for; null with dynamic rendering.</summary>
         internal VkRenderPass RenderPass => _renderPass;
 
@@ -853,9 +916,10 @@ namespace BlazorNative.Vulkan
                 }
                 _timestamps.Write(commands, slotIndex, 0, VkPipelineStageFlags.TopOfPipe);
             }
-            Ensure(slot, _quads.Count, _stops.Count, _glyphInstances.Count, _imageInstances.Count, _transformInstances.Count);
+            Ensure(slot, _quads.Count, _stops.Count, _glyphInstances.Count, _imageInstances.Count, _transformInstances.Count, _roundedClips.Count);
             CollectionsMarshal.AsSpan(_quads).CopyTo(slot.Quads.As<QuadInstance>());
             CollectionsMarshal.AsSpan(_transformInstances).CopyTo(slot.Transforms.As<TransformInstance>());
+            CollectionsMarshal.AsSpan(_roundedClips).CopyTo(slot.RoundedClips.As<RoundedClipInstance>());
             CollectionsMarshal.AsSpan(_imageInstances).CopyTo(slot.Pictures.As<ImageInstance>());
             CollectionsMarshal.AsSpan(_stops).CopyTo(slot.Stops.As<StopInstance>());
             CollectionsMarshal.AsSpan(_glyphInstances).CopyTo(slot.Glyphs.As<GlyphInstance>());
@@ -901,7 +965,7 @@ namespace BlazorNative.Vulkan
             _gpu.Api.vkCmdBindDescriptorSets(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
             float* frame = stackalloc float[4] { extent.width, extent.height, 0, 0 };
             _gpu.Api.vkCmdPushConstants(commands, _layout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 16, frame);
-            Kind bound = (Kind)255;
+            VkPipeline bound = VkPipeline.Null;
             int texture = -1;
             for (int i = 0; i < _batches.Count; i++)
             {
@@ -911,10 +975,11 @@ namespace BlazorNative.Vulkan
                     (frame[2], frame[3]) = (_pageX, _pageY);
                     _gpu.Api.vkCmdPushConstants(commands, _layout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 16, frame);
                 }
-                if (batch.Kind != bound)
+                VkPipeline pipeline = Pipeline(batch.Kind, batch.Rounded);
+                if (pipeline != bound)
                 {
-                    _gpu.Api.vkCmdBindPipeline(commands, VkPipelineBindPoint.Graphics, batch.Kind switch { Kind.Quad => _quadPipeline, Kind.Glyph => _glyphPipeline, _ => _imagePipeline });
-                    bound = batch.Kind;
+                    _gpu.Api.vkCmdBindPipeline(commands, VkPipelineBindPoint.Graphics, pipeline);
+                    bound = pipeline;
                 }
                 if (batch.Kind == Kind.Image && batch.Texture != texture)
                 {
@@ -932,7 +997,7 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>Gives the slot buffers for at least these many instances, replacing outgrown ones (the slot is idle), and points its set at them.</summary>
-        private void Ensure(Slot slot, int quads, int stops, int glyphs, int images, int transforms)
+        private void Ensure(Slot slot, int quads, int stops, int glyphs, int images, int transforms, int roundedClips)
         {
             bool changed = false;
             slot.Transforms = Grown(slot.Transforms, transforms, sizeof(TransformInstance), ref changed);
@@ -940,6 +1005,7 @@ namespace BlazorNative.Vulkan
             slot.Stops = Grown(slot.Stops, stops, sizeof(StopInstance), ref changed);
             slot.Glyphs = Grown(slot.Glyphs, glyphs, sizeof(GlyphInstance), ref changed);
             slot.Pictures = Grown(slot.Pictures, images, sizeof(ImageInstance), ref changed);
+            slot.RoundedClips = Grown(slot.RoundedClips, roundedClips, sizeof(RoundedClipInstance), ref changed);
             if (changed)
                 WriteSet(slot);
         }
@@ -957,20 +1023,22 @@ namespace BlazorNative.Vulkan
 
         private void WriteSet(Slot slot)
         {
-            VkDescriptorBufferInfo* buffers = stackalloc VkDescriptorBufferInfo[5];
+            VkDescriptorBufferInfo* buffers = stackalloc VkDescriptorBufferInfo[6];
             buffers[0] = new VkDescriptorBufferInfo { buffer = slot.Quads.Buffer, range = VK_WHOLE_SIZE };
             buffers[1] = new VkDescriptorBufferInfo { buffer = slot.Stops.Buffer, range = VK_WHOLE_SIZE };
             buffers[2] = new VkDescriptorBufferInfo { buffer = slot.Glyphs.Buffer, range = VK_WHOLE_SIZE };
             buffers[3] = new VkDescriptorBufferInfo { buffer = slot.Pictures.Buffer, range = VK_WHOLE_SIZE };
             buffers[4] = new VkDescriptorBufferInfo { buffer = slot.Transforms.Buffer, range = VK_WHOLE_SIZE };
+            buffers[5] = new VkDescriptorBufferInfo { buffer = slot.RoundedClips.Buffer, range = VK_WHOLE_SIZE };
             var image = new VkDescriptorImageInfo { sampler = _sampler, imageView = _atlas.View, imageLayout = VkImageLayout.ShaderReadOnlyOptimal };
-            VkWriteDescriptorSet* writes = stackalloc VkWriteDescriptorSet[6];
+            VkWriteDescriptorSet* writes = stackalloc VkWriteDescriptorSet[7];
             for (int i = 0; i < 3; i++)
                 writes[i] = new VkWriteDescriptorSet { dstSet = slot.Set, dstBinding = (uint)i, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &buffers[i] };
             writes[3] = new VkWriteDescriptorSet { dstSet = slot.Set, dstBinding = 3, descriptorCount = 1, descriptorType = VkDescriptorType.CombinedImageSampler, pImageInfo = &image };
             writes[4] = new VkWriteDescriptorSet { dstSet = slot.Set, dstBinding = 4, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &buffers[3] };
             writes[5] = new VkWriteDescriptorSet { dstSet = slot.Set, dstBinding = 5, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &buffers[4] };
-            _gpu.Api.vkUpdateDescriptorSets(6, writes, 0, null);
+            writes[6] = new VkWriteDescriptorSet { dstSet = slot.Set, dstBinding = 6, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &buffers[5] };
+            _gpu.Api.vkUpdateDescriptorSets(7, writes, 0, null);
         }
 
         // ---- the atlas ----
@@ -1096,6 +1164,7 @@ namespace BlazorNative.Vulkan
                 slot?.Stops?.Dispose();
                 slot?.Glyphs?.Dispose();
                 slot?.Pictures?.Dispose();
+                slot?.RoundedClips?.Dispose();
                 slot?.Staging?.Dispose();
             }
             _atlas?.Dispose();
@@ -1111,9 +1180,11 @@ namespace BlazorNative.Vulkan
             _gpu.Api.vkDestroyDescriptorPool(_pool, null);
             _gpu.Api.vkDestroySampler(_sampler, null);
             _gpu.Api.vkDestroySampler(_linear, null);
-            _gpu.Api.vkDestroyPipeline(_imagePipeline, null);
-            _gpu.Api.vkDestroyPipeline(_glyphPipeline, null);
-            _gpu.Api.vkDestroyPipeline(_quadPipeline, null);
+            foreach (VkPipeline pipeline in _pipelines)
+            {
+                if (pipeline != VkPipeline.Null)
+                    _gpu.Api.vkDestroyPipeline(pipeline, null);
+            }
             _gpu.Api.vkDestroyPipelineLayout(_layout, null);
             _gpu.Api.vkDestroyDescriptorSetLayout(_setLayout, null);
             _gpu.Api.vkDestroyDescriptorSetLayout(_imageSetLayout, null);

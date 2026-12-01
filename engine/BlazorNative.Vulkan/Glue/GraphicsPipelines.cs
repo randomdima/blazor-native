@@ -13,10 +13,12 @@ internal static unsafe class GraphicsPipelines
     /// and with <paramref name="depthFormat"/> other than UNDEFINED, a depth attachment of that format, against which it
     /// is depth-tested (less, written) when <paramref name="depthTest"/>. With <paramref name="renderPass"/>, it draws in
     /// that pass's one subpass instead: what a device without dynamic rendering needs (<see cref="Gpu.Vulkan13"/>).
+    /// <paramref name="fragmentConstant"/>, when given, is the fragment shader's specialization constant 0 (32 bits: a
+    /// bool, int or uint).
     /// </summary>
     public static VkPipeline Create(Gpu gpu, VkPipelineLayout layout, uint[] vertexShader, uint[] fragmentShader, VkPipelineVertexInputStateCreateInfo* vertexInput,
         VkPipelineColorBlendAttachmentState blendAttachment, VkFormat colourFormat, VkFormat depthFormat = VkFormat.Undefined, bool depthTest = true,
-        VkRenderPass renderPass = default)
+        VkRenderPass renderPass = default, uint? fragmentConstant = null)
     {
         if (renderPass == VkRenderPass.Null && !gpu.Vulkan13)
             throw new VulkanFailure($"{gpu.Name} has no Vulkan 1.3: dynamic rendering is not there", VkResult.ErrorFeatureNotPresent);
@@ -28,6 +30,11 @@ internal static unsafe class GraphicsPipelines
                 VkPipelineShaderStageCreateInfo* stages = stackalloc VkPipelineShaderStageCreateInfo[2];
                 stages[0] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Vertex, module = vertex, pName = main };
                 stages[1] = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Fragment, module = fragment, pName = main };
+                uint constant = fragmentConstant ?? 0;
+                var entry = new VkSpecializationMapEntry { constantID = 0, offset = 0, size = sizeof(uint) };
+                var specialization = new VkSpecializationInfo { mapEntryCount = 1, pMapEntries = &entry, dataSize = sizeof(uint), pData = &constant };
+                if (fragmentConstant != null)
+                    stages[1].pSpecializationInfo = &specialization;
                 var inputAssembly = new VkPipelineInputAssemblyStateCreateInfo { topology = VkPrimitiveTopology.TriangleList };
                 var viewport = new VkPipelineViewportStateCreateInfo { viewportCount = 1, scissorCount = 1 };
                 var rasterization = new VkPipelineRasterizationStateCreateInfo

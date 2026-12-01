@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Rounded clips</title>
+<style>
+/* Overflow clips with radii: content is clipped to the padding box with the inner radii, anti-aliased at the corners.
+   A meter whose fill is scaled from its left end (UiDemo's dashboard), a fill past its box, uneven and elliptical (by
+   percentage) radii inside a border, a rounded clip inside another, an image, text, a gradient and a shadow, and a rounded clip in a
+   turned box. */
+body { margin: 16px; font-family: sans-serif; font-size: 12px; background: #f4f5f7; color: #111827; }
+.row { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+.track { width: 240px; height: 12px; border-radius: 6px; background: #e5e7eb; overflow: hidden; }
+.fill { height: 12px; background: #f59e0b; transform-origin: 0 50%; transform: scaleX(0.6); }
+.tall { width: 240px; height: 24px; border-radius: 12px; background: #e5e7eb; overflow: hidden; }
+.tall .fill { height: 24px; background: #22c55e; transform: scaleX(0.35); }
+.clip { width: 100px; height: 70px; overflow: hidden; background: #ffffff; }
+.past { width: 140px; height: 110px; margin: -10px; background: #2e6da4; }
+.round { border-radius: 24px; }
+.uneven { border: 6px solid #374151; border-radius: 50% 8px 24px 0; }
+.outer { width: 120px; height: 80px; padding: 8px; border-radius: 30px; overflow: hidden; background: #c7d2fe; }
+.inner { width: 120px; height: 80px; margin: 14px 0 0 24px; border-radius: 16px; overflow: hidden; background: #ffffff; }
+.inner .past { background: #dc2626; }
+.avatar { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; }
+.avatar img { width: 64px; height: 64px; margin: -8px; }
+.text { width: 90px; height: 50px; padding: 0; border-radius: 20px; overflow: hidden; background: #fde68a; font-size: 22px; line-height: 22px; }
+.gradient .past { background: linear-gradient(135deg, #4f46e5, #22c55e); }
+.shadowed { padding: 14px; }
+.shadowed .past { width: 60px; height: 40px; margin: 0; background: #ffffff; box-shadow: 0 0 0 30px #a855f7; }
+.turned { transform: rotate(12deg); }
+.turned .past { background: #0ea5e9; }
+</style>
+</head>
+<body>
+<div class="row"><div class="track"><div class="fill"></div></div><div class="tall"><div class="fill"></div></div></div>
+<div class="row">
+<div class="clip round"><div class="past"></div></div>
+<div class="clip uneven"><div class="past"></div></div>
+<div class="outer"><div class="inner"><div class="past"></div></div></div>
+<div class="avatar"><img src="gradient.png"></div>
+</div>
+<div class="row">
+<div class="text">WWWWWWW WWWWWWW WWWWWWW</div>
+<div class="clip round gradient"><div class="past"></div></div>
+<div class="clip round shadowed"><div class="past"></div></div>
+<div class="clip round turned"><div class="past"></div></div>
+</div>
+</body>
+</html>

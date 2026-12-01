@@ -152,7 +152,7 @@ What exists, as of U2's close (2026-11-29):
 - **Damage:** a frame redraws only the union of damaged rectangles over a persistent target, scissored, and passes them on where the front end can. A hover that changes one button redraws that button.
 - **Cached layers** for scrolled content and animated transforms come when measurements show B alone is not enough (§3.2).
 - **Presentation for motion is MAILBOX** while anything moves, and the latest frame is shown when the display is ready (S41).
-- **Rounded clips** (for `overflow` with `border-radius`) and real layer groups for opacity over overlapping content come with the first page that needs them, not before.
+- **Rounded clips** (for `overflow` with `border-radius`) and real layer groups for opacity over overlapping content come with the first page that needs them, not before. Rounded clips came with UiDemo's dashboard meters (2026-12-01, UI-Engine-Plan.md §4.9, reference page `27-rounded-clips`); layer groups wait.
 
 ### 4.10 The cursor
 
@@ -285,7 +285,7 @@ Each stage is a commit with its own tests, and results go into §9.
   - A hover with no rule that can match restyles nothing; `.tip:hover + .note` restyles only the note.
 - **Hit testing:** the painter records hit regions in paint order: border boxes, inline pieces, and text fragments marked as text. Each carries the clip in effect. `DisplayList.HitTest` takes the last region holding the point, so z-index, positioned layers and overflow clips decide as they do when painting.
   - `pointer-events: none` and `visibility: hidden` make no regions; `pointer-events` joined the subset.
-  - Rounded clips hit as rectangles.
+  - Rounded clips hit as rectangles (Tech-Debt S69).
   - `LayoutEngine.ElementAt` (I5) is gone.
 - **`Interaction`:**
   - Pointer moves, presses and releases are hit-tested. The hover chain and, for the primary button, the active chain move with them, and the style engine hears of each state change.
