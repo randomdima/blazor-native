@@ -259,6 +259,8 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     private readonly VkPresentModeKHR _mode;
     private readonly bool _translucent;
     private int _frame;
+    private PresentIds _ids;
+    private ShownMeter _meter;
 
     // The surface's capabilities were last asked for at this time, for this requested extent (SurfaceChanged).
     private long _queriedAt;
@@ -430,6 +432,8 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     /// </summary>
     private void CreateSwapchain(VkSwapchainKHR old)
     {
+        _ids = default;
+        _meter?.Use(VkSwapchainKHR.Null, 0);
         VkSurfaceCapabilitiesKHR capabilities = Capabilities();
         VkExtent2D extent = ExtentFor(capabilities);
         Translucent = _translucent && (capabilities.supportedCompositeAlpha & VkCompositeAlphaFlagsKHR.PreMultiplied) != 0;
@@ -484,6 +488,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             _views[i] = view;
             _rendered[i] = Semaphore();
         }
+        _meter?.Use(swapchain, 0);
     }
 
     /// <summary>
@@ -600,8 +605,11 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         Gpu.Check(_gpu.Api.vkQueueSubmit(_gpu.Queue, 1, &submit, inFlight), "vkQueueSubmit");
         long submitted = System.Diagnostics.Stopwatch.GetTimestamp();
         VkSwapchainKHR swapchain = _swapchain;
+        ulong presentId = _ids.Next;
+        var ids = new VkPresentIdKHR { swapchainCount = 1, pPresentIds = &presentId };
         var present = new VkPresentInfoKHR
         {
+            pNext = _gpu.PresentWait ? &ids : null,
             waitSemaphoreCount = 1,
             pWaitSemaphores = &signal,
             swapchainCount = 1,
@@ -610,6 +618,8 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         };
         VkResult presented = _gpu.Api.vkQueuePresentKHR(_gpu.Queue, &present);
         long done = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_gpu.PresentWait && _ids.Presented(presented))
+            _meter?.Presented(presentId, submitted);
         static double Milliseconds(long from, long to) => (to - from) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         if (readBack != null)
             Gpu.Check(_gpu.Api.vkWaitForFences(1, &inFlight, true, ulong.MaxValue), "vkWaitForFences");
@@ -625,8 +635,41 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             Shown: presented != VkResult.ErrorOutOfDateKHR);
     }
 
+    /// <summary>Presents carry ids and <see cref="WaitForShown"/> waits (VK_KHR_present_wait, <see cref="Gpu.PresentWait"/>).</summary>
+    public bool PresentWait => _gpu.PresentWait;
+
+    /// <summary>
+    /// Waits until the last present is shown, where the device has present wait and that present was not waited for yet, at
+    /// most <paramref name="timeoutMilliseconds"/> (a hidden window shows nothing); the milliseconds waited.
+    /// </summary>
+    public double WaitForShown(int timeoutMilliseconds)
+    {
+        if (!_gpu.PresentWait || !_ids.Pending || _swapchain == VkSwapchainKHR.Null)
+            return 0;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        VkResult shown = _gpu.Api.vkWaitForPresentKHR(_swapchain, _ids.Last, (ulong)timeoutMilliseconds * 1_000_000);
+        if (shown is not (VkResult.Success or VkResult.Timeout or VkResult.SuboptimalKHR or VkResult.ErrorOutOfDateKHR))
+            Gpu.Check(shown, "vkWaitForPresentKHR");
+        _ids.WaitedFor();
+        return System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    /// <summary>Starts measuring when presents are shown (<see cref="ShownMeter"/>); false where the device has no present wait.</summary>
+    public bool MeasureShown()
+    {
+        if (!_gpu.PresentWait)
+            return false;
+        _meter ??= new ShownMeter(_gpu);
+        _meter.Use(_swapchain, _ids.Last);
+        return true;
+    }
+
+    /// <summary>Moves the times from present to shown measured since the last call into <paramref name="into"/>, in milliseconds.</summary>
+    public void TakeShown(System.Collections.Generic.List<double> into) => _meter?.Take(into);
+
     public void Dispose()
     {
+        _meter?.Dispose();
         _gpu.Api.vkDeviceWaitIdle();
         DestroySwapchain(_swapchain);
         _framebuffers.Drop();
@@ -637,5 +680,148 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         }
         _gpu.Api.vkDestroyCommandPool(_pool, null);
         _gpu.InstanceApi.vkDestroySurfaceKHR(_surface, null);
+    }
+}
+
+/// <summary>
+/// The ids a swapchain's presents carry (VK_KHR_present_id), and which of them a frame still waits for before it draws
+/// (Tech-Debt S64). They rise from 1 on each swapchain, one per present that reached the surface: one that found the
+/// swapchain out of date did not, and its swapchain is made anew, with ids from 1 again (<c>default</c>).
+/// </summary>
+internal struct PresentIds
+{
+    /// <summary>The last present's id; 0 before the first.</summary>
+    public ulong Last { get; private set; }
+
+    /// <summary>The last id waited for, until shown or given up on.</summary>
+    public ulong Waited { get; private set; }
+
+    /// <summary>The id the next present carries.</summary>
+    public readonly ulong Next => Last + 1;
+
+    /// <summary>A present reached the surface and was not waited for.</summary>
+    public readonly bool Pending => Last > Waited;
+
+    /// <summary>The present carrying <see cref="Next"/> returned <paramref name="result"/>; whether it reached the surface, and so took the id.</summary>
+    public bool Presented(VkResult result)
+    {
+        if (result is not (VkResult.Success or VkResult.SuboptimalKHR))
+            return false;
+        Last++;
+        return true;
+    }
+
+    public void WaitedFor() => Waited = Last;
+}
+
+/// <summary>
+/// When presents are shown (Tech-Debt S64's measurement, through <c>BLAZOR_NATIVE_METRICS</c>): a thread of its own waits
+/// for each id in turn (VK_KHR_present_wait) and keeps, per moment something was shown, the time from the newest present
+/// shown then to that moment, so a frame MAILBOX replaced counts with the one that replaced it.
+/// </summary>
+/// <remarks>
+/// vkWaitForPresentKHR may run while other threads use the swapchain, but not while it is destroyed: the thread holds
+/// <see cref="_gate"/> for each wait, of at most <see cref="WaitNanoseconds"/>, and <see cref="Use"/> takes it before the
+/// presenter destroys a swapchain.
+/// </remarks>
+internal sealed unsafe class ShownMeter : IDisposable
+{
+    private const int Ring = 64;
+    private const ulong WaitNanoseconds = 10_000_000;
+
+    /// <summary>Completions closer than this are one moment: the same refresh.</summary>
+    private static readonly long SameMoment = System.Diagnostics.Stopwatch.Frequency / 1000;
+
+    private readonly Gpu _gpu;
+    private readonly System.Threading.Lock _gate = new(), _results = new();
+    private readonly System.Threading.AutoResetEvent _presentedSignal = new(false);
+    private readonly System.Threading.Thread _thread;
+    private readonly long[] _presentedAt = new long[Ring];
+    private readonly double[] _latencies = new double[1024];
+    private VkSwapchainKHR _swapchain;
+    private ulong _presented, _next;
+    private int _count;
+    private long _lastShownAt;
+    private volatile bool _stopped;
+
+    public ShownMeter(Gpu gpu)
+    {
+        _gpu = gpu;
+        _thread = new System.Threading.Thread(Run) { IsBackground = true, Name = "present shown" };
+        _thread.Start();
+    }
+
+    /// <summary>Measures <paramref name="swapchain"/>'s presents after id <paramref name="presentedBefore"/>; null for none, once no wait is on the one before.</summary>
+    public void Use(VkSwapchainKHR swapchain, ulong presentedBefore)
+    {
+        lock (_gate)
+        {
+            _swapchain = swapchain;
+            _next = presentedBefore + 1;
+            System.Threading.Volatile.Write(ref _presented, presentedBefore);
+        }
+    }
+
+    public void Presented(ulong id, long at)
+    {
+        _presentedAt[id % Ring] = at;
+        System.Threading.Volatile.Write(ref _presented, id);
+        _presentedSignal.Set();
+    }
+
+    public void Take(System.Collections.Generic.List<double> into)
+    {
+        lock (_results)
+        {
+            for (int i = 0; i < _count; i++)
+                into.Add(_latencies[i]);
+            _count = 0;
+        }
+    }
+
+    private void Run()
+    {
+        while (!_stopped)
+        {
+            bool waited = false;
+            lock (_gate)
+            {
+                ulong presented = System.Threading.Volatile.Read(ref _presented);
+                if (_swapchain != VkSwapchainKHR.Null && _next <= presented)
+                {
+                    waited = true;
+                    if (presented - _next >= Ring / 2)
+                        _next = presented;                  // fell behind (a hidden window): its times are gone
+                    VkResult shown = _gpu.Api.vkWaitForPresentKHR(_swapchain, _next, WaitNanoseconds);
+                    if (shown is VkResult.Success or VkResult.SuboptimalKHR)
+                        Shown(_next++, System.Diagnostics.Stopwatch.GetTimestamp());
+                    else if (shown != VkResult.Timeout)
+                        _next = presented + 1;
+                }
+            }
+            if (!waited)
+                _presentedSignal.WaitOne(100);
+        }
+    }
+
+    private void Shown(ulong id, long at)
+    {
+        double latency = (at - _presentedAt[id % Ring]) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        lock (_results)
+        {
+            if (_count > 0 && at - _lastShownAt < SameMoment)
+                _latencies[_count - 1] = latency;
+            else if (_count < _latencies.Length)
+                _latencies[_count++] = latency;
+            _lastShownAt = at;
+        }
+    }
+
+    public void Dispose()
+    {
+        _stopped = true;
+        _presentedSignal.Set();
+        _thread.Join();
+        _presentedSignal.Dispose();
     }
 }

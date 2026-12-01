@@ -27,6 +27,9 @@ namespace BlazorNative.Vulkan
         /// <summary>Draws with Vulkan 1.3's dynamic rendering and synchronization2; else with 1.1's render pass and barriers.</summary>
         public bool Vulkan13 => Gpu.Vulkan13;
 
+        /// <summary>Its screens can wait until a present is shown (VK_KHR_present_id and VK_KHR_present_wait, where offered: Tech-Debt S64).</summary>
+        public bool PresentWait => Gpu.PresentWait;
+
         /// <summary>A device for <paramref name="application"/>; with <paramref name="screen"/>, one that can present to the display.</summary>
         public static UiDevice Create(string application, bool screen, string preferredDevice = null)
             => Create(application, screen ? UiSurface.Screen : null, preferredDevice);
@@ -230,6 +233,32 @@ namespace BlazorNative.Vulkan
                 throw new VulkanException(e.Message, e.Result);
             }
         }
+
+        /// <summary>The device can wait until a present is shown (VK_KHR_present_id and VK_KHR_present_wait, Tech-Debt S64).</summary>
+        public bool PresentWait => _presenter.PresentWait;
+
+        /// <summary>
+        /// Waits until the last present is shown, at most <paramref name="timeoutMilliseconds"/>, so the next frame is drawn
+        /// as late as it can be and shown at the next refresh (<see cref="PresentWait"/>; without it, returns at once). Waits
+        /// once per present: a frame after one already waited for does not wait. The milliseconds waited.
+        /// </summary>
+        public double WaitForShown(int timeoutMilliseconds)
+        {
+            try
+            {
+                return _presenter.WaitForShown(timeoutMilliseconds);
+            }
+            catch (VulkanFailure e)
+            {
+                throw new VulkanException(e.Message, e.Result);
+            }
+        }
+
+        /// <summary>Starts measuring the time from each present to its showing, on a thread of its own; false where the device cannot (<see cref="PresentWait"/>).</summary>
+        public bool MeasureShown() => _presenter.MeasureShown();
+
+        /// <summary>Moves the times from present to shown measured since the last call into <paramref name="into"/>, in milliseconds: one per refresh that showed a frame.</summary>
+        public void TakeShown(System.Collections.Generic.List<double> into) => _presenter.TakeShown(into);
 
         /// <summary>
         /// Whether the display's size changed since the last check: a present made the swapchain anew (it was out of date), or

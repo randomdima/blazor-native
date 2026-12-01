@@ -68,6 +68,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     /// </summary>
     public override bool PrefersMailbox => true;
 
+    public override bool PacesFrames => true;
+
     /// <summary>Until the frame callback asked for with the last frame comes, or <see cref="FramePacer.FallbackMilliseconds"/> pass without it.</summary>
     public override int FrameWaitMilliseconds => _pacer.Wait(Environment.TickCount64);
 

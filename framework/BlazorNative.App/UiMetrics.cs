@@ -6,7 +6,8 @@ namespace BlazorNative.App;
 /// <summary>
 /// A line on the app's performance every <c>BLAZOR_NATIVE_METRICS</c> seconds while it draws (off when unset), for a device
 /// with no debugger: frames and their stages on the app thread, the wait for a swapchain image (the display's pace, or a
-/// busy GPU), input to presented, allocation, the GC's collections and pauses, the JIT's methods and time (all threads', and
+/// busy GPU), the refreshes that showed a frame and the time from its present to then (where the device has present wait:
+/// Tech-Debt S64), input to presented, allocation, the GC's collections and pauses, the JIT's methods and time (all threads', and
 /// the app thread's: background tiering does not stall frames), the GPU's time per frame (timestamps, where the queue has
 /// them: Performance-Plan.md P12), and the process's CPU. The Android APK sets it.
 /// </summary>
@@ -16,7 +17,8 @@ internal sealed class UiMetrics
 
     private readonly string _app;
     private readonly TimeSpan _interval;
-    private readonly List<double> _frames = [], _acquires = [], _inputs = [], _gpu = [];
+    private readonly List<double> _frames = [], _acquires = [], _inputs = [], _gpu = [], _shown = [];
+    private UiScreen _screen;
     private int _gpuRead;
     private double _style, _layout, _paint, _instances;
     private long _start, _allocated, _jitMethods, _jitMethodsHere;
@@ -40,6 +42,13 @@ internal sealed class UiMetrics
         TimeSpan sinceStart = DateTime.Now - Process.GetCurrentProcess().StartTime;
         Console.WriteLine($"{app}: metrics: first frame {sinceStart.TotalMilliseconds:F0} ms after the process started; " +
             $"JIT {System.Runtime.JitInfo.GetCompiledMethodCount()} methods in {System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds:F0} ms; {RuntimeInformation()}");
+    }
+
+    /// <summary>Measures, where the device can, when <paramref name="screen"/>'s frames are shown (Tech-Debt S64).</summary>
+    public void MeasureShown(UiScreen screen)
+    {
+        if (screen.MeasureShown())
+            _screen = screen;
     }
 
     /// <param name="renderer">Gives the GPU's time of a frame some frames back, once its timestamps are read.</param>
@@ -67,13 +76,15 @@ internal sealed class UiMetrics
         if (elapsed < _interval)
             return;
         long jitMethods = System.Runtime.JitInfo.GetCompiledMethodCount();
+        _screen?.TakeShown(_shown);
         if (_frames.Count > 0 || jitMethods != _jitMethods)
         {
             int n = Math.Max(1, _frames.Count);
             TimeSpan cpu = Environment.CpuUsage.TotalTime;
+            string shown = _screen == null ? "not measured" : $"{_shown.Count} refreshes showing a frame, present to shown {Stats(_shown)}";
             Console.WriteLine($"{_app}: metrics: {elapsed.TotalSeconds:F0} s at {width}x{height}: {_frames.Count} frames; " +
                 $"frame {Stats(_frames)}; stages per frame: style {_style / n:F2}, layout {_layout / n:F2}, paint {_paint / n:F2}, instances {_instances / n:F2} ms; " +
-                $"GPU {(_gpu.Count > 0 ? Stats(_gpu) : "not measured")}; image wait {Stats(_acquires)}; input to presented {(_inputs.Count > 0 ? Stats(_inputs) : "none")}; " +
+                $"GPU {(_gpu.Count > 0 ? Stats(_gpu) : "not measured")}; image wait {Stats(_acquires)}; shown: {shown}; input to presented {(_inputs.Count > 0 ? Stats(_inputs) : "none")}; " +
                 $"{(GC.GetAllocatedBytesForCurrentThread() - _allocated) / n / 1024} KiB allocated per frame; " +
                 $"GC {GC.CollectionCount(0) - _gen0}/{GC.CollectionCount(1) - _gen1}/{GC.CollectionCount(2) - _gen2} (gen 0/1/2), paused {(GC.GetTotalPauseDuration() - _gcPause).TotalMilliseconds:F0} ms; " +
                 $"JIT {jitMethods - _jitMethods} methods in {(System.Runtime.JitInfo.GetCompilationTime() - _jitTime).TotalMilliseconds:F0} ms, " +
@@ -89,6 +100,7 @@ internal sealed class UiMetrics
         _acquires.Clear();
         _inputs.Clear();
         _gpu.Clear();
+        _shown.Clear();
         (_style, _layout, _paint, _instances) = (0, 0, 0, 0);
         _start = Stopwatch.GetTimestamp();
         _allocated = GC.GetAllocatedBytesForCurrentThread();

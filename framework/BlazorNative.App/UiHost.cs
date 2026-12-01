@@ -199,6 +199,36 @@ public static class UiHost
         return platform.FrameWaitMilliseconds == 0;
     }
 
+    /// <summary>The variable that chooses the pacing (<see cref="Pacing(UiPlatform, UiDevice)"/>), for comparing them: display, present-wait or none.</summary>
+    internal const string PacingVariable = "BLAZOR_NATIVE_PACING";
+
+    /// <summary>How continuous frames are paced on <paramref name="platform"/> with <paramref name="device"/>: <see cref="Pacing(bool, bool, string)"/>.</summary>
+    internal static UiPacing Pacing(UiPlatform platform, UiDevice device)
+        => Pacing(device.PresentWait, platform.PacesFrames, Environment.GetEnvironmentVariable(PacingVariable));
+
+    /// <summary>
+    /// The platform's own pacing where it <paramref name="platformPaces"/>, else present wait where the device has it
+    /// (<paramref name="presentWait"/>, Tech-Debt S64), else none. <paramref name="chosen"/> (display, present-wait, none)
+    /// picks one instead, where it can be had.
+    /// </summary>
+    /// <remarks>
+    /// Not present wait first: on Wayland (Mutter, 120 Hz) it shows a frame 8.3 ms after its present against the frame
+    /// callbacks' 13–17, but draws at half the rate for seconds while the compositor paints early in the refresh, where a
+    /// frame drawn when the last is shown misses the next paint; the callbacks come when the compositor paints and never
+    /// do (Performance-Plan.md §9, S64 result).
+    /// </remarks>
+    internal static UiPacing Pacing(bool presentWait, bool platformPaces, string chosen)
+    {
+        UiPacing waited = presentWait ? UiPacing.PresentWait : UiPacing.None;
+        return chosen?.Trim().ToLowerInvariant() switch
+        {
+            "display" => platformPaces ? UiPacing.Display : UiPacing.None,
+            "present-wait" => waited,
+            "none" => UiPacing.None,
+            _ => platformPaces ? UiPacing.Display : waited,
+        };
+    }
+
     /// <summary>The size a window opens at: the page's bn-viewport, else 1280×800.</summary>
     public static (int Width, int Height) WindowSize(UiPage page) => page.Viewport ?? (1280, 800);
 
@@ -255,7 +285,8 @@ public static class UiHost
     public static UiScreen OpenScreen(UiPlatform platform, UiDevice device, UiRenderer renderer, bool mailbox, out string reason)
     {
         (int width, int height) = platform.Size;
-        return UiScreen.TryCreate(device, renderer, platform.Surface, mailbox || platform.PrefersMailbox, width, height, out reason, translucent: platform.DrawsNoFrame);
+        mailbox |= platform.PrefersMailbox && Pacing(platform, device) != UiPacing.None;
+        return UiScreen.TryCreate(device, renderer, platform.Surface, mailbox, width, height, out reason, translucent: platform.DrawsNoFrame);
     }
 
     /// <summary>
@@ -272,14 +303,17 @@ public static class UiHost
         (int Width, int Height)? framed = Fit(platform, frame, screen, page);
         screen.CheckResized();                                  // the first frame at the frame's size: its geometry must lie in it
         (int width, int height) = framed ?? (screen.Width, screen.Height);
+        UiPacing pacing = Pacing(platform, device);
+        bool waitsForShown = pacing == UiPacing.PresentWait;
         Console.WriteLine($"{app}: {width}x{height} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
-            (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : ""));
+            (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : "") +
+            (pacing == UiPacing.Display ? ", paced by the display" : waitsForShown ? ", each frame drawn once the last is shown" : ""));
         frame?.Render(renderer);
         page.Render(renderer, width, height, app);
         Fit(platform, frame, screen, page);                     // the page is styled now: its first present takes its opaque region
         pointer.Settle();
         UiStartup.Mark("update");
-        double cost = Present(platform, screen, readBack);
+        double cost = Present(platform, pacing, screen, readBack);
         Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {SinceStart()}");
         UiStartup.FirstFrame(app, "present");
         UiMetrics.FirstFrame(app);
@@ -290,7 +324,10 @@ public static class UiHost
         var timings = new FrameTimings();
         UiMetrics metrics = UiMetrics.FromEnvironment(app);
         if (metrics != null)
+        {
             renderer.MeasureGpu();
+            metrics.MeasureShown(screen);
+        }
         // Allocation per frame is counted after the first second, past first-use costs (JIT, caches filling).
         long loopAllocated = -1;
         int warmFrames = 0;
@@ -307,6 +344,8 @@ public static class UiHost
                 pointer.Tick();
                 if (!MayDraw(platform, page))
                     continue;
+                if (waitsForShown)
+                    screen.WaitForShown(FramePacer.FallbackMilliseconds);
                 page.BeforeFrame?.Invoke();
                 if (pointer.TakeNavigation() is { } navigation && (navigation.Href != null ? session.Follow(navigation.Href) : session.Go(navigation.Steps)) is { } next)
                 {
@@ -333,7 +372,7 @@ public static class UiHost
                     pointer.OldestInput = 0;                            // input that changed nothing is shown by no frame
                     continue;
                 }
-                Present(platform, screen);
+                Present(platform, pacing, screen);
                 long presented = Stopwatch.GetTimestamp();
                 page.OnPresented(Stopwatch.GetElapsedTime(frameStart, presented).TotalMilliseconds);
                 ReportLeftOut();
@@ -362,9 +401,14 @@ public static class UiHost
         }
     }
 
-    /// <summary>Presents a frame, telling the platform before and after so it can pace the next by the display; the app thread's milliseconds.</summary>
-    private static double Present(UiPlatform platform, UiScreen screen, bool readBack = false)
+    /// <summary>
+    /// Presents a frame; the app thread's milliseconds. Paced by the display, the platform is told before and after; else it
+    /// is not, and its pacing never starts (<see cref="FramePacer"/> waits only after a present).
+    /// </summary>
+    private static double Present(UiPlatform platform, UiPacing pacing, UiScreen screen, bool readBack = false)
     {
+        if (pacing != UiPacing.Display)
+            return screen.Present(readBack);
         platform.Presenting();
         double cost = screen.Present(readBack);
         platform.Presented(screen.LastShown);
@@ -405,4 +449,20 @@ public static class UiHost
         Console.WriteLine($"{app}: {frames} frames in {clock.Elapsed.TotalSeconds:F1} s{allocation}");
         timings.Report(app);
     }
+}
+
+/// <summary>How the host paces continuous frames (<see cref="UiHost.Pacing(UiPlatform, UiDevice)"/>).</summary>
+internal enum UiPacing
+{
+    /// <summary>By the platform's signal from the display (Wayland's frame callbacks, with MAILBOX: Performance-Plan.md P8).</summary>
+    Display,
+
+    /// <summary>
+    /// Each frame drawn once the one before it is shown (VK_KHR_present_wait, Tech-Debt S64), or
+    /// <see cref="FramePacer.FallbackMilliseconds"/> after it is presented, so it shows at the next refresh.
+    /// </summary>
+    PresentWait,
+
+    /// <summary>By the swapchain alone: FIFO's queue shows a frame up to its images later; MAILBOX draws unpaced.</summary>
+    None,
 }

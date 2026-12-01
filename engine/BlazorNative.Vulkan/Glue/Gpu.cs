@@ -27,6 +27,16 @@ internal sealed unsafe class Gpu : IDisposable
     /// </summary>
     public readonly bool Vulkan13;
 
+    /// <summary>
+    /// VK_KHR_present_id and VK_KHR_present_wait are enabled with their features: presents carry ids, and a frame can wait
+    /// until the one before it is shown (<see cref="ScreenPresenter.WaitForShown"/>, Tech-Debt S64). Only on a device made to
+    /// present (VK_KHR_swapchain asked for) that offers both.
+    /// </summary>
+    public readonly bool PresentWait;
+
+    /// <summary>The device extensions <see cref="PresentWait"/> enables beside the ones asked for.</summary>
+    public static readonly string[] PresentWaitExtensions = ["VK_KHR_present_id", "VK_KHR_present_wait"];
+
     /// <summary>The queue's timestamps: how many bits count (0: it has none) and nanoseconds per tick.</summary>
     public readonly uint TimestampValidBits;
     public readonly float TimestampPeriod;
@@ -73,11 +83,15 @@ internal sealed unsafe class Gpu : IDisposable
 
         float priority = 1;
         var queue = new VkDeviceQueueCreateInfo { queueFamilyIndex = QueueFamily, queueCount = 1, pQueuePriorities = &priority };
-        var features13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true };
-        using var enabled = new VkStringArray(deviceExtensions ?? []);
+        deviceExtensions ??= [];
+        PresentWait = Array.IndexOf(deviceExtensions, "VK_KHR_swapchain") >= 0 && OffersPresentWait();
+        var presentWait = new VkPhysicalDevicePresentWaitFeaturesKHR { presentWait = true };
+        var presentId = new VkPhysicalDevicePresentIdFeaturesKHR { pNext = &presentWait, presentId = true };
+        var features13 = new VkPhysicalDeviceVulkan13Features { pNext = PresentWait ? &presentId : null, dynamicRendering = true, synchronization2 = true };
+        using var enabled = new VkStringArray(PresentWait ? [.. deviceExtensions, .. PresentWaitExtensions] : deviceExtensions);
         var deviceInfo = new VkDeviceCreateInfo
         {
-            pNext = graphics && Vulkan13 ? &features13 : null,
+            pNext = graphics && Vulkan13 ? &features13 : PresentWait ? &presentId : null,
             queueCreateInfoCount = 1,
             pQueueCreateInfos = &queue,
             enabledExtensionCount = enabled.Length,
@@ -120,6 +134,33 @@ internal sealed unsafe class Gpu : IDisposable
         }
         throw new InvalidOperationException("no Vulkan device with a " + needed + " queue");
     }
+
+    /// <summary>The physical device offers VK_KHR_present_id and VK_KHR_present_wait, and supports both features.</summary>
+    private bool OffersPresentWait()
+    {
+        uint count = 0;
+        Check(InstanceApi.vkEnumerateDeviceExtensionProperties(PhysicalDevice, null, &count, null), "vkEnumerateDeviceExtensionProperties");
+        var offered = new VkExtensionProperties[count];
+        fixed (VkExtensionProperties* list = offered)
+            Check(InstanceApi.vkEnumerateDeviceExtensionProperties(PhysicalDevice, null, &count, list), "vkEnumerateDeviceExtensionProperties");
+        var names = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            fixed (VkExtensionProperties* extension = &offered[i])
+                names[i] = Marshal.PtrToStringUTF8((nint)extension->extensionName);
+        }
+        if (!PresentWaitUsable(names, true, true))
+            return false;
+        var wait = new VkPhysicalDevicePresentWaitFeaturesKHR();
+        var id = new VkPhysicalDevicePresentIdFeaturesKHR { pNext = &wait };
+        var features = new VkPhysicalDeviceFeatures2 { pNext = &id };
+        InstanceApi.vkGetPhysicalDeviceFeatures2(PhysicalDevice, &features);
+        return PresentWaitUsable(names, id.presentId, wait.presentWait);
+    }
+
+    /// <summary>Both extensions of <see cref="PresentWaitExtensions"/> are among <paramref name="offered"/> and both features supported.</summary>
+    internal static bool PresentWaitUsable(string[] offered, bool presentId, bool presentWait)
+        => presentId && presentWait && Array.TrueForAll(PresentWaitExtensions, name => Array.IndexOf(offered, name) >= 0);
 
     public static void Check(VkResult result, string what)
     {

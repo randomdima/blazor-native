@@ -140,6 +140,13 @@ public abstract class UiPlatform : IDisposable
     public virtual bool PrefersMailbox => false;
 
     /// <summary>
+    /// Whether the platform paces frames by the display's own signal (<see cref="FrameWaitMilliseconds"/>,
+    /// <see cref="Presenting"/>, <see cref="Presented"/>: Wayland's frame callbacks). Else the host draws each frame once the
+    /// one before it is shown, where the device can (VK_KHR_present_wait, Tech-Debt S64), or leaves it to the swapchain.
+    /// </summary>
+    public virtual bool PacesFrames => false;
+
+    /// <summary>
     /// Milliseconds until the display can take another frame: the host draws none before, though it takes input. 0 when it
     /// can now, and always on a platform the present mode paces (the default).
     /// </summary>
