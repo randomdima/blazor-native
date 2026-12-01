@@ -320,7 +320,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - htmlview `--changes 50 --target p4`;
   - razortasks `--bench 200`.
 
-  It prints them and keeps them as `.tmp/perf/<time>-<commit>.txt`. A dirty tree's runs are named `-dirty`, so a stage's before and after sit side by side. (§8's open decision: a `make` target over htmlview's and razortasks' own options; no bench project.)
+  It prints them and keeps them as `.tmp/perf/<time>-<commit>.txt`. A dirty tree's runs are named `-dirty`, so a stage's before and after sit side by side. (§8's open decision: a `make` target over htmlview's and razortasks' own options; no bench project.) Since Tooling-Plan.md T3 (2026-12-01) the same measurements run from `tests/perf`, out of the shipped samples: htmlview's runs as `pagebench` (htmlview's viewer with the change options), razortasks' bench as `rowsbench 200` and its page as `rowsbench --page`; their lines start `pagebench:` and `rowsbench:`.
 - **Bytes per stage:**
   - `DocumentView.StyleBytes`, `LayoutBytes` and `PaintBytes`, and `UiPage.LastInstancesBytes`, over the same spans as their milliseconds;
   - `LayoutCounters.BuildBytes`, `FlowBytes` and `PlaceBytes`, which split layout into building the box tree, laying it out and placing it in the page.

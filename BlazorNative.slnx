@@ -25,6 +25,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BlazorNative.Tests/BlazorNative.Tests.csproj" />
+    <Project Path="tests/perf/PageBench/PageBench.csproj" />
     <Project Path="tests/perf/PointerBench/PointerBench.csproj" />
+    <Project Path="tests/perf/RowsBench/RowsBench.csproj" />
   </Folder>
 </Solution>

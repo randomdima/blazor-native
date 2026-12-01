@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- The 1,000-row bench and the list edits, through Razor and the direct API (Components-Plan.md U4.5, Performance-Plan.md
+       P7, make perf), and the bench's list as a page for pagebench (P13). -->
+  <PropertyGroup>
+    <AssemblyName>rowsbench</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../engine/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../engine/BlazorNative.Text/BlazorNative.Text.csproj" />
+    <ProjectReference Include="../../../engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <ProjectReference Include="../../../framework/BlazorNative.App/BlazorNative.App.csproj" />
+    <ProjectReference Include="../../../framework/BlazorNative.Components/BlazorNative.Components.csproj" />
+  </ItemGroup>
+</Project>

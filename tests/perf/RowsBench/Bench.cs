@@ -6,10 +6,10 @@ using BlazorNative.Components;
 using BlazorNative.Dom;
 using BlazorNative.Text;
 
-namespace RazorTasks;
+namespace RowsBench;
 
 /// <summary>
-/// <c>razortasks --bench N</c> (Components-Plan.md U4.5): one row of a 1,000-row list changed N times. Razor re-renders
+/// <c>rowsbench N</c> (Components-Plan.md U4.5): one row of a 1,000-row list changed N times. Razor re-renders
 /// its component, diffs it and applies the edits; the direct API sets the text itself. Both are then brought up to date
 /// (style, layout, paint); presenting is the frame's, which the U3.7 timings give. Off screen: no device is needed. Then
 /// the list edits of <see cref="Edits"/> at 1,000 and 10,000 rows.
@@ -104,7 +104,7 @@ public static class Bench
     }
 
     /// <summary>
-    /// The bench's page with <paramref name="rows"/> rows in its direct list, the middle one <c>li#row</c>: htmlview's
+    /// The bench's page with <paramref name="rows"/> rows in its direct list, the middle one <c>li#row</c>: pagebench's
     /// <c>--changes N --target row</c> on it measures one row's text changed with the frame (Performance-Plan.md P13).
     /// </summary>
     public static int WritePage(string app, int rows, string path)

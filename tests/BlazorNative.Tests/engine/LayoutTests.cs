@@ -114,7 +114,7 @@ public class LayoutTests
     /// </summary>
     private const long LayoutChangeBytes = 280_000;
 
-    /// <summary>What one row's text change in razortasks' 1,000-row bench may allocate in an update: P5's target, 5% of P0's 3.74 MB.</summary>
+    /// <summary>What one row's text change in rowsbench's 1,000-row bench may allocate in an update: P5's target, 5% of P0's 3.74 MB.</summary>
     private const long RowChangeBytes = 190_000;
 
     /// <summary>The U1 spike's page (2,852 elements, Performance-Plan.md §1) styled at 1280×800, with a layout engine of its own.</summary>
@@ -307,7 +307,7 @@ public class LayoutTests
     }
 
     /// <summary>
-    /// razortasks' bench as the direct API drives it (Components-Plan.md U4.5): two lists of 1,000 rows, one row's text
+    /// rowsbench's bench as the direct API drives it (Components-Plan.md U4.5): two lists of 1,000 rows, one row's text
     /// changed and the view updated. Before P5 an update allocated 2,482,840 B, all of it layout.
     /// </summary>
     [Fact]

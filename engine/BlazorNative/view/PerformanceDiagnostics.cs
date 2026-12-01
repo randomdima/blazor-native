@@ -32,7 +32,7 @@ namespace BlazorNative
         }
 
         /// <summary>
-        /// For a tool whose output is the measurements (htmlview's <c>--frames</c>, razortasks' <c>--bench</c>): turns them on
+        /// For a tool whose output is the measurements (htmlview's <c>--frames</c>, the benches in tests/perf): turns them on
         /// unless the switch or the variable says either way, so an A/B run can still turn them off.
         /// </summary>
         /// <exception cref="InvalidOperationException">The engine has already read the setting as off, and nothing configured it.</exception>

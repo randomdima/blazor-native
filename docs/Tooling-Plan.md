@@ -2,7 +2,7 @@
 
 Move the project's own tools, scripts and build steps to .NET, so the .NET SDK is the only language runtime the repository needs, and keep the code that runs on the development machine apart from the code that ships. Generated C# comes from source generators. This follows os.net's Build-Plan (M1–M16), which made the same move: its conventions are taken where they fit.
 
-**Status (2026-12-01): planned.** Stages T1–T5 (§5).
+**Status (2026-12-01): T3 done.** Stages T1–T5 (§5).
 
 ## 1. Problem
 
@@ -24,7 +24,7 @@ Move the project's own tools, scripts and build steps to .NET, so the .NET SDK i
 ### 1.4 Tools inside the runtime's tree
 
 - `engine/tools/` sits inside `engine/`, beside the assemblies that ship.
-- `apps/tasks/RazorTasks` carries a benchmark (`Bench.cs`, `RazorBench.razor`, `BenchRow.razor`, `--bench`, `--bench-page`), and `apps/HtmlView` measurement modes (`--offscreen`, `--frames`, `--changes`, `--target`, `--device`); both apps ship in the `BlazorNative.Samples` package. Only `make perf` uses them; os.net does not.
+- `apps/tasks/RazorTasks` carries a benchmark (`Bench.cs`, `RazorBench.razor`, `BenchRow.razor`, `--bench`, `--bench-page`), and `apps/HtmlView` measurement modes (`--offscreen`, `--frames`, `--changes`, `--target`, `--device`); both apps ship in the `BlazorNative.Samples` package. Only `make perf` uses the bench, `--changes`, `--target` and `--whole`; os.net runs htmlview `--offscreen` with `--dump` and `--frames` (found in T3, §9).
 
 ## 2. Goal and success criteria
 
@@ -87,7 +87,7 @@ Move the project's own tools, scripts and build steps to .NET, so the .NET SDK i
 
 - `Directory.Build.props` marks a project under `tools/` or `tests/` as host code from its path (os.net's `OsNetHost`), builds it into `build/host/` and never packs it.
 - A tree check (a file-based program under `tools/`, run by `Test`) fails on: any `.py` or `.sh` in the repository; a file-based program outside `tools/` and `tests/`; a runtime project (`engine/`, `framework/`, `platforms/`, `apps/`) referencing a host project other than as an analyzer. Each rule is seen to fail once before the stage is done.
-- The benchmarks leave the sample apps for `tests/perf/` beside `PointerBench`: RazorTasks' 1,000-row bench and bench page, and HtmlView's off-screen measurement modes. The apps keep what a user of them needs (HtmlView still opens a page in a window). What `Perf` measures stays the same measurement; Performance-Plan's figures remain comparable.
+- The benchmarks leave the sample apps for `tests/perf/` beside `PointerBench`: RazorTasks' 1,000-row bench and bench page, and HtmlView's change measurements. The apps keep what a user of them needs (HtmlView still opens a page in a window) and what os.net's harness runs (htmlview off screen with `--dump` and `--frames`, T3). What `Perf` measures stays the same measurement; Performance-Plan's figures remain comparable.
 
 ### 4.5 The reference set after the port
 
@@ -119,7 +119,7 @@ T1, T2 and T3 are independent and may run in parallel; T4 needs all three; T5 ne
 - Where the generator project and data files sit inside `tools/`, and the data files' format.
 - Whether the reference harness is one file or a project, and what it shares with the colour snapshot.
 - Whether the test-image writer is kept at all (run once; its PNGs are committed and must not be regenerated, as zlib's bytes would differ).
-- The new names of the benchmark projects and how HtmlView's measurement code is split from the viewer.
+- ~~The new names of the benchmark projects and how HtmlView's measurement code is split from the viewer.~~ Decided in T3 (§9): `PageBench` and `RowsBench`; the viewer stays in HtmlView with hooks.
 
 ## 8. Test intentions
 
@@ -131,3 +131,10 @@ T1, T2 and T3 are independent and may run in parallel; T4 needs all three; T5 ne
 ## 9. Progress
 
 Each stage's result is added here when it is done.
+
+- **T3 (done).** The benchmarks left the sample apps for `tests/perf/`, beside `PointerBench`, and `make perf` runs them; what they measure is unchanged.
+  - **`tests/perf/RowsBench`** (`rowsbench`) holds razortasks' bench as it was: `Bench.cs`, `RazorBench.razor` and `BenchRow.razor`, moved with their history. `rowsbench N [FONTDIR]` is the old `razortasks --bench N`, `rowsbench --page ROWS PATH` the old `--bench-page`. RazorTasks keeps only the task list (`razortasks [SECONDS]`).
+  - **`tests/perf/PageBench`** (`pagebench`) references HtmlView and adds `--changes N [--target ID]` and `--whole` to its options. HtmlView's code moved from top-level statements into `Viewer` (`apps/HtmlView/Viewer.cs`), whose `ViewerHooks` let a host see the page once loaded (`--whole` turns culling off there) and measure after the first frame, off screen or in a window, with a function that draws a frame. A test project referencing an app is allowed (as `PointerBench` references UiDemo); the app knows nothing of the bench.
+  - **Deviation: HtmlView keeps `--offscreen`, `--size`, `--device`, `--dump` and `--frames`.** §1.4 said os.net used none of the measurement modes; a grep of os.net (2026-12-01) found the packed htmlview run `--offscreen --size 640x400 --dump FILE` for its image references (`4-apps/graphics/tests/reference/references.json`) and `--offscreen --frames 120` for its GPU baseline and a Venus step (`Baselines.cs`, `common/tests/system/Steps.cs`). Taking them out would break the consumer the samples package exists for, so only what `make perf` alone used moved: `--changes`, `--target` and `--whole`. `--device` stays as a viewer's choice of GPU. `make perf`'s last run, htmlview's cold first frame under ReadyToRun, still runs the shipped htmlview.
+  - **Same measurements.** `make perf` on the unchanged tree (`.tmp/perf/20261201-200013-1bdbc52.txt`) and after (`…-200422-1bdbc52-dirty.txt`): the same 127 lines, the old prefixes `htmlview:` and `razortasks:` now `pagebench:` and `rowsbench:`. Every per-frame, per-change and per-row byte figure is equal; the first loads' differ by 6,192 B, as two loads of the spike page differed within the baseline run itself (Engineering-Notes' known first-load variance). Steady frames on the spike page 0.993 → 0.946 ms, 0 B; its layout change on `body` 1.996 → 1.975 ms of layout; on `section#p4` 2.125 → 2.066 ms; the 10,000-row page's text change 5.665 → 5.858 ms; one Razor row of 1,000 0.056 → 0.057 ms and its update 1.150 → 1.120 ms, 24,216 B both; ReadyToRun's cold first frame 128 → 126 ms. Of 283 times that differ, 15 moved more than 15%: six in pointerbench, whose code did not change (a style phase, GPU p90s), and nine parts of the moved benches' lines under 2 µs a row or 0.15 ms; the largest, the 10,000-row direct API prepend (0.29 → 0.51 µs a row), reads 0.29 or 0.46–0.47 in both the old `razortasks --bench` and `rowsbench`, run alternately three times each. The page bench's cold start compiles 2,659 methods where htmlview compiled 2,651: its argument loop and the hooks.
+  - **Checked:** `make window APP=RazorTasks ARGS=5` and `make window APP=HtmlView ARGS="tests/reference/pages/08-states.html 5 --dump …"` open on this Wayland session (RADV, ratio 2) and present their first frame; htmlview's read-back shows the page in its frame. htmlview's os.net commands (`--offscreen --size 640x400 --dump`, `--offscreen --frames 120`) run as before, and `htmlview --changes` is now an unexpected argument. `make test`; `make pack`, whose `BlazorNative.Samples` holds no `rowsbench`, `pagebench`, `RazorBench` or `--changes`.
