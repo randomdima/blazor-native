@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using BlazorNative.Dom;
-using BlazorNative.Layout;
 
 namespace BlazorNative.Components;
 
@@ -63,13 +62,15 @@ public static class UiElementReferenceExtensions
         }
     }
 
-    /// <summary>The element's border box relative to the viewport, in CSS pixels, as the DOM's <c>getBoundingClientRect()</c>; transforms are not applied.</summary>
+    /// <summary>
+    /// The bounds of the element's border box through its transforms and its ancestors', relative to the viewport, in CSS
+    /// pixels, as the DOM's <c>getBoundingClientRect()</c>.
+    /// </summary>
     public static UiRect GetBoundingClientRect(this ElementReference reference)
     {
-        if (!Resolve(reference, out Element element, out Interaction interaction) || !interaction.View.TryGetClientRect(element, out LayoutRect rect))
+        if (!Resolve(reference, out Element element, out Interaction interaction) || !interaction.View.TryGetBoundingClientRect(element, out var rect))
             return default;
-        const double unit = LayoutUnits.PerPixel;
-        return new UiRect(rect.X / unit, rect.Y / unit, rect.Width / unit, rect.Height / unit);
+        return new UiRect(rect.X, rect.Y, rect.Width, rect.Height);
     }
 
     /// <summary>A text field's or text area's selection, in UTF-16 positions (start = end: the caret); (0, 0) for anything else.</summary>

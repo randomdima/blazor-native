@@ -235,6 +235,13 @@ namespace BlazorNative.Paint
         private static Affine Own(StyleGroup group, PixelRect border)
             => Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, border.X, border.Y, border.Width, border.Height);
 
+        /// <summary>A transformed style's matrix for a border box at (<paramref name="x"/>, <paramref name="y"/>) sized <paramref name="width"/> × <paramref name="height"/> px.</summary>
+        internal static Affine TransformOf(ComputedStyle style, float x, float y, float width, float height)
+        {
+            StyleGroup group = style.Groups[TransformGroup];
+            return Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, x, y, width, height);
+        }
+
         /// <summary>The box whose background paints the canvas (CSS Backgrounds 3 §2.11.2): the root's, else the body's.</summary>
         private static LayoutBox CanvasSource(LayoutBox root)
         {

@@ -239,7 +239,7 @@ namespace BlazorNative
         /// <c>getBoundingClientRect</c>: layout brought up to date first, then moved by the scroll offsets of the scrollers
         /// around it, as painting moves it. False, with an empty rectangle, for an element that is removed or not rendered.
         /// </summary>
-        /// <remarks>Transforms are not applied: the rectangle is the untransformed box.</remarks>
+        /// <remarks>Transforms are not applied: the rectangle is the untransformed box (<see cref="TryGetBoundingClientRect"/> applies them).</remarks>
         public bool TryGetClientRect(Element element, out LayoutRect rect)
         {
             rect = default;
@@ -247,7 +247,65 @@ namespace BlazorNative
             LayoutBox box = element != null && element.IsConnected ? layout.BoxFor(element) : null;
             if (box == null)
                 return false;
-            rect = layout.BoxOf(element);
+            rect = ClientRect(box);
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="element"/>'s border box through its own transform and every ancestor's, as the DOM's
+        /// <c>getBoundingClientRect</c>: the bounds of the transformed box, in CSS pixels relative to the viewport. False, with
+        /// an empty rectangle, as <see cref="TryGetClientRect"/>.
+        /// </summary>
+        /// <remarks>
+        /// From the current styles and layout at their fractional positions, as Chromium measures, not from the display
+        /// list's matrices, which are built about snapped borders and only for what was painted.
+        /// </remarks>
+        public bool TryGetBoundingClientRect(Element element, out (float X, float Y, float Width, float Height) bounds)
+        {
+            bounds = default;
+            if (!TryGetClientRect(element, out LayoutRect rect))
+                return false;
+            Affine matrix = Affine.Identity;
+            for (LayoutBox b = layout.BoxFor(element); b != null; b = b.Parent)
+            {
+                if (TransformOf(b) is { } own)
+                    matrix = own.Then(matrix);
+            }
+            const float unit = LayoutUnits.PerPixel;
+            float left = rect.X / unit, top = rect.Y / unit, right = (rect.X + rect.Width) / unit, bottom = (rect.Y + rect.Height) / unit;
+            if (matrix.IsIdentity)
+            {
+                bounds = (left, top, right - left, bottom - top);
+                return true;
+            }
+            (float x0, float y0) = matrix.Apply(left, top);
+            (float x1, float y1) = matrix.Apply(right, top);
+            (float x2, float y2) = matrix.Apply(right, bottom);
+            (float x3, float y3) = matrix.Apply(left, bottom);
+            float minX = MathF.Min(MathF.Min(x0, x1), MathF.Min(x2, x3)), minY = MathF.Min(MathF.Min(y0, y1), MathF.Min(y2, y3));
+            float maxX = MathF.Max(MathF.Max(x0, x1), MathF.Max(x2, x3)), maxY = MathF.Max(MathF.Max(y0, y1), MathF.Max(y2, y3));
+            bounds = (minX, minY, maxX - minX, maxY - minY);
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="box"/>'s own transform about its client rect, where it has one as paint draws it (CSS Transforms 1
+        /// §3: not on an inline box); null otherwise.
+        /// </summary>
+        private Affine? TransformOf(LayoutBox box)
+        {
+            if (box.Element == null || box.Generated != PseudoElement.None || box.Kind == BoxKind.Inline
+                || box.Element.Style is not { } style || style.Transform.Kind != CssValueKind.Transform)
+                return null;
+            LayoutRect rect = ClientRect(box);
+            const float unit = LayoutUnits.PerPixel;
+            return Painter.TransformOf(style, rect.X / unit, rect.Y / unit, rect.Width / unit, rect.Height / unit);
+        }
+
+        /// <summary>The border box of <paramref name="box"/>, an element's principal box, moved as <see cref="TryGetClientRect"/> says.</summary>
+        private LayoutRect ClientRect(LayoutBox box)
+        {
+            LayoutRect rect = layout.BoxOf(box.Element);
             for (LayoutBox b = box; b != null; b = b.Parent)
             {
                 // A fixed box stays where layout put it in the viewport: nothing that scrolls around it moves it.
@@ -263,7 +321,7 @@ namespace BlazorNative
                 (int x, int y) = Scroll.Offset(b.Element);
                 rect = rect with { X = rect.X - x * LayoutUnits.PerPixel, Y = rect.Y - y * LayoutUnits.PerPixel };
             }
-            return true;
+            return rect;
         }
 
         /// <summary>
