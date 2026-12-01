@@ -64,14 +64,15 @@ namespace BlazorNative.Vulkan
     }
 
     /// <summary>
-    /// ui.glsl's Transform (Interaction-Plan.md §4.8): a display-list transform's matrix and its inverse, how much it scales
-    /// lengths, and the target clip in force where it was pushed; five vec4s. Entry 0 is the identity.
+    /// ui.glsl's Transform (Interaction-Plan.md §4.8): a display-list transform's matrix and its inverse, the target pixels
+    /// per local unit across an edge of constant x and of constant y, and the target clip in force where it was pushed;
+    /// five vec4s. Entry 0 is the identity.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TransformInstance
     {
         public float A, B, C, D;
-        public float E, F, Scale, Unused0;
+        public float E, F, AcrossX, AcrossY;
         public float InverseA, InverseB, InverseC, InverseD;
         public float InverseE, InverseF, Unused1, Unused2;
         public int OuterX0, OuterY0, OuterX1, OuterY1;
@@ -82,7 +83,9 @@ namespace BlazorNative.Vulkan
             return new TransformInstance
             {
                 A = matrix.A, B = matrix.B, C = matrix.C, D = matrix.D, E = matrix.E, F = matrix.F,
-                Scale = MathF.Sqrt(MathF.Abs(matrix.A * matrix.D - matrix.B * matrix.C)),
+                // The reciprocal lengths of the target gradients of local x and y.
+                AcrossX = 1 / MathF.Sqrt(inverse.A * inverse.A + inverse.C * inverse.C),
+                AcrossY = 1 / MathF.Sqrt(inverse.B * inverse.B + inverse.D * inverse.D),
                 InverseA = inverse.A, InverseB = inverse.B, InverseC = inverse.C, InverseD = inverse.D, InverseE = inverse.E, InverseF = inverse.F,
                 OuterX0 = Math.Max(outer.X, -(1 << 24)), OuterY0 = Math.Max(outer.Y, -(1 << 24)),
                 OuterX1 = (int)Math.Min((long)outer.X + outer.Width, 1 << 24), OuterY1 = (int)Math.Min((long)outer.Y + outer.Height, 1 << 24),
@@ -138,11 +141,15 @@ namespace BlazorNative.Vulkan
 
         private enum Kind : byte { Quad, Glyph, Image }
 
+        /// <summary>What a pipeline's fragment shader tests (Tests in ui.glsl).</summary>
+        [Flags]
+        private enum Tests : byte { None = 0, RoundedClips = 1, Transforms = 2 }
+
         /// <summary>
-        /// Consecutive instances of one kind (and for images, one texture: an image id), all under a rounded clip or none:
-        /// those under one are drawn by the pipelines that test it.
+        /// Consecutive instances of one kind (and for images, one texture: an image id), all needing the same tests: under a
+        /// rounded clip or none, transformed or none. Each batch is drawn by the pipeline making its tests.
         /// </summary>
-        private readonly record struct Batch(Kind Kind, int First, int Count, bool Rounded, int Texture = -1);
+        private readonly record struct Batch(Kind Kind, int First, int Count, Tests Tests, int Texture = -1);
 
         /// <summary>A clip's rectangle, intersected with those around it, and the innermost rounded clip (0 for none).</summary>
         private readonly record struct ClipInForce(int X0, int Y0, int X1, int Y1, int Rounded);
@@ -152,8 +159,8 @@ namespace BlazorNative.Vulkan
         private Images.ImageStore _images;
         private readonly VkDescriptorSetLayout _setLayout, _imageSetLayout;
         private readonly VkPipelineLayout _layout;
-        // By kind, then without and with the rounded clips' test (TestsRoundedClips in ui.glsl); those with it made when first drawn.
-        private readonly VkPipeline[] _pipelines = new VkPipeline[6];
+        // By kind, then by the tests their fragment shaders make; those with tests made when first drawn.
+        private readonly VkPipeline[] _pipelines = new VkPipeline[3 * 4];
         private readonly VkPipelineColorBlendAttachmentState _blend, _premultipliedBlend;
         private readonly VkRenderPass _renderPass;     // Vulkan 1.1's in place of dynamic rendering; null on 1.3
         private readonly VkDescriptorPool _pool;
@@ -266,7 +273,7 @@ namespace BlazorNative.Vulkan
             // Images are premultiplied, as they are filtered: a transparent texel's colour must not bleed into its neighbours.
             _premultipliedBlend = blend with { srcColorBlendFactor = VkBlendFactor.One };
             foreach (Kind kind in new[] { Kind.Quad, Kind.Glyph, Kind.Image })
-                Pipeline(kind, rounded: false);
+                Pipeline(kind, Tests.None);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -625,7 +632,7 @@ namespace BlazorNative.Vulkan
                                 Colour = run.Color, Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
                                 ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             });
-                            Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded);
+                            Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded, transform);
                         }
                         break;
                     }
@@ -640,7 +647,7 @@ namespace BlazorNative.Vulkan
                             ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
                         });
-                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, command.Index);
+                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, command.Index);
                         break;
                     }
                     case DisplayCommandKind.PushClip:
@@ -706,7 +713,7 @@ namespace BlazorNative.Vulkan
                     Colour = run.Color, Opacity = opacity, RoundedClip = clip.Rounded,
                     ClipX0 = x0, ClipY0 = y0, ClipX1 = x1, ClipY1 = y1,
                 });
-                Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded);
+                Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded, transform: 0);
             }
             return true;
         }
@@ -730,7 +737,7 @@ namespace BlazorNative.Vulkan
         private void AddQuad(in QuadInstance quad)
         {
             _quads.Add(quad);
-            Extend(Kind.Quad, _quads.Count - 1, quad.RoundedClip);
+            Extend(Kind.Quad, _quads.Count - 1, quad.RoundedClip, (int)(quad.Kind >> 8));
         }
 
         /// <summary>A border's hole (x0, y0, x1, y1), where quad.frag covers nothing: its padding box less the inner corners' radii.</summary>
@@ -797,15 +804,15 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// Adds instance <paramref name="index"/> of <paramref name="kind"/> to the last batch, or starts one where the kind,
-        /// the texture or whether it is under a rounded clip changes.
+        /// the texture or the tests it needs change.
         /// </summary>
-        private void Extend(Kind kind, int index, int roundedClip, int texture = -1)
+        private void Extend(Kind kind, int index, int roundedClip, int transform, int texture = -1)
         {
-            bool rounded = roundedClip != 0;
-            if (_batches.Count > _listBatch && _batches[^1].Kind == kind && _batches[^1].Texture == texture && _batches[^1].Rounded == rounded)
+            Tests tests = (roundedClip != 0 ? Tests.RoundedClips : Tests.None) | (transform != 0 ? Tests.Transforms : Tests.None);
+            if (_batches.Count > _listBatch && _batches[^1].Kind == kind && _batches[^1].Texture == texture && _batches[^1].Tests == tests)
                 _batches[^1] = _batches[^1] with { Count = _batches[^1].Count + 1 };
             else
-                _batches.Add(new Batch(kind, index, 1, rounded, texture));
+                _batches.Add(new Batch(kind, index, 1, tests, texture));
         }
 
         /// <summary>
@@ -890,9 +897,9 @@ namespace BlazorNative.Vulkan
 
         // ---- recording a frame ----
 
-        private VkPipeline Pipeline(Kind kind, bool rounded)
+        private VkPipeline Pipeline(Kind kind, Tests tests)
         {
-            ref VkPipeline pipeline = ref _pipelines[(int)kind * 2 + (rounded ? 1 : 0)];
+            ref VkPipeline pipeline = ref _pipelines[(int)kind * 4 + (int)tests];
             if (pipeline != VkPipeline.Null)
                 return pipeline;
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
@@ -903,7 +910,7 @@ namespace BlazorNative.Vulkan
                 _ => (Shaders.ImageVert, Shaders.ImageFrag),
             };
             pipeline = GraphicsPipelines.Create(_gpu, _layout, vertex, fragment, &vertexInput, kind == Kind.Image ? _premultipliedBlend : _blend, Format,
-                renderPass: _renderPass, fragmentConstant: rounded ? 1u : null);
+                renderPass: _renderPass, fragmentConstant: tests != Tests.None ? (uint)tests : null);
             return pipeline;
         }
 
@@ -983,7 +990,7 @@ namespace BlazorNative.Vulkan
                     (frame[2], frame[3]) = (_pageX, _pageY);
                     _gpu.Api.vkCmdPushConstants(commands, _layout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 16, frame);
                 }
-                VkPipeline pipeline = Pipeline(batch.Kind, batch.Rounded);
+                VkPipeline pipeline = Pipeline(batch.Kind, batch.Tests);
                 if (pipeline != bound)
                 {
                     _gpu.Api.vkCmdBindPipeline(commands, VkPipelineBindPoint.Graphics, pipeline);

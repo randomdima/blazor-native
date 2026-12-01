@@ -11,8 +11,8 @@ layout(location = 0) out vec4 colour;
 void main()
 {
     int t = glyph.source.w;
-    float cover;
-    if (t == 0)
+    float cover, clipDistance = Unclipped;
+    if (!Transformed)
     {
         if (clipped(glyph.clip, LIST_COORD))
             discard;
@@ -25,8 +25,7 @@ void main()
         if (clipped(transforms[t].outer, LIST_COORD))
             discard;
         vec2 p = toLocal(transforms[t], LIST_COORD);
-        if (clipped(glyph.clip, p))
-            discard;
+        clipDistance = rectDistance(p, vec4(glyph.clip), metricOf(transforms[t]));
         vec2 q = p - vec2(glyph.dest.xy) - 0.5;
         ivec2 base = ivec2(floor(q));
         vec2 f = q - vec2(base);
@@ -39,8 +38,7 @@ void main()
         }
         cover = mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
     }
-    if (TestsRoundedClips && glyph.paint.z != 0u)
-        cover *= roundedClipCover(glyph.paint.z, LIST_COORD);
+    cover *= clipCover(clipDistance, glyph.paint.z, LIST_COORD);
     vec4 paint = unpackColour(glyph.paint.x);
     colour = vec4(paint.rgb, paint.a * cover * uintBitsToFloat(glyph.paint.y));
 }

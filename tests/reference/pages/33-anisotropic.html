@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Anisotropic transforms</title>
+<style>
+/* Edges under transforms that scale the axes unequally or turn (Tech-Debt S70): fills scaled along x or y alone, a rounded
+   box and a border ring under such a scale, a skewed box, turned and skewed boxes clipping a larger child (overflow
+   without radii), text and an image under an anisotropic scale, and a turned image. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; background: #f4f5f7; color: #111827; }
+.row { display: flex; gap: 24px; align-items: flex-start; margin-bottom: 28px; }
+.fill { width: 120px; height: 40px; background: #2e6da4; }
+.sx { transform: scaleX(0.35); }
+.sy { transform: scaleY(0.35); }
+.sxy { transform: scale(1.7, 0.45); transform-origin: 0 0; }
+.round { border-radius: 14px; background: #22c55e; }
+.ring { border: 3px solid #e03c31; background: #ffffff; transform: scale(0.4, 1.3); }
+.skew { transform: skewX(25deg); background: #a855f7; }
+.clip { width: 90px; height: 60px; overflow: hidden; background: #ffffff; }
+.clip .past { width: 140px; height: 110px; margin: -20px; background: #0ea5e9; }
+.turned { transform: rotate(17deg); }
+.sheared { transform: skewY(-14deg) scaleX(0.7); }
+.text { width: 160px; transform: scaleX(0.6); transform-origin: 0 0; font-size: 18px; }
+.pic { width: 64px; height: 64px; display: block; }
+.picx { transform: scale(1.6, 0.6); }
+.picturn { transform: rotate(-23deg); }
+</style>
+</head>
+<body>
+<div class="row"><div class="fill sx"></div><div class="fill sy"></div><div class="fill round sxy"></div></div>
+<div class="row"><div class="fill ring"></div><div class="fill skew"></div><div class="clip turned"><div class="past"></div></div><div class="clip sheared"><div class="past"></div></div></div>
+<div class="row"><div class="text">Squeezed text runs</div><img class="pic picx" src="gradient.png"><img class="pic picturn" src="gradient.png"></div>
+</body>
+</html>

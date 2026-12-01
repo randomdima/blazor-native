@@ -1,0 +1,54 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+transform matrix(0.35, 0, 0, 1, 49.4, 0)
+  rect 16,16 120x40 #2e6da4ff
+end transform
+transform matrix(1, 0, 0, 0.35, 0, 23.4)
+  rect 160,16 120x40 #2e6da4ff
+end transform
+transform matrix(1.7, 0, 0, 0.45, -212.8, 8.8)
+  rect 304,16 120x40 #22c55eff radii 14
+end transform
+transform matrix(0.4, 0, 0, 1.3, 47.4, -32.1)
+  rect 16,84 126x46 #ffffffff
+  border 16,84 126x46 3 #e03c31ff solid
+end transform
+transform matrix(1, 0, 0.466, 1, -48.496, 0)
+  rect 166,84 120x40 #a855f7ff
+end transform
+transform matrix(0.956, 0.292, -0.292, 0.956, 48.842, -98.811)
+  rect 310,84 90x60 #ffffffff
+  clip 310,84 90x60
+    rect 290,64 140x110 #0ea5e9ff
+  end clip
+end transform
+transform matrix(0.7, -0.175, 0, 1, 140.7, 81.854)
+  rect 424,84 90x60 #ffffffff
+  clip 424,84 90x60
+    rect 404,64 140x110 #0ea5e9ff
+  end clip
+end transform
+transform matrix(0.6, 0, 0, 1, 6.4, 0)
+  glyphs 16,172 155x20 font Liberation Sans 400 18px #111827ff baseline 188: 54@16 84@28 88@38 72@48 72@58 93@68 72@77 71@87 3@97 87@102 72@107 91@117 87@126 3@131 85@136 88@142 81@152 86@162
+end transform
+transform matrix(1.6, 0, 0, 0.6, -139.2, 81.6)
+  clip 200,172 64x64
+    image 200,172 64x64 #0
+  end clip
+end transform
+transform matrix(0.921, -0.391, 0.391, 0.921, -54.271, 141.251)
+  clip 288,172 64x64
+    image 288,172 64x64 #0
+  end clip
+end transform
+partition 0 html [0,42)
+partition 1 div [1,4) in 0
+partition 2 div [4,7) in 0
+partition 3 div [7,10) in 0
+partition 4 div [10,14) in 0
+partition 5 div [14,17) in 0
+partition 6 div [17,23) in 0
+partition 7 div [23,29) in 0
+partition 8 div [29,32) in 0
+partition 9 img [32,37) in 0
+partition 10 img [37,42) in 0

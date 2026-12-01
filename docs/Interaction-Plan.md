@@ -533,15 +533,15 @@ Each stage is a commit with its own tests, and results go into §9.
   - Clips pushed inside a transform are in its coordinates. The transform keeps the target clip in force where it was pushed; nested transforms keep the outermost's, a simplification.
   - Hit regions record their transform and are tested through its inverse.
 - **Renderer:**
-  - Instances carry a transform index into a new table (binding 5): matrix, inverse, scale and outer clip. Entry 0 is the identity, which takes the shaders' old path exactly, so untransformed frames are unchanged.
-  - A transformed quad covers its transformed rectangle with a pixel's margin and computes its distances in its own coordinates, scaled to pixels.
-  - A transformed image samples through the inverse.
+  - Instances carry a transform index into a new table (binding 5): matrix, inverse, the pixels per local unit across an edge of constant x and of constant y, and outer clip. Entry 0 is the identity; untransformed instances are drawn by pipelines without the transformed path (a specialization constant, since Tech-Debt S70), so their frames are unchanged.
+  - A transformed quad covers its transformed rectangle with a pixel's margin and computes its distances in its own coordinates, carried to pixels per axis: a straight edge's by the pixels across it, a curve's by its gradient carried through the inverse (until S70, 2026-12-01, by the matrix's mean scale, which left a `scaleX(0.35)` fill's top and bottom rows a fifth light). Its clip rectangle is anti-aliased, as its edges need not fall on pixel boundaries.
+  - A transformed image samples through the inverse, its edges anti-aliased with its clip's.
   - A transformed glyph samples its mask bilinearly, unless the transform only scales uniformly and translates. Then the glyph is rasterised at the scaled size and placed untransformed, as browsers rasterise text at its final scale. That took a hovered card's ×1.1 from 0.203% to 0.148% of pixels over 32 against Chromium.
 - **Animation:** transforms interpolate function by function when their functions match, and `none` becomes the other side's functions at their identity. A transform's frame allocates its interpolated list: it is the one animated value with an object.
 - **Geometry references:** the reference tool reads computed styles first, then switches transforms off while it measures boxes, because the engine's geometry is layout's.
 - **`11-transforms.html`:** translated, rotated, scaled and combined boxes with text, a rounded one and a rotated border ring, and a hover state that scales a card.
   - Geometry matches exactly and styles match.
-  - Frames differ from Chromium by 0.75% (0.78% hovered) of pixels over 8 and 0.14% (0.15%) over 32, within the budgets. The differences are transformed edges and rotated text.
+  - Frames differ from Chromium by 0.75% (0.78% hovered) of pixels over 8 and 0.14% (0.15%) over 32, within the budgets. The differences are transformed edges and rotated text. Since S70's per-axis edges, 0.66% (0.69%) over 8; the share over 32 is rotated text (Tech-Debt S77).
 - **Tests:** a hit through a 90° rotation; a transform transition interpolating `none` to `translateX(100px) rotate(90deg)` with only a repaint.
 - **Fixed on the way:** list and transform grammars now copy the parser's component list before splitting a function's arguments into it.
 

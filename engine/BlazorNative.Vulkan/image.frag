@@ -13,19 +13,21 @@ void main()
 {
     int t = int(picture.paint.y);
     vec2 p = LIST_COORD;
-    if (t != 0)
+    float clipDistance = Unclipped;
+    if (Transformed)
     {
+        // Its edges anti-aliased with its clip's, as one rectangle: a replaced element's clip is often its own content box.
         if (clipped(transforms[t].outer, p))
             discard;
         p = toLocal(transforms[t], p);
-        if (p.x < picture.dest.x || p.y < picture.dest.y || p.x >= picture.dest.x + picture.dest.z || p.y >= picture.dest.y + picture.dest.w)
-            discard;
+        vec4 shown = vec4(max(picture.dest.xy, vec2(picture.clip.xy)), min(picture.dest.xy + picture.dest.zw, vec2(picture.clip.zw)));
+        clipDistance = rectDistance(p, shown, metricOf(transforms[t]));
     }
-    if (clipped(picture.clip, p))
+    else if (clipped(picture.clip, p))
         discard;
-    float opacity = picture.paint.x;
-    if (TestsRoundedClips && picture.paint.z != 0.0)
-        opacity *= roundedClipCover(uint(picture.paint.z), LIST_COORD);
+    float opacity = picture.paint.x * clipCover(clipDistance, uint(picture.paint.z), LIST_COORD);
+    if (opacity == 0.0)
+        discard;
     vec4 texel = texture(image, (p - picture.dest.xy) / picture.dest.zw);
     colour = texel * opacity;
 }

@@ -1,7 +1,8 @@
 // The UI renderer's instances (UiRenderer.cs keeps the same layouts): positions in target pixels, colours as
-// 0xRRGGBBAA, clips as pixel rectangles (x0, y0, x1, y1) that a fragment's centre must lie in; all in the list's
-// coordinates, which the frame's origin places in the target. A clip with radii adds its corners through the rounded
-// clips' table: an instance names the innermost around it, 0 for none.
+// 0xRRGGBBAA, clips as pixel rectangles (x0, y0, x1, y1) that a fragment's centre must lie in (under a transform, which
+// they are in the coordinates of, anti-aliased instead: clipCover); all in the list's coordinates, which the frame's
+// origin places in the target. A clip with radii adds its corners through the rounded clips' table: an instance names
+// the innermost around it, 0 for none.
 // Instances: each vertex shader reads its instance and hands it to the fragments as flat inputs, which reach a fragment
 // unchanged; a fragment shader that read the storage buffer itself would pay for the load at every pixel (on lavapipe
 // three times the rest of a fill's cost: Performance-Plan.md P12).
@@ -69,12 +70,13 @@ bool clipped(ivec4 clip, vec2 p)
     return p.x < float(clip.x) || p.y < float(clip.y) || p.x >= float(clip.z) || p.y >= float(clip.w);
 }
 
-// A display-list transform (Interaction-Plan.md §4.8): matrix(a, b, c, d, e, f) to the target and its inverse back, how much
-// it scales lengths, and the target clip in force where it was pushed. Entry 0 is the identity, drawn as before transforms.
+// A display-list transform (Interaction-Plan.md §4.8): matrix(a, b, c, d, e, f) to the target and its inverse back, the
+// target pixels per local unit across an edge of constant x and of constant y, and the target clip in force where it was
+// pushed. Entry 0 is the identity, drawn as before transforms.
 struct Transform
 {
     vec4 matrix;    // a, b, c, d
-    vec4 offset;    // e, f, scale
+    vec4 offset;    // e, f; pixels across x and y edges
     vec4 inverse;   // a, b, c, d
     vec4 inverseOffset;
     ivec4 outer;
@@ -95,31 +97,53 @@ vec2 toLocal(Transform t, vec2 p)
 /// The corner of a rectangle a transformed instance covers, a pixel larger all round for its anti-aliased edges.
 vec4 transformedCorner(Transform t, vec4 rect, vec2 corner)
 {
-    float margin = 1.0 / max(t.offset.z, 1e-3);
+    vec2 margin = 1.0 / max(t.offset.zw, 1e-3);
     return toClip(toTarget(t, rect.xy - margin + corner * (rect.zw + 2.0 * margin)));
 }
 
-/// The distance from p to an ellipse of radii r about the origin (negative inside), to first order.
-float ellipse(vec2 p, vec2 r)
+/// How distances in a transform's coordinates become target pixels, per axis, so that an anisotropic scale or a skew
+/// anti-aliases each edge by its own scale: a local gradient carried to the target, and the pixels per local unit
+/// across an edge of constant x and of constant y.
+struct Metric
+{
+    mat2 gradients;     // columns: the target gradients of local x and y (the inverse's rows)
+    vec2 across;
+};
+
+const Metric Untransformed = Metric(mat2(1.0), vec2(1.0));
+
+Metric metricOf(Transform t)
+{
+    return Metric(mat2(t.inverse.x, t.inverse.z, t.inverse.y, t.inverse.w), t.offset.zw);
+}
+
+/// The distance in target pixels from p to an ellipse of radii r about the origin (negative inside), to first order.
+float ellipse(vec2 p, vec2 r, Metric m)
 {
     vec2 q = p / r;
     float f = length(q);
     vec2 gradient = q / (r * max(f, 1e-6));
-    return (f - 1.0) / max(length(gradient), 1e-6);
+    return (f - 1.0) / max(length(m.gradients * gradient), 1e-6);
 }
 
-/// The signed distance from p to the rounded rectangle (x0, y0, x1, y1) with per-corner radii.
-float roundedBox(vec2 p, vec4 box, vec4 rx, vec4 ry)
+/// The signed distance in target pixels from p to the rectangle (x0, y0, x1, y1).
+float rectDistance(vec2 p, vec4 box, Metric m)
+{
+    return max(max(box.x - p.x, p.x - box.z) * m.across.x, max(box.y - p.y, p.y - box.w) * m.across.y);
+}
+
+/// The signed distance in target pixels from p to the rounded rectangle (x0, y0, x1, y1) with per-corner radii.
+float roundedBox(vec2 p, vec4 box, vec4 rx, vec4 ry, Metric m)
 {
     if (rx.x > 0.0 && ry.x > 0.0 && p.x < box.x + rx.x && p.y < box.y + ry.x)
-        return ellipse(p - vec2(box.x + rx.x, box.y + ry.x), vec2(rx.x, ry.x));
+        return ellipse(p - vec2(box.x + rx.x, box.y + ry.x), vec2(rx.x, ry.x), m);
     if (rx.y > 0.0 && ry.y > 0.0 && p.x > box.z - rx.y && p.y < box.y + ry.y)
-        return ellipse(p - vec2(box.z - rx.y, box.y + ry.y), vec2(rx.y, ry.y));
+        return ellipse(p - vec2(box.z - rx.y, box.y + ry.y), vec2(rx.y, ry.y), m);
     if (rx.z > 0.0 && ry.z > 0.0 && p.x > box.z - rx.z && p.y > box.w - ry.z)
-        return ellipse(p - vec2(box.z - rx.z, box.w - ry.z), vec2(rx.z, ry.z));
+        return ellipse(p - vec2(box.z - rx.z, box.w - ry.z), vec2(rx.z, ry.z), m);
     if (rx.w > 0.0 && ry.w > 0.0 && p.x < box.x + rx.w && p.y > box.w - ry.w)
-        return ellipse(p - vec2(box.x + rx.w, box.w - ry.w), vec2(rx.w, ry.w));
-    return max(max(box.x - p.x, p.x - box.z), max(box.y - p.y, p.y - box.w));
+        return ellipse(p - vec2(box.x + rx.w, box.w - ry.w), vec2(rx.w, ry.w), m);
+    return rectDistance(p, box, m);
 }
 
 /// A pixel's coverage from its centre's signed distance to an edge: straight edges on pixel boundaries cover whole pixels.
@@ -140,23 +164,32 @@ struct RoundedClip
 
 layout(std430, set = 0, binding = 6) readonly buffer RoundedClips { RoundedClip roundedClips[]; };
 
-// Whether the fragment shader tests rounded clips: only the pipelines drawing batches under one do, as the test costs
-// fills about a tenth on lavapipe even where it is skipped (Engineering-Notes.md).
-layout(constant_id = 0) const bool TestsRoundedClips = false;
+// What the fragment shader tests, as flags: rounded clips (1) and transforms (2). Only the pipelines drawing batches that
+// need a test make it, as a test costs fills on lavapipe even where it is skipped (Engineering-Notes.md); a batch's
+// instances are all transformed or none.
+layout(constant_id = 0) const uint Tests = 0u;
+const bool TestsRoundedClips = (Tests & 1u) != 0u;
+const bool Transformed = (Tests & 2u) != 0u;
 
-/// How much of the pixel at p (in the list's coordinates) the rounded clips from index outwards leave, anti-aliased as a
-/// fill's corners are. Their rectangles also clip as instances' clips do, so this matters only at their corners.
-float roundedClipCover(uint index, vec2 p)
+// An instance's rectangle clip as a distance in pixels to combine with the rounded clips' (clipCover): none untransformed,
+// where it is tested at pixel centres (clipped), as its edges then lie on pixel boundaries.
+const float Unclipped = -1e30;
+
+/// How much of the pixel at p (in the list's coordinates) the clips leave: the instance's rectangle clip at clipDistance
+/// pixels, and the rounded clips from index outwards, anti-aliased as a fill's corners are. The rectangle shares its
+/// edges with the innermost rounded clip in its coordinates, so their distances are combined before their coverage: a
+/// product would cover the shared edges' pixels twice.
+float clipCover(float clipDistance, uint index, vec2 p)
 {
-    float cover = 1.0;
-    while (index != 0u && cover > 0.0)
+    float cover = 1.0, distance = clipDistance;
+    while (TestsRoundedClips && index != 0u && cover > 0.0)
     {
         RoundedClip c = roundedClips[index];
         uint t = c.link.x;
         vec2 local = t == 0u ? p : toLocal(transforms[t], p);
-        float scale = t == 0u ? 1.0 : transforms[t].offset.z;
-        cover *= coverage(roundedBox(local, c.box, c.radiiX, c.radiiY) * scale);
+        cover *= coverage(max(roundedBox(local, c.box, c.radiiX, c.radiiY, t == 0u ? Untransformed : metricOf(transforms[t])), distance));
+        distance = Unclipped;
         index = c.link.y;
     }
-    return cover;
+    return cover * coverage(distance);
 }

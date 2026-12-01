@@ -372,6 +372,16 @@
         640,
         720
       ]
+    },
+    "33-anisotropic": {
+      "geometry_sha256": "f7becb75825661ab0217be28b96edb606d15d9295c1b86389a27d566b15c09ca",
+      "nodes": 22,
+      "png_sha256": "85b4a9126307c552e5c7ddcb30245d16e155389768d3fcbd6dcfe7ec09e8e2fe",
+      "style_sha256": "915c0d26002b9afa0806978ac2484f325bc9bc351b2ab2ab9f0c028894534b67",
+      "viewport": [
+        640,
+        400
+      ]
     }
   },
   "preferences": {

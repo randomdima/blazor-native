@@ -57,17 +57,17 @@ float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
 
 /// A shadow's coverage at p: its shape blurred (or, without blur, its edge anti-aliased), outside the cut box for an outer
 /// shadow and inside it where the shape does not reach for an inset one.
-float shadow(Quad quad, vec2 p, bool inset, float scale)
+float shadow(Quad quad, vec2 p, bool inset, Metric m)
 {
     vec4 shape = quad.line, cut = quad.widths;
-    float inside = coverage(roundedBox(p, cut, quad.radiiX, quad.radiiY) * scale);
+    float inside = coverage(roundedBox(p, cut, quad.radiiX, quad.radiiY, m));
     if (inside == (inset ? 0.0 : 1.0))
         return 0.0;                                             // the cut leaves nothing: the blur is not worked out
     vec4 rx = vec4(unpackHalf2x16(quad.colours.z), unpackHalf2x16(quad.colours.w));
     vec4 ry = vec4(unpackHalf2x16(quad.mode.y), unpackHalf2x16(quad.mode.z));
     float sigma = uintBitsToFloat(quad.colours.y);
     float shaped = sigma < 0.05
-        ? (shape.z > shape.x && shape.w > shape.y ? coverage(roundedBox(p, shape, rx, ry) * scale) : 0.0)
+        ? (shape.z > shape.x && shape.w > shape.y ? coverage(roundedBox(p, shape, rx, ry, m)) : 0.0)
         : blurredBox(p, shape, rx, ry, sigma);
     return inset ? (1.0 - shaped) * inside : shaped * (1.0 - inside);
 }
@@ -173,25 +173,27 @@ vec4 gradient(Quad quad, vec2 p)
 void main()
 {
     uint kind = quad.mode.x & 0xFFu, t = quad.mode.x >> 8;
-    // A transformed quad is drawn in its own coordinates: distances there scaled by the transform's scale are pixels.
+    // A transformed quad is drawn in its own coordinates, its distances there carried to pixels by the transform's metric.
     vec2 p = LIST_COORD;
-    float scale = 1.0;
-    if (t != 0u)
+    Metric m = Untransformed;
+    float clipDistance = Unclipped;
+    if (Transformed)
     {
         if (clipped(transforms[t].outer, p))
             discard;
         p = toLocal(transforms[t], p);
-        scale = transforms[t].offset.z;
+        m = metricOf(transforms[t]);
+        clipDistance = rectDistance(p, vec4(quad.clip), m);
     }
-    if (clipped(quad.clip, p))
+    else if (clipped(quad.clip, p))
         discard;
-    float clipCover = TestsRoundedClips && rounded != 0u ? roundedClipCover(rounded, LIST_COORD) : 1.0;
-    if (clipCover == 0.0)
+    float kept = clipCover(clipDistance, rounded, LIST_COORD);
+    if (kept == 0.0)
         discard;
-    float opacity = uintBitsToFloat(quad.mode.w) * clipCover;
+    float opacity = uintBitsToFloat(quad.mode.w) * kept;
     if (kind >= 3u)
     {
-        float shade = shadow(quad, p, kind == 4u, scale);
+        float shade = shadow(quad, p, kind == 4u, m);
         if (shade == 0.0)
             discard;
         vec4 tint = unpackColour(quad.colours.x);
@@ -199,7 +201,7 @@ void main()
         return;
     }
     vec4 box = kind == 2u ? quad.line : vec4(quad.rect.xy, quad.rect.xy + quad.rect.zw);    // a border's rect may be a strip of its ring
-    float cover = coverage(roundedBox(p, box, quad.radiiX, quad.radiiY) * scale);
+    float cover = coverage(roundedBox(p, box, quad.radiiX, quad.radiiY, m));
     vec4 paint;
     if (kind == 0u)
         paint = unpackColour(quad.colours.x);
@@ -211,7 +213,7 @@ void main()
         vec4 inner = vec4(box.x + w.w, box.y + w.x, box.z - w.y, box.w - w.z);
         vec4 innerX = max(quad.radiiX - vec4(w.w, w.y, w.y, w.w), 0.0);
         vec4 innerY = max(quad.radiiY - vec4(w.x, w.x, w.z, w.z), 0.0);
-        float inside = inner.z > inner.x && inner.w > inner.y ? coverage(roundedBox(p, inner, innerX, innerY) * scale) : 0.0;
+        float inside = inner.z > inner.x && inner.w > inner.y ? coverage(roundedBox(p, inner, innerX, innerY, m)) : 0.0;
         if (inside == 1.0)
             discard;                                            // within the ring's hole
         cover *= 1.0 - inside;
@@ -231,7 +233,7 @@ void main()
         bool same = quad.colours[side] == quad.colours[next] && ((quad.mode.y >> (8u * side)) & 0xFFu) == ((quad.mode.y >> (8u * next)) & 0xFFu);
         if (into[next] < far && !same)
         {
-            float split = (into[next] - into[side]) / max(length(sideSlope(side, w) - sideSlope(next, w)), 1e-6) * scale;
+            float split = (into[next] - into[side]) / max(length(m.gradients * (sideSlope(side, w) - sideSlope(next, w))), 1e-6);
             float share = clamp(0.5 + split, 0.0, 1.0);
             if (share < 1.0)
                 premultiplied = mix(sidePaint(quad, next, p, box, w), premultiplied, share);

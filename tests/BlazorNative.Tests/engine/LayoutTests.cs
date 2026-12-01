@@ -90,6 +90,7 @@ public class LayoutTests
     [InlineData("30-atomic-baselines")]
     [InlineData("31-flex-order-baselines")]
     [InlineData("32-inline-radii")]
+    [InlineData("33-anisotropic")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = Differences(page);
