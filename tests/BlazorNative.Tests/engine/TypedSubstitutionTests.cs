@@ -99,7 +99,8 @@ public class TypedSubstitutionTests
     [InlineData("transform", "rotate(calc(var(--a, 4px) * 2))", "", true)]
     [InlineData("transform", "rotate(calc(var(--a, 2deg + 2deg) * 2))", "", false)]
     [InlineData("transform", "rotate(calc(var(--a) * 2))", "--a: var(--b); --b: 7deg", false)]         // nested
-    [InlineData("transform", "rotate(calc(var(--a) * 2))", "--a: inherit", false)]
+    [InlineData("transform", "rotate(calc(var(--a) * 2))", "--a: inherit", true)]                     // nothing to inherit: unset
+    [InlineData("transform", "rotate(calc(var(--a, 4deg) * 2))", "--a: initial", true)]               // invalid: the fallback
     [InlineData("transform", "rotate(calc(var(--a) * 2))", "--a: 3deg !important", true)]
     [InlineData("transform", "rotate(calc(var(--a) / 0))", "--a: 3deg", true)]                        // division by zero: unset
     [InlineData("transform", "translate(calc(var(--a) * 2), 1em) scale(calc(var(--n) / 2))", "--a: 3px; --n: 3", true)]
@@ -159,6 +160,7 @@ public class TypedSubstitutionTests
             (string path, Element want) = e[i];
             Element got = a[i].Element;
             Assert.True(InvalidationTests.Same(got.Style!, want.Style!), $"{what}: {path}: {Differences(got.Style, want.Style)}");
+            Assert.True(got.CustomProperties!.Equivalent(want.CustomProperties!), $"{what}: {path}: custom properties");
             Assert.True(InvalidationTests.Same(got.BeforeStyle, want.BeforeStyle), $"{what}: {path}::before: {Differences(got.BeforeStyle, want.BeforeStyle)}");
             Assert.True(InvalidationTests.Same(got.AfterStyle, want.AfterStyle), $"{what}: {path}::after: {Differences(got.AfterStyle, want.AfterStyle)}");
             Assert.True(InvalidationTests.Same(got.MarkerStyle, want.MarkerStyle), $"{what}: {path}::marker: {Differences(got.MarkerStyle, want.MarkerStyle)}");
@@ -175,7 +177,7 @@ public class TypedSubstitutionTests
             if (!got[(CssProperty)p].Equals(want[(CssProperty)p]))
                 lines.Add($"{CssProperties.Name((CssProperty)p)}: {got[(CssProperty)p]}, as text {want[(CssProperty)p]}");
         }
-        return lines.Count > 0 ? string.Join("; ", lines) : "custom properties";
+        return string.Join("; ", lines);
     }
 
     /// <summary>

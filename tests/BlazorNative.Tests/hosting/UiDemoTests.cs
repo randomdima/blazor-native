@@ -629,7 +629,8 @@ public class UiDemoTests
     /// <summary>
     /// Pure CSS (Performance-Plan.md P19): a move to another zone restyles every arrow, which turns by var()s inside
     /// atan2(). Typed, each arrow evaluates its transform without text, its ::after keeps its style, and style allocates
-    /// at most 800 B an arrow (668 B measured): its custom properties, its style, groups and transform. As text 1,556 B,
+    /// at most 560 B an arrow (492 B measured since Tech-Debt S60, 668 B before): a layer of custom properties over its
+    /// row's (48 B), its style, groups array and transform group (304 B) and its transform (136 B). As text 1,381 B,
     /// since moves between two zones bring back texts whose parse is kept; at 100,000 arrows every text is new, about
     /// 9 KB an arrow (P17). Per arrow, not per element restyled: until P20 a zone change restyled every later zone too.
     /// </summary>
@@ -669,7 +670,7 @@ public class UiDemoTests
                 return (bytes + demo.View.StyleBytes, restyled + demo.View.ElementsRestyled);
             }
         }
-        Assert.True(perArrow[1] <= 800, $"style allocated {perArrow[1]:N0} B an arrow typed, {perArrow[0]:N0} B as text");
+        Assert.True(perArrow[1] <= 560, $"style allocated {perArrow[1]:N0} B an arrow typed, {perArrow[0]:N0} B as text");
     }
 
     [Fact]

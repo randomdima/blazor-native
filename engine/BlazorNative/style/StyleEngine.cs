@@ -65,7 +65,7 @@ namespace BlazorNative.Style
         private readonly int[] _signatureCounts = new int[64];
         private ulong _ancestorSignature;
 
-        private readonly Dictionary<CacheKey, ComputedStyle> _cache = new Dictionary<CacheKey, ComputedStyle>();
+        private readonly Dictionary<CacheKey, (ComputedStyle Style, CustomProperties Custom)> _cache = new Dictionary<CacheKey, (ComputedStyle, CustomProperties)>();
         private int _cacheCapacity = CacheCapacity;
         private int _hitsSinceClear;
         private int[] _keyScratch = new int[16];
@@ -410,7 +410,7 @@ namespace BlazorNative.Style
                 document.SiblingScans.Begin();
             try
             {
-                Visit(root, null, ChildRestyle.None);
+                Visit(root, null, CustomProperties.Empty, ChildRestyle.None);
             }
             finally
             {
@@ -456,7 +456,7 @@ namespace BlazorNative.Style
             RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
 
-        private void Visit(Element element, ComputedStyle parent, ChildRestyle fromParent)
+        private void Visit(Element element, ComputedStyle parent, CustomProperties parentCustom, ChildRestyle fromParent)
         {
             NodeFlags flags = element.Flags;
             bool subtree = fromParent == ChildRestyle.Subtrees || (flags & NodeFlags.StyleDirty) != 0 || element.Style == null
@@ -467,7 +467,8 @@ namespace BlazorNative.Style
             if (restyle)
             {
                 ComputedStyle before = element.Style;
-                element.Style = Compute(element, parent);
+                CustomProperties customBefore = element.CustomProperties;
+                element.Style = Compute(element, parent, parentCustom);
                 if (element.Parent is Document && element.Style.FontSize != _rootFontSize)
                 {
                     _rootFontSize = element.Style.FontSize;
@@ -475,7 +476,8 @@ namespace BlazorNative.Style
                     subtree = true;                     // and of every element's
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
-                StyleChange generated = GeneratedStyles(element);
+                bool fromParentOnly = !subtree && (flags & NodeFlags.SelfStyleDirty) == 0;
+                StyleChange generated = GeneratedStyles(element, fromParentOnly ? before : null, customBefore);
                 if (generated == StyleChange.Transform)
                     generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
@@ -495,7 +497,9 @@ namespace BlazorNative.Style
                     TransformChanged(element);
                 if (change > LastChange)
                     LastChange = change;
-                toChildren = subtree ? ChildRestyle.Subtrees : ChildrenAffected(before, element.Style);     // the shown style, the animator's
+                toChildren = subtree ? ChildRestyle.Subtrees
+                    : !ReferenceEquals(customBefore, element.CustomProperties) ? ChildRestyle.All
+                    : ChildrenAffected(before, element.Style);      // the shown style, the animator's
             }
             bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
             element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
@@ -503,14 +507,14 @@ namespace BlazorNative.Style
                 return;
             Enter(element);
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                Visit(child, element.Style, toChildren);
+                Visit(child, element.Style, element.CustomProperties, toChildren);
             Leave(element);
         }
 
         /// <summary>
         /// What a child's style can have taken from <paramref name="before"/> that <paramref name="after"/> changes: what the
-        /// matched-properties cache keys on (the groups that inherit, the custom properties, whether it is a flex container),
-        /// else only a non-inherited value taken with <c>inherit</c>.
+        /// matched-properties cache keys on (the groups that inherit, whether it is a flex container; and the custom properties,
+        /// which the caller compares), else only a non-inherited value taken with <c>inherit</c>.
         /// </summary>
         /// <remarks>
         /// An animated element's own groups change in place each frame, and a descendant that takes one whole keeps its
@@ -526,7 +530,7 @@ namespace BlazorNative.Style
             }
             if (ReferenceEquals(before, after))
                 return ChildRestyle.None;
-            if (before == null || !ReferenceEquals(before.Custom, after.Custom) || IsFlexContainer(before) != IsFlexContainer(after))
+            if (before == null || IsFlexContainer(before) != IsFlexContainer(after))
                 return ChildRestyle.All;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -545,13 +549,23 @@ namespace BlazorNative.Style
         /// element; null where no rule matches or the content generates nothing. What changed: content coming or going is
         /// a layout change, else as the styles compare.
         /// </summary>
-        private StyleChange GeneratedStyles(Element element)
+        /// <param name="unchangedMatchBefore">
+        /// The element's style before this restyle when nothing it is matched by changed, only what it inherits (a restyle
+        /// coming from its parent alone): a generated style is then kept without matching or cascading it again where
+        /// nothing it reads of the element's style changed (<see cref="GeneratedKept"/>); else null.
+        /// </param>
+        /// <param name="customBefore">The element's custom properties before this restyle.</param>
+        private StyleChange GeneratedStyles(Element element, ComputedStyle unchangedMatchBefore, CustomProperties customBefore)
         {
             ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
-            element.BeforeStyle = _rules.Before.IsEmpty ? null : Generated(element, _rules.Before, before);
-            element.AfterStyle = _rules.After.IsEmpty ? null : Generated(element, _rules.After, after);
+            bool mayKeep = unchangedMatchBefore != null && GeneratedMayBeKept(unchangedMatchBefore, element.Style);
+            bool customChanged = !ReferenceEquals(customBefore, element.CustomProperties);
+            element.BeforeStyle = _rules.Before.IsEmpty ? null
+                : mayKeep && GeneratedKept(before, unchangedMatchBefore, element.Style, customChanged) ? before : Generated(element, _rules.Before, before);
+            element.AfterStyle = _rules.After.IsEmpty ? null
+                : mayKeep && GeneratedKept(after, unchangedMatchBefore, element.Style, customChanged) ? after : Generated(element, _rules.After, after);
             element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
-                ? InheritedOnly(element, marker) : null;
+                ? mayKeep && GeneratedKept(marker, unchangedMatchBefore, element.Style, customChanged) ? marker : InheritedOnly(element, marker) : null;
             StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
             StyleChange most = first > second ? first : second;
             return third > most ? third : most;
@@ -560,12 +574,47 @@ namespace BlazorNative.Style
                 => was == null || now == null ? (was == now ? StyleChange.None : StyleChange.Layout) : ComputedStyle.Compare(was, now);
         }
 
+        /// <summary>
+        /// Whether the element's new style leaves what every generated style takes from it as it was: the groups that inherit,
+        /// none of them an animation's own (whose values move in place), and whether it is a flex container.
+        /// </summary>
+        private static bool GeneratedMayBeKept(ComputedStyle was, ComputedStyle now)
+        {
+            if (IsFlexContainer(was) != IsFlexContainer(now))
+                return false;
+            for (int g = 0; g < CssProperties.GroupCount; g++)
+            {
+                if ((InheritingGroups & 1 << g) != 0 && (now.Groups[g].IsPrivate || !ReferenceEquals(was.Groups[g], now.Groups[g])))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="generated"/> (null: none to keep) reads nothing of the element's style that changed: a
+        /// non-inherited value only when it took one with <c>inherit</c>, and custom properties only when it read one.
+        /// </summary>
+        private static bool GeneratedKept(ComputedStyle generated, ComputedStyle was, ComputedStyle now, bool customChanged)
+        {
+            if (generated == null || customChanged && generated.ReadsCustom)
+                return false;
+            if (generated.TakesParentsNonInherited)
+            {
+                for (int g = 0; g < CssProperties.GroupCount; g++)
+                {
+                    if (!ReferenceEquals(was.Groups[g], now.Groups[g]))
+                        return false;
+                }
+            }
+            return true;
+        }
+
         /// <summary>A style inheriting from the element and setting nothing else: a list marker's (no ::marker rules are read yet).</summary>
         private ComputedStyle InheritedOnly(Element element, ComputedStyle previous)
         {
             _matched.Clear();
             Cascade([]);
-            return ComputeValues(element.Style, CascadeCustom(element.Style, [], previous?.Custom), isRoot: false, previous, generated: true);
+            return ComputeValues(element.Style, element.CustomProperties, isRoot: false, previous, generated: true);
         }
 
         private ComputedStyle Generated(Element element, RuleBuckets rules, ComputedStyle previous)
@@ -574,7 +623,7 @@ namespace BlazorNative.Style
             if (_matched.Count == 0)
                 return null;
             Cascade([]);
-            CustomProperties custom = CascadeCustom(element.Style, [], previous?.Custom);
+            CustomProperties custom = CascadeCustom(element.CustomProperties, [], previous: null);
             ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous, generated: true);
             return style.Content.Kind == CssValueKind.Content && style.Display.Keyword != CssKeywords.None ? style : null;
         }
@@ -675,7 +724,7 @@ namespace BlazorNative.Style
         /// that style itself when all are, so a restyle that changes nothing allocates nothing; groups equal to the previous
         /// sibling's are shared.
         /// </summary>
-        private ComputedStyle Compute(Element element, ComputedStyle parent)
+        private ComputedStyle Compute(Element element, ComputedStyle parent, CustomProperties parentCustom)
         {
             ElementsStyled++;
             Match(element, _rules.Elements);
@@ -690,12 +739,13 @@ namespace BlazorNative.Style
             {
                 if (_keyScratch.Length < _matched.Count)
                     _keyScratch = new int[_matched.Count * 2];
-                key = new CacheKey(_matched, inline, parent, _keyScratch);
-                if (_cache.TryGetValue(key, out ComputedStyle cached))
+                key = new CacheKey(_matched, inline, parent, parentCustom, _keyScratch);
+                if (_cache.TryGetValue(key, out (ComputedStyle Style, CustomProperties Custom) cached))
                 {
                     CacheHits++;
                     _hitsSinceClear++;
-                    return cached;
+                    element.CustomProperties = SameLayer(cached.Custom, element.CustomProperties);
+                    return cached.Style;
                 }
             }
             Cascade(inline);
@@ -706,7 +756,8 @@ namespace BlazorNative.Style
                 _declaredGroups |= 1 << (int)CssProperties.Group(CssProperty.AspectRatio);
             }
             ComputedStyle previous = element.Style;
-            CustomProperties custom = CascadeCustom(parent, inline, previous?.Custom);
+            CustomProperties custom = CascadeCustom(parentCustom, inline, element.CustomProperties);
+            element.CustomProperties = custom;
             _sibling = element.PreviousElementSibling?.Style;
             ComputedStyle style = ComputeValues(parent, custom, isRoot, previous, generated: false);
             _sibling = null;
@@ -721,10 +772,18 @@ namespace BlazorNative.Style
                         _cacheCapacity *= 2;
                     ClearCache();
                 }
-                _cache[Own(key)] = style;
+                _cache[Own(key)] = (style, custom);
             }
             return style;
         }
+
+        /// <summary>
+        /// <paramref name="previous"/> where it is the same layer as <paramref name="cached"/>, another element's under an equal
+        /// key: the element's own set keeps its identity, so its children are not restyled for a copy.
+        /// </summary>
+        private static CustomProperties SameLayer(CustomProperties cached, CustomProperties previous)
+            => previous != null && !ReferenceEquals(cached, previous) && cached.Over != null && previous.IsOver(cached.Over)
+               && previous.OwnSameAs(cached.OwnNames, cached.OwnValues) ? previous : cached;
 
         private bool MatchedInheritNonInherited()
         {
@@ -869,21 +928,21 @@ namespace BlazorNative.Style
 
         /// <summary>
         /// Custom properties inherit; the element's own, normal then important, each in matched order then the style
-        /// attribute's, override them. Merged in scratch, so the result is the parent's or <paramref name="previous"/>
-        /// when it equals either, and allocated once otherwise.
+        /// attribute's, override them. Merged in scratch, so the result is the parent's when the element's own change
+        /// nothing, <paramref name="previous"/> when it is the same layer over the same set, and otherwise a layer over the
+        /// parent's that reuses <paramref name="previous"/>'s arrays when its own are the same (Tech-Debt S60).
         /// </summary>
-        private CustomProperties CascadeCustom(ComputedStyle parent, CssDeclaration[] inline, CustomProperties previous)
+        private CustomProperties CascadeCustom(CustomProperties inherited, CssDeclaration[] inline, CustomProperties previous)
         {
             PhaseStart start = PhaseStart.Now();
-            CustomProperties custom = MergedCustom(parent, inline, previous);
+            CustomProperties custom = MergedCustom(inherited, inline, previous);
             if (PerformanceDiagnostics.Enabled)
                 _custom = _custom.Add(start);
             return custom;
         }
 
-        private CustomProperties MergedCustom(ComputedStyle parent, CssDeclaration[] inline, CustomProperties previous)
+        private CustomProperties MergedCustom(CustomProperties inherited, CssDeclaration[] inline, CustomProperties previous)
         {
-            CustomProperties inherited = parent?.Custom ?? CustomProperties.Empty;
             bool rules = false, important = false;
             foreach (RuleEntry entry in _matched)
             {
@@ -893,14 +952,7 @@ namespace BlazorNative.Style
             bool attribute = HasCustom(inline);
             if (!rules && !attribute)
                 return inherited;
-            _customCount = inherited.Count;
-            if (_customCount > _customNames.Length)
-            {
-                _customNames = new int[_customCount * 2];
-                _customValues = new string[_customCount * 2];
-            }
-            inherited.Names.CopyTo(_customNames);
-            inherited.Values.CopyTo(_customValues);
+            _customCount = 0;
             for (int pass = 0; pass < 2; pass++)
             {
                 bool importantPass = pass == 1;
@@ -909,18 +961,29 @@ namespace BlazorNative.Style
                 foreach (RuleEntry entry in _matched)
                 {
                     if (entry.HasCustom && (!importantPass || entry.HasImportant))
-                        MergeCustom(entry.Rule.Declarations, importantPass);
+                        MergeCustom(entry.Rule.Declarations, importantPass, inherited);
                 }
                 if (attribute)
-                    MergeCustom(inline, importantPass);
+                    MergeCustom(inline, importantPass, inherited);
             }
             ReadOnlySpan<int> names = _customNames.AsSpan(0, _customCount);
             ReadOnlySpan<string> values = _customValues.AsSpan(0, _customCount);
-            if (inherited.SameAs(names, values))
+            if (Inherits(inherited, names, values))
                 return inherited;
-            if (previous != null && previous.SameAs(names, values))
-                return previous;
-            return new CustomProperties(names.ToArray(), values.ToArray());
+            if (previous != null && previous.OwnSameAs(names, values))
+                return previous.IsOver(inherited) ? previous : CustomProperties.Layer(previous.OwnNames, previous.OwnValues, inherited);
+            return CustomProperties.Layer(names.ToArray(), values.ToArray(), inherited);
+        }
+
+        /// <summary>Whether every one of <paramref name="names"/> has its value in <paramref name="inherited"/> already.</summary>
+        private static bool Inherits(CustomProperties inherited, ReadOnlySpan<int> names, ReadOnlySpan<string> values)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!string.Equals(inherited.Get(names[i]), values[i], StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
         }
 
         private static bool HasCustom(CssDeclaration[] declarations)
@@ -933,37 +996,58 @@ namespace BlazorNative.Style
             return false;
         }
 
-        private void MergeCustom(CssDeclaration[] declarations, bool important)
+        /// <remarks>
+        /// The CSS-wide keywords (CSS Variables 1 §2, CSS Cascade 4 §7.3): <c>initial</c> makes the property invalid (null),
+        /// <c>inherit</c> and <c>unset</c> take the parent's value, and <c>revert</c> does too, as only the user-agent sheet
+        /// is below the author's and it sets none.
+        /// </remarks>
+        private void MergeCustom(CssDeclaration[] declarations, bool important, CustomProperties inherited)
         {
             foreach (CssDeclaration declaration in declarations)
             {
-                if (declaration.IsCustom && declaration.Important == important)
-                    SetCustom(declaration.CustomName, declaration.CustomText);
+                if (!declaration.IsCustom || declaration.Important != important)
+                    continue;
+                string text = declaration.CustomText;
+                switch (CssWideKeyword(text))
+                {
+                    case CssValueKind.Initial:
+                        text = null;
+                        break;
+                    case CssValueKind.Unset:
+                        text = inherited.Get(declaration.CustomName);
+                        break;
+                }
+                SetCustom(declaration.CustomName, text);
             }
         }
 
-        /// <summary>Sets <paramref name="name"/> in the scratch, kept sorted by atom; a null value removes it.</summary>
+        /// <summary><see cref="CssValueKind.Initial"/> or <see cref="CssValueKind.Unset"/> (inherit, unset, revert) for a CSS-wide keyword, else none.</summary>
+        private static CssValueKind CssWideKeyword(string text)
+        {
+            if (text.Length > 16)
+                return CssValueKind.None;
+            ReadOnlySpan<char> word = text.AsSpan().Trim();
+            if (word.Equals("initial", StringComparison.OrdinalIgnoreCase))
+                return CssValueKind.Initial;
+            if (word.Equals("inherit", StringComparison.OrdinalIgnoreCase) || word.Equals("unset", StringComparison.OrdinalIgnoreCase)
+                || word.Equals("revert", StringComparison.OrdinalIgnoreCase) || word.Equals("revert-layer", StringComparison.OrdinalIgnoreCase))
+                return CssValueKind.Unset;
+            return CssValueKind.None;
+        }
+
+        /// <summary>Sets <paramref name="name"/> in the scratch, kept sorted by atom; a null value marks it invalid.</summary>
         private void SetCustom(int name, string value)
         {
             int index = Array.BinarySearch(_customNames, 0, _customCount, name);
             if (index >= 0)
             {
-                if (value != null)
-                {
-                    _customValues[index] = value;
-                    return;
-                }
-                _customCount--;
-                Array.Copy(_customNames, index + 1, _customNames, index, _customCount - index);
-                Array.Copy(_customValues, index + 1, _customValues, index, _customCount - index);
+                _customValues[index] = value;
                 return;
             }
-            if (value == null)
-                return;
             if (_customCount == _customNames.Length)
             {
-                Array.Resize(ref _customNames, _customCount * 2);
-                Array.Resize(ref _customValues, _customCount * 2);
+                Array.Resize(ref _customNames, Math.Max(4, _customCount * 2));
+                Array.Resize(ref _customValues, Math.Max(4, _customCount * 2));
             }
             int at = ~index;
             Array.Copy(_customNames, at, _customNames, at + 1, _customCount - at);
@@ -976,9 +1060,8 @@ namespace BlazorNative.Style
         // ---- computed values ----
 
         /// <param name="generated">
-        /// A pseudo-element's or a marker's style, which nothing inherits from: one that reads no custom property keeps none
-        /// (<see cref="CustomProperties.Empty"/>), so that a change of the element's custom properties alone leaves it the same
-        /// object (Tech-Debt S60).
+        /// A pseudo-element's or a marker's style, which nothing inherits from: it notes whether it read a custom property
+        /// (<see cref="ComputedStyle.ReadsCustom"/>), so that one reading none is kept when only its element's change (Tech-Debt S60).
         /// </param>
         private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated)
         {
@@ -1055,19 +1138,18 @@ namespace BlazorNative.Style
             }
             ValueComputer.Adjust(_computed, parent, isRoot, compute);
 
-            if (generated && _substitutions == substitutions)
-                custom = CustomProperties.Empty;
-            bool unchanged = previous != null && !previous.HasPrivateGroups && ReferenceEquals(custom, previous.Custom)
-                             && previous.TakesParentsNonInherited == takesParentsNonInherited;
+            bool readsCustom = generated && _substitutions != substitutions;
+            bool sameGroups = previous != null && !previous.HasPrivateGroups && previous.TakesParentsNonInherited == takesParentsNonInherited
+                              && previous.ReadsCustom == readsCustom;
             for (int g = 0; g < _groups.Length; g++)
             {
                 if ((compute & 1 << g) == 0)
                     _groups[g] = (InheritedGroups & 1 << g) != 0 ? parent.Groups[g] : _initialGroups[g];
                 else
                     _groups[g] = Share(g, parent, previous);
-                unchanged &= ReferenceEquals(_groups[g], previous?.Groups[g]);
+                sameGroups &= ReferenceEquals(_groups[g], previous?.Groups[g]);
             }
-            return unchanged ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), custom, takesParentsNonInherited);
+            return sameGroups ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), takesParentsNonInherited, readsCustom: readsCustom);
         }
 
         /// <summary>A mixed group's inherited properties have their initial values in the parent, so the initial group fits.</summary>
@@ -1387,7 +1469,7 @@ namespace BlazorNative.Style
             private readonly int _hash;
 
             /// <summary>A key over <paramref name="scratch"/> (grown as needed), to look up with; <see cref="CopyTo"/> copies it to insert.</summary>
-            public CacheKey(List<RuleEntry> matched, CssDeclaration[] inline, ComputedStyle parent, int[] scratch)
+            public CacheKey(List<RuleEntry> matched, CssDeclaration[] inline, ComputedStyle parent, CustomProperties parentCustom, int[] scratch)
             {
                 _entries = scratch;
                 _count = matched.Count;
@@ -1402,7 +1484,7 @@ namespace BlazorNative.Style
                 _text = parent.Group(CssGroup.Text);
                 _font = parent.Group(CssGroup.Font);
                 _visual = parent.Group(CssGroup.Visual);
-                _custom = parent.Custom;
+                _custom = parentCustom;
                 _flexParent = parent.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
                 hash.Add(_text);
                 hash.Add(_font);

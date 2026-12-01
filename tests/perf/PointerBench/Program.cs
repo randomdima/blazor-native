@@ -21,7 +21,8 @@ using UiDemo;
 // sibling combinators by state on and off. The engine's diagnostics are on unless BLAZOR_NATIVE_DIAGNOSTICS says;
 // POINTERBENCH_TYPED=0 substitutes every var() as text
 // (StyleEngine.UseTypedSubstitution, P19's A/B); POINTERBENCH_INPLACE=0 repaints for a transform-only change
-// (DocumentView.TransformsInPlace, P18's A/B).
+// (DocumentView.TransformsInPlace, P18's A/B); POINTERBENCH_TYPES=1 adds, to each count of moves, what they allocated by
+// type (GCAllocationTick, Engineering-Notes.md).
 const string App = "pointerbench";
 const int Width = 1280, Height = 800;
 const string Eased = "bench-eased";
@@ -50,6 +51,7 @@ Interaction input = page.Interaction;
 DocumentView view = page.View;
 view.Style.UseTypedSubstitution = Environment.GetEnvironmentVariable("POINTERBENCH_TYPED") != "0";
 view.TransformsInPlace = Environment.GetEnvironmentVariable("POINTERBENCH_INPLACE") != "0";
+using AllocationsByType allocations = Environment.GetEnvironmentVariable("POINTERBENCH_TYPES") == "1" ? new AllocationsByType() : null;
 Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, " +
     $"typed var() {(view.Style.UseTypedSubstitution ? "on" : "off")}, transforms in place {(view.TransformsInPlace ? "on" : "off")}");
 
@@ -226,12 +228,15 @@ void Measure(int count, bool inline, string label = null)
     for (int warm = 0; warm < 2 || Stopwatch.GetTimestamp() < warmUntil; warm++)
         Move(Point(move++), null);
     var gpu = new GpuTimes(renderer, moves);
+    allocations?.Start();
     for (int i = 0; i < moves; i++)
     {
         Move(Point(move++), sums);
         gpu.Take();
     }
-    sums.Report($"{(inline ? "inline styles" : "pure CSS")}, {count:N0} arrow{(count == 1 ? "" : "s")}{(label == null ? "" : ", " + label)}", moves, gpu);
+    string what = $"{(inline ? "inline styles" : "pure CSS")}, {count:N0} arrow{(count == 1 ? "" : "s")}{(label == null ? "" : ", " + label)}";
+    sums.Report(what, moves, gpu);
+    allocations?.Report(what, moves);
 }
 
 void Move((int X, int Y) point, Sums sums)
@@ -263,6 +268,53 @@ void Move((int X, int Y) point, Sums sums)
 }
 
 static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
+
+/// <summary>
+/// Bytes allocated by type from the runtime's GCAllocationTick events, one per ~100 KB with the type that crossed it: each
+/// type's share to about 1% over many ticks. Events arrive on the listener's thread, a little after they happen.
+/// </summary>
+internal sealed class AllocationsByType : System.Diagnostics.Tracing.EventListener
+{
+    private readonly Dictionary<string, long> _bytes = new Dictionary<string, long>();
+    private volatile bool _counting;
+
+    protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
+    {
+        if (source.Name == "Microsoft-Windows-DotNETRuntime")
+            EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Verbose, (System.Diagnostics.Tracing.EventKeywords)0x1);
+    }
+
+    protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e)
+    {
+        if (!_counting || e.EventName == null || !e.EventName.StartsWith("GCAllocationTick", StringComparison.Ordinal))
+            return;
+        int type = e.PayloadNames.IndexOf("TypeName"), amount = e.PayloadNames.IndexOf("AllocationAmount64");
+        string name = type >= 0 ? e.Payload[type] as string ?? "?" : "?";
+        long bytes = amount >= 0 ? Convert.ToInt64(e.Payload[amount], CultureInfo.InvariantCulture) : 100_000;
+        lock (_bytes)
+            _bytes[name] = _bytes.GetValueOrDefault(name) + bytes;
+    }
+
+    public void Start()
+    {
+        Thread.Sleep(500);                  // the warm-up's events
+        lock (_bytes)
+            _bytes.Clear();
+        _counting = true;
+    }
+
+    public void Report(string what, int moves)
+    {
+        Thread.Sleep(500);
+        _counting = false;
+        List<KeyValuePair<string, long>> types;
+        lock (_bytes)
+            types = _bytes.OrderByDescending(pair => pair.Value).ToList();
+        long total = types.Sum(pair => pair.Value);
+        Console.WriteLine($"pointerbench:   by type ({what}; GCAllocationTick, a move): " + string.Join(", ",
+            types.Take(12).Select(pair => $"{pair.Key} {pair.Value / moves:N0} B ({pair.Value * 100.0 / Math.Max(1, total):F0}%)")));
+    }
+}
 
 /// <summary>A run of moves' figures, summed; reported per move.</summary>
 internal sealed class Sums

@@ -57,6 +57,12 @@ namespace BlazorNative.Dom
         /// <summary>The computed style, set by the style engine; null before the first style pass.</summary>
         public Style.ComputedStyle Style { get; internal set; }
 
+        /// <summary>
+        /// The custom properties in effect, set with <see cref="Style"/>: held apart from it, so a change of them alone keeps
+        /// a style object whose values stay the same (Tech-Debt S60).
+        /// </summary>
+        public Style.CustomProperties CustomProperties { get; internal set; }
+
         /// <summary>The element's <c>::before</c> and <c>::after</c> styles: null when it generates no such content.</summary>
         public Style.ComputedStyle BeforeStyle { get; internal set; }
         public Style.ComputedStyle AfterStyle { get; internal set; }

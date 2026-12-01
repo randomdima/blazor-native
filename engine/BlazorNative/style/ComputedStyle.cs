@@ -69,36 +69,93 @@ namespace BlazorNative.Style
         Layout,
     }
 
-    /// <summary>The custom properties in effect on an element, inherited down the tree: immutable, sorted by name atom.</summary>
+    /// <summary>
+    /// The custom properties in effect on an element, inherited down the tree: immutable. An element that declares its own
+    /// gets a layer of them, sorted by name atom, over the set it inherits, so a change of an ancestor's set gives it a new
+    /// layer over the same arrays rather than a merged copy (Tech-Debt S60).
+    /// </summary>
+    /// <remarks>
+    /// Caches key on identity: a set is a new object whenever what it reads through may differ. A null value is a property
+    /// made invalid (<c>initial</c>), hiding what it inherits.
+    /// </remarks>
     public sealed class CustomProperties
     {
-        public static readonly CustomProperties Empty = new CustomProperties([], []);
+        /// <summary>Layers past this depth are merged into one, so a lookup reads a few small arrays at most.</summary>
+        internal const int MaxDepth = 8;
 
-        private readonly int[] _names;
+        public static readonly CustomProperties Empty = new CustomProperties([], [], null, 0, merged: true);
+
+        private readonly int[] _names;                  // this layer's, or all of the set's when merged
         private readonly string[] _values;
+        private readonly int _depth;
+        private readonly bool _merged;
 
-        internal CustomProperties(int[] names, string[] values)
+        private CustomProperties(int[] names, string[] values, CustomProperties over, int depth, bool merged)
         {
             _names = names;
             _values = values;
+            Over = over;
+            _depth = depth;
+            _merged = merged;
         }
 
-        public int Count => _names.Length;
+        /// <summary>
+        /// <paramref name="names"/> with <paramref name="values"/> (kept, not copied) over <paramref name="inherited"/>, or past
+        /// <see cref="MaxDepth"/> over a merged copy of it.
+        /// </summary>
+        internal static CustomProperties Layer(int[] names, string[] values, CustomProperties inherited)
+        {
+            CustomProperties under = inherited._depth < MaxDepth ? inherited : Merged(inherited);
+            return new CustomProperties(names, values, under, under._depth + 1, merged: false);
+        }
+
+        private static CustomProperties Merged(CustomProperties set)
+        {
+            var merged = new System.Collections.Generic.SortedDictionary<int, string>();
+            set.CollectInto(merged);
+            var names = new int[merged.Count];
+            var values = new string[merged.Count];
+            merged.Keys.CopyTo(names, 0);
+            merged.Values.CopyTo(values, 0);
+            return new CustomProperties(names, values, set, 1, merged: true);
+        }
+
+        /// <summary>The set under this layer: the one it inherits, or a merged copy of it; null for <see cref="Empty"/>.</summary>
+        internal CustomProperties Over { get; }
+
+        /// <summary>Whether this is a layer over <paramref name="inherited"/>, or over a merged copy of it.</summary>
+        internal bool IsOver(CustomProperties inherited) => !_merged && (Over == inherited || Over._merged && Over.Over == inherited);
+
+        /// <summary>What the element declared itself, sorted by name atom.</summary>
+        internal int[] OwnNames => _names;
+        internal string[] OwnValues => _values;
 
         /// <summary>The value of the custom property <paramref name="name"/>, or null when it is not set (or was invalid).</summary>
         public string Get(int name)
         {
-            int index = Array.BinarySearch(_names, name);
-            return index >= 0 ? _values[index] : null;
+            for (CustomProperties layer = this; layer != null; layer = layer._merged ? null : layer.Over)
+            {
+                int[] names = layer._names;
+                if (names.Length > 16)
+                {
+                    int index = Array.BinarySearch(names, name);
+                    if (index >= 0)
+                        return layer._values[index];
+                    continue;
+                }
+                for (int i = 0; i < names.Length && names[i] <= name; i++)
+                {
+                    if (names[i] == name)
+                        return layer._values[i];
+                }
+            }
+            return null;
         }
 
-        internal ReadOnlySpan<int> Names => _names;
-        internal ReadOnlySpan<string> Values => _values;
-
-        /// <summary>Whether these are exactly <paramref name="names"/> with <paramref name="values"/>.</summary>
-        internal bool SameAs(ReadOnlySpan<int> names, ReadOnlySpan<string> values)
+        /// <summary>Whether this is a layer of <paramref name="names"/> with <paramref name="values"/>, not merged.</summary>
+        internal bool OwnSameAs(ReadOnlySpan<int> names, ReadOnlySpan<string> values)
         {
-            if (!names.SequenceEqual(_names))
+            if (_merged || !names.SequenceEqual(_names))
                 return false;
             for (int i = 0; i < values.Length; i++)
             {
@@ -107,20 +164,55 @@ namespace BlazorNative.Style
             }
             return true;
         }
+
+        /// <summary>Whether both give every property the same value, however layered: for tests and cold paths.</summary>
+        public bool Equivalent(CustomProperties other)
+        {
+            if (ReferenceEquals(this, other))
+                return true;
+            var mine = new System.Collections.Generic.SortedDictionary<int, string>();
+            var theirs = new System.Collections.Generic.SortedDictionary<int, string>();
+            CollectInto(mine);
+            other.CollectInto(theirs);
+            if (mine.Count != theirs.Count)
+                return false;
+            foreach ((int name, string value) in mine)
+            {
+                if (!theirs.TryGetValue(name, out string their) || !string.Equals(value, their, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>Every property set, the nearest layer's value winning; invalid ones left out.</summary>
+        private void CollectInto(System.Collections.Generic.SortedDictionary<int, string> into)
+        {
+            if (!_merged)
+                Over.CollectInto(into);
+            for (int i = 0; i < _names.Length; i++)
+            {
+                if (_values[i] != null)
+                    into[_names[i]] = _values[i];
+                else
+                    into.Remove(_names[i]);
+            }
+        }
     }
 
     /// <summary>
-    /// An element's computed style: one <see cref="StyleGroup"/> per <see cref="CssGroup"/>, and its custom properties.
-    /// Lengths are in px, colours resolved, keywords kept; percentages stay for layout to resolve (§4.5).
+    /// An element's computed style: one <see cref="StyleGroup"/> per <see cref="CssGroup"/>. Lengths are in px, colours
+    /// resolved, keywords kept; percentages stay for layout to resolve (§4.5). The custom properties are the element's
+    /// (<see cref="Dom.Element.CustomProperties"/>), not the style's, so elements whose values agree share one style
+    /// whatever custom properties brought them (Tech-Debt S60).
     /// </summary>
     public sealed partial class ComputedStyle
     {
-        internal ComputedStyle(StyleGroup[] groups, CustomProperties custom, bool takesParentsNonInherited, bool hasPrivateGroups = false)
+        internal ComputedStyle(StyleGroup[] groups, bool takesParentsNonInherited, bool hasPrivateGroups = false, bool readsCustom = false)
         {
             Groups = groups;
-            Custom = custom;
             TakesParentsNonInherited = takesParentsNonInherited;
             HasPrivateGroups = hasPrivateGroups;
+            ReadsCustom = readsCustom;
         }
 
         internal StyleGroup[] Groups { get; }
@@ -134,7 +226,8 @@ namespace BlazorNative.Style
         /// <summary>Made by <see cref="PrivateCopy"/>: an animated element's shown style, whose own groups change in place.</summary>
         internal bool HasPrivateGroups { get; }
 
-        public CustomProperties Custom { get; }
+        /// <summary>A generated style read a custom property (a var()): a change of its element's alone may change it.</summary>
+        internal bool ReadsCustom { get; }
 
         /// <summary>A computed value as a <see cref="CssValue"/>: for tests and cold paths; hot ones read the typed accessors (ComputedStyle.g.cs).</summary>
         public CssValue this[CssProperty property] => Groups[(int)CssProperties.Group(property)].Get(CssProperties.Slot(property));
@@ -157,7 +250,7 @@ namespace BlazorNative.Style
                     copied[g] = new StyleGroup((CompactValue[])copied[g].Values.Clone(), objects, isPrivate: true);
                 }
             }
-            return new ComputedStyle(copied, Custom, TakesParentsNonInherited, hasPrivateGroups: true);
+            return new ComputedStyle(copied, TakesParentsNonInherited, hasPrivateGroups: true, ReadsCustom);
         }
 
         /// <summary>Writes a value into a group made private by <see cref="PrivateCopy"/>; true when that changed it.</summary>

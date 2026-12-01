@@ -131,15 +131,16 @@ public class InvalidationTests
         }
     }
 
-    /// <summary>Each element's styles, by reference: styles are immutable, so they keep what the incremental pass made.</summary>
-    private static List<(string Path, ComputedStyle Style, ComputedStyle Before, ComputedStyle After, ComputedStyle Marker)> Snapshot(Document document)
-        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => (e.Path, e.Element.Style!, e.Element.BeforeStyle, e.Element.AfterStyle, e.Element.MarkerStyle)).ToList();
+    /// <summary>Each element's styles and custom properties, by reference: both are immutable, so they keep what the incremental pass made.</summary>
+    private static List<(string Path, ComputedStyle Style, ComputedStyle Before, ComputedStyle After, ComputedStyle Marker, CustomProperties Custom)> Snapshot(Document document)
+        => StyleTests.Elements(document.DocumentElement!, "html:0")
+            .Select(e => (e.Path, e.Element.Style!, e.Element.BeforeStyle, e.Element.AfterStyle, e.Element.MarkerStyle, e.Element.CustomProperties!)).ToList();
 
     internal static bool Same(ComputedStyle a, ComputedStyle b)
     {
         if (ReferenceEquals(a, b))
             return true;
-        if (a == null || b == null || !a.Custom.SameAs(b.Custom.Names, b.Custom.Values))
+        if (a == null || b == null)
             return false;
         for (int g = 0; g < a.Groups.Length; g++)
         {
@@ -162,7 +163,7 @@ public class InvalidationTests
             if (!a[(CssProperty)p].Equals(b[(CssProperty)p]))
                 lines.Add($"{CssProperties.Name((CssProperty)p)}: {a[(CssProperty)p]} incremental, {b[(CssProperty)p]} full");
         }
-        return lines.Count > 0 ? string.Join("; ", lines) : "custom properties";
+        return string.Join("; ", lines);
     }
 
     /// <summary>Styles what the change dirtied, then restyles everything and checks nothing differs; returns how many elements the change restyled.</summary>
@@ -179,8 +180,9 @@ public class InvalidationTests
         var full = Snapshot(document);
         for (int i = 0; i < full.Count; i++)
         {
-            (string path, ComputedStyle style, ComputedStyle before, ComputedStyle after, ComputedStyle marker) = incremental[i];
+            (string path, ComputedStyle style, ComputedStyle before, ComputedStyle after, ComputedStyle marker, CustomProperties custom) = incremental[i];
             Assert.True(Same(style, full[i].Style), $"{change}: {path}: {Differences(style, full[i].Style)}");
+            Assert.True(custom.Equivalent(full[i].Custom), $"{change}: {path}: custom properties");
             Assert.True(Same(before, full[i].Before), $"{change}: {path}::before: {Differences(before, full[i].Before)}");
             Assert.True(Same(after, full[i].After), $"{change}: {path}::after: {Differences(after, full[i].After)}");
             Assert.True(Same(marker, full[i].Marker), $"{change}: {path}::marker: {Differences(marker, full[i].Marker)}");
@@ -837,6 +839,7 @@ public class InvalidationTests
         for (int i = 0; i < walked.Count; i++)
         {
             Assert.True(Same(byState[i].Style, walked[i].Style), $"{change}: {byState[i].Path}: {Differences(byState[i].Style, walked[i].Style)} (by state, walked)");
+            Assert.True(byState[i].Custom.Equivalent(walked[i].Custom), $"{change}: {byState[i].Path}: custom properties (by state, walked)");
             Assert.True(Same(byState[i].After, walked[i].After), $"{change}: {byState[i].Path}::after: {Differences(byState[i].After, walked[i].After)} (by state, walked)");
         }
     }
@@ -1085,6 +1088,7 @@ public class InvalidationTests
             for (int i = 0; i < walked.Count; i++)
             {
                 Assert.True(Same(scanned[i].Style, walked[i].Style), $"{change}: {walked[i].Path}: {Differences(scanned[i].Style, walked[i].Style)} (scanned, walked)");
+                Assert.True(scanned[i].Custom.Equivalent(walked[i].Custom), $"{change}: {walked[i].Path}: custom properties (scanned, walked)");
                 Assert.True(Same(scanned[i].After, walked[i].After), $"{change}: {walked[i].Path}::after: {Differences(scanned[i].After, walked[i].After)} (scanned, walked)");
             }
         }

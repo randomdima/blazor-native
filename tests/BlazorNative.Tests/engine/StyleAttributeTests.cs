@@ -99,6 +99,7 @@ public class StyleAttributeTests
             (string path, Element want) = e[i];
             Element got = a[i].Element;
             Assert.True(InvalidationTests.Same(got.Style!, want.Style!), $"{what}: {path}: {Differences(got.Style, want.Style)}");
+            Assert.True(got.CustomProperties!.Equivalent(want.CustomProperties!), $"{what}: {path}: custom properties");
             Assert.True(InvalidationTests.Same(got.BeforeStyle, want.BeforeStyle), $"{what}: {path}::before: {Differences(got.BeforeStyle, want.BeforeStyle)}");
             Assert.True(InvalidationTests.Same(got.AfterStyle, want.AfterStyle), $"{what}: {path}::after: {Differences(got.AfterStyle, want.AfterStyle)}");
             Assert.True(InvalidationTests.Same(got.MarkerStyle, want.MarkerStyle), $"{what}: {path}::marker: {Differences(got.MarkerStyle, want.MarkerStyle)}");
@@ -115,7 +116,7 @@ public class StyleAttributeTests
             if (!got[(CssProperty)p].Equals(want[(CssProperty)p]))
                 lines.Add($"{CssProperties.Name((CssProperty)p)}: {got[(CssProperty)p]}, without the caches {want[(CssProperty)p]}");
         }
-        return lines.Count > 0 ? string.Join("; ", lines) : "custom properties";
+        return string.Join("; ", lines);
     }
 
     /// <summary>
