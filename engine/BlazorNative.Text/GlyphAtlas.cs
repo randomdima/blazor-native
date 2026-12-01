@@ -20,7 +20,8 @@ namespace BlazorNative.Text
     /// <summary>
     /// Glyph masks packed into square 8-bit pages (UI-Engine-Plan.md §4.6, §4.9): shelves of similar heights, filled left
     /// to right, a pixel of space around each mask so linear sampling never reaches a neighbour. The renderer uploads each
-    /// page's dirty rectangle and clears it. Masks are keyed by font, glyph, size and subpixel position.
+    /// page's dirty rectangle and clears it. Masks are keyed by font, glyph, size and subpixel position, and a transformed
+    /// glyph's also by the linear map it is rasterised under.
     /// </summary>
     /// <remarks>
     /// When every page is full the atlas starts again empty (<see cref="Generation"/> changes), and the renderer asks for
@@ -66,7 +67,11 @@ namespace BlazorNative.Text
             public int NextX;
         }
 
-        private readonly record struct GlyphKey(Font Font, int Glyph, int SizeIn64ths, int Subpixel);
+        /// <summary>A glyph's mask: upright (the linear map's terms 0), or under a linear map in steps of <see cref="MatrixStep"/>.</summary>
+        private readonly record struct GlyphKey(Font Font, int Glyph, int SizeIn64ths, int Subpixel, int A = 0, int B = 0, int C = 0, int D = 0);
+
+        /// <summary>Steps per unit of a linear map's terms in a mask's key: on a 100 px glyph, a step moves an outline 0.025 px at most.</summary>
+        public const int MatrixStep = 4096;
 
         public ReadOnlySpan<byte> Page(int page) => _pages[page];
 
@@ -88,14 +93,38 @@ namespace BlazorNative.Text
             var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixel);
             if (_entries.TryGetValue(key, out AtlasEntry entry))
                 return entry.Width == 0 ? null : entry;
-            GlyphMask mask = _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixel / SubpixelSteps);
+            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixel / SubpixelSteps));
+        }
+
+        /// <summary>
+        /// The glyph's entry under the linear map (<paramref name="a"/>, <paramref name="b"/>, <paramref name="c"/>,
+        /// <paramref name="d"/>), its terms rounded to <see cref="MatrixStep"/>ths, its pen <paramref name="subpixelX"/> and
+        /// <paramref name="subpixelY"/> steps of <see cref="SubpixelSteps"/> right of and below a whole pixel; null for a
+        /// glyph with no ink.
+        /// </summary>
+        public AtlasEntry? Get(Font font, int glyph, float pixelsPerEm, float a, float b, float c, float d, int subpixelX, int subpixelY)
+        {
+            var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixelX + subpixelY * SubpixelSteps,
+                Step(a), Step(b), Step(c), Step(d));
+            if (_entries.TryGetValue(key, out AtlasEntry entry))
+                return entry.Width == 0 ? null : entry;
+            const float Unit = 1f / MatrixStep;
+            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixelX / SubpixelSteps, (float)subpixelY / SubpixelSteps,
+                (key.A * Unit, key.B * Unit, key.C * Unit, key.D * Unit)));
+
+            static int Step(float term) => (int)MathF.Round(term * MatrixStep);
+        }
+
+        private AtlasEntry? Add(GlyphKey key, GlyphMask mask)
+        {
+            AtlasEntry entry;
             if (mask == null)
             {
                 _entries[key] = default;
                 return null;
             }
             if (mask.Width + 2 * Padding > PageSize || mask.Height + 2 * Padding > PageSize)
-                throw new ArgumentOutOfRangeException(nameof(pixelsPerEm), "a glyph larger than an atlas page");
+                throw new ArgumentOutOfRangeException(nameof(key), "a glyph larger than an atlas page");
             if (!TryPlace(mask.Width + 2 * Padding, mask.Height + 2 * Padding, out int page, out int x, out int y))
             {
                 Reset();

@@ -77,7 +77,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             uint[] drawn = _target.Render(_renderer).ToArray();
             if (mine == ViewChange.Transformed && _renderer.TransformsRewritten >= 0)
                 RewrittenByRenderer++;
-            uint[] expectedFrame = RenderTests.Frame(_device, Repainting.List, Repainting.Layout.Images);
+            uint[] expectedFrame = RenderTests.Frame(_device, Repainting.List, Repainting.Layout.Images, movesAs: _renderer);
             PixelRect r = Region ?? new PixelRect(0, 0, _target.Width, _target.Height);
             int differ = 0;
             for (int y = Math.Max(r.Y, 0); y < Math.Min(r.Bottom, _target.Height); y++)
@@ -87,6 +87,26 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             }
             Assert.True(differ == 0, $"{at}: {differ} pixels differ");
             return mine;
+        }
+
+        /// <summary>
+        /// Waits for the renderer kept across the steps to settle the text it sampled under moving transforms, and compares
+        /// its frame with a fresh renderer's, which places all text through its matrix.
+        /// </summary>
+        public void Settle()
+        {
+            if (_device == null)
+                return;
+            Assert.InRange(_renderer.SettleMilliseconds, 0, UiRenderer.SettleDelayMilliseconds);
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (!_renderer.Settle())
+            {
+                Assert.True(waited.ElapsedMilliseconds < 10 * UiRenderer.SettleDelayMilliseconds, "never settled");
+                Thread.Sleep(5);
+            }
+            Assert.Equal(-1, _renderer.SettleMilliseconds);
+            uint[] drawn = _target.Render(_renderer).ToArray();
+            Assert.True(drawn.SequenceEqual(RenderTests.Frame(_device, Repainting.List, Repainting.Layout.Images)), "the settled frame differs");
         }
 
         /// <summary>The element and part hit at every <see cref="_hitStep"/>th pixel, by element index in document order.</summary>
@@ -247,6 +267,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         pair.Change("a transition set", v => Style(v, "inner", "transition: transform 1s linear; transform: translate(30px, 5px) rotate(-4deg)"));
         // Shown from where it was: nothing to rewrite yet.
         pair.Change("and started", v => Style(v, "inner", "transition: transform 1s linear; transform: translate(-10px, 15px) rotate(20deg)"), ViewChange.None);
+        int before = pair.RewrittenByRenderer;
         for (int frame = 1; frame <= 4; frame++)
         {
             now = frame * 200;
@@ -255,9 +276,11 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         now = 1200;
         pair.Change("transition ended", _ => { });
         output.WriteLine($"{pair.Transformed} updates in place, {pair.RewrittenByRenderer} of them in place in the renderer");
-        // The scaled text is under the outer box's turn throughout, so the renderer never places it by the matrix.
-        Assert.True(RenderTests.Device.Value.Device == null || pair.RewrittenByRenderer == pair.Transformed,
-            $"{pair.RewrittenByRenderer} of {pair.Transformed} in place in the renderer");
+        // A transform's first change places its text under the new matrix; the next, in the following frame, finds it moving
+        // and samples the text; the frames after are rewritten in place.
+        Assert.True(RenderTests.Device.Value.Device == null || pair.RewrittenByRenderer - before == 2,
+            $"{pair.RewrittenByRenderer - before} of the transition's frames in place in the renderer");
+        pair.Settle();
     }
 
     /// <summary>

@@ -41,7 +41,7 @@ public class PacingTests
     }
 
     /// <summary>
-    /// The host's loop (<see cref="UiHost.PassWait(UiPlatform, DocumentView, int, bool, bool)"/>, then
+    /// The host's loop (<see cref="UiHost.PassWait(UiPlatform, DocumentView, int, bool, bool, int)"/>, then
     /// <see cref="UiHost.MayDraw"/>) on a fake clock, a running animation, a frame costing 1 ms, a 120 Hz display that
     /// signals at the vertical blank after each frame while it is shown, and none for a second while it is hidden. A pass's
     /// wait ends early when the signal comes, as the platform's poll does.

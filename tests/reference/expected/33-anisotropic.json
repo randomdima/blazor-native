@@ -23,6 +23,8 @@
     {"path": "html:0>body:0>div:2>div:0", "tag": "div", "box": [16, 172, 160, 21]},
     {"path": "html:0>body:0>div:2>div:0>#text:0", "text": "Squeezed text runs", "lines": [[16, 172, 155.109375, 20]]},
     {"path": "html:0>body:0>div:2>img:0", "tag": "img", "box": [200, 172, 64, 64]},
-    {"path": "html:0>body:0>div:2>img:1", "tag": "img", "box": [288, 172, 64, 64]}
+    {"path": "html:0>body:0>div:2>img:1", "tag": "img", "box": [288, 172, 64, 64]},
+    {"path": "html:0>body:0>div:2>div:1", "tag": "div", "box": [376, 172, 90, 30]},
+    {"path": "html:0>body:0>div:2>div:1>#text:0", "text": "clipped overflowing words", "lines": [[376, 173, 50.703125, 17], [376, 193, 80.9375, 17], [376, 213, 42.6875, 17]]}
   ]
 }

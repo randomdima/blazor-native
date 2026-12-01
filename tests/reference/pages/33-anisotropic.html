@@ -6,7 +6,8 @@
 <style>
 /* Edges under transforms that scale the axes unequally or turn (Tech-Debt S70): fills scaled along x or y alone, a rounded
    box and a border ring under such a scale, a skewed box, turned and skewed boxes clipping a larger child (overflow
-   without radii), text and an image under an anisotropic scale, and a turned image. */
+   without radii), text and an image under an anisotropic scale, a turned image, and a turned box clipping its text
+   (Tech-Debt S77: text rasterised under the matrix, clipped in the box's coordinates). */
 body { margin: 16px; font-family: sans-serif; font-size: 14px; background: #f4f5f7; color: #111827; }
 .row { display: flex; gap: 24px; align-items: flex-start; margin-bottom: 28px; }
 .fill { width: 120px; height: 40px; background: #2e6da4; }
@@ -24,11 +25,12 @@ body { margin: 16px; font-family: sans-serif; font-size: 14px; background: #f4f5
 .pic { width: 64px; height: 64px; display: block; }
 .picx { transform: scale(1.6, 0.6); }
 .picturn { transform: rotate(-23deg); }
+.words { height: 30px; font-size: 16px; line-height: 20px; transform: rotate(-9deg); }
 </style>
 </head>
 <body>
 <div class="row"><div class="fill sx"></div><div class="fill sy"></div><div class="fill round sxy"></div></div>
 <div class="row"><div class="fill ring"></div><div class="fill skew"></div><div class="clip turned"><div class="past"></div></div><div class="clip sheared"><div class="past"></div></div></div>
-<div class="row"><div class="text">Squeezed text runs</div><img class="pic picx" src="gradient.png"><img class="pic picturn" src="gradient.png"></div>
+<div class="row"><div class="text">Squeezed text runs</div><img class="pic picx" src="gradient.png"><img class="pic picturn" src="gradient.png"><div class="clip words">clipped overflowing words</div></div>
 </body>
 </html>

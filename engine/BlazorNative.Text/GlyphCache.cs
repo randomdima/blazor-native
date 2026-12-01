@@ -16,7 +16,14 @@ namespace BlazorNative.Text
 
         public bool TryGet(int font, int glyph, float size, int subpixel, out GlyphSprite sprite)
         {
-            AtlasEntry? entry = atlas.Get(text.Font(font), glyph, size, (float)subpixel / PlacedGlyph.SubpixelSteps);
+            return Sprite(atlas.Get(text.Font(font), glyph, size, (float)subpixel / PlacedGlyph.SubpixelSteps), out sprite);
+        }
+
+        public bool TryGet(int font, int glyph, float size, Affine matrix, int subpixelX, int subpixelY, out GlyphSprite sprite)
+            => Sprite(atlas.Get(text.Font(font), glyph, size, matrix.A, matrix.B, matrix.C, matrix.D, subpixelX, subpixelY), out sprite);
+
+        private static bool Sprite(AtlasEntry? entry, out GlyphSprite sprite)
+        {
             if (entry is not AtlasEntry e)
             {
                 sprite = default;

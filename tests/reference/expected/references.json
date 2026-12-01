@@ -374,10 +374,10 @@
       ]
     },
     "33-anisotropic": {
-      "geometry_sha256": "f7becb75825661ab0217be28b96edb606d15d9295c1b86389a27d566b15c09ca",
-      "nodes": 22,
-      "png_sha256": "85b4a9126307c552e5c7ddcb30245d16e155389768d3fcbd6dcfe7ec09e8e2fe",
-      "style_sha256": "915c0d26002b9afa0806978ac2484f325bc9bc351b2ab2ab9f0c028894534b67",
+      "geometry_sha256": "713206d9d671416ab29f973b4852e1829e4ead7af1010769ccf78bc28825f2a8",
+      "nodes": 24,
+      "png_sha256": "033e7375b763487987b188aed1c8039d2816986634864dca3a19b9d018d1f157",
+      "style_sha256": "5236bdb34070960729c2154c877dad8a1d7accc289fbdea20d091a93113426d8",
       "viewport": [
         640,
         400

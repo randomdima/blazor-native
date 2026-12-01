@@ -872,7 +872,7 @@ namespace BlazorNative.Paint
             if (fragment.Glyphs.Count == 0)
                 return;
             int left = containerX + fragment.Rect.X;
-            int baseline = Round(LayoutUnits.ToPixels(containerY + fragment.Rect.Y + fragment.Ascent));
+            float baseline = LayoutUnits.ToPixels(containerY + fragment.Rect.Y + fragment.Ascent);
             float pen = LayoutUnits.ToPixels(left);
             List<PlacedGlyph> placed = _list.Glyphs;
             int first = placed.Count;
@@ -881,9 +881,7 @@ namespace BlazorNative.Paint
             Span<PlacedGlyph> target = CollectionsMarshal.AsSpan(placed).Slice(first);
             for (int i = 0; i < glyphs.Length; i++)
             {
-                // x to the nearest quarter pixel, as Skia's subpixel positioning places glyphs (the references show it), y on whole pixels.
-                int quarters = (int)MathF.Floor(pen * PlacedGlyph.SubpixelSteps + 0.5f);
-                target[i] = new PlacedGlyph(glyphs[i].Glyph, quarters >> 2, baseline, quarters & 3);
+                target[i] = new PlacedGlyph(glyphs[i].Glyph, pen, baseline);
                 pen += glyphs[i].Advance;
             }
             uint paint = color ?? (placeholder ? PlaceholderColor : ColorOf(style, style.Color));

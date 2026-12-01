@@ -41,7 +41,15 @@ transform matrix(0.921, -0.391, 0.391, 0.921, -54.271, 141.251)
     image 288,172 64x64 #0
   end clip
 end transform
-partition 0 html [0,42)
+transform matrix(0.988, -0.156, 0.156, 0.988, -24.07, 68.161)
+  rect 376,172 90x30 #ffffffff
+  clip 376,172 90x30
+    glyphs 376,173 51x17 font Liberation Sans 400 16px #111827ff baseline 186: 70@376 79@384 76@387.50 83@391 83@400 72@409 71@417.75
+    glyphs 376,193 81x17 font Liberation Sans 400 16px #111827ff baseline 206: 82@376 89@385 72@393 85@401.75 73@407.25 79@411.50 82@415.25 90@424 76@435.50 81@439.25 74@448
+    glyphs 376,213 43x17 font Liberation Sans 400 16px #111827ff baseline 226: 90@376 82@387.50 85@396.50 71@401.75 86@410.75
+  end clip
+end transform
+partition 0 html [0,50)
 partition 1 div [1,4) in 0
 partition 2 div [4,7) in 0
 partition 3 div [7,10) in 0
@@ -52,3 +60,4 @@ partition 7 div [23,29) in 0
 partition 8 div [29,32) in 0
 partition 9 img [32,37) in 0
 partition 10 img [37,42) in 0
+partition 11 div [42,50) in 0

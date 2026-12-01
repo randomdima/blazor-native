@@ -41,7 +41,8 @@ public class FrameCostTests
             device = RenderTests.Vulkan11.Value;
         using var platform = new PlatformTests.FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;
-        var glyphs = new GlyphCache(text);
+        var atlas = new GlyphAtlas();
+        var glyphs = new GlyphCache(text, atlas);
         var page = new UiPage("test.html", Animated, text, glyphs);
         long now = 0;
         page.View.Animations.Clock = () => now;
@@ -54,12 +55,12 @@ public class FrameCostTests
         page.Document.GetElementById("fade")!.SetAttribute("class", "on");
         Assert.True(page.View.Scroll.ScrollTo(page.Document.GetElementById("scroller")!, 0, 40));
         using var target = new UiOffscreen(device, frame.Surface.Width, frame.Surface.Height);
-        int drawn = 0;
+        int drawn = 0, masks = 0;
         long before = 0;
         for (int i = 0; i < 120; i++)
         {
             if (i == 60)
-                before = GC.GetAllocatedBytesForCurrentThread();
+                (before, masks) = (GC.GetAllocatedBytesForCurrentThread(), atlas.GlyphCount);
             now += 16;
             frame.Layout(pageOpaque: true);                                     // as the host's loop does every pass
             frame.Render(renderer);
@@ -69,6 +70,7 @@ public class FrameCostTests
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0, allocated);
+        Assert.Equal(masks, atlas.GlyphCount);                  // the turning text sampled, not rasterised at each angle
         Assert.Equal(120, drawn);
         Assert.True(page.View.NeedsFrames);
         Assert.Contains(page.List.Commands, c => c.Kind == Paint.DisplayCommandKind.Gradient);
@@ -114,6 +116,8 @@ public class FrameCostTests
     /// <summary>
     /// Frames of transform animations alone, under the window frame (Performance-Plan.md P18): each rewrites the page's
     /// matrices in the list and the renderer's entries after the frame's, painting nothing and allocating nothing once warm.
+    /// The first two build the instances anew: the first places the slide's text under its new matrix, the second finds it
+    /// moving and samples it.
     /// </summary>
     [Fact]
     public void TransformAnimationsRewriteTheirMatricesInPlaceAndAllocateNothing()
@@ -153,11 +157,11 @@ public class FrameCostTests
             frame.Layout(pageOpaque: true);
             frame.Render(renderer);                             // the first pass gives the frame's list anew: every instance built
             page.Render(renderer, frame.Content.Width, frame.Content.Height);
-            inPlace += i > 0 && renderer.TransformsRewritten == 3 ? 1 : 0;      // both spinners and the slide inside the first
+            inPlace += i > 1 && renderer.TransformsRewritten == 3 ? 1 : 0;      // both spinners and the slide inside the first
             target.Render(renderer);
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(120, inPlace);
+        Assert.Equal(119, inPlace);
         Assert.Equal(painted, page.List.Painted);
         Assert.Equal(3, page.List.Transforms.Count);
     }
@@ -199,5 +203,17 @@ public class FrameCostTests
         Assert.Equal(2, inDelay);                               // at 0 and 250 ms: the idle wait's cap
         Assert.InRange(passes, 1, 3000 / Animation.Animations.UnchangedFrameMilliseconds + 30);
         Assert.True(view.NeedsFrames);
+    }
+
+    /// <summary>The host's loop waits no longer than until the renderer settles text that moved, on a screen that shows it.</summary>
+    [Fact]
+    public void TheLoopWakesToSettleMovedText()
+    {
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("test.html", "<!DOCTYPE html><html><body><p>still</p></body></html>", text, new GlyphCache(text));
+        page.View.Update(400, 300);
+        Assert.Equal(250, UiHost.PassWait(page.View, blink: -1, visible: true, wantsFrame: false));
+        Assert.Equal(40, UiHost.PassWait(page.View, blink: -1, visible: true, wantsFrame: false, settle: 40));
+        Assert.Equal(250, UiHost.PassWait(page.View, blink: -1, visible: false, wantsFrame: false, settle: 40));
     }
 }

@@ -28,7 +28,14 @@ namespace BlazorNative.Text
         private float _offsetX, _offsetY;
 
         /// <summary>The mask of <paramref name="glyph"/> at <paramref name="pixelsPerEm"/>, its pen at a whole-pixel origin plus <paramref name="subpixelX"/>; null for an empty glyph.</summary>
-        public GlyphMask Rasterize(Font font, int glyph, float pixelsPerEm, float subpixelX = 0)
+        public GlyphMask Rasterize(Font font, int glyph, float pixelsPerEm, float subpixelX = 0) => Rasterize(font, glyph, pixelsPerEm, subpixelX, 0, null);
+
+        /// <summary>
+        /// The mask of <paramref name="glyph"/> at <paramref name="pixelsPerEm"/> under the linear map <paramref name="linear"/>
+        /// (x right, y down, as a display list's matrices), its pen at a whole-pixel origin plus the subpixel offsets: the
+        /// outline transformed before it is rasterised, as Skia rasterises text under a matrix; null for an empty glyph.
+        /// </summary>
+        public GlyphMask Rasterize(Font font, int glyph, float pixelsPerEm, float subpixelX, float subpixelY, (float A, float B, float C, float D)? linear)
         {
             _steps.Clear();
             font.Outline(glyph, _steps);
@@ -41,6 +48,20 @@ namespace BlazorNative.Text
             {
                 OutlineStep step = _steps[i];
                 _steps[i] = step with { X = Snap(step.X, scale), Y = Snap(step.Y, scale), ControlX = Snap(step.ControlX, scale), ControlY = Snap(step.ControlY, scale) };
+            }
+            if (linear is var (a, b, c, d))
+            {
+                // Outline y is up and the map's is down: a point (x, y) goes to (a x - c y, b x - d y) below the pen, kept in
+                // 26.6 as FreeType's FT_Outline_Transform keeps it; the vertical subpixel offset moves the outline down.
+                for (int i = 0; i < _steps.Count; i++)
+                {
+                    OutlineStep step = _steps[i];
+                    _steps[i] = step with
+                    {
+                        X = Snap64(a * step.X - c * step.Y), Y = Snap64(d * step.Y - b * step.X) - subpixelY,
+                        ControlX = Snap64(a * step.ControlX - c * step.ControlY), ControlY = Snap64(d * step.ControlY - b * step.ControlX) - subpixelY,
+                    };
+                }
             }
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             foreach (OutlineStep step in _steps)
@@ -109,6 +130,8 @@ namespace BlazorNative.Text
         }
 
         private static float Snap(float fontUnits, double scale) => (float)(Math.Round(fontUnits * scale / 65536, MidpointRounding.AwayFromZero) / 64);
+
+        private static float Snap64(float pixels) => MathF.Round(pixels * 64, MidpointRounding.AwayFromZero) / 64;
 
         private void Quadratic(float x0, float y0, float cx, float cy, float x1, float y1)
         {

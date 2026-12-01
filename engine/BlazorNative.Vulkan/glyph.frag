@@ -21,22 +21,28 @@ void main()
     }
     else
     {
-        // Transformed: the mask sampled bilinearly at the fragment's place in the glyph, nothing outside it.
+        // Transformed: the mask sampled bilinearly at the fragment's place in the glyph, nothing outside it; or placed in
+        // the target, its clip in the transform's coordinates.
         if (clipped(transforms[t].outer, LIST_COORD))
             discard;
         vec2 p = toLocal(transforms[t], LIST_COORD);
         clipDistance = rectDistance(p, vec4(glyph.clip), metricOf(transforms[t]));
-        vec2 q = p - vec2(glyph.dest.xy) - 0.5;
-        ivec2 base = ivec2(floor(q));
-        vec2 f = q - vec2(base);
-        float c[4];
-        for (int i = 0; i < 4; i++)
+        if (glyph.paint.w != 0u)
+            cover = texelFetch(atlas, ivec3(glyph.source.xy + ivec2(LIST_COORD) - glyph.dest.xy, glyph.source.z), 0).r;
+        else
         {
-            ivec2 at = base + ivec2(i & 1, i >> 1);
-            bool inside = at.x >= 0 && at.y >= 0 && at.x < glyph.dest.z && at.y < glyph.dest.w;
-            c[i] = inside ? texelFetch(atlas, ivec3(glyph.source.xy + at, glyph.source.z), 0).r : 0.0;
+            vec2 q = p - vec2(glyph.dest.xy) - 0.5;
+            ivec2 base = ivec2(floor(q));
+            vec2 f = q - vec2(base);
+            float c[4];
+            for (int i = 0; i < 4; i++)
+            {
+                ivec2 at = base + ivec2(i & 1, i >> 1);
+                bool inside = at.x >= 0 && at.y >= 0 && at.x < glyph.dest.z && at.y < glyph.dest.w;
+                c[i] = inside ? texelFetch(atlas, ivec3(glyph.source.xy + at, glyph.source.z), 0).r : 0.0;
+            }
+            cover = mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
         }
-        cover = mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
     }
     cover *= clipCover(clipDistance, glyph.paint.z, LIST_COORD);
     vec4 paint = unpackColour(glyph.paint.x);

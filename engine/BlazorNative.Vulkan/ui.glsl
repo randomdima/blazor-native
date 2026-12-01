@@ -30,7 +30,8 @@ struct Glyph
 {
     ivec4 dest;     // x, y, width, height
     ivec4 source;   // x, y in the page; page; transform
-    uvec4 paint;    // colour, opacity (float bits), rounded clip
+    uvec4 paint;    // colour, opacity (float bits), rounded clip; placed: 1 for a mask rasterised under its transform and
+                    // placed in the target, which the transform only clips
     ivec4 clip;
 };
 

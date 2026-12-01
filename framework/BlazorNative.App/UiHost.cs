@@ -161,24 +161,28 @@ public static class UiHost
     /// a value that does not move waits rather than spins (Performance-Plan.md P1); a display interval at most when the page
     /// <paramref name="wantsFrame"/>. A frame wanted sooner than the display can take one waits for the display
     /// (<paramref name="displayWait"/>, <see cref="UiPlatform.FrameWaitMilliseconds"/>; its signal ends the wait early).
+    /// On a visible screen, no longer than until the renderer settles text that moved (<paramref name="settle"/>, -1 for none:
+    /// <see cref="UiRenderer.SettleMilliseconds"/>).
     /// </summary>
-    internal static int PassWait(DocumentView view, int blink, bool visible, bool wantsFrame, int displayWait = 0)
+    internal static int PassWait(DocumentView view, int blink, bool visible, bool wantsFrame, int displayWait = 0, int settle = -1)
     {
         int wait = blink >= 0 ? Math.Min(IdleWaitMilliseconds, blink) : IdleWaitMilliseconds;
         if (visible)
             wait = Math.Min(wait, view.Animations.NextFrameMilliseconds);
+        if (visible && settle >= 0)
+            wait = Math.Min(wait, settle);
         if (wantsFrame)
             wait = Math.Min(wait, DisplayIntervalMilliseconds);
         return Math.Max(wait, displayWait);
     }
 
     /// <summary>
-    /// A pass's wait on <paramref name="platform"/> (<see cref="PassWait(DocumentView, int, bool, bool, int)"/>): while the
+    /// A pass's wait on <paramref name="platform"/> (<see cref="PassWait(DocumentView, int, bool, bool, int, int)"/>): while the
     /// window is suspended, neither animations nor frame callbacks nor the display shorten or lengthen it (Performance-Plan.md P14).
     /// </summary>
-    internal static int PassWait(UiPlatform platform, DocumentView view, int blink, bool hasScreen, bool wantsFrame)
+    internal static int PassWait(UiPlatform platform, DocumentView view, int blink, bool hasScreen, bool wantsFrame, int settle = -1)
         => platform.Suspended ? PassWait(view, blink, visible: false, wantsFrame: false)
-            : PassWait(view, blink, hasScreen, wantsFrame, platform.FrameWaitMilliseconds);
+            : PassWait(view, blink, hasScreen, wantsFrame, platform.FrameWaitMilliseconds, settle);
 
     /// <summary>
     /// After a pass took its input: whether it may go on to a frame. Not while the window is suspended, when the page's
@@ -295,7 +299,7 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true);
+                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true, renderer.SettleMilliseconds);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();
@@ -321,6 +325,7 @@ public static class UiHost
                 bool changed = page.Render(renderer, width, height, resized ? app : null);
                 if (resized && pointer.RevealFocus())
                     changed |= page.Render(renderer, width, height);
+                changed |= renderer.Settle();
                 if (!changed && !frameChanged)
                 {
                     pointer.OldestInput = 0;                            // input that changed nothing is shown by no frame

@@ -17,6 +17,13 @@ namespace BlazorNative.Paint
         /// </summary>
         bool TryGet(int font, int glyph, float size, int subpixel, out GlyphSprite sprite);
 
+        /// <summary>
+        /// The sprite of the glyph at <paramref name="size"/> px under <paramref name="matrix"/>'s linear part (its
+        /// translation ignored), its pen <paramref name="subpixelX"/> and <paramref name="subpixelY"/> quarters of a pixel
+        /// right of and below a whole pixel: the outline transformed, then rasterised; false for a glyph with no ink.
+        /// </summary>
+        bool TryGet(int font, int glyph, float size, Affine matrix, int subpixelX, int subpixelY, out GlyphSprite sprite);
+
         int PageSize { get; }
         int PageCount { get; }
 

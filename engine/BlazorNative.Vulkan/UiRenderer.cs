@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using BlazorNative.Vulkan.Glue;
 using BlazorNative.Paint;
@@ -38,7 +39,7 @@ namespace BlazorNative.Vulkan
         public uint Colour;
         public float Opacity;
         public int RoundedClip;
-        public uint Unused2;
+        public uint Placed;
         public int ClipX0, ClipY0, ClipX1, ClipY1;
     }
 
@@ -186,9 +187,30 @@ namespace BlazorNative.Vulkan
         private readonly List<TransformInstance> _transformInstances = new List<TransformInstance>();
         private readonly List<int> _transformStack = new List<int>();
 
-        // Per entry of _transformInstances: glyph runs are drawn with it innermost, so its matrix may place them (ScaledText).
-        private readonly List<bool> _transformHoldsText = new List<bool>();
-        private readonly List<DisplayTransform> _transformsInForce = new List<DisplayTransform>();
+        // Per entry of _transformInstances: glyph runs drawn with it innermost are placed through its matrix (PlacedText), so
+        // they are built anew when it changes.
+        private readonly List<bool> _transformPlacesText = new List<bool>();
+        private readonly List<(DisplayTransform Transform, int Index)> _transformsInForce = new List<(DisplayTransform, int)>();
+
+        // Per entry of the page list's transforms (_motionCount of them; any other count starts again): the build that last
+        // changed its matrix, and whether it moves (changed in consecutive builds), so that its text is sampled through the
+        // matrix (PlacedText) until Settle; _movedAt is when a moving entry last changed, and _samplesMovingText whether the
+        // instances sample text under one.
+        private struct Motion
+        {
+            public int ChangedAt;
+            public bool Moving;
+        }
+
+        private Motion[] _motion = [];
+        private int _motionCount = -1, _movingCount, _build;
+        private long _movedAt;
+        private bool _samplesMovingText;
+
+        // Placed glyphs' em squares this build in square pixels, at most an atlas page (PlacedText); _placesText off for a
+        // build that follows the atlas starting again.
+        private float _placedArea;
+        private bool _placesText = true;
 
         private GpuImage _atlas;
         private int _atlasLayers;
@@ -434,19 +456,25 @@ namespace BlazorNative.Vulkan
         {
             if (!_pageChanged && !_frameChanged)
                 return;
+            _build++;
+            long now = 0;
             if (!_frameChanged && _builtGeneration == _glyphs.Generation && _list != null && _list == _builtList && _list.Painted == _builtPainted
-                && _list.TransformsRewritten != _builtTransformsRewritten && RewriteTransforms(_list))
+                && _list.TransformsRewritten != _builtTransformsRewritten && RewriteTransforms(_list, ref now))
             {
                 (_builtTransformsRewritten, _pageChanged) = (_list.TransformsRewritten, false);
                 Version++;
                 return;
             }
+            if (_list != null)
+                TrackMotion(_list, ref now);
             TransformsRewritten = -1;
             bool whole = _frameChanged || _builtGeneration != _glyphs.Generation;
             int generation;
+            (_placesText, _samplesMovingText) = (true, false);
             do
             {
                 generation = _glyphs.Generation;
+                _placedArea = 0;
                 if (whole)
                 {
                     _quads.Clear();
@@ -455,11 +483,11 @@ namespace BlazorNative.Vulkan
                     _stops.Clear();
                     _batches.Clear();
                     _transformInstances.Clear();
-                    _transformHoldsText.Clear();
+                    _transformPlacesText.Clear();
                     _roundedClips.Clear();
                     _roundedClips.Add(default);
                     _transformInstances.Add(TransformInstance.Of(Affine.Identity, new PixelRect(0, 0, 1 << 24, 1 << 24)));
-                    _transformHoldsText.Add(false);
+                    _transformPlacesText.Add(false);
                     if (_windowFrame != null)
                         Build(_windowFrame);
                     _pageBatch = _batches.Count;
@@ -472,13 +500,16 @@ namespace BlazorNative.Vulkan
                     Truncate(_imageInstances, _frameEnd.Images);
                     Truncate(_stops, _frameEnd.Stops);
                     Truncate(_transformInstances, _frameEnd.Transforms);
-                    Truncate(_transformHoldsText, _frameEnd.Transforms);
+                    Truncate(_transformPlacesText, _frameEnd.Transforms);
                     Truncate(_roundedClips, _frameEnd.RoundedClips);
                     Truncate(_batches, _pageBatch);
                 }
                 if (_list != null)
                     Build(_list);
-                whole = true;                               // the atlas started again while glyphs were placed: place them all anew
+                // The atlas started again while glyphs were placed: place them all anew, transformed text sampled so that
+                // what one frame draws fits.
+                whole = true;
+                _placesText = false;
             }
             while (generation != _glyphs.Generation);
             (_builtGeneration, _pageChanged, _frameChanged) = (generation, false, false);
@@ -493,10 +524,10 @@ namespace BlazorNative.Vulkan
         /// Rewrites the page's transform entries whose matrix <paramref name="list"/> changed, its other instances kept; false,
         /// and the instances to be built anew, when the entries do not match the list's or a changed one places text.
         /// </summary>
-        private bool RewriteTransforms(DisplayList list)
+        private bool RewriteTransforms(DisplayList list, ref long now)
         {
             int offset = _frameEnd.Transforms;
-            if (_transformInstances.Count - offset != list.Transforms.Count)
+            if (_transformInstances.Count - offset != list.Transforms.Count || _motionCount != list.Transforms.Count)
                 return false;
             Span<TransformInstance> entries = CollectionsMarshal.AsSpan(_transformInstances).Slice(offset);
             int rewritten = 0;
@@ -507,14 +538,92 @@ namespace BlazorNative.Vulkan
                 ref TransformInstance entry = ref entries[i];
                 if (entry.A == m.A && entry.B == m.B && entry.C == m.C && entry.D == m.D && entry.E == m.E && entry.F == m.F)
                     continue;
-                // Text under a uniform scale is placed through the matrix when its instances are built.
-                if (_transformHoldsText[offset + i] && (ScalesUniformly(new Affine(entry.A, entry.B, entry.C, entry.D, entry.E, entry.F)) || ScalesUniformly(m)))
+                Track(ref _motion[i], ref now);
+                if (_transformPlacesText[offset + i])
                     return false;
                 entry = TransformInstance.Of(m, transform.Outer);
                 rewritten++;
             }
             TransformsRewritten = rewritten;
             return true;
+        }
+
+        /// <summary>
+        /// Records which of the page's transforms move: those whose matrix changed in this build and the one before. A build
+        /// that rewrites transforms in place records those it rewrites (<see cref="RewriteTransforms"/>).
+        /// </summary>
+        /// <param name="now">The build's timestamp, read once when first needed: 0 until then.</param>
+        private void TrackMotion(DisplayList list, ref long now)
+        {
+            List<DisplayTransform> transforms = list.Transforms;
+            if (transforms.Count != _motionCount)
+            {
+                if (_motion.Length < transforms.Count)
+                    _motion = new Motion[Math.Max(transforms.Count, _motion.Length * 2)];
+                Array.Clear(_motion, 0, transforms.Count);
+                (_motionCount, _movingCount) = (transforms.Count, 0);
+                return;
+            }
+            // The matrices as last built are the instances' entries, while the build before had as many.
+            int offset = _frameEnd.Transforms;
+            if (_transformInstances.Count - offset != transforms.Count)
+                return;
+            for (int i = 0; i < transforms.Count; i++)
+            {
+                Affine m = transforms[i].Matrix;
+                TransformInstance entry = _transformInstances[offset + i];
+                if (entry.A != m.A || entry.B != m.B || entry.C != m.C || entry.D != m.D || entry.E != m.E || entry.F != m.F)
+                    Track(ref _motion[i], ref now);
+            }
+        }
+
+        private void Track(ref Motion motion, ref long now)
+        {
+            if (!motion.Moving && motion.ChangedAt == _build - 1)
+            {
+                motion.Moving = true;
+                _movingCount++;
+            }
+            if (motion.Moving)
+                _movedAt = now = now != 0 ? now : Stopwatch.GetTimestamp();
+            motion.ChangedAt = _build;
+        }
+
+        /// <summary>Entry <paramref name="transform"/> of <paramref name="list"/> moves (<see cref="TrackMotion"/>).</summary>
+        private bool Moves(DisplayList list, int transform) => list == _list && _movingCount > 0 && transform < _motionCount && _motion[transform].Moving;
+
+        /// <summary>How long text sampled while its transform moved waits for the motion to stop before <see cref="Settle"/> places it.</summary>
+        public const int SettleDelayMilliseconds = 100;
+
+        /// <summary>
+        /// Milliseconds until <see cref="Settle"/> has text to place through its matrix again, 0 when it has now; -1 when no
+        /// text drawn is sampled because its transform moves. A host waiting for input waits no longer than this.
+        /// </summary>
+        public int SettleMilliseconds
+            => !_samplesMovingText ? -1 : (int)Math.Max(0, SettleDelayMilliseconds - Stopwatch.GetElapsedTime(_movedAt).TotalMilliseconds);
+
+        /// <summary>
+        /// Once the transforms that moved text have stood still for <see cref="SettleDelayMilliseconds"/>, builds the page's
+        /// instances anew with that text placed through its matrix, as a browser rasterises text again under a transform
+        /// that stopped animating; true when it did, and a frame should show it.
+        /// </summary>
+        public bool Settle()
+        {
+            if (SettleMilliseconds != 0)
+                return false;
+            for (int i = 0; i < _motionCount; i++)
+                _motion[i].Moving = false;
+            _movingCount = 0;
+            _pageChanged = true;
+            BuildInstances();
+            return true;
+        }
+
+        /// <summary>Moves the transforms <paramref name="other"/> moves, for a list of the same transforms: a test's fresh renderer drawing what one kept across changes draws.</summary>
+        internal void MoveAs(UiRenderer other)
+        {
+            _motion = (Motion[])other._motion.Clone();
+            (_motionCount, _movingCount, _movedAt) = (other._motionCount, other._movingCount, other._movedAt);
         }
 
         /// <summary>Where the window frame's instances end and the page's begin, in each instance list.</summary>
@@ -617,10 +726,11 @@ namespace BlazorNative.Vulkan
                         if (r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || !Draws(command.Kind))
                             break;
                         GlyphRun run = list.Runs[command.Index];
-                        if (transform != 0)
-                            _transformHoldsText[transform] = true;
-                        if (transform != 0 && ScaledText(_transformsInForce[^1], run, list, clip, opacity))
+                        if (transform != 0 && PlacedText(transform, _transformsInForce[^1], list, run, r, clip, opacity))
+                        {
+                            _transformPlacesText[transform] = true;
                             break;
+                        }
                         foreach (PlacedGlyph glyph in list.GlyphsOf(run))
                         {
                             if (!_glyphs.TryGet(run.Font, glyph.Glyph, run.Size, glyph.Subpixel, out GlyphSprite sprite))
@@ -669,9 +779,9 @@ namespace BlazorNative.Vulkan
                         // rounded clips keep their own coordinates.
                         DisplayTransform t = list.Transforms[command.Index];
                         _transformInstances.Add(TransformInstance.Of(t.Matrix, t.Outer));
-                        _transformHoldsText.Add(false);
+                        _transformPlacesText.Add(false);
                         _transformStack.Add(_transformInstances.Count - 1);
-                        _transformsInForce.Add(t);
+                        _transformsInForce.Add((t, command.Index));
                         _clips.Add(new ClipInForce(-(1 << 24), -(1 << 24), 1 << 24, 1 << 24, clip.Rounded));
                         break;
                     }
@@ -685,40 +795,80 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>
-        /// Text under a transform that only scales uniformly and translates (a hovered card's scale(1.1)): its glyphs are
-        /// rasterised at the scaled size and placed where the transform takes them, untransformed, as a browser rasterises
-        /// text at its final scale. False for any other transform, whose glyphs are sampled through it instead.
+        /// Text under a transform, drawn as a browser draws it at rest: each glyph rasterised under the matrix's linear part
+        /// (under a uniform scale, upright at the scaled size) and placed untransformed where the matrix takes its pen, rounded
+        /// as Skia rounds it: to quarters of a pixel along the baseline's axis, or along both when the baseline is oblique.
+        /// False, and the run sampled through the matrix instead, while the transform moves by transform-only changes (until
+        /// <see cref="Settle"/>), past the build's budget, or under a matrix that collapses the text.
         /// </summary>
-        private bool ScaledText(DisplayTransform transform, GlyphRun run, DisplayList list, ClipInForce clip, float opacity)
+        /// <param name="transform">The instances' entry of the transform innermost around the run.</param>
+        /// <param name="bounds">The run's rectangle in the transform's coordinates.</param>
+        private bool PlacedText(int transform, (DisplayTransform Transform, int Index) inForce, DisplayList list, GlyphRun run, PixelRect bounds, ClipInForce clip, float opacity)
         {
-            Affine m = transform.Matrix;
-            if (!ScalesUniformly(m))
+            Affine m = inForce.Transform.Matrix;
+            float scale = MathF.Sqrt(MathF.Abs(m.A * m.D - m.B * m.C));
+            if (Moves(list, inForce.Index))
+            {
+                _samplesMovingText = true;
                 return false;
-            // The local clip mapped to the target, within the clip the transform was pushed under.
-            PixelRect outer = transform.Outer;
-            int x0 = Math.Max((int)MathF.Floor(m.A * clip.X0 + m.E), outer.X), y0 = Math.Max((int)MathF.Floor(m.D * clip.Y0 + m.F), outer.Y);
-            int x1 = (int)Math.Min(MathF.Ceiling(Math.Min(m.A * clip.X1 + m.E, 1 << 24)), (long)outer.X + outer.Width);
-            int y1 = (int)Math.Min(MathF.Ceiling(Math.Min(m.D * clip.Y1 + m.F, 1 << 24)), (long)outer.Y + outer.Height);
-            float size = run.Size * m.A;
+            }
+            if (!_placesText || !(scale > 1e-3f))
+                return false;
+            bool upright = ScalesUniformly(m);
+            if (!(m.A == 1 && m.D == 1 && upright))
+            {
+                // Each matrix rasterises its own masks: the atlas takes about a page of new ones a build, not more than it holds.
+                float area = run.Size * scale * run.Size * scale * run.GlyphCount;
+                if (_placedArea + area > (float)_glyphs.PageSize * _glyphs.PageSize)
+                    return false;
+                _placedArea += area;
+            }
+
+            // The clip the transform was pushed under; the run's own, when it may cut the glyphs, mapped to the target when the
+            // matrix keeps axes, else tested in the transform's coordinates (the glyphs then name the transform).
+            PixelRect outer = inForce.Transform.Outer;
+            int x0 = outer.X, y0 = outer.Y;
+            int x1 = (int)Math.Min((long)outer.X + outer.Width, 1 << 24), y1 = (int)Math.Min((long)outer.Y + outer.Height, 1 << 24);
+            int clipTransform = 0;
+            int margin = (int)MathF.Ceiling(run.Size);
+            if (bounds.X - margin < clip.X0 || bounds.Y - margin < clip.Y0 || bounds.Right + margin > clip.X1 || bounds.Bottom + margin > clip.Y1)
+            {
+                if (m.B == 0 && m.C == 0)
+                {
+                    double ax = (double)m.A * clip.X0 + m.E, bx = (double)m.A * clip.X1 + m.E, ay = (double)m.D * clip.Y0 + m.F, by = (double)m.D * clip.Y1 + m.F;
+                    x0 = Math.Max(x0, (int)Math.Max(Math.Floor(Math.Min(ax, bx)), -(1 << 24)));
+                    y0 = Math.Max(y0, (int)Math.Max(Math.Floor(Math.Min(ay, by)), -(1 << 24)));
+                    x1 = Math.Min(x1, (int)Math.Min(Math.Ceiling(Math.Max(ax, bx)), 1 << 24));
+                    y1 = Math.Min(y1, (int)Math.Min(Math.Ceiling(Math.Max(ay, by)), 1 << 24));
+                }
+                else
+                    (clipTransform, x0, y0, x1, y1) = (transform, clip.X0, clip.Y0, clip.X1, clip.Y1);
+            }
+
+            const int Steps = PlacedGlyph.SubpixelSteps;
+            bool wholeX = !upright && MathF.Abs(m.A) <= 1e-6f, wholeY = upright || MathF.Abs(m.B) <= 1e-6f;
             foreach (PlacedGlyph glyph in list.GlyphsOf(run))
             {
-                (float x, float y) = m.Apply(glyph.X + glyph.Subpixel / (float)PlacedGlyph.SubpixelSteps, glyph.Y);
-                int quarters = (int)MathF.Floor(x * PlacedGlyph.SubpixelSteps + 0.5f), baseline = (int)MathF.Round(y);
-                if (!_glyphs.TryGet(run.Font, glyph.Glyph, size, quarters & 3, out GlyphSprite sprite))
+                (float x, float y) = m.Apply(glyph.PenX, glyph.PenY);
+                int qx = wholeX ? (int)MathF.Floor(x + 0.5f) * Steps : (int)MathF.Floor(x * Steps + 0.5f);
+                int qy = wholeY ? (int)MathF.Floor(y + 0.5f) * Steps : (int)MathF.Floor(y * Steps + 0.5f);
+                GlyphSprite sprite;
+                if (upright ? !_glyphs.TryGet(run.Font, glyph.Glyph, run.Size * m.A, qx & (Steps - 1), out sprite)
+                    : !_glyphs.TryGet(run.Font, glyph.Glyph, run.Size, m, qx & (Steps - 1), qy & (Steps - 1), out sprite))
                     continue;
                 _glyphInstances.Add(new GlyphInstance
                 {
-                    X = (quarters >> 2) + sprite.Left, Y = baseline - sprite.Top, Width = sprite.Width, Height = sprite.Height,
-                    SourceX = sprite.X, SourceY = sprite.Y, Page = sprite.Page,
+                    X = (qx >> 2) + sprite.Left, Y = (qy >> 2) - sprite.Top, Width = sprite.Width, Height = sprite.Height,
+                    SourceX = sprite.X, SourceY = sprite.Y, Page = sprite.Page, Transform = clipTransform, Placed = clipTransform != 0 ? 1u : 0u,
                     Colour = run.Color, Opacity = opacity, RoundedClip = clip.Rounded,
                     ClipX0 = x0, ClipY0 = y0, ClipX1 = x1, ClipY1 = y1,
                 });
-                Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded, transform: 0);
+                Extend(Kind.Glyph, _glyphInstances.Count - 1, clip.Rounded, clipTransform);
             }
             return true;
         }
 
-        /// <summary>Only scales uniformly and translates: what <see cref="ScaledText"/> rasterises text at its scale under.</summary>
+        /// <summary>Only scales uniformly and translates: text under it is rasterised upright at the scaled size (<see cref="PlacedText"/>).</summary>
         private static bool ScalesUniformly(Affine m) => !(MathF.Abs(m.B) > 1e-6f || MathF.Abs(m.C) > 1e-6f || MathF.Abs(m.A - m.D) > 1e-6f || m.A <= 0);
 
         /// <summary>Adds a rounded clip in <paramref name="transform"/>'s coordinates inside <paramref name="parent"/>; its index.</summary>

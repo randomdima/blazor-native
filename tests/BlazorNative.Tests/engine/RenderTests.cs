@@ -264,16 +264,18 @@ public class RenderTests(ITestOutputHelper output)
 
     internal static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
 
-    /// <summary><paramref name="list"/>'s frame, alpha kept.</summary>
-    internal static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images) => Frame(device, list, images, out _, alpha: true);
+    /// <summary><paramref name="list"/>'s frame, alpha kept; its transforms moving as <paramref name="movesAs"/>'s, a renderer of a list with the same transforms.</summary>
+    internal static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, UiRenderer movesAs = null) => Frame(device, list, images, out _, alpha: true, movesAs: movesAs);
 
     private static uint[] Frame(UiDevice device, DocumentView view, out int quads, bool alpha = false, bool strips = true)
         => Frame(device, view.List, view.Layout.Images, out quads, alpha, strips);
 
     /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
-    private static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, out int quads, bool alpha = false, bool strips = true)
+    private static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, out int quads, bool alpha = false, bool strips = true, UiRenderer movesAs = null)
     {
         using var renderer = new UiRenderer(device, Glyphs.Value, images) { DrawsRingsAsStrips = strips };
+        if (movesAs != null)
+            renderer.MoveAs(movesAs);
         renderer.SetDisplayList(list);
         using var offscreen = new UiOffscreen(device, list.Width, list.Height);
         uint[] pixels = offscreen.Render(renderer).ToArray();

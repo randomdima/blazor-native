@@ -43,12 +43,21 @@ namespace BlazorNative.Paint
     public readonly record struct GradientFill(float StartX, float StartY, float EndX, float EndY, int FirstStop, int StopCount);
 
     /// <summary>
-    /// A glyph placed on the page: its id in the run's font, and its origin (pen position on the baseline): whole px, and
-    /// in x a phase of <see cref="Subpixel"/> quarters of a pixel more, which picks the glyph's rasterisation.
+    /// A glyph placed on the page: its id in the run's font, and its origin (pen position on the baseline) in px as laid
+    /// out. Drawn upright, the origin goes to whole px (<see cref="X"/>, <see cref="Y"/>) and in x a phase of
+    /// <see cref="Subpixel"/> quarters of a pixel more, which picks the glyph's rasterisation, as Skia's subpixel
+    /// positioning places glyphs (the references show it); under a transform, Skia places the origin as laid out.
     /// </summary>
-    public readonly record struct PlacedGlyph(int Glyph, int X, int Y, int Subpixel)
+    public readonly record struct PlacedGlyph(int Glyph, float PenX, float PenY)
     {
         public const int SubpixelSteps = 4;
+
+        public int X => Quarters >> 2;
+        public int Y => (int)MathF.Floor(PenY + 0.5f);
+        public int Subpixel => Quarters & (SubpixelSteps - 1);
+
+        /// <summary>The origin's x to the nearest quarter pixel.</summary>
+        private int Quarters => (int)MathF.Floor(PenX * SubpixelSteps + 0.5f);
     }
 
     /// <summary>A run of glyphs in one font, size and colour; <see cref="FirstGlyph"/> indexes <see cref="DisplayList.Glyphs"/>.</summary>
