@@ -3,7 +3,6 @@
        Chromium references in tests/reference/expected; the renderer's frames on lavapipe. Run by the `Test` target. -->
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
-    <IsPackable>false</IsPackable>
     <RootNamespace>BlazorNative.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

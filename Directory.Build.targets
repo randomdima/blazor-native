@@ -1,0 +1,6 @@
+<Project>
+  <!-- After the project file, so a host project cannot opt in (Directory.Build.props, BlazorNativeHost). -->
+  <PropertyGroup Condition="'$(BlazorNativeHost)' == 'true'">
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

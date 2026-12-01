@@ -26,18 +26,20 @@ The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was 
 | `framework/` | `BlazorNative.App` (the UI host), `BlazorNative.Components` (Razor on the engine's DOM); `sdk/` (the zip SDK) | [Components-Plan.md](docs/Components-Plan.md) |
 | `platforms/` | `common/BlazorNative.Platform` (the seam), Wayland, Win32, X11; `android/` (the platform and the APK host) | [Cross-Platform-Plan.md](docs/Cross-Platform-Plan.md) |
 | `apps/` | Samples: `UiDemo`, `HtmlView` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `BlazorNative.Samples` (them as a package) | |
-| `tests/` | `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `perf/` (the benchmarks the `Perf` target runs), `spikes/` | |
-| `tools/` | Host code, none of it shipped: `BlazorNative.Generators` (the engine's tables as source generators); file-based C# programs: the snapshot tools for Chromium's colours and ICU's Unicode data, the docs' links check, the Chromium and text reference harnesses, the test-image writer, `wayland-info`; `build/` (the build's targets: shaders, releases, packages, tests; `perf.cs` beside them runs the measurements) | [Tooling-Plan.md](docs/Tooling-Plan.md) |
+| `tests/` | Host code: `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `perf/` (the benchmarks the `Perf` target runs), `spikes/` | |
+| `tools/` | Host code: `BlazorNative.Generators` (the engine's tables as source generators); file-based C# programs: `tree-check.cs` (the docs' links, host code apart), the snapshot tools for Chromium's colours and ICU's Unicode data, the Chromium and text reference harnesses, the test-image writer, `wayland-info`, `perf.cs` (the measurements); `build/` (the build's targets: shaders, releases, packages, tests) | [Tooling-Plan.md](docs/Tooling-Plan.md) |
+
+Host code runs on the development machine and never ships: everything under `tools/` and `tests/` builds into `build/host/`, is never packed, and is referenced by `engine/`, `framework/`, `platforms/` and `apps/` only as a source generator; the rest builds into `build/bin/`. The repository holds no Python or shell scripts.
 | `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Performance-Plan.md](docs/Performance-Plan.md) (the engine held to its performance rules), [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), [Tooling-Plan.md](docs/Tooling-Plan.md) (the project's tools, scripts and build on .NET), [Tech-Debt.md](docs/Tech-Debt.md), [Engineering-Notes.md](docs/Engineering-Notes.md) (gotchas, oracles, tools) | |
 
 ## Building
 
-Needs the .NET 11 SDK and `glslc` (shaderc); the tests draw on lavapipe (Mesa's software Vulkan). The build's root is `BlazorNative.proj`; its targets are in `tools/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
+Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Mesa's software Vulkan). The Chromium references need Chromium; the text references and the Unicode snapshot the host's ICU, HarfBuzz and FreeType. The build's root is `BlazorNative.proj`; its targets are in `tools/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
 
 | Command | Does |
 |---|---|
 | `dotnet build BlazorNative.proj` | Builds everything but Android, in Release (`-c Debug` for Debug). |
-| `dotnet build BlazorNative.proj -t:Test` | The docs' links and `BlazorNative.Tests`. |
+| `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart) and `BlazorNative.Tests`. |
 | `dotnet run --project apps/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
 | `dotnet build BlazorNative.proj -t:Release -p:App=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `Rid` (linux-x64; `-p:Rid=any`: IL for Linux and Windows). |
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |

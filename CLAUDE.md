@@ -22,7 +22,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 - **Temporary files** go in `.tmp/` (ignored).
 - **The build** is `BlazorNative.proj` (targets in `tools/build/`; README.md, Building): `dotnet build BlazorNative.proj -t:TARGET`. Name the file: `BlazorNative.slnx` beside it, kept for the IDE, makes a bare `dotnet build` fail with MSB1011. Results dated before Tooling-Plan T4 say `make test`, `make pack`, `make perf` and the like: the targets of the same names (`make window` is `dotnet run`).
 - **Before a commit:**
-  - always `dotnet build BlazorNative.proj -t:Test`: the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
+  - always `dotnet build BlazorNative.proj -t:Test`: the tree check (the docs' links, host code apart), `BlazorNative.Tests` (the renderer on lavapipe);
   - pages, CSS or text changed: `-t:UiReferenceCheck` (needs Chromium); new references only through `-t:UiReference`, looked at before committing;
   - a platform or the UI host changed: run an app in a window (`dotnet run --project apps/UiDemo -c Release`) and say what was tried by hand;
   - packaging changed: `-t:Pack`, and build a consumer (os.net, below).
@@ -32,6 +32,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 - **Design.md holds the engine's rules:** goals (§1), performance rules (§3.2: sealed classes, structs, arrays, spans; nothing allocated per frame), rendering (§3.3), the explicit CSS subset (§3.4), strict markup (§3.5), and licences (§4: no dependency or ported code under a licence with conditions beyond open source; GPL never).
 - **No runtime is special.** Nothing here references os.net. The only os.net names are the AppContext key `OsNet.System` and the platform name `OsNet`, by which `UiHost` finds the platform os.net brings. Per-OS code lives in a platform assembly behind `BlazorNative.Platform`.
+- **Host code apart from runtime code** (Tooling-Plan §4.4). What runs only on the development machine (generators, tools, tests, benchmarks, spikes, build glue) lives under `tools/` or `tests/`; `Directory.Build.props` marks it `BlazorNativeHost` from its path, builds it into `build/host/` and never packs it. `engine/`, `framework/`, `platforms/` and `apps/` hold what ships and the samples, and reference host code only as a source generator (`OutputItemType="Analyzer"`, `ReferenceOutputAssembly="false"`). A program is a C# project or a file-based C# program under `tools/` or `tests/`, never a Python or shell script. `tools/tree-check.cs`, run by `Test`, enforces all three.
 - **Every UI is built on Blazor Native** (os.net's OS-Plan D65). Vulkan and driver tests are not UIs and do not depend on it.
 - **Vulkan 1.1 is the floor** (Android 10). Newer features are used where they are worth it, detected at startup, and the 1.3 path is never degraded for old devices; a 1.1 fallback sits beside it only when small.
 - **Verified on target.** Code for a platform is done only once it has run there. Until then its Tech-Debt item says "never run" and what was checked instead (today W1 Win32, W20 X11, W22 Android). No new target starts while two targets have never run, so macOS (W18) waits.

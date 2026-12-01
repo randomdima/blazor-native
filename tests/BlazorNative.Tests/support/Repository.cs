@@ -1,6 +1,6 @@
 namespace BlazorNative.Tests;
 
-/// <summary>Paths in the repository, found from the test assembly's location (build/bin/...).</summary>
+/// <summary>Paths in the repository, found from the test assembly's location (build/host/...).</summary>
 internal static class Repository
 {
     public static readonly string Root = FindRoot();

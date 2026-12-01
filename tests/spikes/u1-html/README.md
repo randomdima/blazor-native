@@ -95,7 +95,7 @@ The code cache was warm for these runs. The figures with it cold (the first boot
 - Stock .NET:
   ```
   dotnet build tests/spikes/u1-html/HtmlSpike -c Release
-  DOTNET_TieredCompilation=0 dotnet build/bin/HtmlSpike/Release/net11.0/htmlspike.dll [SCALE] [ITERATIONS]
+  DOTNET_TieredCompilation=0 dotnet build/host/HtmlSpike/Release/net11.0/htmlspike.dll [SCALE] [ITERATIONS]
   ```
 - `htmlspike SCALE ITERATIONS parse` (`MODE=parse` for the guest script) runs only the prototype's parser against the engine's (UI-Engine-Plan.md U1.1).
-- The guest: the os.net figures above came from `HtmlSpike/run-guest.sh`, removed in Tooling-Plan.md T2 because it no longer worked: it ran os.net's `system-test.py`, which os.net replaced with a C# program (its Build-Plan M6). The same run by hand: copy `htmlspike.dll`, its `deps.json` and `runtimeconfig.json`, `AngleSharp.dll`, `AngleSharp.Css.dll`, `BlazorNative.dll` and `BlazorNative.Text.dll` from `build/bin/HtmlSpike/Release/net11.0` into `::/apps/` of a copy of os.net's `build/osnet-disk.img` (`mcopy`), and run `run htmlspike SCALE ITERATIONS [MODE];gc` through os.net's `system-test --commands` with that disk (`--keep-disk-writes` keeps the code cache between runs).
+- The guest: the os.net figures above came from `HtmlSpike/run-guest.sh`, removed in Tooling-Plan.md T2 because it no longer worked: it ran os.net's `system-test.py`, which os.net replaced with a C# program (its Build-Plan M6). The same run by hand: copy `htmlspike.dll`, its `deps.json` and `runtimeconfig.json`, `AngleSharp.dll`, `AngleSharp.Css.dll`, `BlazorNative.dll` and `BlazorNative.Text.dll` from `build/host/HtmlSpike/Release/net11.0` into `::/apps/` of a copy of os.net's `build/osnet-disk.img` (`mcopy`), and run `run htmlspike SCALE ITERATIONS [MODE];gc` through os.net's `system-test --commands` with that disk (`--keep-disk-writes` keeps the code cache between runs).

@@ -10,7 +10,13 @@
          build without the property (GlobalPropertiesToRemove) but restore with it, so their outputs must not depend on it. -->
     <BlazorNativeOutputName>$(MSBuildProjectName)</BlazorNativeOutputName>
     <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != '' and '$(MSBuildProjectName)' == 'AndroidHost'">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
+    <!-- Host code runs on the development machine and never ships (Tooling-Plan.md §4.4): a project or file-based program
+         under tools/ or tests/ (generators, tools, tests, benchmarks, spikes). It builds into build/host/ and is never
+         packed (Directory.Build.targets); tools/tree-check.cs keeps runtime projects from referencing it. -->
+    <_BlazorNativeProjectPath>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))/</_BlazorNativeProjectPath>
+    <BlazorNativeHost Condition="'$(BlazorNativeHost)' == '' and ($(_BlazorNativeProjectPath.StartsWith('tools/')) or $(_BlazorNativeProjectPath.StartsWith('tests/')))">true</BlazorNativeHost>
     <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(BlazorNativeOutputName)/</BaseOutputPath>
+    <BaseOutputPath Condition="'$(BlazorNativeHost)' == 'true'">$(MSBuildThisFileDirectory)build/host/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(BlazorNativeOutputName)/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <!-- Packages (BlazorNative.proj's Pack): the libraries opt in with IsPackable and a Description. -->

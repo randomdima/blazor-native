@@ -1,10 +1,11 @@
 <Project>
   <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Perf. -->
 
-  <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the docs' links; BlazorNative.Tests, which checks its layers,
-       the vendored fonts and the reference set, and the renderer's frames on lavapipe. -->
+  <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the tree check (the docs' links, host code apart);
+       BlazorNative.Tests, which checks its layers, the vendored fonts and the reference set, and the renderer's frames on
+       lavapipe. -->
   <Target Name="Test">
-    <Exec Command="$(RunFile) tools/check-links.cs" StandardOutputImportance="high" />
+    <Exec Command="$(RunFile) tools/tree-check.cs" StandardOutputImportance="high" />
     <Exec Command="&quot;$(Dotnet)&quot; test tests/BlazorNative.Tests --nologo -v q" StandardOutputImportance="high" />
   </Target>
 
