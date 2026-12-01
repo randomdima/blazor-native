@@ -942,13 +942,36 @@ namespace BlazorNative
             if (_focused != null && !_focused.IsConnected)
                 (_focused, _focusWithin) = (null, null);
             if (_hovered != null && !_hovered.IsConnected)
-                _hovered = null;
+                _hovered = ConnectedChainStart(ElementState.Hover);
             if (_active != null && !_active.IsConnected)
-                _active = null;
+                _active = ConnectedChainStart(ElementState.Active);
             if (_pressed != null && !_pressed.IsConnected)
                 _pressed = null;
             if (_openSelect != null && !_openSelect.Element.IsConnected)
                 CloseSelect();
+        }
+
+        /// <summary>
+        /// The deepest connected element with <paramref name="state"/>: a removed chain start's nearest former ancestor still
+        /// in the document, which the chain continues from, as Chromium's boundary events do. The removed elements lose the
+        /// state unannounced; an insertion restyles them anyway.
+        /// </summary>
+        private Element ConnectedChainStart(ElementState state)
+        {
+            List<Element> listed = view.Document.InTransientState;
+            Element deepest = null;
+            int deepestDepth = -1;
+            for (int i = listed.Count - 1; i >= 0; i--)                 // backwards: clearing the last state unlists the element
+            {
+                Element e = listed[i];
+                if ((e.State & state) == 0)
+                    continue;
+                if (!e.IsConnected)
+                    e.SetState(state, false);
+                else if (Depth(e) is var depth && depth > deepestDepth)
+                    (deepest, deepestDepth) = (e, depth);
+            }
+            return deepest;
         }
 
 

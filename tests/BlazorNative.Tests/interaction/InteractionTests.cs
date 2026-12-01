@@ -108,6 +108,32 @@ public class InteractionTests
     }
 
     [Fact]
+    public void RemovingTheHoveredOrPressedElementLeavesNoStateOnItsFormerAncestors()
+    {
+        (Document document, DocumentView view, Interaction interaction, _) = Setup();
+        Element card = HitTestTests.ById(document, "card"), label = HitTestTests.ById(document, "label"), button = HitTestTests.ById(document, "button");
+        (int x, int y) = Inside(view, label);
+        interaction.PointerMove(x, y);
+        card.RemoveChild(label);
+        view.Update(400, 300);
+        (int px, int py) = Inside(view, HitTestTests.ById(document, "plain"));
+        interaction.PointerMove(px, py);
+        Assert.False(card.State.HasFlag(ElementState.Hover));
+        Assert.False(label.State.HasFlag(ElementState.Hover));
+        Assert.True(document.DocumentElement!.State.HasFlag(ElementState.Hover));
+        view.Update(400, 300);
+        Assert.Equal(0xEEEEEEFFu, Colour(card.Style.BackgroundColor));
+
+        (x, y) = Inside(view, button);
+        interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        card.RemoveChild(button);
+        view.Update(400, 300);
+        interaction.PointerUp(Interaction.PrimaryButton, px, py);
+        Assert.False(card.State.HasFlag(ElementState.Active));
+        Assert.False(document.DocumentElement!.State.HasFlag(ElementState.Active));
+    }
+
+    [Fact]
     public void TheCursorFollowsTheHoveredElementsCursorProperty()
     {
         (Document document, DocumentView view, Interaction interaction, _) = Setup();
