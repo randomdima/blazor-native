@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace BlazorNative.Tests;
 
 /// <summary>
-/// The Chromium references (tests/tools/ui_reference.py) are complete and as the manifest says: every page has its screenshot
+/// The Chromium references (tools/ui-reference.cs) are complete and as the manifest says: every page has its screenshot
 /// and geometry, every value is on Chromium's 1/64 px grid, and they were made with the vendored fonts as they are now.
 /// </summary>
 public class ReferenceSetTests

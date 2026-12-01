@@ -15,7 +15,7 @@ build:
 # The engine's tests on stock .NET (UI-Engine-Plan.md §9): the docs' links, its layers, the vendored fonts, the
 # reference set; the renderer's frames on lavapipe.
 test:
-	python3 -I tests/tools/check-links.py
+	dotnet run --file tools/check-links.cs
 	python3 -I engine/tools/gen-entities.py --check
 	python3 -I engine/tools/gen-css-properties.py --check
 	dotnet test tests/BlazorNative.Tests --nologo -v q
@@ -120,10 +120,10 @@ pack:
 PAGES ?=
 RATIO ?=
 ui-reference:
-	python3 -I tests/tools/ui_reference.py references $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
+	dotnet run --file tools/ui-reference.cs -- references $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
 
 ui-reference-check:
-	python3 -I tests/tools/ui_reference.py check $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
+	dotnet run --file tools/ui-reference.cs -- check $(PAGES) $(foreach r,$(RATIO),--ratio $(r))
 
 # The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, in Release, by the
 # benches in tests/perf: the U1 spike's page (2,852 elements) with pagebench's steady frames and its changes on body and

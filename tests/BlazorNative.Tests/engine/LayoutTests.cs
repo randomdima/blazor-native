@@ -14,7 +14,7 @@ public class LayoutTests
 
     /// <summary>
     /// The page laid out as Chromium's geometry run had it: at its viewport, or at a ratio at the device viewport its
-    /// geometry was measured at (<c>geometry_viewport</c>: the window's height steps by device px, ui_reference.py).
+    /// geometry was measured at (<c>geometry_viewport</c>: the window's height steps by device px, tools/ui-reference.cs).
     /// </summary>
     internal static (Document Document, LayoutEngine Engine) Layout(string page, float ratio = 1, bool forGeometry = false)
     {

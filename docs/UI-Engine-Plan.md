@@ -427,7 +427,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 **U1.0 result (done, 2026-11-28).** The engine has its fonts, its references and a skeleton to grow in.
 
 - **Fonts:** Liberation Sans Regular, Bold and Italic and Liberation Mono Regular 2.1.5 (OFL-1.1, 1.5 MiB) in `engine/fonts`, with their licence, a README of their hashes and a row in `THIRD_PARTY_NOTICES.md`. All have TrueType outlines and `GPOS`, `GSUB` and `GDEF`; the Sans faces also have `kern`.
-- **Reference harness** (`tests/tools/ui_reference.py`; `make ui-reference`, `make ui-reference-check`):
+- **Reference harness** (`tools/ui-reference.cs`; `make ui-reference`, `make ui-reference-check`):
   - Headless Chromium renders each page of `tests/reference/pages` at its viewport (a `<meta name="bn-viewport">`, 640×400 otherwise), seeing only the vendored fonts through a fontconfig file of its own.
   - It writes a screenshot from the page as it is, and geometry from a copy with an injected script, read back through `--dump-dom`. The DevTools protocol was not needed, which settles that open decision.
   - The geometry is every element's border box by path (`html:0>body:0>div:3`) and every text node's line fragments. Every value is on the 1/64 px grid, which the tool checks.
@@ -530,7 +530,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - The spike's random page is also the cache's worst case: 58 hits in 2,853 elements. Real pages repeat components.
   - Typed groups generated from the registry are the next step. The decision is in §10 and comes before U1.9's budget review.
 
-**U1.4 result (done, 2026-11-29).** The text library (`engine/BlazorNative.Text`) reads, shapes, breaks and rasterises Latin text as Chromium's own libraries do. The oracles are the host's HarfBuzz 15.0, ICU 78 and FreeType 2.14, called through `ctypes` by `tests/tools/text_reference.py` (nothing of them is linked into os.net).
+**U1.4 result (done, 2026-11-29).** The text library (`engine/BlazorNative.Text`) reads, shapes, breaks and rasterises Latin text as Chromium's own libraries do. The oracles are the host's HarfBuzz 15.0, ICU 78 and FreeType 2.14, called through `ctypes` by `tools/text-reference.cs` (nothing of them is linked into os.net).
 
 - **Font reader** (`Font.cs`):
   - The tables it reads: `head`, `hhea`, `OS/2` (with the use-typo-metrics rule), `maxp`, `hmtx`, `cmap` formats 4 and 12, and `name` (family).
@@ -725,7 +725,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - An image pipeline with premultiplied textures.
   - The reference harness now measures geometry on `load`.
   - The new page `07-images` is within the render budget on lavapipe.
-- **Guest measurements:** KVM, 4 CPUs, warm code cache; the spike's page of 2,852 elements (`tests/spikes/u1-html/HtmlSpike/run-guest.sh`, `KEEP=1`); the viewer's `--frames N` for steady frames.
+- **Guest measurements:** KVM, 4 CPUs, warm code cache; the spike's page of 2,852 elements (`tests/spikes/u1-html/HtmlSpike/run-guest.sh`, `KEEP=1`; removed in Tooling-Plan.md T2, the spike's README says how to run it by hand); the viewer's `--frames N` for steady frames.
 
   | Stage | Target | Measured (median) | |
   |---|---|---|---|

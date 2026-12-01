@@ -4,7 +4,7 @@ Findings, gotchas, tools and environment facts that are not decisions (those are
 
 ## Chromium references
 
-`tests/tools/ui_reference.py` renders `tests/reference/pages` in headless Chromium (`make ui-reference`, `make ui-reference-check`).
+`tools/ui-reference.cs` renders `tests/reference/pages` in headless Chromium (`make ui-reference`, `make ui-reference-check`).
 
 - It drives Chromium's command line, not the DevTools protocol. A command line cannot force a pseudo-class, so states (`<meta name="bn-state">`) are rendered by rewriting `:hover` and `:active` into attribute selectors (`[data-bn-*]`) and setting those attributes from a script.
 - Scroll states use a relatively positioned root: a headless screenshot comes out blank after `window.scrollTo`.
@@ -43,7 +43,13 @@ What Chromium does, as matched by the engine:
 
 ## Oracles and generators
 
-- `tests/tools/text_reference.py fonts|shaping|breaks|masks`: the host's FreeType, HarfBuzz and ICU through ctypes; the engine's font reader, shaper, line breaker and rasteriser match them exactly.
+- `tools/text-reference.cs fonts|shaping|breaks|masks`: the host's FreeType, HarfBuzz and ICU through `NativeLibrary` and function pointers; the engine's font reader, shaper, line breaker and rasteriser match them exactly.
+- **The tools under `tools/`** are file-based C# programs (`dotnet run --file tools/NAME.cs -- ARGS`, or `./tools/NAME.cs`); the repository's `Directory.Build.props` applies to them, and they build into `build/bin/NAME.cs/`. Found porting them from Python (Tooling-Plan T2):
+  - A file-based program is `PublishAot` by default, so the trimming and AOT analyzers run, and with warnings as errors `JsonArray.Add(new JsonObject …)` fails (IL2026, IL3050): it binds to the generic `Add<T>`. Cast the item to `JsonNode`. `File.GetUnixFileMode` needs an `OperatingSystem.IsWindows()` guard (CA1416).
+  - A program finds the repository from its own file, as the Python did from `__file__`: `AppContext.GetData("EntryPointFileDirectoryPath")`.
+  - `Utf8JsonWriter.WriteRawValue` in an indented writer does not put the raw value on a line of its own, so the references' layout (an item per line, `ReferenceJson` in the harnesses) is written by hand around compact items.
+  - `JsonNode.DeepEquals` ignores the order of an object's keys and takes `1` and `1.0` as equal, as Python's `==` on parsed JSON did; the harness's `check` compares the manifest with it.
+  - .NET's `ZLibStream` at `SmallestSize` wrote the test images (`tools/ui-test-images.cs`) byte for byte as Python's `zlib.compress(…, 9)` had; that need not hold for another zlib.
 - `engine/tools`: `gen-entities.py`, `gen-css-properties.py` (from `properties.txt`; a `| paint` flag marks a property whose change needs no layout), `gen-css-colors.py` (Chromium's values), `gen-unicode.py` (UCD data from ICU). `make test` runs the first two's `--check`; the other two need Chromium or ICU and have none: run them by hand and diff.
 
 ## Tests
@@ -209,7 +215,8 @@ What Chromium does, as matched by the engine:
 ## This machine
 
 - Wayland only: the socket is `/run/grants/wayland-0`; there is no X server or Xwayland, so X11 has never run (W20).
-- The compositor is Mutter (it offers `gtk_shell1`; xdg_wm_base 7, wp_presentation 2, wp_fifo_manager_v1, wp_commit_timing_manager_v1, wp_fractional_scale_v1, no xdg-decoration) with two outputs at scale 2: an LG TV at 3840×2160, 120 Hz, and an HP 27xq at 2560×1440, 59.96 Hz. Windows have opened on the 120 Hz one. At HiDPI H3's runs (2026-12-01) only the TV was listed (HDMI-1). No `wayland-info` is installed: `tests/tools/wayland-info.py` lists the globals and the outputs' modes through libwayland by ctypes. Mesa 26.2.6 (RADV, RX 9070 XT).
+- The compositor is Mutter (it offers `gtk_shell1`; xdg_wm_base 7, wp_presentation 2, wp_fifo_manager_v1, wp_commit_timing_manager_v1, wp_fractional_scale_v1, no xdg-decoration) with two outputs at scale 2: an LG TV at 3840×2160, 120 Hz, and an HP 27xq at 2560×1440, 59.96 Hz. Windows have opened on the 120 Hz one. At HiDPI H3's runs (2026-12-01) only the TV was listed (HDMI-1). No `wayland-info` is installed: `tools/wayland-info.cs` lists the globals and the outputs' modes through libwayland by ctypes. Mesa 26.2.6 (RADV, RX 9070 XT).
 - .NET is Fedora's build (`/usr/lib64/dotnet`, SDK 11.0.100, runtime 11.0.0); runtime packs and crossgen2 come from the NuGet cache (`~/.nuget/packages`), restored from nuget.org, the configured source.
 - No Android device or emulator (W22). The `android` workload is user-local (`~/.dotnet`), the SDK is in `~/.local/share/android-sdk`, JDK 25 and adb come from the dev-toolbox image, and the SDK installer needs `USER` set.
 - Windows runs are done by hand by the user (W1).
+- The agents' sandbox caps tasks at 2,048 (`/sys/fs/cgroup/pids.max`), threads included. With other builds running beside one (2026-12-01, Tooling-Plan T2: 1,800 in use), MSBuild's nodes fail with `OutOfMemoryException` from `Thread.StartCore`, and a Chromium run of the reference harness hung until its 120 s timeout. `cat /sys/fs/cgroup/pids.current` tells; `-m:1` and `MSBUILDDISABLENODEREUSE=1` get a test run through, or run again later.

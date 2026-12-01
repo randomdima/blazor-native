@@ -14,7 +14,7 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class DeviceScaleTests(ITestOutputHelper output)
 {
-    /// <summary>The pages with references at a ratio, from the files ui_reference.py wrote.</summary>
+    /// <summary>The pages with references at a ratio, from the files tools/ui-reference.cs wrote.</summary>
     public static TheoryData<string, float> Ratios()
     {
         var data = new TheoryData<string, float>();

@@ -210,7 +210,7 @@ Each stage is a commit with its own tests, and results go into §9.
 - **Continuous presentation (S44).** Motion may hang on blob scanout. Mitigation: the copy path (§3.5).
 - **Venus frame times move with the host's GPU load.** Mitigation: frame rates and latencies are judged on a quiet host only, as the GPU baselines are.
 - **Text editing's long tail** (word boundaries, grapheme clusters, selection across wrapped lines). Mitigation: Latin text and single-line inputs first, text areas after; the set of keys is listed, not "everything platforms do".
-- **References for states.** Chromium can force `:hover`, `:focus` and `:active` through its DevTools protocol, and scroll and focus through page script in the reference tool only. Mitigation: `tests/tools/ui_reference.py` gains state scripts per reference page. Where Chromium's native control look differs from ours by design, controls are compared by geometry, not pixels.
+- **References for states.** Chromium can force `:hover`, `:focus` and `:active` through its DevTools protocol, and scroll and focus through page script in the reference tool only. Mitigation: `tools/ui-reference.cs` gains state scripts per reference page. Where Chromium's native control look differs from ours by design, controls are compared by geometry, not pixels.
 - **Scope creep:** `select`, IME, drag and drop, context menus. Mitigation: §2's not-goals; each needs a decision.
 
 ## 7. Test intentions
@@ -307,7 +307,7 @@ Each stage is a commit with its own tests, and results go into §9.
 
 **U3.1 result (done, 2026-11-29).** Part 2 adds Chromium references for interaction states and the check in the guest.
 
-- **References for states:** a page names its states with `<meta name="bn-state" content="NAME STATES #ID">`. `tests/tools/ui_reference.py` renders each as `PAGE.NAME.png`, with the page's `:hover` and `:active` rewritten to attribute selectors and a script setting the attributes on the element and its ancestors. That is what those pseudo-classes match, since the command line cannot force a pseudo-class. The manifest records each state's digest, and `check` compares them.
+- **References for states:** a page names its states with `<meta name="bn-state" content="NAME STATES #ID">`. `tools/ui-reference.cs` renders each as `PAGE.NAME.png`, with the page's `:hover` and `:active` rewritten to attribute selectors and a script setting the attributes on the element and its ancestors. That is what those pseudo-classes match, since the command line cannot force a pseudo-class. The manifest records each state's digest, and `check` compares them.
 - **`08-states.html`** covers four states:
   - a card hovered, with a descendant restyled through it;
   - a bar whose hover restyles the next sibling;

@@ -3,7 +3,7 @@ using BlazorNative.Text;
 
 namespace BlazorNative.Tests;
 
-/// <summary>The font reader against HarfBuzz (tests/reference/text, tests/tools/text_reference.py): metrics, characters, advances, extents and outlines.</summary>
+/// <summary>The font reader against HarfBuzz (tests/reference/text, tools/text-reference.cs): metrics, characters, advances, extents and outlines.</summary>
 public class FontTests
 {
     public static TheoryData<string> Fonts => FontFileTests.Fonts;

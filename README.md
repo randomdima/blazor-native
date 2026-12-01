@@ -26,7 +26,8 @@ The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was 
 | `framework/` | `BlazorNative.App` (the UI host), `BlazorNative.Components` (Razor on the engine's DOM); `sdk/` (the zip SDK) | [Components-Plan.md](docs/Components-Plan.md) |
 | `platforms/` | `common/BlazorNative.Platform` (the seam), Wayland, Win32, X11; `android/` (the platform and the APK host) | [Cross-Platform-Plan.md](docs/Cross-Platform-Plan.md) |
 | `apps/` | Samples: `UiDemo`, `HtmlView` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `BlazorNative.Samples` (them as a package) | |
-| `tests/` | `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `perf/` (the benchmarks `make perf` runs), `tools/` (the reference harnesses), `spikes/` | |
+| `tests/` | `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `perf/` (the benchmarks `make perf` runs), `spikes/` | |
+| `tools/` | The development machine's tools, file-based C# programs: the docs' links check, the Chromium and text reference harnesses, the test-image writer, `wayland-info` | [Tooling-Plan.md](docs/Tooling-Plan.md) |
 | `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Performance-Plan.md](docs/Performance-Plan.md) (the engine held to its performance rules), [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), [Tooling-Plan.md](docs/Tooling-Plan.md) (the project's tools, scripts and build on .NET), [Tech-Debt.md](docs/Tech-Debt.md), [Engineering-Notes.md](docs/Engineering-Notes.md) (gotchas, oracles, tools) | |
 
 ## Building

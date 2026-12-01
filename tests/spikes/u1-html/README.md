@@ -35,7 +35,7 @@
   - Stock .NET 11.0.0 natively, measured twice:
     - with `DOTNET_TieredCompilation=0`, which gives optimised code from the start, as os.net's JIT does; this is the steady-state reference;
     - with the default tiering. Nine iterations stay mostly at tier 0, so this column shows what short runs cost.
-  - os.net under KVM with 4 CPUs and 512 MiB, run from the shell (`run-guest.sh`). The third and later runs on one disk, so P8's code cache is warm.
+  - os.net under KVM with 4 CPUs and 512 MiB, run from the shell (`run-guest.sh`, since removed: below). The third and later runs on one disk, so P8's code cache is warm.
 - **Measures:** each workload's first run is "cold"; it includes JIT compilation. Warm figures are the median of the remaining 8 runs. Allocations are counted per run.
 
 ## Results: warm medians
@@ -98,4 +98,4 @@ The code cache was warm for these runs. The figures with it cold (the first boot
   DOTNET_TieredCompilation=0 dotnet build/bin/HtmlSpike/Release/net11.0/htmlspike.dll [SCALE] [ITERATIONS]
   ```
 - `htmlspike SCALE ITERATIONS parse` (`MODE=parse` for the guest script) runs only the prototype's parser against the engine's (UI-Engine-Plan.md U1.1).
-- The guest: `tests/spikes/u1-html/HtmlSpike/run-guest.sh` needs `build/osnet-system.iso` and `build/osnet-disk.img`. It writes `.tmp/u1-spike/serial.log`. `KEEP=1` keeps the disk and its code cache between runs; the apps are copied onto it every time.
+- The guest: the os.net figures above came from `HtmlSpike/run-guest.sh`, removed in Tooling-Plan.md T2 because it no longer worked: it ran os.net's `system-test.py`, which os.net replaced with a C# program (its Build-Plan M6). The same run by hand: copy `htmlspike.dll`, its `deps.json` and `runtimeconfig.json`, `AngleSharp.dll`, `AngleSharp.Css.dll`, `BlazorNative.dll` and `BlazorNative.Text.dll` from `build/bin/HtmlSpike/Release/net11.0` into `::/apps/` of a copy of os.net's `build/osnet-disk.img` (`mcopy`), and run `run htmlspike SCALE ITERATIONS [MODE];gc` through os.net's `system-test --commands` with that disk (`--keep-disk-writes` keeps the code cache between runs).
