@@ -315,8 +315,9 @@ namespace BlazorNative.Style
         /// <summary>What the engine reads of an attribute itself, apart from selectors.</summary>
         private Invalidation EngineReads(Element element, int name)
         {
+            Invalidation shown = ShowsAttribute(element.BeforeStyle, name) || ShowsAttribute(element.AfterStyle, name) ? Invalidation.Layout : Invalidation.None;
             if (name == KnownAtoms.Style)
-                return Invalidation.Self;                                               // the style attribute's declarations
+                return Invalidation.Self | shown;                                       // the style attribute's declarations
             int tag = element.Tag;
             if (tag == KnownAtoms.Img && name is KnownAtoms.Width or KnownAtoms.Height)
                 return Invalidation.Self | Invalidation.Layout;                         // the ratio hint (style), the size hints (layout)
@@ -324,7 +325,7 @@ namespace BlazorNative.Style
                 || (tag == KnownAtoms.Textarea && (name == _rows || name == _cols || name == _placeholder))
                 || (tag == KnownAtoms.Input && (name == _size || name == _placeholder)) || (tag == KnownAtoms.Select && name == _size))
                 return Invalidation.Layout;
-            return ShowsAttribute(element.BeforeStyle, name) || ShowsAttribute(element.AfterStyle, name) ? Invalidation.Layout : Invalidation.None;
+            return shown;
         }
 
         /// <summary>Generated content shows the attribute through <c>attr()</c>, which the box tree reads.</summary>

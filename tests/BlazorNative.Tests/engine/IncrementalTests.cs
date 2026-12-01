@@ -120,15 +120,18 @@ public class IncrementalTests
     /// <summary>
     /// Attributes the box tree reads itself, which no selector tests: generated content's attr(), a list's start, a
     /// text area's rows. A change restyles nothing and lays out again; it laid out nothing before Performance-Plan.md P3.
+    /// The style attribute shown with attr() lays out again too, though its new value changes nothing that lays out
+    /// (Tech-Debt S81).
     /// </summary>
     [Fact]
     public void AnAttributeLayoutReadsLaysOutAgain()
     {
-        static string Markup(string label, string start, string rows) => $$"""
-            <!DOCTYPE html><html><head><style>p::after { content: " " attr(data-label); }</style></head>
-            <body><p id="p" data-label="{{label}}">x</p><ol id="ol" start="{{start}}"><li>a</li></ol><textarea id="t" rows="{{rows}}"></textarea></body></html>
+        static string Markup(string label, string start, string rows, string colour) => $$"""
+            <!DOCTYPE html><html><head><style>p::after { content: " " attr(data-label); } div::after { content: " " attr(style); }</style></head>
+            <body><p id="p" data-label="{{label}}">x</p><ol id="ol" start="{{start}}"><li>a</li></ol><textarea id="t" rows="{{rows}}"></textarea>
+            <div id="d" style="color: {{colour}}">y</div></body></html>
             """;
-        (Document document, DocumentView view) = HitTestTests.Page(Markup("one", "1", "2"));
+        (Document document, DocumentView view) = HitTestTests.Page(Markup("one", "1", "2", "red"));
         int styled = view.Style.ElementsStyled;
         HitTestTests.ById(document, "p").SetAttribute(document.Atoms.Intern("data-label"), "two");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
@@ -137,8 +140,10 @@ public class IncrementalTests
         HitTestTests.ById(document, "t").SetAttribute(document.Atoms.Intern("rows"), "4");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
         Assert.Equal(styled, view.Style.ElementsStyled);
-        (_, DocumentView fresh) = HitTestTests.Page(Markup("two", "5", "4"));
-        AssertSameAsFresh(fresh, view);
+        AssertSameAsFresh(HitTestTests.Page(Markup("two", "5", "4", "red")).Item2, view);
+        HitTestTests.ById(document, "d").SetAttribute(document.Atoms.Intern("style"), "color: blue");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        AssertSameAsFresh(HitTestTests.Page(Markup("two", "5", "4", "blue")).Item2, view, " after the style attribute");
     }
 
     /// <summary>
