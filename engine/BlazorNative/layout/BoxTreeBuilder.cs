@@ -373,7 +373,8 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// A flex container's items (CSS Flexbox §4): each child box is one, and each run of text between them is wrapped in
-        /// an anonymous item; a run of collapsible white space alone makes none.
+        /// an anonymous item; a run of collapsible white space alone makes none. The items are in order-modified document
+        /// order (§5.4), which layout and paint, and so hit testing, follow; focus order stays the document's.
         /// </summary>
         private void AddFlexItems(LayoutBox box, List<LayoutBox> children)
         {
@@ -389,7 +390,44 @@ namespace BlazorNative.Layout
                 Adopt(box, child);
             }
             Flush(box, run);
+            SortByOrder(box.Children);
         }
+
+        // Scratch for SortByOrder: each item's order above its position, so the sort is stable without allocating.
+        private long[] _orderKeys = new long[16];
+        private LayoutBox[] _orderItems = new LayoutBox[16];
+
+        private void SortByOrder(List<LayoutBox> items)
+        {
+            int previous = int.MinValue;
+            bool sorted = true;
+            foreach (LayoutBox item in items)
+            {
+                int order = OrderOf(item);
+                sorted &= order >= previous;
+                previous = order;
+            }
+            if (sorted)
+                return;
+            int count = items.Count;
+            if (_orderKeys.Length < count)
+            {
+                _orderKeys = new long[Math.Max(count, 2 * _orderKeys.Length)];
+                _orderItems = new LayoutBox[_orderKeys.Length];
+            }
+            for (int i = 0; i < count; i++)
+            {
+                _orderKeys[i] = ((long)OrderOf(items[i]) << 32) | (uint)i;
+                _orderItems[i] = items[i];
+            }
+            _orderKeys.AsSpan(0, count).Sort(_orderItems.AsSpan(0, count));
+            for (int i = 0; i < count; i++)
+                items[i] = _orderItems[i];
+            Array.Clear(_orderItems, 0, count);
+        }
+
+        /// <summary>An item's <c>order</c>; an anonymous item's is the initial 0, though it carries its container's style.</summary>
+        private static int OrderOf(LayoutBox item) => item.Element == null ? 0 : (int)item.Style.Order.Number;
 
         /// <summary>A block box, whatever its content: blocks, or lines of inline content.</summary>
         private static bool IsBlockLevel(LayoutBox box) => box.Kind is BoxKind.Block or BoxKind.InlineContainer;

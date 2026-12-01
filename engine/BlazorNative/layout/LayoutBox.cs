@@ -210,7 +210,7 @@ namespace BlazorNative.Layout
         /// <summary>
         /// The box's first and last baselines, from its border-box top; -1 when it has none (an atomic inline then sits on its
         /// bottom margin edge). A block container's are its first and last lines', in nested blocks too (CSS 2.1 §10.8.1); a
-        /// flex container's are both its first item's (<see cref="FlexLayout.Layout"/>). Read the last through
+        /// flex container's are both its first line's (<see cref="FlexLayout.Layout"/>). Read the last through
         /// <see cref="BlockLayout.LastBaselineOf"/>, which applies the scroll container's rule.
         /// </summary>
         /// <remarks>Written by the box's content layout, so a memoised repeat of it keeps them (<see cref="LayoutMemo"/>).</remarks>

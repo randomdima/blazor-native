@@ -123,6 +123,26 @@ public class HitTestTests
         Assert.NotSame(bar, view.List.HitTest(120, 110).Element);
     }
 
+    /// <summary>Flex items paint, and so are hit, in order-modified document order (Flexbox 1 §5.4); a change of <c>order</c> lays them out again.</summary>
+    [Fact]
+    public void FlexItemsAreHitInTheirOrder()
+    {
+        (Document document, DocumentView view) = Page("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; display: flex; } div { width: 100px; height: 50px; margin-right: -50px; }</style></head>
+            <body><div id="a" style="order: 1"></div><div id="b"></div></body></html>
+            """);
+        Element a = ById(document, "a"), b = ById(document, "b");
+        // b comes first at x 0 to 100, a after it at 50 to 150, painted over it.
+        Assert.Same(b, view.List.HitTest(25, 25).Element);
+        Assert.Same(a, view.List.HitTest(75, 25).Element);
+
+        a.SetAttribute(document.Atoms.Intern("style"), "order: 0");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        Assert.Same(a, view.List.HitTest(25, 25).Element);
+        Assert.Same(b, view.List.HitTest(75, 25).Element);
+    }
+
     [Fact]
     public void ARoundedClipsCornersAreNotHitOutsideTheirCurves()
     {

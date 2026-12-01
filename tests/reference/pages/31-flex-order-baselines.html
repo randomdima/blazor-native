@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x960">
+<title>Flex order and baselines</title>
+<style>
+/* Tech-Debt S75: order lays out and paints items in order-modified document order, ties in document order (Flexbox 1
+   §5.4); wrap-reverse stacks lines from the cross end and swaps cross-start and cross-end (§5.2); baseline alignment
+   lines up the baselines of a line's items, synthesized from an item's border box when it has none (§8.3, §9.4); an
+   inline-flex box sits on the baseline of its first line's baseline-aligned items, else of its first item (§8.5). */
+body { margin: 12px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.case { display: flex; margin-bottom: 6px; padding: 3px; background: #e2e8f0; }
+.case > * { background: #bfdbfe; border: 1px solid #1e3a8a; }
+.col { flex-direction: column; width: 140px; }
+.wrap { flex-wrap: wrap; width: 220px; }
+.wr { flex-wrap: wrap-reverse; width: 220px; height: 84px; }
+.wr > * { width: 60px; height: 18px; }
+.wr > .tall { height: 26px; }
+.wrcol { flex-direction: column; flex-wrap: wrap-reverse; height: 60px; width: 260px; }
+.wrcol > * { width: 50px; height: 22px; }
+.wrcol > .wide { width: 70px; }
+.overlap > * { width: 70px; height: 24px; margin-right: -24px; }
+.red { background: #fca5a5; }
+.green { background: #86efac; }
+.yellow { background: #fde68a; }
+.base { align-items: baseline; }
+.big { font-size: 22px; }
+.pad { padding-top: 10px; }
+.tiny { font-size: 10px; padding-bottom: 6px; }
+.box { width: 20px; height: 30px; }
+.low { margin-top: 7px; }
+.half { display: inline-block; vertical-align: top; width: 300px; }
+.line { width: 300px; margin-bottom: 6px; background: #f1f5f9; }
+.iflex { display: inline-flex; padding: 2px 4px 4px; background: #fde68a; }
+.iflex > * { background: #c4b5fd; }
+.next { display: inline-block; width: 16px; height: 10px; background: #fecaca; }
+</style>
+</head>
+<body>
+<div class="half">
+<div class="case"><div style="order: 2">a 2</div><div style="order: -1">b -1</div><div>c 0</div><div style="order: -1">d -1</div><div style="order: 1">e 1</div></div>
+<div class="case" style="flex-direction: row-reverse"><div style="order: 2">a 2</div><div style="order: -1">b -1</div><div>c 0</div><div style="order: -1">d -1</div><div style="order: 1">e 1</div></div>
+<div class="case col"><div style="order: 2">a 2</div><div style="order: -1">b -1</div><div>c 0</div><div style="order: -1">d -1</div></div>
+<div class="case col" style="flex-direction: column-reverse"><div style="order: 2">a 2</div><div style="order: -1">b -1</div><div>c 0</div><div style="order: -1">d -1</div></div>
+<div class="case wrap"><div style="order: 3">first, order 3</div><div>second</div><div style="order: -2">third, order -2</div><div>fourth item</div></div>
+<div class="case">anonymous text <span style="order: -1">span first</span><span>last</span></div>
+<div class="case overlap"><div class="red" style="order: 2">red 2</div><div class="green" style="order: 1">green 1</div><div class="yellow">yellow 0</div></div>
+<div class="case overlap"><div class="red" style="order: 2; position: relative">red 2</div><div class="green" style="order: 1; position: relative">green 1</div><div class="yellow" style="position: relative">yellow 0</div></div>
+<div class="case wr"><div>1</div><div class="tall">2</div><div>3</div><div>4</div><div class="tall" style="align-self: flex-end">5</div><div style="align-self: center">6</div><div>7</div></div>
+<div class="case wr" style="align-content: flex-start"><div>1</div><div class="tall">2</div><div>3</div><div>4</div><div style="align-self: flex-end">5</div></div>
+<div class="case wr" style="align-content: space-between; row-gap: 4px"><div>1</div><div class="tall">2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div></div>
+<div class="case wr" style="align-content: center; align-items: flex-end"><div>1</div><div class="tall">2</div><div>3</div><div>4</div></div>
+<div class="case wr" style="height: 52px"><div class="tall">tall</div><div style="align-self: start">start</div><div style="align-self: end">end</div><div style="align-self: self-start">self</div></div>
+<div class="case wrcol"><div>1</div><div class="wide">2</div><div>3</div><div>4</div><div style="align-self: flex-end">5</div></div>
+</div>
+<div class="half">
+<div class="case base"><div class="big">Big</div><div>small</div><div class="pad">padded</div><div class="tiny">tiny</div></div>
+<div class="case" style="height: 56px; align-items: center"><div class="big" style="align-self: baseline">Big</div><div>centred</div><div class="pad" style="align-self: baseline">padded</div><div style="align-self: baseline" class="tiny">tiny</div></div>
+<div class="case" style="height: 40px; align-items: flex-end"><div class="pad" style="align-self: baseline">alone</div><div>end</div></div>
+<div class="case base"><div class="box"></div><div class="big">Big</div><div class="box low"></div><div>text</div></div>
+<div class="case base wrap" style="width: 160px"><div class="big">Big one</div><div class="pad">padded</div><div>small</div><div class="tiny">tiny</div><div class="big pad">Next</div></div>
+<div class="case base" style="flex-wrap: wrap-reverse; width: 160px"><div class="big">Big one</div><div class="pad">padded</div><div>small</div><div class="tiny">tiny</div><div class="big pad">Next</div></div>
+<div class="case base" style="flex-direction: row-reverse"><div class="big">Big</div><div class="pad">padded</div><div>small</div></div>
+<div class="line">all <span class="iflex base"><span class="box"></span><span class="big">Big</span><span>small</span></span><span class="next"></span> after</div>
+<div class="line">second <span class="iflex" style="align-items: flex-start"><span class="big">Top</span><span class="pad" style="align-self: baseline">base</span></span><span class="next"></span> after</div>
+<div class="line">padded <span class="iflex base"><span class="pad">first</span><span class="big">Big</span></span><span class="next"></span> after</div>
+<div class="line">wrapped <span class="iflex base" style="flex-wrap: wrap; width: 90px"><span>one</span><span class="big">Two</span><span class="pad">three</span></span><span class="next"></span> after</div>
+<div class="line">reversed lines <span class="iflex" style="flex-wrap: wrap-reverse; width: 90px"><span>one</span><span class="big">Two</span><span>three</span></span><span class="next"></span> after</div>
+<div class="line">reversed base <span class="iflex base" style="flex-wrap: wrap-reverse; width: 90px"><span>one</span><span class="pad">Two</span><span class="big">three</span></span><span class="next"></span> after</div>
+<div class="line">column <span class="iflex base" style="flex-direction: column"><span class="pad">top</span><span class="big">Big</span></span><span class="next"></span> after</div>
+<div class="line">ordered<span class="iflex"><span class="big" style="order: 1">Big</span><span>small</span></span><span class="next"></span> after</div>
+</div>
+</body>
+</html>

@@ -88,6 +88,7 @@ public class LayoutTests
     [InlineData("28-decoration")]
     [InlineData("29-inline-margins")]
     [InlineData("30-atomic-baselines")]
+    [InlineData("31-flex-order-baselines")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = Differences(page);

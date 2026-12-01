@@ -8,8 +8,8 @@ namespace BlazorNative.Layout
     /// <summary>
     /// Flex layout (CSS Flexbox 1 §9; UI-Engine-Plan.md §4.7): flex base and hypothetical sizes, lines, flexible lengths
     /// resolved with freezing, cross sizes and stretching, then justify-content, align-content and align-self. Rows and
-    /// columns, wrapping and gaps; baseline alignment acts as flex-start in U1, and <c>order</c> and <c>wrap-reverse</c> are
-    /// not read (Tech-Debt S75).
+    /// columns, wrapping (<c>wrap-reverse</c> too), gaps and baseline alignment; items come in <c>order</c> from the box tree
+    /// (<see cref="BoxTreeBuilder"/>).
     /// </summary>
     internal sealed class FlexLayout(LayoutEngine engine)
     {
@@ -25,6 +25,7 @@ namespace BlazorNative.Layout
             public int Cross;                           // the border-box cross size
             public int MainPosition, CrossPosition;     // of the margin box, in the container's content box
             public int AlignSelf;
+            public int Ascent;                          // from the margin box's top to the baseline it aligns by; -1 when not aligned by baseline
             public bool AutoMainStart, AutoMainEnd;
 
             public int OuterTarget => Target + MainEdges;
@@ -39,6 +40,7 @@ namespace BlazorNative.Layout
             bool row = direction is CssKeywords.Row or CssKeywords.RowReverse;
             bool reverse = direction is CssKeywords.RowReverse or CssKeywords.ColumnReverse;
             bool wrap = style.FlexWrap.Keyword != CssKeywords.Nowrap;
+            bool wrapReverse = style.FlexWrap.Keyword == CssKeywords.WrapReverse;
             int mainSize = row ? contentWidth : definiteHeight;
             int crossSize = row ? definiteHeight : contentWidth;
             int mainGap = Gap((row ? style.ColumnGap : style.RowGap), row ? contentWidth : definiteHeight);
@@ -68,14 +70,14 @@ namespace BlazorNative.Layout
                 int outer = items[i].Hypothetical + items[i].MainEdges;
                 if (wrap && mainSize >= 0 && i > lineStart && used + mainGap + outer > mainSize)
                 {
-                    _lines.Add((i, 0));
+                    _lines.Add((i, 0, -1));
                     lineStart = i;
                     used = 0;
                 }
                 used += (i > lineStart ? mainGap : 0) + outer;
             }
             if (items.Length > lineStart)
-                _lines.Add((items.Length, 0));
+                _lines.Add((items.Length, 0, -1));
             int lineCount = _lines.Count - linesMark;
 
             int usedMain = 0;
@@ -93,16 +95,25 @@ namespace BlazorNative.Layout
             }
             int main = mainSize >= 0 ? mainSize : usedMain;
 
-            // Cross sizes: each item laid out at its main size, then lines as tall as their tallest item (or the container, if single and definite).
+            // Cross sizes: each item laid out at its main size, then lines as tall as their tallest item, or as their items
+            // aligned by baseline reach above and below their shared baseline (§9.4 step 8); the container's, if single and definite.
             for (int l = 0; l < lineCount; l++)
             {
-                int cross = 0;
+                int cross = 0, ascent = -1, descent = 0;
                 foreach (FlexItem item in Line(items, linesMark, l))
                 {
                     LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: -1);
-                    cross = Math.Max(cross, item.OuterCross);
+                    if (item.AlignSelf == CssKeywords.Baseline && !AutoCrossMargins(item.Box, row))
+                    {
+                        LayoutBox box = item.Box;
+                        item.Ascent = box.MarginTop + (box.FirstBaseline >= 0 ? box.FirstBaseline : box.Height);
+                        ascent = Math.Max(ascent, item.Ascent);
+                        descent = Math.Max(descent, item.OuterCross - item.Ascent);
+                    }
+                    else
+                        cross = Math.Max(cross, item.OuterCross);
                 }
-                SetLineCross(linesMark + l, cross);
+                _lines[linesMark + l] = (_lines[linesMark + l].End, ascent >= 0 ? Math.Max(cross, ascent + descent) : cross, ascent);
             }
             if (lineCount == 1 && crossSize >= 0 && !wrap)
                 SetLineCross(linesMark, crossSize);
@@ -116,21 +127,24 @@ namespace BlazorNative.Layout
             int crossFree = containerCross - totalCross;
             if (wrap && crossFree > 0 && alignContent is CssKeywords.Normal or CssKeywords.Stretch && crossSize >= 0)
             {
-                int extra = crossFree / lineCount;
+                // Each line's share kept fractional and its ends rounded, as Chromium has it: 8 px over 3 lines go 171, 170, 171 units.
+                double extra = crossFree / (double)lineCount;
                 for (int l = 0; l < lineCount; l++)
-                    SetLineCross(linesMark + l, _lines[linesMark + l].Cross + extra);
+                    SetLineCross(linesMark + l, _lines[linesMark + l].Cross + Round((l + 1) * extra) - Round(l * extra));
                 crossFree = 0;
             }
-            (int crossStart, double crossBetween) = wrap ? Distribute(alignContent, crossFree, lineCount, reverse: false) : (0, 0);
+            (int crossStart, double crossBetween) = wrap ? Distribute(alignContent, crossFree, lineCount, wrapReverse) : (0, 0);
             double crossExtra = 0;
 
             // Stretch, then place: main axis by justify-content and auto margins, cross axis by align-self.
             int justify = style.JustifyContent.Keyword;
             int crossOffset = 0;
-            for (int l = 0; l < lineCount; l++)
+            // wrap-reverse places lines from the physical start too, the last first, as with items in a reversed line.
+            for (int placed = 0; placed < lineCount; placed++)
             {
+                int l = wrapReverse ? lineCount - 1 - placed : placed;
                 ReadOnlySpan<FlexItem> line = Line(items, linesMark, l);
-                int lineCross = _lines[linesMark + l].Cross;
+                (_, int lineCross, int lineAscent) = _lines[linesMark + l];
                 foreach (FlexItem item in line)
                 {
                     if (item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal && CrossSizeAuto(item.Box, row) && !AutoCrossMargins(item.Box, row))
@@ -154,11 +168,11 @@ namespace BlazorNative.Layout
                     item.MainPosition = position + Round(extra);
                     position += item.OuterTarget + ((reverse ? item.AutoMainStart : item.AutoMainEnd) ? perMargin : 0) + mainGap;
                     extra += between;
-                    item.CrossPosition = lineOffset + CrossOffset(item, lineCross - item.OuterCross, row);
+                    item.CrossPosition = lineOffset + CrossOffset(item, lineCross - item.OuterCross, lineAscent, row, wrapReverse);
                     Place(item, container, row, item.MainPosition);
-                    if (l == 0 && i == 0)
-                        TakeBaselines(container, item.Box);
                 }
+                if (placed == 0 && line.Length > 0)
+                    TakeBaselines(container, line, reverse);
                 crossOffset += lineCross + crossGap;
                 crossExtra += crossBetween;
             }
@@ -169,13 +183,23 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>
-        /// The container's first and last baselines are both its first item's, or synthesized from that item's bottom border
-        /// edge (CSS Flexbox 1 §8.5): the item placed first, which in a reversed row or column is the last. Chromium 158 gives
-        /// a flex container no other last baseline, in a column or a wrapped row too.
+        /// The container's first and last baselines are both its first line's (CSS Flexbox 1 §8.5): the baseline its items
+        /// aligned by baseline share, else that of the item placed first, synthesized from its bottom border edge when it has
+        /// none. The first line and item are those placed physically first: the last in order in a reversed row or column,
+        /// the last line with wrap-reverse. Chromium 158 gives a flex container no other last baseline, in a column or a
+        /// wrapped row too.
         /// </summary>
-        /// <remarks>An item taking part in baseline alignment would come first; alignment acts as flex-start (Tech-Debt S75).</remarks>
-        private static void TakeBaselines(LayoutBox container, LayoutBox first)
+        private static void TakeBaselines(LayoutBox container, ReadOnlySpan<FlexItem> line, bool reverse)
         {
+            LayoutBox first = line[reverse ? ^1 : 0].Box;
+            foreach (FlexItem item in line)
+            {
+                if (item.Ascent >= 0)
+                {
+                    first = item.Box;
+                    break;
+                }
+            }
             int baseline = first.Y + (first.FirstBaseline >= 0 ? first.FirstBaseline : first.Height);
             container.FirstBaseline = container.LastBaseline = baseline;
         }
@@ -183,7 +207,7 @@ namespace BlazorNative.Layout
         // Scratch kept across calls and passes, as stacks (see Layout).
         private FlexItem[] _items = new FlexItem[64];
         private int _itemsUsed;
-        private readonly List<(int End, int Cross)> _lines = new List<(int, int)>();
+        private readonly List<(int End, int Cross, int Ascent)> _lines = new List<(int, int, int)>();
 
         /// <summary>Empties the scratch stacks at a pass's start, whatever an exception left on them.</summary>
         public void Begin()
@@ -217,7 +241,7 @@ namespace BlazorNative.Layout
             return items[start.._lines[linesMark + index].End];
         }
 
-        private void SetLineCross(int line, int cross) => _lines[line] = (_lines[line].End, cross);
+        private void SetLineCross(int line, int cross) => _lines[line] = _lines[line] with { Cross = cross };
 
         /// <summary>
         /// The container's min-content and max-content widths: in a row, the items' contributions side by side (a wrapping
@@ -283,8 +307,13 @@ namespace BlazorNative.Layout
             };
         }
 
-        /// <summary>Where the item's margin box goes in its line's cross size: auto margins take the room first, then align-self.</summary>
-        private static int CrossOffset(FlexItem item, int room, bool row)
+        /// <summary>
+        /// Where the item's margin box goes in its line's cross size: auto margins take the room first, then align-self.
+        /// An item aligned by baseline puts its baseline on the line's (<paramref name="lineAscent"/> below the line's top).
+        /// wrap-reverse swaps cross-start and cross-end, so flex-start (and stretch, normal, as their fallback) is the
+        /// bottom and flex-end the top; baseline alignment stays at the top, as Chromium 158 has it.
+        /// </summary>
+        private static int CrossOffset(FlexItem item, int room, int lineAscent, bool row, bool wrapReverse)
         {
             ComputedStyle style = item.Box.Style;
             bool anonymous = item.Box.Element == null;
@@ -292,11 +321,15 @@ namespace BlazorNative.Layout
             bool autoEnd = !anonymous && (row ? style.MarginBottom : style.MarginRight).IsKeyword(CssKeywords.Auto);
             if ((autoStart || autoEnd) && room > 0)
                 return autoStart && autoEnd ? room / 2 : autoStart ? room : 0;
+            if (item.Ascent >= 0)
+                return lineAscent - item.Ascent;
             return item.AlignSelf switch
             {
-                CssKeywords.FlexEnd or CssKeywords.End or CssKeywords.SelfEnd => room,
+                CssKeywords.FlexEnd => wrapReverse ? 0 : room,
+                CssKeywords.End or CssKeywords.SelfEnd => room,
                 CssKeywords.Center => room / 2,
-                _ => 0,
+                CssKeywords.Start or CssKeywords.SelfStart => 0,
+                _ => wrapReverse ? room : 0,
             };
         }
 
@@ -318,11 +351,14 @@ namespace BlazorNative.Layout
             item.CrossBorderPadding = row ? box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom : box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
             item.AutoMainStart = !anonymous && (row ? style.MarginLeft : style.MarginTop).IsKeyword(CssKeywords.Auto);
             item.AutoMainEnd = !anonymous && (row ? style.MarginRight : style.MarginBottom).IsKeyword(CssKeywords.Auto);
-            (item.Target, item.Frozen, item.Cross, item.MainPosition, item.CrossPosition) = (0, false, 0, 0, 0);
+            (item.Target, item.Frozen, item.Cross, item.MainPosition, item.CrossPosition, item.Ascent) = (0, false, 0, 0, 0, -1);
             item.MainEdges = item.MainBorderPadding + (row ? box.MarginLeft + box.MarginRight : box.MarginTop + box.MarginBottom);
             item.CrossEdges = item.CrossBorderPadding + (row ? box.MarginTop + box.MarginBottom : box.MarginLeft + box.MarginRight);
             int alignSelf = anonymous ? CssKeywords.Auto : style.AlignSelf.Keyword;
             item.AlignSelf = alignSelf == CssKeywords.Auto ? container.Style.AlignItems.Keyword : alignSelf;
+            // A column's items cannot share a baseline along the cross axis: baseline falls back to flex-start (§8.3).
+            if (item.AlignSelf == CssKeywords.Baseline && !row)
+                item.AlignSelf = CssKeywords.FlexStart;
 
             int mainBasis = row ? contentWidth : definiteHeight;
             bool borderBox = BlockLayout.BorderBox(style);
