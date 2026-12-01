@@ -205,6 +205,89 @@ public class CustomPropertyTests
         Assert.True(owningBytes <= Count * 56L + 256, $"{owningBytes / Count:N0} B an item with its own");
     }
 
+    private const string Generating = """
+        <!DOCTYPE html><html><head><style>
+        .inh::after, .var::after, .nv::after, .cls::after, .hov::after, .at::after, .ni::after, .em::after, .c::after, .sib::after { content: "x"; }
+        .var::after { width: calc(var(--w, 1) * 1px); }
+        .nv::after { padding-left: 2px; }
+        .cls.lit::after { content: "on"; color: teal; }
+        .hov:hover::after { color: green; }
+        .at[data-k]::after { content: attr(data-k); }
+        .ni::after { margin-left: inherit; }
+        .em::after { width: 2em; }
+        .p.on .c::after { color: purple; }
+        .mark + .sib::after { content: "after a mark"; }
+        li { display: list-item; }
+        /*TESTED*/
+        </style></head><body>
+        <div id="inh" class="inh"></div><div id="var" class="var"></div><div id="nv" class="nv"></div>
+        <div id="cls" class="cls"></div><div id="hov" class="hov"></div><div id="at" class="at"></div>
+        <div id="ni" class="ni"></div><div id="em" class="em"></div>
+        <div id="p" class="p"><div id="c" class="c"></div></div>
+        <div id="m"></div><div id="sib" class="sib"></div>
+        <ul><li id="li">i</li></ul>
+        </body></html>
+        """;
+
+    /// <summary>
+    /// An element restyled by its style attribute keeps its pseudo-elements' match and cascade only while nothing else
+    /// marked it (Tech-Debt S80): after each change, every style equals a fresh style of the document. Each change is a
+    /// style attribute's, alone or in the same pass as a change of what the element's ::after matches (a class, a state,
+    /// a tested attribute, an ancestor's class, the previous sibling's class), in either order; with a rule testing
+    /// <c>style</c> itself, a style attribute keeps nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GeneratedStylesFollowAStyleAttributeChangeAsAFreshStyleDoes(bool styleTested)
+    {
+        string markup = Generating.Replace("/*TESTED*/", styleTested ? ".nv[style*=\"30deg\"]::after { content: \"t\"; }" : "");
+        (Document document, StyleEngine engine) = Styled(markup);
+        (Document fresh, _) = Styled(markup);
+        void Both(Action<Document, StyleEngine> change, string what)
+        {
+            change(document, engine);
+            change(fresh, null);
+            engine.Style(document);
+            AssertFresh(document, fresh, what);
+        }
+        void Class(Document d, string id, string classes) => ById(d, id).SetAttribute(d.Atoms.Intern("class"), classes);
+        void Hover(Document d, StyleEngine e, bool on)
+        {
+            Element element = ById(d, "hov");
+            if (element.SetState(ElementState.Hover, on))
+                e?.StateChanged(element, ElementState.Hover);
+        }
+
+        Both((d, _) => Set(d, "inh", "color: red"), "an inherited value");
+        Both((d, _) => Set(d, "var", "--w: 5"), "a custom property ::after reads");
+        Both((d, _) => Set(d, "var", "--w: 5; transform: rotate(10deg)"), "a value ::after does not read, the custom property the same");
+        ComputedStyle kept = ById(document, "nv").AfterStyle!;
+        Both((d, _) => Set(d, "nv", "transform: rotate(10deg)"), "a value ::after does not read");
+        if (!styleTested)
+            Assert.Same(kept, ById(document, "nv").AfterStyle);
+        Both((d, _) => Set(d, "nv", "transform: rotate(30deg)"), "a value ::after does not read, which [style] tests");
+        Both((d, _) => { Set(d, "cls", "transform: rotate(1deg)"); Class(d, "cls", "cls lit"); }, "style then a class ::after matches");
+        Both((d, _) => { Class(d, "cls", "cls"); Set(d, "cls", "transform: rotate(2deg)"); }, "a class ::after matches then style");
+        Both((d, _) => { Set(d, "cls", "transform: rotate(1deg)"); Set(d, "cls", "transform: rotate(2deg)"); Class(d, "cls", "cls lit"); Set(d, "cls", ""); }, "styles, a class, a style");
+        Both((d, e) => { Set(d, "hov", "transform: rotate(1deg)"); Hover(d, e, true); }, "style then :hover::after");
+        Both((d, e) => { Hover(d, e, false); Set(d, "hov", "transform: rotate(2deg)"); }, ":hover::after cleared then style");
+        Both((d, _) => { Set(d, "at", "transform: rotate(1deg)"); ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "one"); }, "style then attr() given");
+        Both((d, _) => { ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "two"); Set(d, "at", "transform: rotate(2deg)"); }, "attr() changed then style");
+        Both((d, _) => { ById(d, "at").RemoveAttribute(d.Atoms.Intern("data-k")); Set(d, "at", ""); }, "attr() removed then style");
+        Both((d, _) => Set(d, "ni", "margin-left: 7px"), "a non-inherited value ::after takes with inherit");
+        Both((d, _) => Set(d, "ni", "margin-left: 7px; padding-left: 1px"), "another non-inherited value, ::after taking one with inherit");
+        Both((d, _) => Set(d, "em", "font-size: 20px"), "the font size ::after's em reads");
+        Both((d, _) => Set(d, "em", "font-size: 20px; display: flex"), "flex-ness");
+        Both((d, _) => { Set(d, "c", "transform: rotate(1deg)"); Class(d, "p", "p on"); }, "style then the parent's class");
+        Both((d, _) => { Class(d, "p", "p"); Set(d, "c", "transform: rotate(2deg)"); }, "the parent's class then style");
+        Both((d, _) => { Set(d, "sib", "transform: rotate(1deg)"); Class(d, "m", "mark"); }, "style then the previous sibling's class");
+        Both((d, _) => { Class(d, "m", ""); Set(d, "sib", "transform: rotate(2deg)"); }, "the previous sibling's class then style");
+        Both((d, _) => Set(d, "li", "color: red"), "a marker's inherited value");
+        Both((d, _) => Set(d, "li", "color: red; list-style-type: square"), "a marker's type");
+        Both((d, _) => Set(d, "li", "color: red; display: block"), "a marker gone");
+    }
+
     private static void Set(Document document, string id, string text) => ById(document, id).SetAttribute(document.Atoms.Intern("style"), text);
 
     private static Element ById(Document document, string id)

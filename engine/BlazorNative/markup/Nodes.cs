@@ -8,7 +8,7 @@ namespace BlazorNative.Dom
     /// as they run. The "Child" flags mark the path from the root down to dirty nodes, so a frame skips clean subtrees.
     /// </summary>
     [Flags]
-    public enum NodeFlags : byte
+    public enum NodeFlags : ushort
     {
         None = 0,
 
@@ -31,6 +31,13 @@ namespace BlazorNative.Dom
         /// rewritten in place (Performance-Plan.md P18): not a stage's flag, so not in <see cref="AnyDirty"/>.
         /// </summary>
         TransformChanged = 128,
+
+        /// <summary>
+        /// Beside <see cref="SelfStyleDirty"/>: the element is dirty for its style attribute alone, which no selector tests,
+        /// so it and its pseudo-elements match what they matched at its last restyle (Tech-Debt S80). Set only by
+        /// <c>StyleInvalidation.AttributeChanged</c>; any other style mark clears it (<see cref="Node.MarkDirty"/>).
+        /// </summary>
+        StyleAttributeOnly = 256,
 
         /// <summary>Every flag that asks a stage to run.</summary>
         AnyDirty = StyleDirty | SelfStyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
@@ -87,6 +94,8 @@ namespace BlazorNative.Dom
         /// <summary>Sets <paramref name="flags"/> here and the matching "Child" flags on every ancestor up to one that has them already.</summary>
         internal void MarkDirty(NodeFlags flags)
         {
+            if ((flags & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty)) != 0)
+                Flags &= ~NodeFlags.StyleAttributeOnly;
             Flags |= flags;
             NodeFlags up = ((flags & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty)) != 0 ? NodeFlags.ChildStyleDirty : 0)
                            | ((flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0 ? NodeFlags.ChildLayoutDirty : 0)

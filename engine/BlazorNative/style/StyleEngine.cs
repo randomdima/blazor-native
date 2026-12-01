@@ -476,8 +476,8 @@ namespace BlazorNative.Style
                     subtree = true;                     // and of every element's
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
-                bool fromParentOnly = !subtree && (flags & NodeFlags.SelfStyleDirty) == 0;
-                StyleChange generated = GeneratedStyles(element, fromParentOnly ? before : null, customBefore);
+                bool matchUnchanged = !subtree && ((flags & NodeFlags.SelfStyleDirty) == 0 || (flags & NodeFlags.StyleAttributeOnly) != 0);
+                StyleChange generated = GeneratedStyles(element, matchUnchanged ? before : null, customBefore);
                 if (generated == StyleChange.Transform)
                     generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
@@ -502,7 +502,7 @@ namespace BlazorNative.Style
                     : ChildrenAffected(before, element.Style);      // the shown style, the animator's
             }
             bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
-            element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
+            element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty | NodeFlags.StyleAttributeOnly);
             if (!descend)
                 return;
             Enter(element);
@@ -550,9 +550,10 @@ namespace BlazorNative.Style
         /// a layout change, else as the styles compare.
         /// </summary>
         /// <param name="unchangedMatchBefore">
-        /// The element's style before this restyle when nothing it is matched by changed, only what it inherits (a restyle
-        /// coming from its parent alone): a generated style is then kept without matching or cascading it again where
-        /// nothing it reads of the element's style changed (<see cref="GeneratedKept"/>); else null.
+        /// The element's style before this restyle when nothing it is matched by changed: a restyle coming from its parent
+        /// alone, or from its style attribute alone, which pseudo-elements neither match nor cascade
+        /// (<see cref="NodeFlags.StyleAttributeOnly"/>). A generated style is then kept without matching or cascading it
+        /// again where nothing it reads of the element's style changed (<see cref="GeneratedKept"/>); else null.
         /// </param>
         /// <param name="customBefore">The element's custom properties before this restyle.</param>
         private StyleChange GeneratedStyles(Element element, ComputedStyle unchangedMatchBefore, CustomProperties customBefore)

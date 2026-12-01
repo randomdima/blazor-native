@@ -57,6 +57,7 @@ namespace BlazorNative.Style
         private readonly Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> _classes = new(), _ids = new(), _attributes = new();
         private NameReach[] _byClass = [], _byId = [], _byAttribute = [];
         private readonly List<SiblingReached[]> _targetsReached = new List<SiblingReached[]>();
+        private bool _testsStyle;                   // a selector tests the style attribute: its change may change what matches
         private readonly int _value, _start, _rows, _cols, _size, _placeholder;
 
         public StyleInvalidation(AtomTable atoms)
@@ -114,6 +115,7 @@ namespace BlazorNative.Style
             _byClass = ToArray(_classes);
             _byId = ToArray(_ids);
             _byAttribute = ToArray(_attributes);
+            _testsStyle = _attributes.ContainsKey(KnownAtoms.Style);
         }
 
         /// <summary>Whom a change on an element that compound <paramref name="compound"/> tests reaches: the subject's elements, relative to it.</summary>
@@ -265,6 +267,7 @@ namespace BlazorNative.Style
         public void AttributeChanged(Element element, int name, int[] oldClasses, int oldId)
         {
             bool targeted = Narrow && NarrowSiblings;
+            NodeFlags was = element.Flags;
             _targetsReached.Clear();
             Invalidation scope = Lookup(_byAttribute, name, targeted);
             if (name == KnownAtoms.Class)
@@ -284,7 +287,13 @@ namespace BlazorNative.Style
                 }
             }
             _targetsReached.Clear();
+            if (name == KnownAtoms.Style && scope == Invalidation.Self && !_testsStyle && OnlyStyleAttributeDirty(was))
+                element.Flags |= NodeFlags.StyleAttributeOnly;
         }
+
+        /// <summary>Whether flags <paramref name="was"/> had the element marked for restyle by nothing but its style attribute.</summary>
+        private static bool OnlyStyleAttributeDirty(NodeFlags was)
+            => (was & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty)) == 0 || (was & NodeFlags.StyleAttributeOnly) != 0;
 
         /// <summary>The scopes of the classes in one list and not the other.</summary>
         private Invalidation ClassesChanged(int[] before, int[] after, bool targeted)
