@@ -74,6 +74,9 @@ namespace BlazorNative.Dom
         /// <summary>The declarations came from the style engine's blocks by text, so other elements may hold the same array (Performance-Plan.md P21).</summary>
         internal bool StyleAttributeShared;
 
+        /// <summary>Listed in <see cref="Document.SiblingsToCheck"/>: bit 1 for the reach after an insertion, 2 before.</summary>
+        internal byte SiblingsToCheck;
+
         /// <summary>The id attribute's atom; <see cref="AtomTable.None"/> without one.</summary>
         public int Id { get; private set; } = AtomTable.None;
 

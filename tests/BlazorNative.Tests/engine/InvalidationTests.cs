@@ -492,7 +492,7 @@ public class InvalidationTests
         engine.Style(document);
         Assert.Equal(1, Restyled(() => list.AppendChild(Item())));                              // nothing after it moves
         Assert.Equal(1 + 3, Restyled(() => list.InsertBefore(Item(), list.LastChild!.PreviousSibling!.PreviousSibling)));     // the three after it
-        Assert.Equal(1 + 103, Restyled(() => list.InsertBefore(Item(), list.FirstChild)));      // every item moves: the list and its 103 items
+        Assert.Equal(103, Restyled(() => list.InsertBefore(Item(), list.FirstChild)));          // every item moves: the 103 items, the list not
 
         Element Item()
         {
@@ -505,6 +505,219 @@ public class InvalidationTests
         {
             change();
             return AssertEqualsFullRestyle(document, engine, "a change");
+        }
+    }
+
+    /// <summary>
+    /// Structural rules reach only the siblings that can match them (Tech-Debt S58): rules on one list's items leave another
+    /// list's inserts alone, and a run of items attached last first, each before the one attached before it, as Razor
+    /// attaches rows, restyles only the run.
+    /// </summary>
+    [Fact]
+    public void AnInsertRestylesOnlyTheSiblingsThatCanMatchARuleReachingThem()
+    {
+        (Document document, StyleEngine engine, _) = Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            .zitem:nth-child(odd) { color: red; } .zitem:last-child { color: blue; } .mark ~ .zitem { margin-top: 1px; }
+            .other:nth-last-child(2) { color: green; }
+            </style></head>
+            <body><div id="rows"></div><div id="zebra"></div></body></html>
+            """, "keyed.html", 800, 600);
+        Element rows = HitTestTests.ById(document, "rows"), zebra = HitTestTests.ById(document, "zebra");
+        for (int i = 0; i < 100; i++)
+        {
+            rows.AppendChild(Item(null));
+            zebra.AppendChild(Item("zitem"));
+        }
+        engine.Style(document);
+
+        Assert.Equal(1, Restyled(() => rows.InsertBefore(Item(null), rows.FirstChild)));
+        Assert.Equal(1, Restyled(() => rows.InsertBefore(Item("mark"), rows.FirstElementChild!.NextElementSibling)));
+        Assert.Equal(50, Restyled(() => AttachLastFirst(rows, rows.FirstChild, null, 50)));
+        Assert.Equal(50, Restyled(() => AttachLastFirst(rows, null, null, 50)));
+        Assert.Equal(0, Restyled(() => rows.RemoveChild(rows.FirstChild!)));
+
+        Assert.Equal(50 + 1, Restyled(() => AttachLastFirst(zebra, null, "zitem", 50)));     // and the old last item
+        Assert.Equal(50 + 150, Restyled(() => AttachLastFirst(zebra, zebra.FirstChild, "zitem", 50)));   // every item moves
+        // The items after it, and the one before, which :last-child reaches; not the other items, which only the
+        // before-side reach of .other's rule passes.
+        Assert.Equal(1 + 3 + 1, Restyled(() => zebra.InsertBefore(Item("zitem"), ((Element)zebra.LastChild!).PreviousElementSibling!.PreviousElementSibling)));
+        Assert.Equal(1 + 2 + 1, Restyled(() => zebra.InsertBefore(Item(null), ((Element)zebra.LastChild!).PreviousElementSibling)));
+
+        Element Item(string classes)
+        {
+            Element div = document.CreateElement(KnownAtoms.Div);
+            if (classes != null)
+                div.SetAttribute(KnownAtoms.Class, classes);
+            div.AppendChild(document.CreateText("item"));
+            return div;
+        }
+
+        void AttachLastFirst(Element list, Node before, string classes, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                Element item = Item(classes);
+                list.InsertBefore(item, before);
+                before = item;
+            }
+        }
+
+        int Restyled(Action change)
+        {
+            change();
+            return AssertEqualsFullRestyle(document, engine, "a change");
+        }
+    }
+
+    /// <summary>Structural rules whose compounds have keys, one at a time, on lists whose items have them or not (Tech-Debt S58).</summary>
+    public static readonly TheoryData<string> KeyedStructuralRules =
+    [
+        ".sel:nth-child(odd) { color: #aa0000; }",
+        ".sel:nth-last-child(odd) { color: #00aa00; }",
+        "li.sel:last-of-type { color: #0000aa; }",
+        ".sel:first-child, .sel:last-child { font-weight: bold; }",
+        ".a ~ .sel { margin-left: 2px; }",
+        ".a + .sel { margin-right: 2px; }",
+        ".a:first-child + .b { padding-left: 1px; }",
+        ".sel:not(:last-child) { padding-right: 1px; }",
+        ".sel:nth-child(2 of .a) { padding-top: 1px; }",
+        ".sel:is(:nth-child(3n) + li) { padding-bottom: 1px; }",
+        ".a:nth-child(odd) > span { color: #123456; }",
+        ":is(.a:first-child span) + span { color: #654321; }",
+        "#k:nth-child(even) { color: #0a0a0a; }",
+    ];
+
+    /// <summary>
+    /// With each rule of <see cref="KeyedStructuralRules"/>, in a short and a long list (past the siblings an insertion
+    /// marks one by one): runs inserted last first at the start, the end and the middle; an item inserted and a sibling
+    /// given a tested class or id before the restyle, and after it; an item inserted before one inserted just before,
+    /// with a sibling after removed in between, and before one inserted before the last restyle; items removed throughout. After each, styles equal a full restyle's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(KeyedStructuralRules))]
+    public void KeyedStructuralRulesRestyleWhatAFullRestyleWouldAsSiblingsGainKeys(string rule)
+    {
+        var items = new System.Text.StringBuilder();
+        for (int i = 0; i < 40; i++)
+        {
+            string classes = i % 3 == 0 ? "sel" : i % 5 == 0 ? "a" : i % 7 == 0 ? "b" : "";
+            items.Append($"<li class=\"{classes}\"><span>{i}</span><span>s</span></li>");
+        }
+        (Document document, StyleEngine engine, _) = Load($$"""
+            <!DOCTYPE html>
+            <html><head><style>
+            li { color: #222222; }
+            {{rule}}
+            </style></head>
+            <body>
+            <ul><li class="a"><span>1</span><span>1b</span></li><li class="b">2</li><li class="sel">3</li><li>4</li></ul>
+            <ul>{{items}}</ul>
+            <ol><li class="x">x</li><li class="x">y</li></ol>
+            </body></html>
+            """, "keyed.html", 800, 600);
+        List<Element> lists = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
+            .Where(e => e.Tag is KnownAtoms.Ul).ToList();
+        string[] kinds = ["", "sel", "a", "b", "a sel"];
+        foreach (Element list in lists)
+        {
+            foreach (int at in new[] { 0, Items(list).Count / 2, Items(list).Count })
+            {
+                Node before = at < Items(list).Count ? Items(list)[at] : null;
+                var run = new List<Element>();
+                for (int i = 0; i < 25; i++)
+                {
+                    Element item = Item(kinds[i % kinds.Length]);
+                    list.InsertBefore(item, before);
+                    run.Add(item);
+                    before = item;
+                }
+                AssertEqualsFullRestyle(document, engine, $"a run inserted last first at {at}");
+                foreach (Element item in run)
+                    list.RemoveChild(item);
+                AssertEqualsFullRestyle(document, engine, $"the run removed from {at}");
+            }
+            foreach (string name in new[] { "sel", "a", "b" })
+            {
+                foreach (int distance in new[] { 1, 2, 5, 20 })
+                {
+                    for (int at = 0; at < Items(list).Count; at += 3)
+                    {
+                        Element added = Item("");
+                        list.InsertBefore(added, Items(list)[at]);
+                        foreach (int side in new[] { at + distance, at - distance })
+                        {
+                            if (side >= 0 && side < Items(list).Count && Items(list)[side] is { } sibling && !sibling.HasClass(document.Atoms.Intern(name)))
+                            {
+                                Toggle(sibling, name);
+                                AssertEqualsFullRestyle(document, engine, $"inserted at {at}, then {name} given to the item {side - at} from it");
+                                Toggle(sibling, name);
+                                AssertEqualsFullRestyle(document, engine, $"and taken back");
+                            }
+                        }
+                        list.RemoveChild(added);
+                        AssertEqualsFullRestyle(document, engine, $"removed from {at}");
+                    }
+                }
+            }
+            for (int at = 1; at + 1 < Items(list).Count; at += 4)
+            {
+                Element y = Item("sel"), x = Item("a");
+                list.InsertBefore(y, Items(list)[at]);
+                list.RemoveChild(Items(list)[at + 2]);
+                list.InsertBefore(x, y);
+                AssertEqualsFullRestyle(document, engine, $"inserted at {at} before one inserted just before, a later item removed between");
+                list.RemoveChild(x);
+                list.RemoveChild(y);
+                AssertEqualsFullRestyle(document, engine, $"both removed from {at}");
+                list.InsertBefore(y, Items(list)[at]);
+                AssertEqualsFullRestyle(document, engine, $"one inserted at {at} again");
+                list.InsertBefore(x, y);
+                AssertEqualsFullRestyle(document, engine, $"inserted at {at} before one inserted before the last restyle");
+                list.RemoveChild(x);
+                list.RemoveChild(y);
+                AssertEqualsFullRestyle(document, engine, $"both removed again");
+            }
+            Element identified = Items(list)[Items(list).Count / 2];
+            identified.SetAttribute(KnownAtoms.Id, "k");
+            AssertEqualsFullRestyle(document, engine, "an id given");
+            list.InsertBefore(Item("sel"), list.FirstChild);
+            AssertEqualsFullRestyle(document, engine, "an item inserted at the start before the id");
+            identified.RemoveAttribute(KnownAtoms.Id);
+            AssertEqualsFullRestyle(document, engine, "the id taken back");
+            for (int at = Items(list).Count - 1; at >= 0; at -= 2)
+            {
+                list.RemoveChild(Items(list)[at]);
+                AssertEqualsFullRestyle(document, engine, $"item {at} removed");
+            }
+        }
+
+        Element Item(string classes)
+        {
+            Element li = document.CreateElement(KnownAtoms.Li);
+            if (classes.Length > 0)
+                li.SetAttribute(KnownAtoms.Class, classes);
+            li.AppendChild(document.CreateElement(KnownAtoms.Span));
+            li.AppendChild(document.CreateElement(KnownAtoms.Span));
+            return li;
+        }
+
+        void Toggle(Element element, string name)
+        {
+            int atom = document.Atoms.Intern(name);
+            string classes = string.Join(' ', element.HasClass(atom)
+                ? element.Classes.Where(c => c != atom).Select(document.Atoms.Name)
+                : element.Classes.Append(atom).Select(document.Atoms.Name));
+            element.SetAttribute(KnownAtoms.Class, classes);
+        }
+
+        static List<Element> Items(Element list)
+        {
+            var items = new List<Element>();
+            for (Element item = list.FirstElementChild; item != null; item = item.NextElementSibling)
+                items.Add(item);
+            return items;
         }
     }
 

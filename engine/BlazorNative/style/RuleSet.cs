@@ -189,6 +189,7 @@ namespace BlazorNative.Style
         {
             var all = new List<RuleEntry>();
             var states = new List<StateTest>();
+            var reaches = new List<Css.SiblingReach>();
             Invalidation = new StyleInvalidation(atoms);
             int order = 0;
             foreach (CssStyleSheet sheet in sheets)
@@ -207,8 +208,7 @@ namespace BlazorNative.Style
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
                         StructuralSelectors |= selector.IsStructural;
-                        (int after, int before) = selector.SiblingReach;
-                        SiblingReach = (Math.Max(SiblingReach.After, after), Math.Max(SiblingReach.Before, before));
+                        selector.AddSiblingReaches(reaches);
                     }
                     order++;
                 }
@@ -219,6 +219,7 @@ namespace BlazorNative.Style
             Invalidation.Complete();
             Entries = all.ToArray();
             StateTests = new StateTestBuckets(states);
+            SiblingReaches = new SiblingReaches(reaches);
         }
 
         public RuleEntry[] Entries { get; }
@@ -237,7 +238,82 @@ namespace BlazorNative.Style
         /// <summary>Some selector tests siblings or children (Document.StructuralSelectors).</summary>
         public bool StructuralSelectors { get; }
 
-        /// <summary>The most siblings after and before an inserted or removed element that any selector can see (<see cref="Selector.SiblingReach"/>).</summary>
-        public (int After, int Before) SiblingReach { get; }
+        /// <summary>The siblings after and before an inserted or removed element that the selectors can see change.</summary>
+        public SiblingReaches SiblingReaches { get; }
+    }
+
+    /// <summary>
+    /// How far an insertion or removal restyles its siblings (Performance-Plan.md P10), by what a sibling can match
+    /// (Tech-Debt S58): every sibling as far as <see cref="AnyAfter"/> and <see cref="AnyBefore"/>, and those with a
+    /// <see cref="Keyed"/> key as far as it says. A sibling that gains a key later is restyled by that change itself: the
+    /// key is in its compound, which the class or id index (<see cref="StyleInvalidation"/>) restyles it for.
+    /// </summary>
+    internal sealed class SiblingReaches
+    {
+        public static readonly SiblingReaches None = new SiblingReaches([]);
+
+        public SiblingReaches(List<SiblingReach> reaches)
+        {
+            var keyed = new List<KeyedReach>();
+            foreach (SiblingReach reach in reaches)
+            {
+                if (reach.Key is not { } key)
+                {
+                    (AnyAfter, AnyBefore) = (Math.Max(AnyAfter, reach.After), Math.Max(AnyBefore, reach.Before));
+                    continue;
+                }
+                int at = keyed.FindIndex(k => k.Kind == key.Kind && k.Atom == key.Atom);
+                if (at < 0)
+                    keyed.Add(new KeyedReach(key.Kind, key.Atom, reach.After, reach.Before));
+                else
+                    keyed[at] = keyed[at] with { After = Math.Max(keyed[at].After, reach.After), Before = Math.Max(keyed[at].Before, reach.Before) };
+                (KeyedAfter, KeyedBefore) = (Math.Max(KeyedAfter, reach.After), Math.Max(KeyedBefore, reach.Before));
+            }
+            Keyed = keyed.ToArray();
+        }
+
+        /// <summary>A key (id, class or tag) and how far siblings with it are reached.</summary>
+        public readonly record struct KeyedReach(SimpleSelectorKind Kind, int Atom, int After, int Before)
+        {
+            public bool Matches(Element element) => Kind switch
+            {
+                SimpleSelectorKind.Id => element.Id == Atom,
+                SimpleSelectorKind.Class => element.HasClass(Atom),
+                _ => element.Tag == Atom,
+            };
+        }
+
+        public int AnyAfter { get; }
+        public int AnyBefore { get; }
+
+        /// <summary>The most any key reaches after and before.</summary>
+        public int KeyedAfter { get; }
+        public int KeyedBefore { get; }
+
+        public KeyedReach[] Keyed { get; }
+
+        /// <summary>Whether <paramref name="sibling"/>, <paramref name="distance"/> elements from the place on the side <paramref name="after"/> says, is reached.</summary>
+        public bool Reaches(Element sibling, int distance, bool after)
+        {
+            if (distance <= (after ? AnyAfter : AnyBefore))
+                return true;
+            foreach (KeyedReach reach in Keyed)
+            {
+                if (distance <= (after ? reach.After : reach.Before) && reach.Matches(sibling))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="sibling"/> has a key that reaches further than <paramref name="distance"/> on a side named.</summary>
+        public bool ReachesBeyond(Element sibling, int distance, bool after, bool before)
+        {
+            foreach (KeyedReach reach in Keyed)
+            {
+                if (((after && reach.After > distance) || (before && reach.Before > distance)) && reach.Matches(sibling))
+                    return true;
+            }
+            return false;
+        }
     }
 }

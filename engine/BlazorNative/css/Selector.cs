@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BlazorNative.Dom;
 
 namespace BlazorNative.Css
@@ -89,6 +90,13 @@ namespace BlazorNative.Css
         Marker,
     }
 
+    /// <summary>
+    /// Siblings an insertion or removal may change the match of (<see cref="Selector.AddSiblingReaches"/>): up to
+    /// <see cref="After"/> elements after the place and <see cref="Before"/> before it, those that pass <see cref="Key"/>
+    /// (any, when null). <see cref="AtSubject"/>: they are matched against the selector's subject.
+    /// </summary>
+    internal readonly record struct SiblingReach(int After, int Before, SimpleSelector? Key, bool AtSubject);
+
     /// <summary>How a compound relates to the one right of it.</summary>
     public enum Combinator : byte
     {
@@ -170,67 +178,66 @@ namespace BlazorNative.Css
         }
 
         /// <summary>
-        /// Which siblings of an element inserted among them, or removed from them, may match differently (Performance-Plan.md
-        /// P10), as how many elements after it and before it; <see cref="int.MaxValue"/> for every one. A compound's own
-        /// tests reach after (<c>:first-child</c>, <c>:only-child</c>: one; <c>:nth-child()</c>, <c>:nth-of-type()</c>,
+        /// Adds to <paramref name="reaches"/> which siblings of an element inserted among them, or removed from them, may match
+        /// differently (Performance-Plan.md P10, Tech-Debt S58): how many elements after it and before it
+        /// (<see cref="int.MaxValue"/> for every one), each with the key a sibling must have to be one of them. A compound's
+        /// own tests reach after (<c>:first-child</c>, <c>:only-child</c>: one; <c>:nth-child()</c>, <c>:nth-of-type()</c>,
         /// <c>:first-of-type</c>: every one) and before (<c>:last-child</c>, <c>:only-child</c>: one; the <c>nth-last</c>
-        /// pseudo-classes and <c>:last-of-type</c>: every one), arguments included. Sibling combinators between a compound and
-        /// the next descendant or child combinator towards the subject carry that further after (<c>+</c> by one, <c>~</c>
-        /// to every one), and reach after by themselves: the inserted element may be the one a compound left of them matches.
-        /// A compound related by a descendant or child combinator restyles with its element's subtree, which is marked whole.
-        /// <c>:empty</c> is not here: a change of emptiness is the parent's (<see cref="ParentNode.EmptinessChanged"/>).
+        /// pseudo-classes and <c>:last-of-type</c>: every one). Sibling combinators between a compound and the next
+        /// descendant or child combinator towards the subject carry that further after (<c>+</c> by one, <c>~</c> to every
+        /// one), and reach after by themselves: the inserted element may be the one a compound left of them matches. What
+        /// is reached is an element matching the compound ending that run of sibling combinators, so the key is that
+        /// compound's (<see cref="KeyOf"/>), restyled with its subtree. An argument's reach whose run ends at its subject is
+        /// its compound's; one whose run ends further left keeps its own key, its element holding the compound's in its
+        /// subtree. <c>:empty</c> is not here: a change of emptiness is the parent's (<see cref="ParentNode.EmptinessChanged"/>).
         /// </summary>
-        internal (int After, int Before) SiblingReach
+        internal void AddSiblingReaches(List<SiblingReach> reaches)
         {
-            get
+            var arguments = new List<SiblingReach>();
+            for (int compound = 0; compound < CompoundCount; compound++)
             {
-                int after = 0, before = 0;
-                for (int compound = 0; compound < CompoundCount; compound++)
+                int end = compound, distance = 0;
+                for (; end > 0 && Combinators[end - 1] is Combinator.NextSibling or Combinator.SubsequentSibling; end--)
+                    distance = Combinators[end - 1] == Combinator.SubsequentSibling ? int.MaxValue : Plus(distance, 1);
+                SimpleSelector? key = KeyOf(Compound(end));
+                (int after, int before) = (distance, 0);
+                foreach (SimpleSelector simple in Compound(compound))
                 {
-                    int distance = 0;
-                    for (int k = compound - 1; k >= 0 && Combinators[k] is Combinator.NextSibling or Combinator.SubsequentSibling; k--)
-                        distance = Combinators[k] == Combinator.SubsequentSibling ? int.MaxValue : Plus(distance, 1);
-                    (int ownAfter, int ownBefore) = CompoundReach(Compound(compound));
-                    after = Math.Max(after, Math.Max(distance, ownAfter > 0 ? Plus(ownAfter, distance) : 0));
+                    (int ownAfter, int ownBefore) = OwnReach(simple.Kind);
+                    after = Math.Max(after, ownAfter > 0 ? Plus(ownAfter, distance) : 0);
                     before = Math.Max(before, ownBefore);
+                    foreach (Selector argument in simple.Arguments ?? [])
+                    {
+                        arguments.Clear();
+                        argument.AddSiblingReaches(arguments);
+                        foreach (SiblingReach reach in arguments)
+                        {
+                            if (!reach.AtSubject)
+                                reaches.Add(reach);
+                            else
+                            {
+                                after = Math.Max(after, reach.After > 0 ? Plus(reach.After, distance) : 0);
+                                before = Math.Max(before, reach.Before);
+                            }
+                        }
+                    }
                 }
-                return (after, before);
-
-                static int Plus(int a, int b) => a == int.MaxValue || b == int.MaxValue ? int.MaxValue : a + b;
+                if (after > 0 || before > 0)
+                    reaches.Add(new SiblingReach(after, before, key, AtSubject: end == 0));
             }
+
+            static int Plus(int a, int b) => a == int.MaxValue || b == int.MaxValue ? int.MaxValue : a + b;
         }
 
-        private static (int After, int Before) CompoundReach(ReadOnlySpan<SimpleSelector> compound)
+        private static (int After, int Before) OwnReach(SimpleSelectorKind kind) => kind switch
         {
-            int after = 0, before = 0;
-            foreach (SimpleSelector simple in compound)
-            {
-                switch (simple.Kind)
-                {
-                    case SimpleSelectorKind.FirstChild:
-                        after = Math.Max(after, 1);
-                        break;
-                    case SimpleSelectorKind.LastChild:
-                        before = Math.Max(before, 1);
-                        break;
-                    case SimpleSelectorKind.OnlyChild:
-                        (after, before) = (Math.Max(after, 1), Math.Max(before, 1));
-                        break;
-                    case SimpleSelectorKind.FirstOfType or SimpleSelectorKind.NthChild or SimpleSelectorKind.NthOfType:
-                        after = int.MaxValue;
-                        break;
-                    case SimpleSelectorKind.LastOfType or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthLastOfType:
-                        before = int.MaxValue;
-                        break;
-                }
-                foreach (Selector argument in simple.Arguments ?? [])
-                {
-                    (int a, int b) = argument.SiblingReach;
-                    (after, before) = (Math.Max(after, a), Math.Max(before, b));
-                }
-            }
-            return (after, before);
-        }
+            SimpleSelectorKind.FirstChild => (1, 0),
+            SimpleSelectorKind.LastChild => (0, 1),
+            SimpleSelectorKind.OnlyChild => (1, 1),
+            SimpleSelectorKind.FirstOfType or SimpleSelectorKind.NthChild or SimpleSelectorKind.NthOfType => (int.MaxValue, 0),
+            SimpleSelectorKind.LastOfType or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthLastOfType => (0, int.MaxValue),
+            _ => (0, 0),
+        };
 
         public ReadOnlySpan<SimpleSelector> Compound(int index) => Simples.AsSpan(CompoundStarts[index], CompoundStarts[index + 1] - CompoundStarts[index]);
 

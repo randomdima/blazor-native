@@ -387,6 +387,8 @@ namespace BlazorNative.Style
         {
             Attach(document);
             LastChange = StyleChange.None;
+            ParentNode.CheckListedSiblings(document);
+            document.LastInserted = null;
             Element root = document.DocumentElement;
             if (root == null)
                 return;
@@ -405,7 +407,7 @@ namespace BlazorNative.Style
         private void Attach(Document document)
         {
             document.StructuralSelectors = _rules.StructuralSelectors;
-            document.SiblingReach = _rules.SiblingReach;
+            document.SiblingReaches = _rules.SiblingReaches;
             document.StyleInvalidation = _rules.Invalidation;
             _rules.Invalidation.Narrow = UseNarrowInvalidation;
             document.SiblingsByState = _rules.Invalidation.NarrowSiblings = UseSiblingsByState;

@@ -100,13 +100,26 @@ namespace BlazorNative.Dom
 
         /// <summary>
         /// The style rules test an element's siblings or children (<c>:first-child</c>, <c>:nth-child()</c>, <c>:empty</c>,
-        /// <c>+</c>, <c>~</c>): inserting or removing a child then restyles the siblings <see cref="SiblingReach"/> says,
+        /// <c>+</c>, <c>~</c>): inserting or removing a child then restyles the siblings <see cref="SiblingReaches"/> says,
         /// and a change of emptiness the parent's siblings. The style engine sets it.
         /// </summary>
         internal bool StructuralSelectors { get; set; }
 
-        /// <summary>How many siblings after and before an inserted or removed element the rules can see change (<c>Selector.SiblingReach</c>); set by the style engine.</summary>
-        internal (int After, int Before) SiblingReach { get; set; }
+        /// <summary>Which siblings of an inserted or removed element the rules can see change; set by the style engine.</summary>
+        internal Style.SiblingReaches SiblingReaches { get; set; } = Style.SiblingReaches.None;
+
+        /// <summary>
+        /// The element inserted last since the style engine's last pass, whose insertion marked the siblings after it that
+        /// the rules reach: an insertion just before it need not mark those again (<c>DomRenderer</c> attaches a run of new
+        /// rows last first, each before the one attached just before it). Cleared by each pass.
+        /// </summary>
+        internal Element LastInserted { get; set; }
+
+        /// <summary>
+        /// Elements whose children an insertion or removal reached further than it marked one by one: before its next pass,
+        /// the style engine restyles each child a key of <see cref="SiblingReaches"/> reaches far (<see cref="Element.SiblingsToCheck"/>).
+        /// </summary>
+        internal List<Element> SiblingsToCheck { get; } = new List<Element>();
 
         /// <summary>Scratch for <see cref="Element.Positions"/>: element children counted by tag.</summary>
         internal Dictionary<int, int> TypeCounts => _typeCounts ??= new Dictionary<int, int>();

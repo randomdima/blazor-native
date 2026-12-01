@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace BlazorNative.Dom
 {
@@ -187,7 +188,10 @@ namespace BlazorNative.Dom
             child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if (TestsSiblingsOf(child))
+            {
                 SiblingsChanged(child.NextElementSibling, child.PreviousElementSibling);
+                OwnerDocument.LastInserted = (Element)child;
+            }
             EmptinessChanged(empty);
         }
 
@@ -200,32 +204,79 @@ namespace BlazorNative.Dom
         /// <summary>
         /// A child element was inserted or removed (or changed whether it is <c>:empty</c>) between <paramref name="after"/>
         /// and <paramref name="before"/>, the element siblings now after and before the place (Performance-Plan.md P10):
-        /// restyles those the rules can see change, each with its subtree, as many after and before the place as
-        /// <see cref="Document.SiblingReach"/> says. Past <see cref="SiblingsMarked"/> of them on a side, or with narrow
-        /// invalidation off, this element's subtree restyles instead, and later insertions and removals here mark nothing
+        /// restyles those the rules can see change, each with its subtree, as far after and before the place as
+        /// <see cref="Document.SiblingReaches"/> says for what each can match (Tech-Debt S58). Within
+        /// <see cref="SiblingsMarked"/> of the place they are marked here. Further, a reach that any sibling has, or narrow
+        /// invalidation off, restyles this element's subtree instead, and later insertions and removals here mark nothing
         /// until it has: inserting n rows at the start of a list with <c>:nth-child()</c> marks 16 siblings once, not n²/2.
+        /// A reach that only keyed siblings have lists this element for the style engine, which restyles its children with
+        /// such a key once before its next pass, so a long list none of whose items can match costs one walk a pass.
+        /// The siblings after <see cref="Document.LastInserted"/> were marked by its own insertion.
         /// </summary>
         private void SiblingsChanged(Element after, Element before)
         {
             if ((Flags & NodeFlags.StyleDirty) != 0)
                 return;
             Document document = OwnerDocument;
-            (int reachAfter, int reachBefore) = document.SiblingReach;
-            if (document.StyleInvalidation is { Narrow: false } || !MarkSiblings(after, reachAfter, forward: true) || !MarkSiblings(before, reachBefore, forward: false))
+            if (after == document.LastInserted)
+                after = null;
+            if (document.StyleInvalidation is { Narrow: false } || !MarkSiblings(after, true) || !MarkSiblings(before, false))
                 MarkDirty(NodeFlags.StyleDirty);
         }
 
-        /// <summary>Marks up to <paramref name="reach"/> elements from <paramref name="from"/> on; false, having marked <see cref="SiblingsMarked"/>, when more were in reach.</summary>
-        private static bool MarkSiblings(Element from, int reach, bool forward)
+        /// <summary>
+        /// Marks the siblings from <paramref name="from"/> on that the rules reach, up to <see cref="SiblingsMarked"/> of
+        /// them; past that, lists this element when only keyed siblings are in reach, and returns false when any are.
+        /// </summary>
+        private bool MarkSiblings(Element from, bool forward)
         {
-            int marked = 0;
-            for (Element sibling = from; sibling != null && marked < reach; sibling = forward ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+            Style.SiblingReaches reaches = OwnerDocument.SiblingReaches;
+            int any = forward ? reaches.AnyAfter : reaches.AnyBefore, reach = Math.Max(any, forward ? reaches.KeyedAfter : reaches.KeyedBefore);
+            int distance = 0;
+            for (Element sibling = from; sibling != null && distance < reach; sibling = forward ? sibling.NextElementSibling : sibling.PreviousElementSibling)
             {
-                if (marked++ == SiblingsMarked)
-                    return false;
-                sibling.MarkDirty(NodeFlags.StyleDirty);
+                if (++distance > SiblingsMarked)
+                {
+                    if (any >= distance)
+                        return false;
+                    CheckSiblingsLater(forward ? (byte)1 : (byte)2);
+                    return true;
+                }
+                if (reaches.Reaches(sibling, distance, forward))
+                    sibling.MarkDirty(NodeFlags.StyleDirty);
             }
             return true;
+        }
+
+        private void CheckSiblingsLater(byte side)
+        {
+            var element = (Element)this;
+            if (element.SiblingsToCheck == 0)
+                OwnerDocument.SiblingsToCheck.Add(element);
+            element.SiblingsToCheck |= side;
+        }
+
+        /// <summary>
+        /// Restyles the children of the elements <see cref="CheckSiblingsLater"/> listed that a key reaches past
+        /// <see cref="SiblingsMarked"/>; the style engine's, before a pass.
+        /// </summary>
+        internal static void CheckListedSiblings(Document document)
+        {
+            List<Element> listed = document.SiblingsToCheck;
+            Style.SiblingReaches reaches = document.SiblingReaches;
+            foreach (Element parent in listed)
+            {
+                byte sides = parent.SiblingsToCheck;
+                parent.SiblingsToCheck = 0;
+                if ((parent.Flags & NodeFlags.StyleDirty) != 0)
+                    continue;
+                for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+                {
+                    if (reaches.ReachesBeyond(child, SiblingsMarked, after: (sides & 1) != 0, before: (sides & 2) != 0))
+                        child.MarkDirty(NodeFlags.StyleDirty);
+                }
+            }
+            listed.Clear();
         }
 
         /// <summary>Whether <c>:empty</c> matches: no element child and no text.</summary>
