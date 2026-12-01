@@ -23,7 +23,7 @@ namespace BlazorNative.Style
         /// <summary>Every later element sibling and everything under them.</summary>
         LaterSiblings = 8,
 
-        /// <summary>Every element sibling, earlier ones too (<c>:nth-child(An+B of S)</c> counts them), and everything under them.</summary>
+        /// <summary>Every element sibling, earlier ones and the element too (<c>:nth-child(An+B of S)</c> counts them), and everything under them.</summary>
         AllSiblings = 16,
 
         /// <summary>The element's layout: an attribute layout reads itself (generated content's <c>attr()</c>, a list's numbering, a control's size).</summary>
@@ -36,7 +36,8 @@ namespace BlazorNative.Style
     /// the element alone; in an ancestor's compound, its subtree; in a sibling's, the siblings after it. Inside a functional
     /// pseudo-class's argument, the argument's compound reaches its argument's subject, which reaches the outer subjects
     /// (<see cref="Compose"/>); inside an nth's <c>of S</c>, every sibling too. A name no selector tests restyles nothing,
-    /// unless the engine reads the attribute itself.
+    /// unless the engine reads the attribute itself. Siblings are reached only where they can match the compound ending
+    /// the run of sibling combinators (<see cref="SiblingTarget"/>; Tech-Debt S56), as for states.
     /// </summary>
     /// <remarks>
     /// Built with the rule set, so it changes only with the rules (an <c>@media</c> flip), which restyles the whole document
@@ -44,10 +45,18 @@ namespace BlazorNative.Style
     /// </remarks>
     internal sealed class StyleInvalidation
     {
-        private readonly Dictionary<int, Invalidation> _classes = new Dictionary<int, Invalidation>();
-        private readonly Dictionary<int, Invalidation> _ids = new Dictionary<int, Invalidation>();
-        private readonly Dictionary<int, Invalidation> _attributes = new Dictionary<int, Invalidation>();
-        private Invalidation[] _byClass = [], _byId = [], _byAttribute = [];
+        /// <summary>
+        /// What a change of one name reaches: <see cref="Scope"/> around the element, and the siblings <see cref="Targets"/>
+        /// name, each in its scope (<see cref="TargetScopes"/> together).
+        /// </summary>
+        private readonly record struct NameReach(Invalidation Scope, Invalidation TargetScopes, SiblingReached[] Targets);
+
+        /// <summary>The siblings in <see cref="Scope"/> (the next or every later one) that can match <see cref="Target"/>.</summary>
+        private readonly record struct SiblingReached(Invalidation Scope, SiblingTarget Target);
+
+        private readonly Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> _classes = new(), _ids = new(), _attributes = new();
+        private NameReach[] _byClass = [], _byId = [], _byAttribute = [];
+        private readonly List<SiblingReached[]> _targetsReached = new List<SiblingReached[]>();
         private readonly int _value, _start, _rows, _cols, _size, _placeholder;
 
         public StyleInvalidation(AtomTable atoms)
@@ -68,6 +77,9 @@ namespace BlazorNative.Style
 
         /// <summary>Marks only the siblings a <see cref="SiblingTarget"/> can match; off, every sibling in reach. Set by the style engine.</summary>
         public bool NarrowSiblings { get; set; } = true;
+
+        /// <summary>Matches the siblings in reach against their target with the document's sibling scans (<c>Css.SiblingScans</c>). Set by the style engine.</summary>
+        public bool ScanSiblings { get; set; } = true;
 
         /// <summary>Indexes <paramref name="selector"/>'s names, and adds a test to <paramref name="states"/> for each compound that tests a state.</summary>
         public void Add(Selector selector, List<StateTest> states)
@@ -137,18 +149,18 @@ namespace BlazorNative.Style
                 switch (simple.Kind)
                 {
                     case SimpleSelectorKind.Id:
-                        Add(_ids, simple.Atom, scope);
+                        Add(_ids, simple.Atom, scope, siblings);
                         break;
                     case SimpleSelectorKind.Class:
-                        Add(_classes, simple.Atom, scope);
+                        Add(_classes, simple.Atom, scope, siblings);
                         break;
                     case SimpleSelectorKind.AttributeExists or SimpleSelectorKind.AttributeEquals or SimpleSelectorKind.AttributeIncludes
                         or SimpleSelectorKind.AttributeDashMatch or SimpleSelectorKind.AttributePrefix or SimpleSelectorKind.AttributeSuffix
                         or SimpleSelectorKind.AttributeSubstring or SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled:
-                        Add(_attributes, simple.Atom, scope);
+                        Add(_attributes, simple.Atom, scope, siblings);
                         break;
                     case SimpleSelectorKind.AnyLink:
-                        Add(_attributes, KnownAtoms.Href, scope);
+                        Add(_attributes, KnownAtoms.Href, scope, siblings);
                         break;
                     case SimpleSelectorKind.State:
                         tested |= (ElementState)simple.Atom;
@@ -199,21 +211,52 @@ namespace BlazorNative.Style
             return (outer & (Invalidation.NextSibling | Invalidation.LaterSiblings)) != 0 ? Invalidation.LaterSiblings : inner;
         }
 
-        private static void Add(Dictionary<int, Invalidation> index, int atom, Invalidation scope)
-            => index[atom] = index.GetValueOrDefault(atom) | scope;
+        private static void Add(Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> index, int atom, Invalidation scope, SiblingTarget siblings)
+        {
+            (Invalidation own, List<SiblingReached> targets) = index.GetValueOrDefault(atom);
+            if (IsSiblings(scope) && siblings.Selector != null)
+            {
+                targets ??= new List<SiblingReached>();
+                var reached = new SiblingReached(scope, siblings);
+                if (!targets.Contains(reached))
+                    targets.Add(reached);
+            }
+            else
+                own |= scope;
+            index[atom] = (own, targets);
+        }
 
-        private static Invalidation[] ToArray(Dictionary<int, Invalidation> index)
+        private static NameReach[] ToArray(Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> index)
         {
             int size = 0;
             foreach (int atom in index.Keys)
                 size = Math.Max(size, atom + 1);
-            var result = new Invalidation[size];
-            foreach ((int atom, Invalidation scope) in index)
-                result[atom] = scope;
+            var result = new NameReach[size];
+            foreach ((int atom, (Invalidation scope, List<SiblingReached> targets)) in index)
+            {
+                Invalidation targetScopes = Invalidation.None;
+                foreach (SiblingReached reached in targets ?? [])
+                    targetScopes |= reached.Scope;
+                result[atom] = new NameReach(scope, targetScopes, targets?.ToArray());
+            }
             return result;
         }
 
-        private static Invalidation Lookup(Invalidation[] index, int atom) => (uint)atom < (uint)index.Length ? index[atom] : Invalidation.None;
+        /// <summary>
+        /// What a change of <paramref name="atom"/> reaches by <paramref name="index"/> around the element; the siblings it
+        /// reaches only where they can match a target go to <see cref="_targetsReached"/> when <paramref name="targeted"/>.
+        /// </summary>
+        private Invalidation Lookup(NameReach[] index, int atom, bool targeted)
+        {
+            if ((uint)atom >= (uint)index.Length)
+                return Invalidation.None;
+            NameReach reach = index[atom];
+            if (!targeted)
+                return reach.Scope | reach.TargetScopes;
+            if (reach.Targets != null)
+                _targetsReached.Add(reach.Targets);
+            return reach.Scope;
+        }
 
         /// <summary>
         /// Attribute <paramref name="name"/> of <paramref name="element"/> changed (its id and classes already follow it;
@@ -221,30 +264,41 @@ namespace BlazorNative.Style
         /// </summary>
         public void AttributeChanged(Element element, int name, int[] oldClasses, int oldId)
         {
-            Invalidation scope = Lookup(_byAttribute, name);
+            bool targeted = Narrow && NarrowSiblings;
+            _targetsReached.Clear();
+            Invalidation scope = Lookup(_byAttribute, name, targeted);
             if (name == KnownAtoms.Class)
-                scope |= ClassesChanged(oldClasses, element.Classes);
+                scope |= ClassesChanged(oldClasses, element.Classes, targeted);
             else if (name == KnownAtoms.Id)
-                scope |= Lookup(_byId, oldId) | Lookup(_byId, element.Id);
+                scope |= Lookup(_byId, oldId, targeted) | Lookup(_byId, element.Id, targeted);
             scope |= EngineReads(element, name);
             if (!Narrow)
                 scope |= Invalidation.Subtree;
             Mark(element, scope);
+            if ((scope & (Invalidation.LaterSiblings | Invalidation.AllSiblings)) == 0)
+            {
+                foreach (SiblingReached[] targets in _targetsReached)
+                {
+                    foreach (SiblingReached reached in targets)
+                        Mark(element, reached.Scope, reached.Target);
+                }
+            }
+            _targetsReached.Clear();
         }
 
         /// <summary>The scopes of the classes in one list and not the other.</summary>
-        private Invalidation ClassesChanged(int[] before, int[] after)
+        private Invalidation ClassesChanged(int[] before, int[] after, bool targeted)
         {
             Invalidation scope = Invalidation.None;
             foreach (int atom in before)
             {
                 if (Array.IndexOf(after, atom) < 0)
-                    scope |= Lookup(_byClass, atom);
+                    scope |= Lookup(_byClass, atom, targeted);
             }
             foreach (int atom in after)
             {
                 if (Array.IndexOf(before, atom) < 0)
-                    scope |= Lookup(_byClass, atom);
+                    scope |= Lookup(_byClass, atom, targeted);
             }
             return scope;
         }
@@ -290,10 +344,22 @@ namespace BlazorNative.Style
                 return;
             }
             NodeFlags flag = siblings.Self ? NodeFlags.SelfStyleDirty : NodeFlags.StyleDirty;
-            for (Element sibling = element.NextElementSibling; sibling != null; sibling = scope == Invalidation.LaterSiblings ? sibling.NextElementSibling : null)
+            Css.SiblingScans scans = element.Document.SiblingScans;
+            bool scanning = ScanSiblings && !scans.Active;
+            if (scanning)
+                scans.Begin();
+            try
             {
-                if (siblings.Selector.MatchesCompoundIgnoringState(siblings.Compound, sibling))
-                    sibling.MarkDirty(flag);
+                for (Element sibling = element.NextElementSibling; sibling != null; sibling = scope == Invalidation.LaterSiblings ? sibling.NextElementSibling : null)
+                {
+                    if (siblings.Selector.MatchesCompoundIgnoringState(siblings.Compound, sibling))
+                        sibling.MarkDirty(flag);
+                }
+            }
+            finally
+            {
+                if (scanning)
+                    scans.End();
             }
         }
 
@@ -310,11 +376,10 @@ namespace BlazorNative.Style
                 element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if ((scope & Invalidation.AllSiblings) != 0 && element.Parent is Element parent)
             {
+                // The element too: with :nth-last-child(odd of :not(.a ~ *)), its own .a changes whether later siblings
+                // match S, and so its count.
                 for (Element sibling = parent.FirstElementChild; sibling != null; sibling = sibling.NextElementSibling)
-                {
-                    if (sibling != element)
-                        sibling.MarkDirty(NodeFlags.StyleDirty);
-                }
+                    sibling.MarkDirty(NodeFlags.StyleDirty);
                 return;
             }
             if ((scope & Invalidation.LaterSiblings) != 0)

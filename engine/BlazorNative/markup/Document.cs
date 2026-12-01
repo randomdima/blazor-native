@@ -121,6 +121,9 @@ namespace BlazorNative.Dom
         /// </summary>
         internal List<Element> SiblingsToCheck { get; } = new List<Element>();
 
+        /// <summary>What the style pass in progress found scanning children for sibling combinators and <c>of S</c>; inactive outside one.</summary>
+        internal Css.SiblingScans SiblingScans { get; } = new Css.SiblingScans();
+
         /// <summary>Scratch for <see cref="Element.Positions"/>: element children counted by tag.</summary>
         internal Dictionary<int, int> TypeCounts => _typeCounts ??= new Dictionary<int, int>();
 

@@ -745,9 +745,9 @@ public class InvalidationTests
         // An inherited value reaches the children, and further only where theirs changed.
         Assert.Equal(1 + 2, Restyled(() => box.SetAttribute(style, "color: #102030")));
 
-        // .card.on .label: the card's subtree (5 elements); .tip.on + .note and ~ .later: every later sibling's subtree.
-        int later = StyleTests.Elements(document.DocumentElement!, "html:0").Count(e => e.Element.Parent == card.Parent && e.Element != card);
-        Assert.True(Restyled(() => card.SetAttribute(KnownAtoms.Class, "card on")) >= 5 + later);
+        // .card.on .label: the card's subtree (5 elements); .tip.on + .note and ~ .later: the later siblings that can
+        // match .note or .later (Tech-Debt S56), the two .later alone, not the .note, which is not the next.
+        Assert.Equal(5 + 2, Restyled(() => card.SetAttribute(KnownAtoms.Class, "card on")));
 
         int Restyled(Action change)
         {
@@ -964,6 +964,244 @@ public class InvalidationTests
                 Assert.Equal(2 + 1 + 2, restyled);                                 // the next zone and its child (color inherits), the field and its two children
             else
                 Assert.True(restyled > 2 * (200 - 24), $"{restyled} restyled walking");
+        }
+    }
+
+    /// <summary>Rules a pass's sibling scans serve (Tech-Debt S56), one at a time: <c>~</c> in each place, <c>of S</c> from both ends, and both nested.</summary>
+    public static readonly TheoryData<string> ScannedRules =
+    [
+        ".a ~ .b { color: #aa0000; }",
+        ".a ~ li span { margin-left: 2px; }",
+        ".a ~ .x ~ .b { padding-left: 1px; }",
+        ".a + .b { margin-right: 2px; }",
+        ".a + .x ~ .sel { padding-top: 1px; }",
+        "li:is(.a ~ .sel) { font-weight: bold; }",
+        "#k ~ .b { opacity: 0.5; }",
+        "[data-k] ~ .sel { padding-bottom: 2px; }",
+        "li:nth-child(odd of .sel) { background-color: #eeeeee; }",
+        "li:nth-last-child(3n+1 of .sel, .a) { margin-top: 1px; }",
+        ".b:nth-child(2 of .a ~ .sel) { color: #00aa00; }",
+        "li:nth-last-child(odd of .a ~ .sel) { padding-right: 1px; }",
+        "li:nth-last-child(odd of :not(.a ~ *)) { border-left: 1px solid; }",
+        "li:nth-last-child(odd of .a) ~ .b { color: #0000aa; }",
+        "li:nth-child(odd of .sel) ~ .b { margin-bottom: 1px; }",
+        ".a ~ li:nth-child(even of .sel) { letter-spacing: 1px; }",
+        ".a ~ .b::after { content: \"x\"; }",
+        ".a ~ :not(.b) > span { text-decoration: underline; }",
+    ];
+
+    /// <summary>
+    /// With each rule of <see cref="ScannedRules"/>, on a list of 60 items, some holding lists of their own: each tested
+    /// class given to items near the start, past the siblings that walk and at the end, and taken back; an id and an
+    /// attribute given and taken; items inserted and removed. After each, the incremental restyle equals a full one, and a
+    /// full one with the scans equals one walking every sibling.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ScannedRules))]
+    public void SiblingScansMatchAsTheWalkDoesAndChangesRestyleWhatAFullRestyleWould(string rule)
+    {
+        string[] kinds = ["", "sel", "a", "b", "x", "sel b", "", "a sel", "b", "x"];
+        var items = new System.Text.StringBuilder();
+        for (int i = 0; i < 60; i++)
+        {
+            string nested = "";
+            if (i % 10 == 4)
+            {
+                for (int j = 0; j < 12; j++)
+                    nested += $"<li class=\"{kinds[(i + j) % kinds.Length]}\"><span>{j}</span></li>";
+                nested = $"<ul>{nested}</ul>";
+            }
+            items.Append($"<li class=\"{kinds[i % kinds.Length]}\"><span>{i}</span>{nested}</li>");
+        }
+        // A list whose first .a is past the start, asked after later items carried their answers past it.
+        string late = string.Concat(Enumerable.Range(0, 30).Select(i => $"<li class=\"{(i == 20 ? "a sel b x" : i % 3 == 0 ? "sel" : "b")}\"><span>{i}</span></li>"));
+        (Document document, StyleEngine engine, _) = Load($$"""
+            <!DOCTYPE html>
+            <html><head><style>
+            li { color: #222222; }
+            {{rule}}
+            </style></head>
+            <body><ul id="list">{{items}}</ul><ul><li class="a">1</li><li class="b">2</li></ul><ul>{{late}}</ul></body></html>
+            """, "scanned.html", 800, 600);
+        Element list = HitTestTests.ById(document, "list");
+        Check("loaded");
+        foreach (string name in new[] { "a", "b", "sel", "x" })
+        {
+            foreach (int at in new[] { 0, 2, 3, 8, 9, 10, 25, 59 })
+            {
+                Element item = Children(list).ElementAt(at);
+                Toggle(item, name);
+                Check($"{name} toggled on item {at}");
+                Toggle(item, name);
+                Check($"and back");
+            }
+            Element inner = Children(Children(Children(list).ElementAt(14)).Last()).ElementAt(10);
+            Toggle(inner, name);
+            Check($"{name} toggled on a nested item");
+            Toggle(inner, name);
+            Check($"and back");
+        }
+        foreach (int at in new[] { 2, 12, 40 })
+        {
+            Element item = Children(list).ElementAt(at);
+            item.SetAttribute(KnownAtoms.Id, "k");
+            Check($"item {at} given the id");
+            item.SetAttribute(document.Atoms.Intern("data-k"), "1");
+            Check($"and the attribute");
+            item.RemoveAttribute(KnownAtoms.Id);
+            item.RemoveAttribute(document.Atoms.Intern("data-k"));
+            Check($"both taken back");
+        }
+        foreach (string classes in new[] { "a", "sel", "b", "" })
+        {
+            foreach (int at in new[] { 0, 9, 30, 60 })
+            {
+                Element added = document.CreateElement(KnownAtoms.Li);
+                if (classes.Length > 0)
+                    added.SetAttribute(KnownAtoms.Class, classes);
+                added.AppendChild(document.CreateElement(KnownAtoms.Span));
+                list.InsertBefore(added, at < 60 ? Children(list).ElementAt(at) : null);
+                Check($"{classes} inserted at {at}");
+                list.RemoveChild(added);
+                Check($"and removed");
+            }
+        }
+        Element fifth = Children(list).ElementAt(5);
+        Node next = fifth.NextSibling;
+        list.RemoveChild(fifth);
+        Check("item 5 removed");
+        list.InsertBefore(fifth, next);
+        Check("and put back");
+
+        void Check(string change)
+        {
+            AssertEqualsFullRestyle(document, engine, change);
+            var scanned = Snapshot(document);
+            engine.UseSiblingScans = false;
+            engine.RestyleAll(document);
+            engine.Style(document);
+            var walked = Snapshot(document);
+            engine.UseSiblingScans = true;
+            for (int i = 0; i < walked.Count; i++)
+            {
+                Assert.True(Same(scanned[i].Style, walked[i].Style), $"{change}: {walked[i].Path}: {Differences(scanned[i].Style, walked[i].Style)} (scanned, walked)");
+                Assert.True(Same(scanned[i].After, walked[i].After), $"{change}: {walked[i].Path}::after: {Differences(scanned[i].After, walked[i].After)} (scanned, walked)");
+            }
+        }
+
+        void Toggle(Element element, string name)
+        {
+            int atom = document.Atoms.Intern(name);
+            string classes = string.Join(' ', element.HasClass(atom)
+                ? element.Classes.Where(c => c != atom).Select(document.Atoms.Name)
+                : element.Classes.Append(atom).Select(document.Atoms.Name));
+            element.SetAttribute(KnownAtoms.Class, classes);
+        }
+    }
+
+    /// <summary>
+    /// Matching a long list against <c>~</c> and <c>of S</c> from both ends tries each item once a pass per selector
+    /// (Tech-Debt S56): a full restyle, an append and a prepend of as many items again. Walking, each item tried every
+    /// earlier (or later) one.
+    /// </summary>
+    [Fact]
+    public void MatchingALongListTriesEachSiblingOnceAPassPerSelector()
+    {
+        const int Items = 2000;
+        foreach (bool scans in new[] { true, false })
+        {
+            (Document document, StyleEngine engine, _) = Load("""
+                <!DOCTYPE html>
+                <html><head><style>
+                .x ~ li { color: #aa0000; } li:nth-child(odd of .sel) { margin-left: 1px; } li:nth-last-child(2 of .sel) { margin-right: 1px; }
+                </style></head>
+                <body><ul id="list"></ul></body></html>
+                """, "long.html", 800, 600);
+            engine.UseSiblingScans = scans;
+            Element list = HitTestTests.ById(document, "list");
+            for (int i = 0; i < Items; i++)
+                list.AppendChild(Item(i));
+            engine.Style(document);
+            long tried = Tried(() => engine.RestyleAll(document));
+            if (!scans)
+            {
+                Assert.True(tried > (long)Items * Items / 2, $"{tried} tried walking");
+                continue;
+            }
+            Assert.True(tried <= 4L * Items + 200, $"{tried} tried by the full restyle");       // and the first counted from the end walks the list
+            tried = Tried(() =>
+            {
+                for (int i = 0; i < Items; i++)
+                    list.AppendChild(Item(i));
+            });
+            Assert.True(tried <= 4L * 2 * Items + 200, $"{tried} tried by the append");
+            tried = Tried(() =>
+            {
+                Node first = list.FirstChild;
+                for (int i = 0; i < Items; i++)
+                    list.InsertBefore(Item(i), first);
+            });
+            Assert.True(tried <= 4L * 3 * Items + 200, $"{tried} tried by the prepend");
+
+            long Tried(Action change)
+            {
+                long before = document.SiblingScans.Tried;
+                change();
+                engine.Style(document);
+                return document.SiblingScans.Tried - before;
+            }
+
+            Element Item(int i)
+            {
+                Element li = document.CreateElement(KnownAtoms.Li);
+                if (i % 7 == 3)
+                    li.SetAttribute(KnownAtoms.Class, "sel");
+                return li;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A class, id or attribute tested left of <c>~</c> or <c>+</c> restyles only the later siblings that can match the
+    /// compound the run reaches (Tech-Debt S56): in 200 items, every 20th a <c>.b</c>, the 10 after the second item, alone
+    /// or with their subtrees; with sibling targets off, every later item with its subtree.
+    /// </summary>
+    [Fact]
+    public void AClassIdOrAttributeChangeRestylesOnlyTheSiblingsItsRulesCanMatch()
+    {
+        foreach (bool narrow in new[] { true, false })
+        {
+            var items = new System.Text.StringBuilder();
+            for (int i = 0; i < 200; i++)
+                items.Append(i % 20 == 5 ? "<li class=\"b\"><span>b</span></li>" : "<li><span>i</span></li>");
+            (Document document, StyleEngine engine, _) = Load($$"""
+                <!DOCTYPE html>
+                <html><head><style>
+                .a ~ .b { color: #aa0000; } #k ~ .b { margin-left: 1px; } [data-k] ~ .b span { margin-right: 1px; } .a + .b { padding-left: 1px; }
+                </style></head>
+                <body><ul id="list">{{items}}</ul></body></html>
+                """, "targets.html", 800, 600);
+            engine.UseSiblingsByState = narrow;
+            engine.Style(document);
+            Element second = Children(HitTestTests.ById(document, "list")).ElementAt(1);
+            int dataK = document.Atoms.Intern("data-k");
+            int[] restyled =
+            [
+                Restyled(() => second.SetAttribute(KnownAtoms.Class, "a")),
+                Restyled(() => second.RemoveAttribute(KnownAtoms.Class)),
+                Restyled(() => second.SetAttribute(KnownAtoms.Id, "k")),
+                Restyled(() => second.SetAttribute(dataK, "1")),
+            ];
+            if (narrow)
+                Assert.Equal([10 * 2, 10 * 2, 10, 10 * 2], restyled);      // color inherits to the span, the margin not; [data-k] reaches the span
+            else
+                Assert.All(restyled, count => Assert.Equal(198 * 2, count));
+
+            int Restyled(Action change)
+            {
+                change();
+                return AssertEqualsFullRestyle(document, engine, "a change");
+            }
         }
     }
 

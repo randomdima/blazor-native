@@ -165,6 +165,13 @@ namespace BlazorNative.Style
         public bool UseSiblingsByState { get; set; } = true;
 
         /// <summary>
+        /// Sibling scans kept for a pass (Tech-Debt S56, <c>Css.SiblingScans</c>): a <c>~</c>'s left compound and an nth's
+        /// <c>of S</c> are matched against each child of a parent once a pass, not once for every later child. Off, every
+        /// element walks its siblings, as before; for A/B measurements and tests.
+        /// </summary>
+        public bool UseSiblingScans { get; set; } = true;
+
+        /// <summary>
         /// Keeps the elements whose restyle or animation frame changed only their transform (<see cref="StyleChange.Transform"/>)
         /// in <see cref="TransformsChanged"/>, unmarked, for a view that rewrites their matrices without painting
         /// (Performance-Plan.md P18). Off, they are marked for paint as any paint-only change is.
@@ -399,7 +406,16 @@ namespace BlazorNative.Style
             }
             if (_ancestorCounts.Length < _atoms.Count)
                 Array.Resize(ref _ancestorCounts, Math.Max(_atoms.Count, _ancestorCounts.Length * 2));
-            Visit(root, null, ChildRestyle.None);
+            if (UseSiblingScans)
+                document.SiblingScans.Begin();
+            try
+            {
+                Visit(root, null, ChildRestyle.None);
+            }
+            finally
+            {
+                document.SiblingScans.End();
+            }
             document.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
         }
 
@@ -411,6 +427,7 @@ namespace BlazorNative.Style
             document.StyleInvalidation = _rules.Invalidation;
             _rules.Invalidation.Narrow = UseNarrowInvalidation;
             document.SiblingsByState = _rules.Invalidation.NarrowSiblings = UseSiblingsByState;
+            _rules.Invalidation.ScanSiblings = UseSiblingScans;
         }
 
         /// <summary>Which children a restyled element's new style restyles.</summary>

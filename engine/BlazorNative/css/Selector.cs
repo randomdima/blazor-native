@@ -340,19 +340,100 @@ namespace BlazorNative.Css
                 case Combinator.NextSibling:
                     return element.PreviousElementSibling is Element previous && MatchesFrom(compound + 1, previous);
                 default:
-                    if (compound + 1 < 64 && (_candidatesInState & 1UL << (compound + 1)) != 0 && element.Document.SiblingsByState)
+                    Element earlier = element.PreviousElementSibling;
+                    if (earlier == null)
+                        return false;
+                    Document document = element.Document;
+                    if (compound + 1 < 64 && (_candidatesInState & 1UL << (compound + 1)) != 0 && document.SiblingsByState)
                     {
                         int position = element.Positions.Position;
-                        if (element.Document.InTransientState.Count < position - 1)
+                        if (document.InTransientState.Count < position - 1)
                             return EarlierSiblingInStateMatches(compound + 1, element, position);
                     }
-                    for (Element sibling = element.PreviousElementSibling; sibling != null; sibling = sibling.PreviousElementSibling)
-                    {
-                        if (MatchesFrom(compound + 1, sibling))
-                            return true;
-                    }
-                    return false;
+                    if (document.SiblingScans.Active)
+                        return EarlierSiblingMatches(compound + 1, element, earlier, document.SiblingScans);
+                    return EarlierSiblingWalked(compound + 1, earlier, document.SiblingScans);
             }
+        }
+
+        private bool EarlierSiblingWalked(int compound, Element earlier, SiblingScans scans)
+        {
+            for (Element sibling = earlier; sibling != null; sibling = sibling.PreviousElementSibling)
+            {
+                if (PerformanceDiagnostics.Enabled)
+                    scans.Tried++;
+                if (MatchesFrom(compound, sibling))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether an earlier sibling of <paramref name="element"/> matches from <paramref name="compound"/>, left of a
+        /// <c>~</c>, in a pass (Tech-Debt S56): the answer of the sibling asked last, carried forward over the siblings up
+        /// to the element. The first asked walks back. Once one is asked before the last, the pass's answers for the
+        /// parent come from a scan by position instead.
+        /// </summary>
+        private bool EarlierSiblingMatches(int compound, Element element, Element earlier, SiblingScans scans)
+        {
+            int slot = scans.Find(this, compound, element.Parent);
+            SiblingScans.Scan scan = scans[slot];
+            if (!scan.ByPosition)
+            {
+                bool found = scan.Answer != 0, reached = scan.Asked == null;
+                if (reached)
+                    found = EarlierSiblingWalked(compound, earlier, scans);
+                else
+                {
+                    for (Element sibling = scan.Asked; sibling != null; sibling = sibling.NextElementSibling)
+                    {
+                        if (sibling == element)
+                        {
+                            reached = true;
+                            break;
+                        }
+                        if (!found)
+                        {
+                            if (PerformanceDiagnostics.Enabled)
+                                scans.Tried++;
+                            found = MatchesFrom(compound, sibling);
+                        }
+                    }
+                }
+                ref SiblingScans.Scan stored = ref scans[slot];
+                if (reached)
+                {
+                    (stored.Asked, stored.Answer) = (element, found ? 1 : 0);
+                    return found;
+                }
+                stored.ByPosition = true;
+            }
+            return EarlierSiblingScanned(compound, element.Parent, element.Positions.Position, slot, scans);
+        }
+
+        /// <summary>Whether one of <paramref name="parent"/>'s children before <paramref name="position"/> matches from <paramref name="compound"/>: the scan in <paramref name="slot"/> is extended up to there.</summary>
+        private bool EarlierSiblingScanned(int compound, ParentNode parent, int position, int slot, SiblingScans scans)
+        {
+            SiblingScans.Scan scan = scans[slot];
+            if (scan.Found != 0)
+                return scan.Found < position;
+            if (scan.Scanned >= position - 1)
+                return false;
+            Element last = scan.Last, sibling = last == null ? parent.FirstElementChild : last.NextElementSibling;
+            int at = scan.Scanned + 1, found = 0;
+            for (; at < position; at++, last = sibling, sibling = sibling.NextElementSibling)
+            {
+                if (PerformanceDiagnostics.Enabled)
+                    scans.Tried++;
+                if (MatchesFrom(compound, sibling))
+                {
+                    (found, last) = (at, sibling);
+                    break;
+                }
+            }
+            ref SiblingScans.Scan stored = ref scans[slot];
+            (stored.Last, stored.Scanned, stored.Found) = (last, found != 0 ? found : position - 1, found);
+            return found != 0;
         }
 
         /// <summary>
@@ -510,18 +591,101 @@ namespace BlazorNative.Css
                     _ => lastOfType,
                 };
             }
+            else if (element.Document.SiblingScans.Active && element.Parent != null)
+                position += SiblingsMatching(simple.Arguments, element, fromEnd, element.Document.SiblingScans);
             else
-            {
-                for (Element sibling = fromEnd ? element.NextElementSibling : element.PreviousElementSibling; sibling != null;
-                     sibling = fromEnd ? sibling.NextElementSibling : sibling.PreviousElementSibling)
-                {
-                    if (AnyMatches(simple.Arguments, sibling))
-                        position++;
-                }
-            }
+                position += SiblingsWalked(simple.Arguments, element, fromEnd, element.Document.SiblingScans);
             // position = A·n + B for an integer n ≥ 0.
             int step = simple.Step, rest = position - simple.Offset;
             return step == 0 ? rest == 0 : rest % step == 0 && rest / step >= 0;
+        }
+
+        /// <summary>How many siblings before <paramref name="element"/> (after it, <paramref name="fromEnd"/>) match one of <paramref name="arguments"/>.</summary>
+        private static int SiblingsWalked(Selector[] arguments, Element element, bool fromEnd, SiblingScans scans)
+        {
+            int count = 0;
+            for (Element sibling = fromEnd ? element.NextElementSibling : element.PreviousElementSibling; sibling != null;
+                 sibling = fromEnd ? sibling.NextElementSibling : sibling.PreviousElementSibling)
+            {
+                if (PerformanceDiagnostics.Enabled)
+                    scans.Tried++;
+                if (AnyMatches(arguments, sibling))
+                    count++;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// As <see cref="SiblingsWalked"/> for an element matching one of <paramref name="arguments"/>, in a pass (Tech-Debt
+        /// S56): the count of the element asked last, carried forward over the siblings up to this one. The first asked
+        /// walks. Once one is asked before the last, the pass's counts for the parent come from a scan by position instead.
+        /// </summary>
+        private static int SiblingsMatching(Selector[] arguments, Element element, bool fromEnd, SiblingScans scans)
+        {
+            int slot = scans.Find(arguments, fromEnd ? 1 : 0, element.Parent);
+            SiblingScans.Scan scan = scans[slot];
+            if (!scan.ByPosition)
+            {
+                int count = scan.Answer, between = 0;
+                bool reached = scan.Asked == null || scan.Asked == element;
+                if (scan.Asked == null)
+                    count = SiblingsWalked(arguments, element, fromEnd, scans);
+                else if (!reached)
+                {
+                    for (Element sibling = scan.Asked.NextElementSibling; sibling != null; sibling = sibling.NextElementSibling)
+                    {
+                        if (sibling == element)
+                        {
+                            reached = true;
+                            break;
+                        }
+                        if (PerformanceDiagnostics.Enabled)
+                            scans.Tried++;
+                        if (AnyMatches(arguments, sibling))
+                            between++;
+                    }
+                    count = fromEnd ? count - between - 1 : count + 1 + between;    // the one asked last matched, as this one does
+                }
+                ref SiblingScans.Scan stored = ref scans[slot];
+                if (reached)
+                {
+                    (stored.Asked, stored.Answer) = (element, count);
+                    return count;
+                }
+                stored.ByPosition = true;
+            }
+            (int first, int last, _, _) = element.Positions;
+            return SiblingsCounted(arguments, element.Parent, fromEnd ? last : first, first + last - 1, fromEnd, slot, scans) - 1;
+        }
+
+        /// <summary>
+        /// How many of <paramref name="parent"/>'s <paramref name="children"/> element children up to position
+        /// <paramref name="upTo"/> (from the last, <paramref name="fromEnd"/>) match one of <paramref name="arguments"/>: the
+        /// scan in <paramref name="slot"/> is extended up to there.
+        /// </summary>
+        private static int SiblingsCounted(Selector[] arguments, ParentNode parent, int upTo, int children, bool fromEnd, int slot, SiblingScans scans)
+        {
+            int[] counts = scans.Counts(slot, children + 1);
+            SiblingScans.Scan scan = scans[slot];
+            if (scan.Scanned >= upTo)
+                return counts[upTo];
+            counts[0] = 0;
+            Element last = scan.Last, sibling = last != null ? (fromEnd ? last.PreviousElementSibling : last.NextElementSibling)
+                : fromEnd ? parent.LastChild as Element ?? parent.LastChild.PreviousElementSibling : parent.FirstElementChild;
+            int count = counts[scan.Scanned];
+            for (int at = scan.Scanned + 1; at <= upTo; at++)
+            {
+                if (PerformanceDiagnostics.Enabled)
+                    scans.Tried++;
+                if (AnyMatches(arguments, sibling))
+                    count++;
+                counts[at] = count;
+                last = sibling;
+                sibling = fromEnd ? sibling.PreviousElementSibling : sibling.NextElementSibling;
+            }
+            ref SiblingScans.Scan stored = ref scans[slot];
+            (stored.Last, stored.Scanned) = (last, upTo);
+            return count;
         }
 
         private static bool Includes(string value, string word, StringComparison comparison)
