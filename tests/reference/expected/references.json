@@ -382,6 +382,16 @@
         640,
         400
       ]
+    },
+    "34-inline-slice": {
+      "geometry_sha256": "b4e3ab195f097c97ac64fdce0c4d9a1cb27187e6402fd8cc55d08e55835ccbb7",
+      "nodes": 39,
+      "png_sha256": "49135bef74046b2cd37743af2fcde95df9ee1b5b63c5a4c79c4e81be7bde2b61",
+      "style_sha256": "9e6d8e32090789cbba7bf3de374361e83a2a63ccd277e12b7f5a70be2b9c99f0",
+      "viewport": [
+        640,
+        300
+      ]
     }
   },
   "preferences": {

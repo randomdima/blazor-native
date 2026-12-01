@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x300">
+<title>Inline slice</title>
+<style>
+/* An inline box broken across lines paints its gradient and box shadows as if its pieces were laid end to end, then
+   cuts them at each piece (box-decoration-break: slice; CSS Fragmentation 3 §5.4, Tech-Debt S76): a gradient runs on
+   from one line to the next, an outer shadow is cut where a piece is open and goes round its closed ends, and an inset
+   shadow shows only along the edges a piece has. */
+body { margin: 12px; font-family: sans-serif; font-size: 16px; line-height: 36px; color: #111827; display: flex; flex-wrap: wrap; column-gap: 40px; }
+p { margin: 0 0 12px; width: 110px; background: #f8fafc; }
+span { padding: 6px 10px; }
+.run { background: linear-gradient(to right, #1d4ed8, #f59e0b); color: #fff; }
+.stops { background: linear-gradient(to right, #fecaca 0, #fecaca 100px, #bbf7d0 100px, #bbf7d0 200px, #bfdbfe 200px); }
+.corner { background: linear-gradient(to bottom right, #fde68a, #7c3aed); border-radius: 12px; }
+.blur { background: #f1f5f9; box-shadow: 4px 6px 8px 2px rgba(15, 23, 42, 0.6); border-radius: 10px; }
+.spread { background: #fef3c7; box-shadow: 0 0 0 5px #dc2626; }
+.inset { background: #ecfeff; box-shadow: inset 10px 4px 6px -2px #0e7490; border: 2px solid #155e75; border-radius: 8px; }
+.all { background: linear-gradient(to right, #fef9c3, #fbcfe8); border: 3px solid #9d174d; border-radius: 14px;
+       box-shadow: 0 3px 6px 1px rgba(0, 0, 0, 0.5), inset -8px 0 4px #be185d; }
+.one { background: linear-gradient(to right, #1d4ed8, #f59e0b); box-shadow: 2px 2px 4px #475569; border-radius: 6px; }
+</style>
+</head>
+<body>
+<p>x <span class="run">a gradient runs on over the lines</span></p>
+<p>x <span class="stops">hard stops fall where they would</span></p>
+<p>x <span class="corner">to the corner of the whole box</span></p>
+<p>x <span class="blur">a soft shadow cut at the open ends</span></p>
+<p>x <span class="spread">a spread ring open at the breaks</span></p>
+<p>x <span class="inset">inset along the edges a piece has</span></p>
+<p>x <span class="all">all at once, both shadows too</span></p>
+<p>a line <span class="one">unbroken</span> stays</p>
+</body>
+</html>

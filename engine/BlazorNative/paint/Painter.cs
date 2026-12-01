@@ -824,7 +824,10 @@ namespace BlazorNative.Paint
                         int outset = PieceReach(child);
                         bool rounded = hittable && Rounded(child.Style);
                         ReadOnlySpan<LayoutRect> pieces = child.Pieces;
-                        for (int p = 0; p < pieces.Length; p++)
+                        int stitched = 0, before = 0;
+                        foreach (LayoutRect piece in pieces)
+                            stitched += piece.Width;
+                        for (int p = 0; p < pieces.Length; before += pieces[p].Width, p++)
                         {
                             LayoutRect rect = pieces[p];
                             if (!_cull.Shows(x + rect.X - outset, y + rect.Y - outset, x + rect.X + rect.Width + outset, y + rect.Y + rect.Height + outset))
@@ -837,7 +840,7 @@ namespace BlazorNative.Paint
                             }
                             Outline(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                             if ((child.PaintFlags & Decorated) != 0)
-                                Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges);
+                                Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges, before, stitched);
                             if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
                                 Bullet(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
@@ -1183,11 +1186,17 @@ namespace BlazorNative.Paint
         /// A box's background (colour, then gradient) and border over its border box, rounded by its radii; a piece without
         /// an edge has neither that side's border nor its corners' radii.
         /// </summary>
-        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both)
+        /// <remarks>
+        /// A piece of a broken box takes its gradient and shadows from the stitched box (CSS Fragmentation 3 §5.4): the
+        /// pieces laid end to end, <paramref name="before"/> the widths of the pieces before this one and
+        /// <paramref name="stitched"/> all of theirs, in layout units. Chromium cuts the shadows at the piece's open ends only.
+        /// </remarks>
+        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both, int before = 0, int stitched = 0)
         {
             if (!Visible(style))
                 return;
             PixelRect rect = Snap(x, y, width, height);
+            PixelRect whole = edges == Edges.Both ? rect : Snap(x - before, y, stitched, height);
             CornerRadii radii = Radii(style, rect.Width, rect.Height, edges);
             var sides = new BorderSides(
                 (int)style.BorderTopWidth.Number, (edges & Edges.Right) != 0 ? (int)style.BorderRightWidth.Number : 0,
@@ -1198,7 +1207,7 @@ namespace BlazorNative.Paint
                 style.BorderBottomStyle.Keyword, style.BorderLeftStyle.Keyword);
             ShadowList shadows = style.BoxShadow.Data as ShadowList;
             if (shadows != null)
-                Shadows(style, shadows, rect, radii, sides, inset: false);
+                Shadows(style, shadows, whole, rect, edges, radii, inset: false);
             if (background)
             {
                 uint color = ColorOf(style, style.BackgroundColor);
@@ -1206,10 +1215,10 @@ namespace BlazorNative.Paint
                     _list.FillRect(rect, radii, color);
                 CssValue image = style.BackgroundImage;
                 if (image.Kind == CssValueKind.LinearGradient)
-                    _list.FillGradient(rect, radii, Gradient(style, (LinearGradient)image.Data, rect));
+                    _list.FillGradient(rect, radii, Gradient(style, (LinearGradient)image.Data, whole));
             }
             if (shadows != null)
-                Shadows(style, shadows, rect, radii, sides, inset: true);
+                Shadows(style, shadows, whole, rect, edges, radii, inset: true);
             if (sides.Top + sides.Right + sides.Bottom + sides.Left > 0)
                 _list.Border(rect, radii, sides);
         }
@@ -1217,15 +1226,18 @@ namespace BlazorNative.Paint
         /// <summary>
         /// The box's outer or inset shadows (CSS Backgrounds 3 §7.1), the last written first, so the first is on top. An outer
         /// shadow is the border box moved and grown by its spread, cut away inside the border box; an inset one is the
-        /// padding box moved and shrunk, drawn inside the padding box where the shape does not reach.
+        /// padding box moved and shrunk, drawn inside the padding box where the shape does not reach. <paramref name="border"/>
+        /// is the stitched box of a broken one, whose shadows are cut at <paramref name="piece"/>'s open ends; its radii are
+        /// the piece's, as only its closed ends' corners show.
         /// </summary>
-        private void Shadows(ComputedStyle style, ShadowList list, PixelRect border, CornerRadii radii, BorderSides sides, bool inset)
+        private void Shadows(ComputedStyle style, ShadowList list, PixelRect border, PixelRect piece, Edges edges, CornerRadii radii, bool inset)
         {
             PixelRect cut = border;
             CornerRadii cutRadii = radii;
             if (inset)
             {
-                int top = sides.Top, right = sides.Right, bottom = sides.Bottom, left = sides.Left;
+                int top = (int)style.BorderTopWidth.Number, right = (int)style.BorderRightWidth.Number;
+                int bottom = (int)style.BorderBottomWidth.Number, left = (int)style.BorderLeftWidth.Number;
                 cut = new PixelRect(border.X + left, border.Y + top, Math.Max(0, border.Width - left - right), Math.Max(0, border.Height - top - bottom));
                 cutRadii = new CornerRadii(Inner(radii.TopLeft, left, top), Inner(radii.TopRight, right, top), Inner(radii.BottomRight, right, bottom), Inner(radii.BottomLeft, left, bottom));
             }
@@ -1249,6 +1261,14 @@ namespace BlazorNative.Paint
                     float reach = 3 * sigma + 1;
                     int left = (int)MathF.Floor(sx - reach), top = (int)MathF.Floor(sy - reach);
                     bounds = new PixelRect(left, top, (int)MathF.Ceiling(sx + Math.Max(0, sw) + reach) - left, (int)MathF.Ceiling(sy + Math.Max(0, sh) + reach) - top);
+                }
+                if (edges != Edges.Both)
+                {
+                    int x0 = (edges & Edges.Left) != 0 ? bounds.X : Math.Max(bounds.X, piece.X);
+                    int x1 = (edges & Edges.Right) != 0 ? bounds.Right : Math.Min(bounds.Right, piece.Right);
+                    if (x1 <= x0)
+                        continue;
+                    bounds = new PixelRect(x0, bounds.Y, x1 - x0, bounds.Height);
                 }
                 _list.DrawShadow(bounds, new ShadowFill(sx, sy, Math.Max(0, sw), Math.Max(0, sh), shape, sigma, color, inset, cut, cutRadii));
             }
