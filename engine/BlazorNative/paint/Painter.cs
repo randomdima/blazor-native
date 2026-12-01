@@ -120,7 +120,7 @@ namespace BlazorNative.Paint
                 (BoxesClassified, TransformsRewritten) = (0, 0);
             if (layout.Pass != _classifiedPass)
             {
-                Classify(root);
+                Classify(root, default);
                 _classifiedPass = layout.Pass;
             }
             else if (root.Element != null)
@@ -138,7 +138,7 @@ namespace BlazorNative.Paint
                 PaintSelectList(open.Box, open.Border);
             list.EndPartition(partition);
             _list = null;
-            (_canvasSource, _openList) = (null, null);      // boxes are valid only until the next layout recycles them
+            (_canvasSource, _openList, _lineStyle, _lineMetricsOf) = (null, null, null, null);      // boxes are valid only until the next layout recycles them
             (_painted, _paintedVersion) = (list, list.Painted);
         }
 
@@ -253,15 +253,16 @@ namespace BlazorNative.Paint
         // HoldsLayers: a descendant is a layer, which the stacking context collects from inside the box.
         private const byte Positioned = 1, StackingContext = 2, Atomic = 4, Clipping = 8, Decorated = 16, Translucent = 32, Transformed = 64, HoldsLayers = 128;
 
-        /// <summary>Every box's flags and ink, after a layout; the box's ink.</summary>
-        private Ink Classify(LayoutBox box)
+        /// <summary>Every box's flags and ink, after a layout, under the decorations in force from its parent (<paramref name="scope"/>); the box's ink.</summary>
+        private Ink Classify(LayoutBox box, DecorationScope scope)
         {
             ClassifyOwn(box);
-            Ink ink = OwnInk(box);
+            Ink ink = OwnInk(box, scope);
+            scope = Inside(box, scope);
             bool held = false;
             foreach (LayoutBox child in box.Children)
             {
-                Ink childInk = Classify(child);
+                Ink childInk = Classify(child, scope);
                 bool layered = Layered(child);
                 held |= layered;
                 ink = ink.Union(Contribution(box, child, childInk, layered));
@@ -307,7 +308,20 @@ namespace BlazorNative.Paint
                 byte held = (byte)(box.PaintFlags & HoldsLayers);
                 ClassifyOwn(box);
                 box.PaintFlags |= held;
-                SetInk(box, InkOf(box).Union(OwnInk(box)));
+                Ink ink = InkOf(box).Union(OwnInk(box, default));
+                if (DecorationLines(box.Style) != 0)
+                {
+                    // Its lines are drawn across its descendants' text, whose ink was classified without them.
+                    DecorationScope scope = Inside(box, ScopeOf(box));
+                    foreach (LayoutBox child in box.Children)
+                    {
+                        bool layered = Layered(child);
+                        if (layered)
+                            box.PaintFlags |= HoldsLayers;
+                        ink = ink.Union(Contribution(box, child, Classify(child, scope), layered));
+                    }
+                }
+                SetInk(box, ink);
                 for (LayoutBox child = box, parent = box.Parent; parent != null && Contribute(parent, child); child = parent, parent = parent.Parent)
                 {
                 }
@@ -332,7 +346,7 @@ namespace BlazorNative.Paint
             if (box.Element != null)
             {
                 ComputedStyle style = box.Style;
-                bool flexItem = box.Parent?.Element != null && box.Parent.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
+                bool flexItem = IsFlexItem(box);
                 if (style.Opacity.Number < 1)
                     flags |= Translucent;
                 if (style.Transform.Kind == CssValueKind.Transform && box.Kind != BoxKind.Inline)
@@ -356,12 +370,14 @@ namespace BlazorNative.Paint
                 if (box.Control == ControlKind.TextField && box.Element.Control is { } field)
                     Reveal(box, field);
             }
-            else if (box.Kind == BoxKind.InlineBlock || (box.Parent?.Element != null && box.Parent.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex))
+            else if (box.Kind == BoxKind.InlineBlock || IsFlexItem(box))
                 flags |= Atomic;
             box.PaintFlags = flags;
 
             static bool MayShow(CompactValue color) => color.IsKeyword(CssKeywords.Currentcolor) || (color.Kind == CssValueKind.Color && Alpha(color.Rgba) != 0);
         }
+
+        private static bool IsFlexItem(LayoutBox box) => box.Parent?.Element != null && box.Parent.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
 
         // ---- ink: what a box can paint, for culling ----
 
@@ -390,9 +406,10 @@ namespace BlazorNative.Paint
 
         /// <summary>
         /// What the box paints itself: its border box with its outer shadows and outline; an inline box's pieces with theirs;
-        /// a text run's fragments. Unbounded through a transform, and for an open select, whose list goes over the page.
+        /// a text run's fragments with the decoration lines <paramref name="scope"/> draws across them. Unbounded through a
+        /// transform, and for an open select, whose list goes over the page.
         /// </summary>
-        private static Ink OwnInk(LayoutBox box)
+        private Ink OwnInk(LayoutBox box, DecorationScope scope)
         {
             if ((box.PaintFlags & Transformed) != 0 || (box.Control == ControlKind.Select && box.Element.Control is { Open: true }))
                 return Ink.Unbounded;
@@ -400,8 +417,9 @@ namespace BlazorNative.Paint
             switch (box.Kind)
             {
                 case BoxKind.Text:
+                    (int above, int below) = Reach(scope);
                     foreach (TextFragment fragment in box.Fragments)
-                        ink = ink.Union(Ink.Of(fragment.Rect));
+                        ink = ink.Union(Ink.Of(DecoratedRect(fragment, above, below)));
                     return ink;
                 case BoxKind.Inline:
                     int pieceReach = PieceReach(box);
@@ -519,8 +537,17 @@ namespace BlazorNative.Paint
         /// <summary>A box painted atomically in its parent's foreground, as an inline-block is (flex items are, by CSS Flexbox §4.3).</summary>
         private static bool IsAtomic(LayoutBox box) => (box.PaintFlags & Atomic) != 0;
 
-        private void PaintContext(LayoutBox box, int x, int y, int partition, bool stackingContext)
+        /// <param name="inFlow">Painted where it is in the tree (an atomic box), under its parent's decorations; else (a layer, the root) they are found from its ancestors.</param>
+        private void PaintContext(LayoutBox box, int x, int y, int partition, bool stackingContext, bool inFlow = false)
         {
+            int decorationsFrom = _decorationsFrom, decorations = _decorations.Count;
+            if (!inFlow || StopsDecorations(box))
+            {
+                _decorationsFrom = decorations;
+                if (!inFlow)
+                    PushPropagated(box);
+            }
+            PushOwn(box);
             if (stackingContext)
                 partition = _list.BeginPartition(box.Element, partition);
             bool transformed = (box.PaintFlags & Transformed) != 0;
@@ -584,6 +611,8 @@ namespace BlazorNative.Paint
             }
             if (stackingContext)
                 _list.EndPartition(partition);
+            _decorations.RemoveRange(decorations, _decorations.Count - decorations);
+            _decorationsFrom = decorationsFrom;
         }
 
         /// <summary>
@@ -704,7 +733,10 @@ namespace BlazorNative.Paint
             }
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
             {
+                ComputedStyle lineStyle = _lineStyle;
+                _lineStyle = box.Style;
                 PaintInlineContent(box, x, y);
+                _lineStyle = lineStyle;
                 if (box.HasEllipses && Visible(box.Style))
                 {
                     foreach (TextFragment ellipsis in box.Ellipses)
@@ -729,13 +761,16 @@ namespace BlazorNative.Paint
                 }
                 bool clipped = PushOverflowClip(child, cx, cy);
                 (int contentX, int contentY) = Content(child, cx, cy);
+                int decorations = _decorations.Count;
+                PushOwn(child);
                 PaintForeground(child, contentX, contentY);
+                _decorations.RemoveRange(decorations, _decorations.Count - decorations);
                 if (clipped)
                     PopOverflowClip();
             }
         }
 
-        private void PaintAtomic(LayoutBox box, int x, int y) => PaintContext(box, x, y, partition: -1, stackingContext: false);
+        private void PaintAtomic(LayoutBox box, int x, int y) => PaintContext(box, x, y, partition: -1, stackingContext: false, inFlow: true);
 
         /// <summary>Inline content in tree order: each inline box's pieces, then what is inside it (in a layer when translucent); text; atomic inlines whole.</summary>
         private void PaintInlineContent(LayoutBox parent, int x, int y)
@@ -751,14 +786,21 @@ namespace BlazorNative.Paint
                             FormControl editing = parent.Control is ControlKind.TextField or ControlKind.TextArea
                                 && parent.Element.Control is { } control && (parent.Element.State & ElementState.Focus) != 0 ? control : null;
                             int caret = editing != null && editing.CaretVisible ? CaretFragment(child.Fragments, editing.Focus) : -1;
+                            bool decorated = _decorations.Count > _decorationsFrom;
+                            (int above, int below) = decorated ? PaintedReach() : default;
                             for (int f = 0; f < child.Fragments.Length; f++)
                             {
                                 TextFragment fragment = child.Fragments[f];
-                                if (fragment.Hidden || !_cull.Shows(fragment.Rect, x, y))
+                                if (fragment.Hidden || !_cull.Shows(decorated ? DecoratedRect(fragment, above, below) : fragment.Rect, x, y))
                                     continue;
                                 if (editing is { HasSelection: true } && !child.Placeholder)
                                     Highlight(fragment, editing.SelectionStart, editing.SelectionEnd, x, y);
+                                // Underlines and overlines go under the glyphs, line-throughs over them (CSS Text Decoration 3 §2.2).
+                                if (decorated)
+                                    DecorateText(fragment, x, y, CssValueParser.Underline | CssValueParser.Overline);
                                 PaintText(child.Style, fragment, x, y, child.Placeholder);
+                                if (decorated)
+                                    DecorateText(fragment, x, y, CssValueParser.LineThrough);
                                 if (f == caret)
                                 {
                                     // The caret: a pixel wide, the line's height, in the text's colour (no caret-color yet).
@@ -792,7 +834,13 @@ namespace BlazorNative.Paint
                             if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
                                 Bullet(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
+                        int decorationsFrom = _decorationsFrom, decorations = _decorations.Count;
+                        if (StopsDecorations(child))
+                            _decorationsFrom = decorations;
+                        PushOwn(child);
                         PaintInlineContent(child, x, y);
+                        _decorations.RemoveRange(decorations, _decorations.Count - decorations);
+                        _decorationsFrom = decorationsFrom;
                         if (opacity < 1)
                             _list.PopLayer();
                         break;
@@ -831,6 +879,176 @@ namespace BlazorNative.Paint
             uint paint = color ?? (placeholder ? PlaceholderColor : ColorOf(style, style.Color));
             _list.DrawGlyphs(Snap(left, containerY + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height),
                 new GlyphRun(fragment.Font, fragment.Size, paint, first, fragment.Glyphs.Count));
+        }
+
+        // ---- text decoration (CSS Text Decoration 3 §2) ----
+
+        /// <summary>
+        /// Where a font's decoration lines go, in whole pixels from the baseline (down positive), as Chromium places them for
+        /// <c>text-decoration-thickness</c> and <c>text-underline-offset</c> auto: a tenth of the font size thick (at least
+        /// 1 px, truncated); an underline half that below the baseline (at least 1 px); an overline on the ascent; a
+        /// line-through centred a third of the ascent above the baseline. Of the font, only the ascent counts (Engineering-Notes.md).
+        /// </summary>
+        private readonly record struct DecorationMetrics(int Thickness, int Underline, int Overline, int LineThrough)
+        {
+            public int Above => -Overline;
+            public int Below => Underline + Thickness;
+        }
+
+        private DecorationMetrics MetricsFor(ComputedStyle style)
+        {
+            float ascent = layout.Text.Metrics(layout.Inline.FontOf(style), style.FontSize).Ascent;
+            float thickness = Math.Max(1, style.FontSize / 10);
+            int whole = (int)thickness;
+            return new DecorationMetrics(whole, Math.Max(1, (int)MathF.Ceiling(thickness / 2)), -(int)ascent - whole, Round(-ascent / 3 - thickness / 2));
+        }
+
+        /// <summary>
+        /// A decoration in force for the text being painted: its lines and colour, as the element that set it computes them.
+        /// One an inline box set is drawn by its font (<see cref="Metrics"/>); one a block set, by each line's block's
+        /// (<see cref="_lineStyle"/>), as Chromium's decorating boxes are.
+        /// </summary>
+        private readonly record struct Decoration(int Lines, uint Color, bool ByLine, DecorationMetrics Metrics);
+
+        // The decorations in force are [_decorationsFrom, Count), outermost first; a stop starts a range past them.
+        private readonly List<Decoration> _decorations = new List<Decoration>();
+        private int _decorationsFrom;
+
+        // The block whose lines are being painted, and its metrics once asked for in this paint.
+        private ComputedStyle _lineStyle, _lineMetricsOf;
+        private DecorationMetrics _lineMetrics;
+
+        private DecorationMetrics LineMetrics(ComputedStyle line)
+        {
+            if (line != _lineMetricsOf)
+                (_lineMetrics, _lineMetricsOf) = (MetricsFor(line), line);
+            return _lineMetrics;
+        }
+
+        private DecorationMetrics Metrics(Decoration decoration) => decoration.ByLine ? LineMetrics(_lineStyle) : decoration.Metrics;
+
+        private static int DecorationLines(ComputedStyle style)
+            => style.TextDecorationLine.Kind == CssValueKind.Number ? (int)style.TextDecorationLine.Number : 0;
+
+        /// <summary>
+        /// Whether a box keeps its ancestors' decorations out (CSS Text Decoration 3 §2.1): an atomic inline (not a flex item,
+        /// which is blockified), a box out of flow, and an outside list marker (as Chromium has it). Its own still apply inside it.
+        /// </summary>
+        private static bool StopsDecorations(LayoutBox box)
+            => box.Kind == BoxKind.InlineBlock ? !IsFlexItem(box)
+                : box.Generated == PseudoElement.Marker ? box.Style.ListStylePosition.Keyword == CssKeywords.Outside
+                : box.Element != null && box.Style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed;
+
+        /// <summary>Puts the box's own decoration, if it sets one, in force.</summary>
+        private void PushOwn(LayoutBox box)
+        {
+            if (box.Element == null)
+                return;
+            int lines = DecorationLines(box.Style);
+            if (lines == 0)
+                return;
+            bool byLine = box.Kind != BoxKind.Inline;
+            _decorations.Add(new Decoration(lines, ColorOf(box.Style, box.Style.TextDecorationColor), byLine, byLine ? default : MetricsFor(box.Style)));
+        }
+
+        /// <summary>Puts the decorations <paramref name="box"/>'s ancestors propagate to it in force, outermost first: for a box painted away from its place in the tree.</summary>
+        private void PushPropagated(LayoutBox box)
+        {
+            int first = _decorations.Count;
+            for (LayoutBox inner = box, a = box.Parent; a != null && !StopsDecorations(inner); inner = a, a = a.Parent)
+                PushOwn(a);
+            CollectionsMarshal.AsSpan(_decorations).Slice(first).Reverse();
+        }
+
+        /// <summary>The lines among <paramref name="lines"/> of the decorations in force, across a fragment, each in its decoration's colour.</summary>
+        private void DecorateText(TextFragment fragment, int containerX, int containerY, int lines)
+        {
+            if (fragment.Glyphs.Count == 0)
+                return;
+            int left = Snap(containerX + fragment.Rect.X), right = Snap(containerX + fragment.Rect.X + fragment.Rect.Width);
+            if (right <= left)
+                return;
+            int baseline = Round(LayoutUnits.ToPixels(containerY + fragment.Rect.Y + fragment.Ascent));
+            for (int i = _decorationsFrom; i < _decorations.Count; i++)
+            {
+                Decoration decoration = _decorations[i];
+                int drawn = decoration.Lines & lines;
+                if (drawn == 0 || Alpha(decoration.Color) == 0)
+                    continue;
+                DecorationMetrics metrics = Metrics(decoration);
+                if ((drawn & CssValueParser.Underline) != 0)
+                    _list.FillRect(new PixelRect(left, baseline + metrics.Underline, right - left, metrics.Thickness), default, decoration.Color);
+                if ((drawn & CssValueParser.Overline) != 0)
+                    _list.FillRect(new PixelRect(left, baseline + metrics.Overline, right - left, metrics.Thickness), default, decoration.Color);
+                if ((drawn & CssValueParser.LineThrough) != 0)
+                    _list.FillRect(new PixelRect(left, baseline + metrics.LineThrough, right - left, metrics.Thickness), default, decoration.Color);
+            }
+        }
+
+        /// <summary>How far the lines of the decorations in force reach above and below a baseline, in pixels.</summary>
+        private (int Above, int Below) PaintedReach()
+        {
+            int above = 0, below = 0;
+            for (int i = _decorationsFrom; i < _decorations.Count; i++)
+            {
+                DecorationMetrics metrics = Metrics(_decorations[i]);
+                (above, below) = (Math.Max(above, metrics.Above), Math.Max(below, metrics.Below));
+            }
+            return (above, below);
+        }
+
+        /// <summary>
+        /// What classifying needs of the decorations in force for a box's text, for its ink: how far those inline boxes set
+        /// reach around a baseline, in pixels; whether a block set any, and the block whose lines hold the text.
+        /// </summary>
+        private readonly record struct DecorationScope(int Above, int Below, bool ByLine, ComputedStyle Line);
+
+        /// <summary>The decorations in force inside <paramref name="box"/>, those in force around it being <paramref name="outer"/>.</summary>
+        private DecorationScope Inside(LayoutBox box, DecorationScope outer)
+        {
+            DecorationScope scope = StopsDecorations(box) ? default : outer;
+            if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
+                scope = scope with { Line = box.Style };
+            if (box.Element == null || DecorationLines(box.Style) == 0)
+                return scope;
+            if (box.Kind != BoxKind.Inline)
+                return scope with { ByLine = true };
+            DecorationMetrics metrics = MetricsFor(box.Style);
+            return scope with { Above = Math.Max(scope.Above, metrics.Above), Below = Math.Max(scope.Below, metrics.Below) };
+        }
+
+        /// <summary>The decorations in force around <paramref name="box"/>, from the root down.</summary>
+        private DecorationScope ScopeOf(LayoutBox box)
+        {
+            int first = _path.Count;
+            for (LayoutBox a = box.Parent; a != null; a = a.Parent)
+                _path.Add(a);
+            DecorationScope scope = default;
+            for (int i = _path.Count - 1; i >= first; i--)
+                scope = Inside(_path[i], scope);
+            _path.RemoveRange(first, _path.Count - first);
+            return scope;
+        }
+
+        private readonly List<LayoutBox> _path = new List<LayoutBox>();
+
+        private (int Above, int Below) Reach(DecorationScope scope)
+        {
+            if (!scope.ByLine || scope.Line == null)
+                return (scope.Above, scope.Below);
+            DecorationMetrics metrics = LineMetrics(scope.Line);
+            return (Math.Max(scope.Above, metrics.Above), Math.Max(scope.Below, metrics.Below));
+        }
+
+        /// <summary>A fragment's rectangle grown to hold lines reaching <paramref name="above"/> and <paramref name="below"/> px around its baseline, a pixel more for its rounding.</summary>
+        private static LayoutRect DecoratedRect(TextFragment fragment, int above, int below)
+        {
+            LayoutRect rect = fragment.Rect;
+            if (above == 0 && below == 0)
+                return rect;
+            int baseline = rect.Y + fragment.Ascent;
+            int top = Math.Min(rect.Y, baseline - (above + 1) * LayoutUnits.PerPixel), bottom = Math.Max(rect.Y + rect.Height, baseline + (below + 1) * LayoutUnits.PerPixel);
+            return new LayoutRect(rect.X, top, rect.Width, bottom - top);
         }
 
         // ---- editing: the caret and the selection (Interaction-Plan.md §4.7) ----

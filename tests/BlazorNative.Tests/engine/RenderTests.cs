@@ -212,6 +212,56 @@ public class RenderTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The decoration page's lines, held tighter than the budgets (Tech-Debt E11 let a missing line pass them): every pixel
+    /// of a line in either frame is the other frame's too, within 8. A line is a run of at least 24 px of one colour with a
+    /// channel below 192, which no glyph or background of the page makes. Chromium covers a line's ends in part where the
+    /// engine snaps them to whole pixels: a run's end pixels are left out, and a lone pixel inside one may differ, where
+    /// two fragments' lines meet between pixels.
+    /// </summary>
+    [Fact]
+    public void DecorationLinesMatchChromiums()
+    {
+        if (Render("28-decoration") is not var (pixels, width, height))
+            return;
+        (_, _, uint[] reference) = Png.Read(Repository.Path("tests/reference/expected", "28-decoration.png"));
+        var wrong = new List<string>();
+        int checkedPixels = Check(reference, pixels, "Chromium's") + Check(pixels, reference, "the engine's");
+        output.WriteLine($"{checkedPixels} pixels of lines checked");
+        Assert.True(checkedPixels > 4000, $"{checkedPixels} pixels of lines");
+        Assert.True(wrong.Count == 0, $"{wrong.Count} differ:\n" + string.Join("\n", wrong.Take(20)));
+
+        int Check(uint[] lines, uint[] other, string whose)
+        {
+            int count = 0;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width;)
+                {
+                    uint color = lines[y * width + x];
+                    int end = x + 1;
+                    while (end < width && lines[y * width + end] == color)
+                        end++;
+                    if (end - x >= 24 && Math.Min(color >> 16, Math.Min(color >> 8 & 0xFF, color & 0xFF)) < 192)
+                    {
+                        for (int i = x + 1; i < end - 1; i++)
+                        {
+                            count++;
+                            int row = y * width;
+                            if (Differs(other[row + i], color) && (Differs(other[row + i - 1], color) || Differs(other[row + i + 1], color)))
+                                wrong.Add($"{whose} line at ({i}, {y}) is {color:x6}, the other frame {other[row + i]:x6}");
+                        }
+                    }
+                    x = end;
+                }
+            }
+            return count;
+        }
+
+        static bool Differs(uint a, uint b)
+            => Math.Max(Math.Abs((int)(a >> 16) - (int)(b >> 16)), Math.Max(Math.Abs((int)(a >> 8 & 0xFF) - (int)(b >> 8 & 0xFF)), Math.Abs((int)(a & 0xFF) - (int)(b & 0xFF)))) > 8;
+    }
+
     internal static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
 
     /// <summary><paramref name="list"/>'s frame, alpha kept.</summary>

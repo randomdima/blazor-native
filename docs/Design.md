@@ -127,7 +127,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - the box model, `display` (block, inline, inline-block, none, flex);
   - `position` (static, relative, absolute, fixed), `overflow` clipping;
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
-  - fonts, text alignment and decoration, `white-space`;
+  - fonts, text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
   - images;
   - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).
 

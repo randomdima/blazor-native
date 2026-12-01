@@ -1212,13 +1212,35 @@ namespace BlazorNative.Css
             int lines = 0;
             foreach ((int start, _) in components)
             {
-                int atom = Keyword(start);
-                int line = atom == CssKeywords.Underline ? Underline : atom == CssKeywords.Overline ? Overline : atom == CssKeywords.LineThrough ? LineThrough : 0;
+                int line = DecorationLineOf(start);
                 if (line == 0 || (lines & line) != 0)
                     return Fail(start, "text-decoration-line takes none, or underline, overline and line-through once each");
                 lines |= line;
             }
             value = CssValue.FromNumber(lines);
+            return true;
+        }
+
+        /// <summary>The text-decoration-line bit a keyword names; 0 for any other component.</summary>
+        private int DecorationLineOf(int start)
+        {
+            int atom = Keyword(start);
+            return atom == CssKeywords.Underline ? Underline : atom == CssKeywords.Overline ? Overline : atom == CssKeywords.LineThrough ? LineThrough : 0;
+        }
+
+        /// <summary>
+        /// Adds a component to a text-decoration-line the shorthand already set from lines: its value is several
+        /// components (<c>text-decoration: underline overline</c>), which <see cref="AnyOrder"/> sees one at a time.
+        /// </summary>
+        private bool MoreDecorationLines(ReadOnlySpan<CssProperty> longhands, (int Start, int End) component, CssValue[] values, int count)
+        {
+            int i = longhands[..count].IndexOf(CssProperty.TextDecorationLine);
+            if (i < 0 || values[i].Kind != CssValueKind.Number)
+                return false;
+            int line = DecorationLineOf(component.Start), lines = (int)values[i].Number;
+            if (line == 0 || (lines & line) != 0)
+                return false;
+            values[i] = CssValue.FromNumber(lines | line);
             return true;
         }
 
@@ -1591,7 +1613,7 @@ namespace BlazorNative.Css
                         placed = true;
                     }
                 }
-                if (!placed)
+                if (!placed && !MoreDecorationLines(longhands, component, values, count))
                     return Fail(component.Start, $"'{Text(component.Start, component.End)}' fits none of the shorthand's properties, or one given twice");
             }
             return true;

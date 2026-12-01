@@ -219,7 +219,7 @@ flowchart LR
   It holds resource ids, never GPU handles or font objects. Ladybird's command set is the reference for what comes later.
 - **The display list is partitioned by stacking context and subtree,** so U3 can rebuild only the parts whose paint is dirty and splice them back.
 - **Adding a command** means a struct, a builder call, and a case in each consumer. The renderer is the only consumer in U1; the test dumper is the second.
-- **Open details:** where pixel snapping happens (recommended: here, once, so every backend sees the same rectangles); text decoration as rectangles or its own command.
+- **Open details:** where pixel snapping happens (recommended: here, once, so every backend sees the same rectangles). Text decoration is drawn as rectangles (Tech-Debt E11, 2026-12-01).
 
 ### 4.9 Renderer
 

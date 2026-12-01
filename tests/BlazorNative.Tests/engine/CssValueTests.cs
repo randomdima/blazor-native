@@ -100,6 +100,7 @@ public class CssValueTests
     [InlineData("flex-flow: wrap column", "flex-direction=column flex-wrap=wrap")]
     [InlineData("background: linear-gradient(red, blue) #fff", "background-color=#ffffffff background-image=lg(180deg|#ff0000ff|#0000ffff)")]
     [InlineData("text-decoration: underline red", "text-decoration-line=1 text-decoration-color=#ff0000ff")]
+    [InlineData("text-decoration: overline red underline", "text-decoration-line=3 text-decoration-color=#ff0000ff")]
     [InlineData("font: italic bold 14px/1.5 \"Liberation Mono\", monospace",
                 "font-style=italic font-weight=bold font-size=14px line-height=1.5 font-family=Liberation Mono,<monospace>")]
     [InlineData("font: 12px sans-serif", "font-style=initial font-weight=initial font-size=12px line-height=initial font-family=<sans-serif>")]
@@ -147,6 +148,7 @@ public class CssValueTests
     [InlineData("color: #12345", "style:1:8: warning: invalid value for 'color': a hex colour has 3, 4, 6 or 8 digits; ignored")]
     [InlineData("margin: 1px 2px 3px 4px 5px", "style:1:25: warning: invalid value for 'margin': one to four values; ignored")]
     [InlineData("border: 1px 2px", "style:1:13: warning: invalid value for 'border': '2px' fits none of the shorthand's properties, or one given twice; ignored")]
+    [InlineData("text-decoration: underline underline", "style:1:28: warning: invalid value for 'text-decoration': 'underline' fits none of the shorthand's properties, or one given twice; ignored")]
     [InlineData("background-image: linear-gradient(red)", "style:1:19: warning: invalid value for 'background-image': a gradient needs two colour stops; ignored")]
     public void InvalidValuesAreDroppedWithAReason(string css, string message)
     {

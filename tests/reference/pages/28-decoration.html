@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Decoration</title>
+<style>
+/* Text decoration (CSS Text Decoration 3 §2): underline, overline and line-through at several sizes, alone and together;
+   their colour (currentcolor, text-decoration-color, the shorthand's); decorations an ancestor propagates, in its colour
+   across its descendants' text: by an inline ancestor's font (a coloured span, a larger and a smaller one, a nested
+   line), by each line's block's font (a block child, flex items); not into an inline-block or an absolute box; a link; an
+   underline wrapped over lines. The text has no descenders: Chromium's underlines skip the ink of the glyphs they cross
+   (text-decoration-skip-ink), the engine's do not. */
+body { margin: 12px; font-family: sans-serif; font-size: 16px; background: #ffffff; color: #111827; }
+.row { margin-bottom: 8px; white-space: nowrap; }
+.big { font-size: 28px; }
+.under { text-decoration: underline; }
+.over { text-decoration: overline; }
+.through { text-decoration: line-through; }
+.all { text-decoration: underline overline line-through; }
+.red { text-decoration-color: #dc2626; }
+.green { text-decoration: underline #16a34a; }
+.teal { color: #0f766e; }
+.blue { color: #1d4ed8; }
+.large { font-size: 26px; }
+.small { font-size: 11px; }
+.chip { display: inline-block; padding: 0 4px; background: #e5e7eb; }
+.parent { font-size: 20px; text-decoration: underline overline; color: #7c3aed; }
+.parent div { font-size: 13px; color: #111827; }
+.flex { display: flex; gap: 12px; text-decoration: line-through; color: #b45309; }
+.box { position: relative; height: 24px; text-decoration: underline; }
+.box .abs { position: absolute; left: 330px; top: 0; color: #be185d; }
+.narrow { width: 150px; white-space: normal; text-decoration: underline; color: #374151; }
+</style>
+</head>
+<body>
+<div class="row"><span class="under">Underline</span> <span class="over">Overline</span> <span class="through">Line-through</span> <span class="all">All three</span></div>
+<div class="row big"><span class="under">Under</span> <span class="over">Over</span> <span class="through">Through</span> <span class="all">All</span></div>
+<div class="row"><span class="under teal">Current colour</span> <span class="under red">Red on dark text</span> <span class="green">Shorthand colour</span> <span class="all red teal">All in red</span></div>
+<div class="row"><u>Underlined <span class="blue">blue text</span> under <span class="large">LARGE</span> and <span class="small">small</span></u> <u class="red">red <s>struck in it</s> too</u></div>
+<div class="row"><u>Around <span class="chip">an inline-block</span> not inside it</u> and a <a href="01-boxes.html">link to the boxes</a> here</div>
+<div class="parent">The block's lines<div>a smaller block child in its own font</div></div>
+<div class="flex"><div>Flex items</div><div class="teal">struck</div><div>alike</div></div>
+<div class="box">Underlined but <span class="abs">an absolute box is not</span></div>
+<div class="narrow">An underline that runs over three short lines of text</div>
+</body>
+</html>

@@ -329,6 +329,11 @@ public class CullingTests(ITestOutputHelper output)
         Change("scrolled back", (v, _) => ScrollTo(v, 0));
         Assert.Equal(reference.Document.GetElementById("field")!.Control!.ScrollX, view.Document.GetElementById("field")!.Control!.ScrollX);
 
+        // Decorations a list gives all its rows: into a relative layer and a turned row, not into the absolute badge.
+        Change("a list decorated", (v, _) => Style(v, "first", "text-decoration: underline overline line-through; text-decoration-color: #ff0000"));
+        Change("scrolled with its lines", (v, _) => ScrollTo(v, 237));
+        Change("its decoration taken away", (v, _) => Style(v, "first", ""));
+
         // A parent's opacity animated, followed by a child taking it with inherit and no restyle that marks it.
         Change("an animation started", (v, _) =>
         {
