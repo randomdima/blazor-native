@@ -66,9 +66,15 @@ if (!check.Vulkan)
 UiStartup.Mark("check");
 string noDisplay = options.Offscreen ? "asked for" : "the display's requirements are missing";
 (int windowWidth, int windowHeight) = options.Size ?? UiHost.WindowSize(page);
-using UiPlatform platform = options.Offscreen || !check.Display ? null : UiHost.OpenPlatform(App, windowWidth, windowHeight, out noDisplay);
+UiRequirement noWindow = null;
+using UiPlatform platform = options.Offscreen || !check.Display ? null : UiHost.OpenPlatform(App, windowWidth, windowHeight, out noWindow);
 if (platform != null)
     UiStartup.Mark("window");
+else if (noWindow != null)
+{
+    UiSystemCheck.Report(App, noWindow with { State = UiRequirementState.Warning });     // it draws off screen instead
+    noDisplay = noWindow.Found;
+}
 CancellationToken stopping = options.Hold || platform == null ? CancellationToken.None : platform.Stopping;
 // A lost device is made anew once, from the page as it is; a second loss gives the screen back to the console.
 for (int attempt = 0; ; attempt++)
@@ -83,7 +89,7 @@ for (int attempt = 0; ; attempt++)
     }
     catch (VulkanException e)
     {
-        Console.WriteLine($"{App}: {e.Message}");
+        UiSystemCheck.Report(App, UiSystemCheck.DeviceFailure(e));
         return 3;
     }
 }

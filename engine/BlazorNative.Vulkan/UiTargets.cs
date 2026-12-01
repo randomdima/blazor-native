@@ -45,6 +45,10 @@ namespace BlazorNative.Vulkan
             {
                 throw new VulkanException(e.Message, e.Result);
             }
+            catch (InvalidOperationException e)
+            {
+                throw new VulkanException(e.Message, VkResult.ErrorInitializationFailed);   // no device, or none with a graphics queue
+            }
         }
 
         public void Dispose() => Gpu.Dispose();

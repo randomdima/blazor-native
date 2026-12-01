@@ -477,8 +477,9 @@ public class PlatformTests
     {
         if (OperatingSystem.IsWindows() || new[] { "WAYLAND_DISPLAY", "DISPLAY", "BLAZOR_NATIVE_PLATFORM" }.Any(v => Environment.GetEnvironmentVariable(v) is { Length: > 0 }))
             return;
-        Assert.Null(UiHost.OpenPlatform("test", 100, 100, out string reason));
-        Assert.StartsWith("no display", reason);
+        Assert.Null(UiHost.OpenPlatform("test", 100, 100, out UiRequirement failure));
+        Assert.StartsWith("no display", failure.Found);
+        Assert.Equal(UiRequirementState.Missing, failure.State);
     }
 
     [Theory]

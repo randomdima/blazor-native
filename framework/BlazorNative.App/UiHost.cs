@@ -32,20 +32,28 @@ public static class UiHost
     /// <summary>
     /// The platform this process runs on (Cross-Platform-Plan.md §4), with its window open: os.net where its kernel says so
     /// (<see cref="UiPlatform.OsNetSystemData"/>; its framework is otherwise linux-x64's), else Windows, else a Wayland
-    /// session. Null with the reason when there is none (no display).
+    /// session. Null with the reason when there is none (no display), and the platform's fix for it
+    /// (<see cref="UiSystemCheck.Report"/> prints it as the startup check's).
     /// </summary>
     /// <remarks>
     /// Every platform is found by name (<see cref="PlatformName"/>, <see cref="PlatformType"/>), so an app carries only the
     /// platforms it is deployed with; os.net's ships with os.net, not here.
     /// </remarks>
-    public static UiPlatform OpenPlatform(string app, int width, int height, out string reason)
+    public static UiPlatform OpenPlatform(string app, int width, int height, out UiRequirement failure)
     {
-        UiPlatform platform = CreatePlatform(out reason);
+        failure = null;
+        UiPlatform platform = CreatePlatform(out string reason);
         if (platform == null)
+        {
+            failure = UiSystemCheck.WindowFailure(reason, null);
             return null;
+        }
+        string fix = null;
         try
         {
             reason = platform.Open(app, width, height);
+            if (reason != null)
+                fix = platform.OpenFix(reason);
         }
         catch (DllNotFoundException e)
         {
@@ -54,6 +62,7 @@ public static class UiHost
         if (reason == null)
             return platform;
         platform.Dispose();
+        failure = UiSystemCheck.WindowFailure(reason, fix);
         return null;
     }
 
@@ -201,10 +210,10 @@ public static class UiHost
             return 3;
         UiStartup.Mark("check");
         (int width, int height) = WindowSize(page);
-        using UiPlatform platform = OpenPlatform(app, width, height, out string noDisplay);
+        using UiPlatform platform = OpenPlatform(app, width, height, out UiRequirement noWindow);
         if (platform == null)
         {
-            Console.WriteLine($"{app}: {noDisplay}");
+            UiSystemCheck.Report(app, noWindow);
             return 3;
         }
         UiStartup.Mark("window");
@@ -219,7 +228,7 @@ public static class UiHost
                 using UiScreen screen = OpenScreen(platform, gpu, renderer, mailbox, out string reason);
                 if (screen == null)
                 {
-                    Console.WriteLine($"{app}: no screen ({reason})");
+                    UiSystemCheck.Report(app, UiSystemCheck.ScreenFailure(reason));
                     return 3;
                 }
                 UiStartup.Mark("swapchain");
@@ -232,7 +241,7 @@ public static class UiHost
             }
             catch (VulkanException e)
             {
-                Console.WriteLine($"{app}: {e.Message}");
+                UiSystemCheck.Report(app, UiSystemCheck.DeviceFailure(e));
                 return 3;
             }
         }

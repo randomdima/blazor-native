@@ -1,12 +1,14 @@
 using BlazorNative.Platform;
 using BlazorNative.Vulkan;
+using Vortice.Vulkan;
 
 namespace BlazorNative.App;
 
 /// <summary>
 /// The startup check of what an app's UI needs from the machine (Cross-Platform-Plan.md §9): a display (the platform's own
 /// requirements), the fonts, and Vulkan with a GPU the renderer can use. What is missing is printed with how to get it,
-/// for the OS and Linux distribution this runs on; with BLAZOR_NATIVE_CHECK=1, everything found is printed too. os.net
+/// for the OS and Linux distribution this runs on; with BLAZOR_NATIVE_CHECK=1, everything found is printed too. What fails
+/// later, where the check cannot look (the window, the device, the swapchain), is reported the same way. os.net
 /// (<see cref="UiPlatform.OsNetSystemData"/>) provides its display and Vulkan itself, and is not checked.
 /// </summary>
 public static class UiSystemCheck
@@ -39,13 +41,42 @@ public static class UiSystemCheck
         bool verbose = Environment.GetEnvironmentVariable("BLAZOR_NATIVE_CHECK") == "1";
         foreach (UiRequirement need in displayNeeds.Concat(drawNeeds))
         {
-            if (need.State != UiRequirementState.Met)
-                Console.WriteLine($"{app}: {(need.State == UiRequirementState.Missing ? "missing" : "warning")}: {need.What}: {need.Found}{(need.Fix != null ? "; to fix, " + need.Fix : "")}");
-            else if (verbose)
-                Console.WriteLine($"{app}: found {need.What}: {need.Found}");
+            if (need.State != UiRequirementState.Met || verbose)
+                Report(app, need);
         }
         return new Result(displayNeeds.All(n => n.State != UiRequirementState.Missing), drawNeeds.All(n => n.State != UiRequirementState.Missing));
     }
+
+    /// <summary>Prints <paramref name="need"/> as <paramref name="app"/>: what is missing with its fix, or what was found.</summary>
+    public static void Report(string app, UiRequirement need) => Console.WriteLine(Format(app, need));
+
+    /// <summary>The line <see cref="Report"/> prints.</summary>
+    public static string Format(string app, UiRequirement need) => need.State == UiRequirementState.Met
+        ? $"{app}: found {need.What}: {need.Found}"
+        : $"{app}: {(need.State == UiRequirementState.Missing ? "missing" : "warning")}: {need.What}: {need.Found}{(need.Fix != null ? "; to fix, " + need.Fix : "")}";
+
+    /// <summary>The window the check could not foresee failing to open (a compositor that refuses it), with the platform's <paramref name="fix"/>.</summary>
+    public static UiRequirement WindowFailure(string reason, string fix) => new("a window", UiRequirementState.Missing, reason, fix);
+
+    /// <summary>A Vulkan device that failed to be made after the check passed (vkCreateInstance, vkCreateDevice), with the fix for this machine.</summary>
+    public static UiRequirement DeviceFailure(VulkanException failure) => DeviceFailure(failure, OperatingSystem.IsWindows(), FamilyHere);
+
+    /// <summary>What <paramref name="failure"/> means, with the fix for Windows or the Linux <paramref name="family"/>; none on os.net.</summary>
+    public static UiRequirement DeviceFailure(VulkanException failure, bool windows, LinuxPackages.Family? family)
+        => new("a Vulkan device", UiRequirementState.Missing, failure.Message, family == null ? null
+            : failure.Result is VkResult.ErrorOutOfHostMemory or VkResult.ErrorOutOfDeviceMemory ? "free memory: close other apps that use the GPU"
+            : Driver(windows, family.Value).Replace("install the current", "update to the current"));
+
+    /// <summary>A swapchain that could not be made on the window (the queue cannot present to it), with the driver's fix for this machine.</summary>
+    public static UiRequirement ScreenFailure(string reason)
+        => new("a screen", UiRequirementState.Missing, reason, FamilyHere is { } family ? Driver(OperatingSystem.IsWindows(), family) : null);
+
+    /// <summary>This machine's Linux family for a fix; null on os.net, which brings its own Vulkan and names no fixes.</summary>
+    private static LinuxPackages.Family? FamilyHere => AppContext.GetData(UiPlatform.OsNetSystemData) != null ? null : LinuxPackages.Current;
+
+    private static string Driver(bool windows, LinuxPackages.Family family) => windows
+        ? "install the current graphics driver from your GPU's maker (AMD, NVIDIA or Intel); it brings Vulkan"
+        : LinuxPackages.Install("vulkan-driver", family) + (family is LinuxPackages.Family.Flatpak or LinuxPackages.Family.NixOS ? "" : " (for NVIDIA, install NVIDIA's driver)");
 
     private static (List<UiRequirement> Display, List<UiRequirement> Draw) Find(bool display)
     {
@@ -61,7 +92,7 @@ public static class UiSystemCheck
             return
             [
                 new UiRequirement("a desktop session", UiRequirementState.Missing, "neither WAYLAND_DISPLAY nor DISPLAY is set",
-                    "run the app from a terminal of a desktop session"),
+                    LinuxPackages.Current == LinuxPackages.Family.Flatpak ? LinuxPackages.FlatpakSocket("wayland") : "run the app from a terminal of a desktop session"),
             ];
         }
         using UiPlatform platform = UiHost.CreatePlatform(out string reason);
@@ -87,9 +118,7 @@ public static class UiSystemCheck
     /// <summary>What <paramref name="support"/> means for the renderer, with fixes for Windows or the Linux <paramref name="family"/>.</summary>
     public static List<UiRequirement> Evaluate(VulkanSupport support, bool present, bool windows, LinuxPackages.Family family)
     {
-        string driver = windows
-            ? "install the current graphics driver from your GPU's maker (AMD, NVIDIA or Intel); it brings Vulkan"
-            : LinuxPackages.Install("vulkan-driver", family) + " (for NVIDIA, install NVIDIA's driver)";
+        string driver = Driver(windows, family);
         if (!support.LoaderFound)
         {
             return [new UiRequirement("Vulkan", UiRequirementState.Missing, $"{VulkanSupport.LoaderName} is not installed",
@@ -98,7 +127,7 @@ public static class UiSystemCheck
         if (support.Problem != null)
             return [new UiRequirement("Vulkan", UiRequirementState.Missing, support.Problem, driver)];
         var needs = new List<UiRequirement>();
-        string update = windows ? driver : LinuxPackages.Install("vulkan-loader", family).Replace("install it", "update it");
+        string update = windows ? driver : LinuxPackages.Update("vulkan-loader", family);
         if (!support.LoaderVulkan11)
             needs.Add(new UiRequirement("Vulkan 1.1", UiRequirementState.Missing, $"the Vulkan loader is {support.LoaderVersionText}", update));
         else

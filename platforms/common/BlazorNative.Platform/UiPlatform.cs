@@ -183,6 +183,9 @@ public abstract class UiPlatform : IDisposable
     /// <summary>Opens the platform's window for <paramref name="app"/> at about <paramref name="width"/> by <paramref name="height"/>; the reason it cannot, else null.</summary>
     public abstract string Open(string app, int width, int height);
 
+    /// <summary>How to fix the reason <see cref="Open"/> gave, asked before the platform is disposed; null when the platform names none.</summary>
+    public virtual string OpenFix(string reason) => null;
+
     /// <summary>What the platform needs from the machine before <see cref="Open"/> (its libraries, a session), as found now.</summary>
     public virtual IReadOnlyList<UiRequirement> Check() => [];
 
