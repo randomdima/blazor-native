@@ -6,8 +6,7 @@
 <style>
 /* Auto margins on atomic inlines are 0 (Tech-Debt S57; CSS 2.1 §10.3.2, §10.3.9): an inline-block shrunk to fit or of a
    set width, with both margins auto or one, an inline-flex box and an image, each in a line far wider than it, the next
-   one after it where its margin would be; a block of a set width centred by them, inside an inline-block too. The
-   inline-flex box is top-aligned: the engine gives a flex container no baseline (Tech-Debt S74). */
+   one after it where its margin would be; a block of a set width centred by them, inside an inline-block too. */
 body { margin: 16px; font-family: sans-serif; font-size: 13px; color: #111827; }
 .line { width: 420px; margin-bottom: 8px; background: #e2e8f0; }
 .ib { display: inline-block; padding: 2px 6px; background: #bfdbfe; }
@@ -15,7 +14,7 @@ body { margin: 16px; font-family: sans-serif; font-size: 13px; color: #111827; }
 .both { margin: 0 auto; }
 .left { margin-left: auto; }
 .right { margin-right: auto; }
-.flex { display: inline-flex; vertical-align: top; padding: 2px 6px; background: #fde68a; }
+.flex { display: inline-flex; padding: 2px 6px; background: #fde68a; }
 img { margin: 0 auto; }
 .next { display: inline-block; width: 20px; height: 10px; background: #fecaca; }
 .block { width: 120px; height: 12px; margin: 0 auto; background: #bbf7d0; }

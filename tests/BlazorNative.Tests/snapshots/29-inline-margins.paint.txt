@@ -32,7 +32,7 @@ glyphs 47,153 49x15 font Liberation Sans 400 13px #111827ff baseline 165: 69@46.
 glyphs 102,153 24x15 font Liberation Sans 400 13px #111827ff baseline 165: 3@101.75 87@105.25 72@109 91@116.25 87@122.75
 rect 16,178 67x19 #fde68aff
 glyphs 22,180 55x15 font Liberation Sans 400 13px #111827ff baseline 192: 76@22 81@25 79@32 76@35 81@38 72@45 16@52.25 73@56.75 79@60.25 72@63.25 91@70.50
-rect 83,180 20x10 #fecacaff
+rect 83,182 20x10 #fecacaff
 clip 16,205 32x32
   image 16,205 32x32 #0
 end clip

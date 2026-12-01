@@ -103,7 +103,7 @@ namespace BlazorNative.Layout
             BorderTop = BorderRight = BorderBottom = BorderLeft = 0;
             PaddingTop = PaddingRight = PaddingBottom = PaddingLeft = 0;
             CollapsedTop = CollapsedBottom = default;
-            LastBaseline = -1;
+            FirstBaseline = LastBaseline = -1;
             InlineContent = false;
             StaticX = StaticY = 0;
             CollapsesThrough = false;
@@ -145,7 +145,7 @@ namespace BlazorNative.Layout
             BorderTop = BorderRight = BorderBottom = BorderLeft = Garbage;
             PaddingTop = PaddingRight = PaddingBottom = PaddingLeft = Garbage;
             CollapsedTop = CollapsedBottom = new CollapsedMargin(-Garbage, Garbage);
-            LastBaseline = Garbage;
+            FirstBaseline = LastBaseline = Garbage;
             InlineContent = true;
             StaticX = StaticY = Garbage;
             CollapsesThrough = true;
@@ -207,8 +207,14 @@ namespace BlazorNative.Layout
         internal CollapsedMargin CollapsedTop;
         internal CollapsedMargin CollapsedBottom;
 
-        /// <summary>The baseline of the box's last line box, from its border-box top; -1 when it has none (CSS 2.1 §10.8.1: an inline-block then sits on its bottom margin edge).</summary>
-        internal int LastBaseline;
+        /// <summary>
+        /// The box's first and last baselines, from its border-box top; -1 when it has none (an atomic inline then sits on its
+        /// bottom margin edge). A block container's are its first and last lines', in nested blocks too (CSS 2.1 §10.8.1); a
+        /// flex container's are both its first item's (<see cref="FlexLayout.Layout"/>). Read the last through
+        /// <see cref="BlockLayout.LastBaselineOf"/>, which applies the scroll container's rule.
+        /// </summary>
+        /// <remarks>Written by the box's content layout, so a memoised repeat of it keeps them (<see cref="LayoutMemo"/>).</remarks>
+        internal int FirstBaseline, LastBaseline;
 
         /// <summary>An inline-block (or other atomic box) whose children are inline content: laid out as lines.</summary>
         internal bool InlineContent;

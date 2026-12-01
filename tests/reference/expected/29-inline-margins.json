@@ -36,7 +36,7 @@
     {"path": "html:0>body:0>div:6", "tag": "div", "box": [16, 178, 420, 19]},
     {"path": "html:0>body:0>div:6>span:0", "tag": "span", "box": [16, 178, 66.921875, 19]},
     {"path": "html:0>body:0>div:6>span:0>#text:0", "text": "inline-flex", "lines": [[22, 180, 54.921875, 15]]},
-    {"path": "html:0>body:0>div:6>span:1", "tag": "span", "box": [82.921875, 180, 20, 10]},
+    {"path": "html:0>body:0>div:6>span:1", "tag": "span", "box": [82.921875, 182, 20, 10]},
     {"path": "html:0>body:0>div:7", "tag": "div", "box": [16, 205, 420, 35]},
     {"path": "html:0>body:0>div:7>img:0", "tag": "img", "box": [16, 205, 32, 32]},
     {"path": "html:0>body:0>div:7>span:0", "tag": "span", "box": [48, 227, 20, 10]},

@@ -1077,6 +1077,8 @@ namespace BlazorNative.Layout
                 inline.PieceList.Add(rect);
             }
             container.LastBaseline = container.ContentTop + baseline;
+            if (container.FirstBaseline < 0)
+                container.FirstBaseline = container.LastBaseline;
             return ascent + descent;
         }
 
@@ -1095,16 +1097,16 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>
-        /// An atomic inline's ascent and descent: about its last line's baseline, or its bottom margin edge when it has no
-        /// lines or clips its overflow (CSS 2.1 §10.8.1). A text field keeps its text's baseline, as browsers do.
+        /// An atomic inline's ascent and descent: about an inline-block's last baseline (CSS 2.1 §10.8.1), any other atom's
+        /// first (CSS Inline 3's <c>baseline-source: auto</c>), or its bottom margin edge when it has none.
         /// </summary>
         private static (int Ascent, int Descent) AtomicExtents(LayoutBox atom)
         {
             int outer = atom.MarginTop + atom.Height + atom.MarginBottom;
-            bool clips = atom.Element != null && atom.Style.OverflowX.Keyword != CssKeywords.Visible && atom.Control is not (Dom.ControlKind.TextField or Dom.ControlKind.Select);
-            if (atom.LastBaseline < 0 || clips)
+            int baseline = atom.Style.Display.Keyword == CssKeywords.InlineBlock ? BlockLayout.LastBaselineOf(atom) : atom.FirstBaseline;
+            if (baseline < 0)
                 return (outer, 0);
-            int ascent = atom.MarginTop + atom.LastBaseline;
+            int ascent = atom.MarginTop + baseline;
             return (ascent, outer - ascent);
         }
 

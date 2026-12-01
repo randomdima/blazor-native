@@ -198,6 +198,7 @@ namespace BlazorNative.Layout
                 return memo.ContentHeight;
             }
             engine.Counters.LaidOut(box);
+            box.FirstBaseline = box.LastBaseline = -1;
             CollapsedMargin top = default, bottom = default;
             int height = kind switch
             {
@@ -400,6 +401,7 @@ namespace BlazorNative.Layout
                 }
                 else
                     child.Y = y + before.Value;
+                InheritBaselines(box, child);
                 y = child.Y + child.Height;
                 pending = child.CollapsedBottom;
                 first = false;
@@ -419,6 +421,30 @@ namespace BlazorNative.Layout
                 return y - box.ContentTop;
             }
             return y + pending.Value - box.ContentTop;
+        }
+
+        /// <summary>A block container's first baseline is its first in-flow child's that has one, its last the last such child's.</summary>
+        private static void InheritBaselines(LayoutBox box, LayoutBox child)
+        {
+            if (box.FirstBaseline < 0 && child.FirstBaseline >= 0)
+                box.FirstBaseline = child.Y + child.FirstBaseline;
+            int last = LastBaselineOf(child);
+            if (last >= 0)
+                box.LastBaseline = child.Y + last;
+        }
+
+        /// <summary>
+        /// The box's last baseline, from its border-box top, or -1: a block container that is a scroll container (overflow
+        /// neither visible nor clip) has its bottom margin edge as its last baseline, whether inline-block or block-level
+        /// (CSS 2.1 §10.8.1; Chromium's <c>UseLogicalBottomMarginEdgeForInlineBlockBaseline</c>). Flex containers and the
+        /// text controls keep theirs.
+        /// </summary>
+        public static int LastBaselineOf(LayoutBox box)
+        {
+            bool scrolls = box.Element != null && !box.Replaced && box.Style.OverflowX.Keyword is not (CssKeywords.Visible or CssKeywords.Clip)
+                           && box.Style.Display.Keyword is not (CssKeywords.Flex or CssKeywords.InlineFlex)
+                           && box.Control is not (ControlKind.TextField or ControlKind.Select);
+            return scrolls ? box.Height + box.MarginBottom : box.LastBaseline;
         }
 
         /// <summary>

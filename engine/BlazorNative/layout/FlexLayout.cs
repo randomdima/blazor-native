@@ -8,7 +8,8 @@ namespace BlazorNative.Layout
     /// <summary>
     /// Flex layout (CSS Flexbox 1 §9; UI-Engine-Plan.md §4.7): flex base and hypothetical sizes, lines, flexible lengths
     /// resolved with freezing, cross sizes and stretching, then justify-content, align-content and align-self. Rows and
-    /// columns, wrapping and gaps; baseline alignment acts as flex-start in U1.
+    /// columns, wrapping and gaps; baseline alignment acts as flex-start in U1, and <c>order</c> and <c>wrap-reverse</c> are
+    /// not read (Tech-Debt S75).
     /// </summary>
     internal sealed class FlexLayout(LayoutEngine engine)
     {
@@ -155,6 +156,8 @@ namespace BlazorNative.Layout
                     extra += between;
                     item.CrossPosition = lineOffset + CrossOffset(item, lineCross - item.OuterCross, row);
                     Place(item, container, row, item.MainPosition);
+                    if (l == 0 && i == 0)
+                        TakeBaselines(container, item.Box);
                 }
                 crossOffset += lineCross + crossGap;
                 crossExtra += crossBetween;
@@ -163,6 +166,18 @@ namespace BlazorNative.Layout
             _itemsUsed = itemsMark;
             _lines.RemoveRange(linesMark, _lines.Count - linesMark);
             return row ? containerCross : main;
+        }
+
+        /// <summary>
+        /// The container's first and last baselines are both its first item's, or synthesized from that item's bottom border
+        /// edge (CSS Flexbox 1 §8.5): the item placed first, which in a reversed row or column is the last. Chromium 158 gives
+        /// a flex container no other last baseline, in a column or a wrapped row too.
+        /// </summary>
+        /// <remarks>An item taking part in baseline alignment would come first; alignment acts as flex-start (Tech-Debt S75).</remarks>
+        private static void TakeBaselines(LayoutBox container, LayoutBox first)
+        {
+            int baseline = first.Y + (first.FirstBaseline >= 0 ? first.FirstBaseline : first.Height);
+            container.FirstBaseline = container.LastBaseline = baseline;
         }
 
         // Scratch kept across calls and passes, as stacks (see Layout).

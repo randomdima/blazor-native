@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x960">
+<title>Atomic inline baselines</title>
+<style>
+/* Where an atomic inline's baseline is (Tech-Debt S74), each followed by a small box sitting on the line's baseline:
+   inline-flex boxes take their first item's baseline (Flexbox 1 §8.5), the physically first in a reversed row or column,
+   synthesized from its bottom border edge when it has none; inline-blocks their last line's, in nested blocks and flex
+   containers too (CSS 2.1 §10.8.1), a block-level scroll container counting by its bottom margin edge. With no lines, or
+   overflow other than visible or clip on an inline-block, the bottom margin edge. */
+body { margin: 16px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.line { width: 420px; margin-bottom: 8px; background: #e2e8f0; }
+.flex { display: inline-flex; padding: 3px 6px 5px; background: #fde68a; }
+.column { flex-direction: column; }
+.wrap { flex-wrap: wrap; width: 60px; }
+.ib { display: inline-block; padding: 3px 6px 5px; background: #bfdbfe; }
+.big { font-size: 20px; padding-top: 6px; }
+.box { width: 20px; height: 12px; background: #c4b5fd; }
+.clip { overflow: hidden; }
+.empty { width: 30px; height: 14px; }
+.inner { padding-bottom: 4px; background: #bbf7d0; }
+.block-flex { display: flex; background: #fbcfe8; }
+.block-column { display: flex; flex-direction: column; background: #fbcfe8; }
+.spaced { margin-top: 6px; }
+.next { display: inline-block; width: 20px; height: 10px; background: #fecaca; }
+</style>
+</head>
+<body>
+<div class="line">row <span class="flex">one item</span><span class="next"></span></div>
+<div class="line">sizes <span class="flex"><span>small</span><span class="big">big</span></span><span class="next"></span></div>
+<div class="line">first big <span class="flex"><span class="big">big</span><span>small</span></span><span class="next"></span></div>
+<div class="line">wrap <span class="flex wrap"><span>first</span><span>second</span><span>third</span></span><span class="next"></span></div>
+<div class="line">column <span class="flex column"><span>top</span><span class="big">bottom</span></span><span class="next"></span></div>
+<div class="line">box item <span class="flex"><span class="box"></span><span>text</span></span><span class="next"></span></div>
+<div class="line">empty flex <span class="flex empty"></span><span class="next"></span></div>
+<div class="line">clipped flex <span class="flex clip">clipped</span><span class="next"></span></div>
+<div class="line">nested <span class="ib"><div>one</div><div class="inner">two</div></span><span class="next"></span></div>
+<div class="line">trailing box <span class="ib"><div>text</div><div class="box"></div></span><span class="next"></span></div>
+<div class="line">margins <span class="ib"><div class="spaced"><div class="spaced">deep</div></div></span><span class="next"></span></div>
+<div class="line">clipped <span class="ib clip">clipped</span><span class="next"></span></div>
+<div class="line">empty <span class="ib empty"></span><span class="next"></span></div>
+<div class="line">flex inside <span class="ib"><div class="block-flex"><span>a</span><span class="big">b</span></div></span><span class="next"></span></div>
+<div class="line">column inside <span class="ib"><div class="block-column"><span>top</span><span class="big">bottom</span></div></span><span class="next"></span></div>
+<div class="line">clipped child <span class="ib"><div>text</div><div class="clip inner">clip</div></span><span class="next"></span></div>
+<div class="line">block item <span class="flex"><div><div class="inner">deep</div><div>more</div></div></span><span class="next"></span></div>
+<div class="line">wrap inside <span class="ib"><div class="block-flex" style="flex-wrap: wrap; width: 60px"><span>first</span><span>second</span><span>third</span></div></span><span class="next"></span></div>
+<div class="line">reverse <span class="flex" style="flex-direction: row-reverse"><span>small</span><span class="big">big</span></span><span class="next"></span></div>
+<div class="line">col reverse <span class="flex" style="flex-direction: column-reverse"><span>top</span><span class="big">bottom</span></span><span class="next"></span></div>
+<div class="line">clip value <span class="ib" style="overflow: clip">clip</span><span class="next"></span></div>
+</body>
+</html>
