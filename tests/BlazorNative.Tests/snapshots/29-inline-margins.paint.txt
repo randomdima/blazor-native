@@ -1,0 +1,43 @@
+size 640x360
+rect 0,0 640x360 #ffffffff
+rect 16,16 420x19 #e2e8f0ff
+rect 16,43 420x19 #e2e8f0ff
+rect 16,70 420x19 #e2e8f0ff
+rect 16,97 420x19 #e2e8f0ff
+rect 16,124 420x19 #e2e8f0ff
+rect 16,151 420x19 #e2e8f0ff
+rect 16,178 420x19 #e2e8f0ff
+rect 16,205 420x35 #e2e8f0ff
+rect 16,248 420x12 #e2e8f0ff
+rect 166,248 120x12 #bbf7d0ff
+rect 16,268 420x15 #e2e8f0ff
+rect 16,16 66x19 #bfdbfeff
+glyphs 22,18 54x15 font Liberation Sans 400 13px #111827ff baseline 30: 69@22 82@29.25 87@36.50 75@40 3@47.25 68@51 88@58.25 87@65.25 82@69
+rect 82,20 20x10 #fecacaff
+rect 16,43 58x19 #bfdbfeff
+glyphs 22,45 46x15 font Liberation Sans 400 13px #111827ff baseline 57: 79@22 72@25 73@32 87@35.75 3@39.25 68@43 88@50.25 87@57.50 82@61
+rect 74,47 20x10 #fecacaff
+rect 16,70 66x19 #bfdbfeff
+glyphs 22,72 54x15 font Liberation Sans 400 13px #111827ff baseline 84: 85@22 76@26.25 74@29.25 75@36.50 87@43.75 3@47.25 68@51 88@58.25 87@65.25 82@69
+rect 82,74 20x10 #fecacaff
+rect 16,97 92x19 #bfdbfeff
+glyphs 22,99 51x15 font Liberation Sans 400 13px #111827ff baseline 111: 86@22 72@28.50 87@35.75 3@39.25 90@43 76@52.25 71@55.25 87@62.50 75@66
+rect 108,101 20x10 #fecacaff
+rect 16,124 92x19 #bfdbfeff
+glyphs 22,126 42x15 font Liberation Sans 400 13px #111827ff baseline 138: 86@22 72@28.50 87@35.75 15@39.25 3@43 79@46.50 72@49.50 73@56.75 87@60.25
+rect 108,128 20x10 #fecacaff
+glyphs 16,153 25x15 font Liberation Sans 400 13px #111827ff baseline 165: 87@16 72@19.50 91@26.75 87@33.25 3@37
+rect 41,151 61x19 #bfdbfeff
+glyphs 47,153 49x15 font Liberation Sans 400 13px #111827ff baseline 165: 69@46.50 72@53.75 87@61 90@64.75 72@74 72@81.25 81@88.50
+glyphs 102,153 24x15 font Liberation Sans 400 13px #111827ff baseline 165: 3@101.75 87@105.25 72@109 91@116.25 87@122.75
+rect 16,178 67x19 #fde68aff
+glyphs 22,180 55x15 font Liberation Sans 400 13px #111827ff baseline 192: 76@22 81@25 79@32 76@35 81@38 72@45 16@52.25 73@56.75 79@60.25 72@63.25 91@70.50
+rect 83,180 20x10 #fecacaff
+clip 16,205 32x32
+  image 16,205 32x32 #0
+end clip
+rect 48,227 20x10 #fecacaff
+rect 16,268 200x12 #ddd6feff
+rect 56,268 120x12 #bbf7d0ff
+rect 216,270 20x10 #fecacaff
+partition 0 html [0,41)

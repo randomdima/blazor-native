@@ -61,14 +61,14 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// Lays out a block-level box in a containing block <paramref name="containingWidth"/> wide (and <paramref name="containingHeight"/>
-        /// high, or -1). With <paramref name="shrinkToFit"/> (inline-blocks), an auto width is the content's preferred width
-        /// within what is available (CSS 2.1 §10.3.5).
+        /// high, or -1). With <paramref name="shrinkToFit"/> (atomic inlines), an auto width is the content's preferred width
+        /// within what is available (CSS 2.1 §10.3.5), and auto margins are 0 (§10.3.2, §10.3.9).
         /// </summary>
         public void Layout(LayoutBox box, int containingWidth, int containingHeight, bool shrinkToFit = false)
         {
             if (box.Element != null)
                 BoxModel(box, containingWidth);
-            int content = UsedWidth(box, containingWidth, containingWidth, containingHeight, shrinkToFit, autoMargins: true);
+            int content = UsedWidth(box, containingWidth, containingWidth, containingHeight, shrinkToFit, autoMargins: !shrinkToFit);
             LayoutAtContentWidth(box, content, containingWidth, containingHeight, forcedHeight: -1);
         }
 
