@@ -822,15 +822,22 @@ namespace BlazorNative.Paint
                             _list.PushLayer(opacity);
                         bool hittable = Hittable(child.Style);
                         int outset = PieceReach(child);
-                        foreach (LayoutRect rect in child.Pieces)
+                        bool rounded = hittable && Rounded(child.Style);
+                        ReadOnlySpan<LayoutRect> pieces = child.Pieces;
+                        for (int p = 0; p < pieces.Length; p++)
                         {
+                            LayoutRect rect = pieces[p];
                             if (!_cull.Shows(x + rect.X - outset, y + rect.Y - outset, x + rect.X + rect.Width + outset, y + rect.Y + rect.Height + outset))
                                 continue;
+                            Edges edges = PieceEdges(p, pieces.Length);
                             if (hittable)
-                                _list.AddHitRegion(Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height), child.Element);
+                            {
+                                PixelRect border = Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height);
+                                _list.AddHitRegion(border, child.Element, HitPart.Box, rounded ? Radii(child.Style, border.Width, border.Height, edges) : default);
+                            }
                             Outline(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                             if ((child.PaintFlags & Decorated) != 0)
-                                Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true);
+                                Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges);
                             if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
                                 Bullet(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
@@ -1162,16 +1169,36 @@ namespace BlazorNative.Paint
             }
         }
 
-        /// <summary>A box's background (colour, then gradient) and border over its border box, rounded by its radii.</summary>
-        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background)
+        /// <summary>
+        /// The vertical edges of a box that a piece of it has (CSS Fragmentation 3 §5.4, <c>box-decoration-break: slice</c>):
+        /// a box broken across lines has its left edge on its first piece only and its right edge on its last.
+        /// </summary>
+        [Flags]
+        private enum Edges { None = 0, Left = 1, Right = 2, Both = Left | Right }
+
+        private static Edges PieceEdges(int piece, int count)
+            => (piece == 0 ? Edges.Left : Edges.None) | (piece == count - 1 ? Edges.Right : Edges.None);
+
+        /// <summary>
+        /// A box's background (colour, then gradient) and border over its border box, rounded by its radii; a piece without
+        /// an edge has neither that side's border nor its corners' radii.
+        /// </summary>
+        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both)
         {
             if (!Visible(style))
                 return;
             PixelRect rect = Snap(x, y, width, height);
-            CornerRadii radii = Radii(style, rect.Width, rect.Height);
+            CornerRadii radii = Radii(style, rect.Width, rect.Height, edges);
+            var sides = new BorderSides(
+                (int)style.BorderTopWidth.Number, (edges & Edges.Right) != 0 ? (int)style.BorderRightWidth.Number : 0,
+                (int)style.BorderBottomWidth.Number, (edges & Edges.Left) != 0 ? (int)style.BorderLeftWidth.Number : 0,
+                ColorOf(style, style.BorderTopColor), ColorOf(style, style.BorderRightColor),
+                ColorOf(style, style.BorderBottomColor), ColorOf(style, style.BorderLeftColor),
+                style.BorderTopStyle.Keyword, style.BorderRightStyle.Keyword,
+                style.BorderBottomStyle.Keyword, style.BorderLeftStyle.Keyword);
             ShadowList shadows = style.BoxShadow.Data as ShadowList;
             if (shadows != null)
-                Shadows(style, shadows, rect, radii, inset: false);
+                Shadows(style, shadows, rect, radii, sides, inset: false);
             if (background)
             {
                 uint color = ColorOf(style, style.BackgroundColor);
@@ -1182,14 +1209,7 @@ namespace BlazorNative.Paint
                     _list.FillGradient(rect, radii, Gradient(style, (LinearGradient)image.Data, rect));
             }
             if (shadows != null)
-                Shadows(style, shadows, rect, radii, inset: true);
-            var sides = new BorderSides(
-                (int)style.BorderTopWidth.Number, (int)style.BorderRightWidth.Number,
-                (int)style.BorderBottomWidth.Number, (int)style.BorderLeftWidth.Number,
-                ColorOf(style, style.BorderTopColor), ColorOf(style, style.BorderRightColor),
-                ColorOf(style, style.BorderBottomColor), ColorOf(style, style.BorderLeftColor),
-                style.BorderTopStyle.Keyword, style.BorderRightStyle.Keyword,
-                style.BorderBottomStyle.Keyword, style.BorderLeftStyle.Keyword);
+                Shadows(style, shadows, rect, radii, sides, inset: true);
             if (sides.Top + sides.Right + sides.Bottom + sides.Left > 0)
                 _list.Border(rect, radii, sides);
         }
@@ -1199,14 +1219,13 @@ namespace BlazorNative.Paint
         /// shadow is the border box moved and grown by its spread, cut away inside the border box; an inset one is the
         /// padding box moved and shrunk, drawn inside the padding box where the shape does not reach.
         /// </summary>
-        private void Shadows(ComputedStyle style, ShadowList list, PixelRect border, CornerRadii radii, bool inset)
+        private void Shadows(ComputedStyle style, ShadowList list, PixelRect border, CornerRadii radii, BorderSides sides, bool inset)
         {
             PixelRect cut = border;
             CornerRadii cutRadii = radii;
             if (inset)
             {
-                int top = (int)style.BorderTopWidth.Number, right = (int)style.BorderRightWidth.Number;
-                int bottom = (int)style.BorderBottomWidth.Number, left = (int)style.BorderLeftWidth.Number;
+                int top = sides.Top, right = sides.Right, bottom = sides.Bottom, left = sides.Left;
                 cut = new PixelRect(border.X + left, border.Y + top, Math.Max(0, border.Width - left - right), Math.Max(0, border.Height - top - bottom));
                 cutRadii = new CornerRadii(Inner(radii.TopLeft, left, top), Inner(radii.TopRight, right, top), Inner(radii.BottomRight, right, bottom), Inner(radii.BottomLeft, left, bottom));
             }
@@ -1496,8 +1515,11 @@ namespace BlazorNative.Paint
 
         private static bool NonZero(CompactValue radius) => radius.Number != 0 || radius.Kind == CssValueKind.Sum;
 
-        /// <summary>The border radii for a box <paramref name="width"/> × <paramref name="height"/> px, scaled down together where adjacent ones would overlap (§5.5).</summary>
-        private static CornerRadii Radii(ComputedStyle style, int width, int height)
+        /// <summary>
+        /// The border radii for a box <paramref name="width"/> × <paramref name="height"/> px, scaled down together where
+        /// adjacent ones would overlap (§5.5); the corners of an edge not in <paramref name="edges"/> are square, before scaling.
+        /// </summary>
+        private static CornerRadii Radii(ComputedStyle style, int width, int height, Edges edges = Edges.Both)
         {
             CornerRadius Corner(CompactValue value)
             {
@@ -1510,6 +1532,10 @@ namespace BlazorNative.Paint
             }
             CornerRadius tl = Corner(style.BorderTopLeftRadius), tr = Corner(style.BorderTopRightRadius);
             CornerRadius br = Corner(style.BorderBottomRightRadius), bl = Corner(style.BorderBottomLeftRadius);
+            if ((edges & Edges.Left) == 0)
+                tl = bl = default;
+            if ((edges & Edges.Right) == 0)
+                tr = br = default;
             float f = 1;
             f = Fit(f, width, tl.X + tr.X);
             f = Fit(f, width, bl.X + br.X);

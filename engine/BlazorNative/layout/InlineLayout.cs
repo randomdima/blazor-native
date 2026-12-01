@@ -1022,6 +1022,16 @@ namespace BlazorNative.Layout
             int baseline = top + ascent;
             Dictionary<LayoutBox, (int Left, int Right)> inlineBoxes = _inlineBoxes;
             inlineBoxes.Clear();
+            // A box opened on an earlier line has no Open item here; every such box is an ancestor of the line's first item.
+            if (line.Count > 0)
+            {
+                Item first = line[0].Item;
+                for (LayoutBox b = first.Kind == ItemKind.Open ? first.Box.Parent : first.Box; b != null && b != container; b = b.Parent)
+                {
+                    if (b.Kind == BoxKind.Inline)
+                        inlineBoxes[b] = (offset, int.MinValue);
+                }
+            }
             foreach (Placed placed in line)
             {
                 Item item = placed.Item;

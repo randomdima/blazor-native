@@ -362,6 +362,16 @@
         640,
         960
       ]
+    },
+    "32-inline-radii": {
+      "geometry_sha256": "0f450d67d302ab8d94a171eae217ce16a2945012506a1f99b7ce6a6743fa317f",
+      "nodes": 38,
+      "png_sha256": "433855292a21d0d43923b7b91f252535a44668326fe4a696e12cf61de29567d7",
+      "style_sha256": "d1dd5bd7a77c93dca80b481881c28c57ed1462c6300f7348faf3e34905721feb",
+      "viewport": [
+        640,
+        720
+      ]
     }
   },
   "preferences": {

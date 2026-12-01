@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x720">
+<title>Inline radii</title>
+<style>
+/* An inline box broken across lines, under box-decoration-break: slice (the initial value; CSS Fragmentation 3 §5.4):
+   its left border, padding and corners only on its first piece, its right ones only on its last, a middle piece
+   square and open at both ends (Tech-Debt S73). Corners left out are square before the radii are scaled to fit (CSS
+   Backgrounds 3 §5.5), so a narrow last piece keeps its full right radii. A piece of a line the box neither opens nor
+   closes on is painted too. */
+body { margin: 12px; font-family: sans-serif; font-size: 16px; line-height: 40px; color: #111827; }
+p { margin: 0 0 8px; width: 200px; background: #e2e8f0; }
+span { padding: 6px 14px; background: #fde68a; border: 3px solid; border-color: #1d4ed8 #dc2626 #15803d #7c3aed; border-radius: 14px; }
+.oval { border-radius: 40%; background: #bfdbfe; border-width: 2px; }
+.mixed { border-radius: 0 16px 4px 22px; background: #bbf7d0; }
+.big { border-radius: 30px; padding: 6px 4px; }
+.plain { border: none; background: #fecaca; padding: 4px 10px; border-radius: 10px; }
+.outer { background: #ddd6fe; border-width: 2px; padding: 8px 10px; }
+.outer span { background: #fbcfe8; border-width: 1px; padding: 2px 6px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<p>one <span>single line</span> end</p>
+<p>x <span>aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp qqq</span></p>
+<p>x <span class="oval">ellipses over two lines here</span></p>
+<p>x <span class="mixed">mixed corners broken across three lines of text, if this goes on</span></p>
+<p>xxxx xxxx xxxx <span class="big">abcdefghijk i</span></p>
+<p>x <span class="plain">no border at all, a background over two lines</span></p>
+<p>x <span class="outer">outer <span>the inner one, wrapped</span> after</span></p>
+</body>
+</html>

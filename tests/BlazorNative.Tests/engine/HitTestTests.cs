@@ -241,4 +241,47 @@ public class HitTestTests
         Assert.Same(parent, list.HitTest(245, 245).Element);
         Assert.Same(turned, list.HitTest(155, 155).Element);
     }
+
+    [Fact]
+    public void AnInlineBoxsPiecesAreShapedByTheirRadii()
+    {
+        // Chromium's elementFromPoint gives the same for each point. Under box-decoration-break: slice only a wrapped box's
+        // outer corners are rounded: its first piece's left ones, its last piece's right ones (CSS Fragmentation 3 §5.4).
+        (Document document, DocumentView view) = Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; font: 20px/60px sans-serif; }
+            p { margin: 0; position: absolute; left: 0; }
+            #p1 { top: 0; }
+            #p2 { top: 100px; width: 180px; }
+            span { padding: 10px 20px; border: 2px solid blue; border-radius: 20px; background: orange; }
+            </style></head>
+            <body><p id="p1">x <span id="one">word</span></p>
+            <p id="p2">x <span id="wrap">aaa bbb ccc ddd eee fff ggg hhh iii</span></p></body></html>
+            """);
+        DisplayList list = view.List;
+        Element p1 = ById(document, "p1"), one = ById(document, "one");
+        Assert.Same(p1, list.HitTest(16, 8).Element);
+        Assert.Same(p1, list.HitTest(100, 8).Element);
+        Assert.Same(p1, list.HitTest(16, 51).Element);
+        Assert.Same(p1, list.HitTest(100, 51).Element);
+        Assert.Same(one, list.HitTest(21, 13).Element);
+        Assert.Same(one, list.HitTest(95, 46).Element);
+
+        Element p2 = ById(document, "p2"), wrap = ById(document, "wrap");
+        Assert.Same(p2, list.HitTest(16, 108).Element);
+        Assert.Same(wrap, list.HitTest(143, 108).Element);
+        Assert.Same(p2, list.HitTest(16, 151).Element);
+        Assert.Same(wrap, list.HitTest(143, 151).Element);
+        Assert.Same(wrap, list.HitTest(1, 168).Element);
+        Assert.Same(wrap, list.HitTest(169, 168).Element);
+        Assert.Same(wrap, list.HitTest(1, 211).Element);
+        Assert.Same(wrap, list.HitTest(169, 211).Element);
+        Assert.Same(wrap, list.HitTest(1, 228).Element);
+        Assert.Same(p2, list.HitTest(33, 228).Element);
+        Assert.Same(wrap, list.HitTest(1, 271).Element);
+        Assert.Same(p2, list.HitTest(33, 271).Element);
+        Assert.Same(wrap, list.HitTest(6, 233).Element);
+        Assert.Same(wrap, list.HitTest(28, 266).Element);
+    }
 }
