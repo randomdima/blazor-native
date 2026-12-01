@@ -122,4 +122,60 @@ public class HitTestTests
         Assert.Same(bar, view.List.HitTest(200, 30).Element);
         Assert.NotSame(bar, view.List.HitTest(120, 110).Element);
     }
+
+    [Fact]
+    public void ARoundedClipsCornersAreNotHitOutsideTheirCurves()
+    {
+        (Document document, DocumentView view) = Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; }
+            .clip { position: absolute; width: 100px; height: 100px; overflow: hidden; }
+            .fill { width: 100px; height: 100px; }
+            #round { left: 0; top: 0; border-radius: 50px; }
+            #oval { left: 150px; top: 0; width: 200px; border-radius: 50%; }
+            #oval .fill { width: 200px; }
+            #outer { left: 0; top: 150px; border-radius: 50px 0 0 0; }
+            #inner { position: static; border-radius: 0 0 50px 0; }
+            #scaling { left: 150px; top: 150px; border-radius: 50px; }
+            #scaled { transform: scale(1.5); }
+            #turned { left: 300px; top: 150px; border-radius: 50px 0 0 0; transform: rotate(180deg); }
+            </style></head>
+            <body><div class="clip" id="round"><div class="fill" id="roundFill"></div></div>
+            <div class="clip" id="oval"><div class="fill" id="ovalFill"></div></div>
+            <div class="clip" id="outer"><div class="clip" id="inner"><div class="fill" id="deep"></div></div></div>
+            <div class="clip" id="scaling"><div class="fill" id="scaled"></div></div>
+            <div class="clip" id="turned"><div class="fill" id="turnedFill"></div></div></body></html>
+            """);
+        DisplayList list = view.List;
+        Element round = ById(document, "roundFill");
+        Assert.NotSame(round, list.HitTest(5, 5).Element);                  // 63 px from the corner's centre (50, 50), radius 50
+        Assert.Same(round, list.HitTest(20, 20).Element);                   // 42 px from it
+        Assert.Same(round, list.HitTest(2, 50).Element);
+        Assert.NotSame(round, list.HitTest(94, 94).Element);
+
+        // 50% of 200 × 100: radii 100 × 50, so (205, 3), which a circle of 50 would hold, is outside the curve.
+        Element oval = ById(document, "ovalFill");
+        Assert.NotSame(oval, list.HitTest(160, 10).Element);
+        Assert.NotSame(oval, list.HitTest(205, 3).Element);
+        Assert.Same(oval, list.HitTest(190, 20).Element);
+        Assert.NotSame(oval, list.HitTest(340, 90).Element);
+
+        // A rounded clip inside another: each clips its own corners.
+        Element deep = ById(document, "deep");
+        Assert.NotSame(deep, list.HitTest(5, 155).Element);                 // the outer's top left
+        Assert.NotSame(deep, list.HitTest(94, 244).Element);                // the inner's bottom right
+        Assert.Same(deep, list.HitTest(50, 200).Element);
+
+        // Content transformed inside a rounded clip is still clipped by its corners.
+        Element scaled = ById(document, "scaled");
+        Assert.NotSame(scaled, list.HitTest(155, 155).Element);
+        Assert.Same(scaled, list.HitTest(200, 200).Element);
+
+        // A rounded clip under its box's transform: the top left corner, turned, is at the bottom right.
+        Element turned = ById(document, "turnedFill");
+        Assert.NotSame(turned, list.HitTest(395, 245).Element);
+        Assert.Same(turned, list.HitTest(305, 155).Element);
+        Assert.Same(turned, list.HitTest(395, 155).Element);
+    }
 }

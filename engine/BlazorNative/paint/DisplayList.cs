@@ -113,7 +113,13 @@ namespace BlazorNative.Paint
     /// fragment) where it is painted, clipped as its paint is. Recorded in paint order, so the last region holding a point
     /// is the topmost there.
     /// </summary>
-    public readonly record struct HitRegion(PixelRect Rect, PixelRect Clip, Element Element, HitPart Part, int Transform = -1);
+    public readonly record struct HitRegion(PixelRect Rect, PixelRect Clip, Element Element, HitPart Part, int Transform = -1, int RoundedClip = -1);
+
+    /// <summary>
+    /// A clip with radii that hit regions are tested against: its rectangle and radii in the coordinates of
+    /// <see cref="DisplayList.Transforms"/>[<see cref="Transform"/>] (-1 for none), and the rounded clip around it (-1 for none).
+    /// </summary>
+    public readonly record struct RoundedHitClip(PixelRect Rect, CornerRadii Radii, int Transform, int Parent);
 
     /// <summary>A transform of the list: its composed matrix, and the target clip in force where it was pushed.</summary>
     public readonly record struct DisplayTransform(Affine Matrix, PixelRect Outer);
@@ -151,12 +157,13 @@ namespace BlazorNative.Paint
         public List<PlacedGlyph> Glyphs { get; } = new List<PlacedGlyph>();
         public List<HitRegion> HitRegions { get; } = new List<HitRegion>();
         public List<DisplayTransform> Transforms { get; } = new List<DisplayTransform>();
+        public List<RoundedHitClip> RoundedClips { get; } = new List<RoundedHitClip>();
 
         // The transforms pushed and not popped, innermost last, and where the clip stack stood when each was pushed.
         private readonly List<(int Transform, int Clips)> _transforms = new List<(int, int)>();
 
-        // The intersection of the clips pushed so far, for the hit regions recorded under them.
-        private readonly List<PixelRect> _clips = new List<PixelRect>();
+        // The intersection of the clips pushed so far, and the innermost rounded one, for the hit regions recorded under them.
+        private readonly List<(PixelRect Rect, int Rounded)> _clips = new List<(PixelRect, int)>();
         private static readonly PixelRect Unclipped = new PixelRect(int.MinValue / 2, int.MinValue / 2, int.MaxValue, int.MaxValue);
 
         /// <summary>The viewport's size in px: what the canvas covers.</summary>
@@ -186,6 +193,7 @@ namespace BlazorNative.Paint
             Runs.Clear();
             Glyphs.Clear();
             HitRegions.Clear();
+            RoundedClips.Clear();
             _clips.Clear();
             Transforms.Clear();
             _transforms.Clear();
@@ -195,20 +203,21 @@ namespace BlazorNative.Paint
         public void AddHitRegion(PixelRect rect, Element element, HitPart part = HitPart.Box)
         {
             if (element != null && rect.Width > 0 && rect.Height > 0)
-                HitRegions.Add(new HitRegion(rect, LocalClip, element, part, _transforms.Count > 0 ? _transforms[^1].Transform : -1));
+                HitRegions.Add(new HitRegion(rect, LocalClip, element, part, TransformInForce, RoundedClipInForce));
         }
 
         /// <summary>The topmost region holding pixel (<paramref name="x"/>, <paramref name="y"/>); no element when none does.</summary>
         /// <remarks>
-        /// Clips are rectangles here: a rounded clip's corners still hit (Tech-Debt S69). The painter leaves out what the viewport cannot show
-        /// (Painter.Culls), so a point outside the viewport may find nothing where the page has something.
+        /// The painter leaves out what the viewport cannot show (Painter.Culls), so a point outside the viewport may find
+        /// nothing where the page has something.
         /// </remarks>
         public HitResult HitTest(int x, int y)
         {
+            float targetX = x + 0.5f, targetY = y + 0.5f;
             for (int i = HitRegions.Count - 1; i >= 0; i--)
             {
                 HitRegion region = HitRegions[i];
-                float px = x + 0.5f, py = y + 0.5f;
+                float px = targetX, py = targetY;
                 if (region.Transform >= 0)
                 {
                     // A transformed region: tested in its own coordinates, inside the clip its transform was pushed under.
@@ -217,12 +226,48 @@ namespace BlazorNative.Paint
                         continue;
                     (px, py) = transform.Matrix.Inverse().Apply(px, py);
                 }
-                if (Contains(region.Rect, px, py) && Contains(region.Clip, px, py))
+                if (Contains(region.Rect, px, py) && Contains(region.Clip, px, py) && InsideRoundedClips(region.RoundedClip, targetX, targetY))
                     return new HitResult(region.Element, region.Part, region.Rect);
             }
             return default;
+        }
 
-            static bool Contains(PixelRect r, float x, float y) => x >= r.X && y >= r.Y && x < (long)r.X + r.Width && y < (long)r.Y + r.Height;
+        private static bool Contains(PixelRect r, float x, float y) => x >= r.X && y >= r.Y && x < (long)r.X + r.Width && y < (long)r.Y + r.Height;
+
+        /// <summary>Whether the target's point is inside rounded clip <paramref name="index"/> and every one around it, each in its own coordinates.</summary>
+        private bool InsideRoundedClips(int index, float x, float y)
+        {
+            for (; index >= 0; index = RoundedClips[index].Parent)
+            {
+                RoundedHitClip clip = RoundedClips[index];
+                (float px, float py) = clip.Transform >= 0 ? Transforms[clip.Transform].Matrix.Inverse().Apply(x, y) : (x, y);
+                if (!InsideRoundedRect(clip.Rect, clip.Radii, px, py))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>The rectangle less what its corners' ellipses leave out: the shape ui.glsl's <c>roundedBox</c> covers.</summary>
+        private static bool InsideRoundedRect(PixelRect r, CornerRadii radii, float x, float y)
+        {
+            if (!Contains(r, x, y))
+                return false;
+            float left = r.X, top = r.Y, right = (long)r.X + r.Width, bottom = (long)r.Y + r.Height;
+            CornerRadius c = radii.TopLeft;
+            if (!c.IsZero && x < left + c.X && y < top + c.Y)
+                return InsideEllipse(x - (left + c.X), y - (top + c.Y), c);
+            c = radii.TopRight;
+            if (!c.IsZero && x > right - c.X && y < top + c.Y)
+                return InsideEllipse(x - (right - c.X), y - (top + c.Y), c);
+            c = radii.BottomRight;
+            if (!c.IsZero && x > right - c.X && y > bottom - c.Y)
+                return InsideEllipse(x - (right - c.X), y - (bottom - c.Y), c);
+            c = radii.BottomLeft;
+            if (!c.IsZero && x < left + c.X && y > bottom - c.Y)
+                return InsideEllipse(x - (left + c.X), y - (bottom - c.Y), c);
+            return true;
+
+            static bool InsideEllipse(float dx, float dy, CornerRadius c) => (dx / c.X) * (dx / c.X) + (dy / c.Y) * (dy / c.Y) <= 1;
         }
 
         public void FillRect(PixelRect rect, CornerRadii radii, uint color)
@@ -259,16 +304,27 @@ namespace BlazorNative.Paint
         {
             Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.PushClip, Rect = rect, Radii = radii });
             PixelRect local = LocalClip;
-            _clips.Add(local == Unclipped ? rect : Intersect(local, rect));
+            int rounded = RoundedClipInForce;
+            if (!radii.IsZero)
+            {
+                RoundedClips.Add(new RoundedHitClip(rect, radii, TransformInForce, rounded));
+                rounded = RoundedClips.Count - 1;
+            }
+            _clips.Add((local == Unclipped ? rect : Intersect(local, rect), rounded));
         }
 
         /// <summary>The clips pushed since the innermost transform, intersected: what hit regions and instances test locally.</summary>
-        private PixelRect LocalClip => _clips.Count > (_transforms.Count > 0 ? _transforms[^1].Clips : 0) ? _clips[^1] : Unclipped;
+        private PixelRect LocalClip => _clips.Count > (_transforms.Count > 0 ? _transforms[^1].Clips : 0) ? _clips[^1].Rect : Unclipped;
+
+        /// <summary>The innermost rounded clip pushed and not popped, across transforms: <see cref="RoundedClips"/>' index, or -1.</summary>
+        private int RoundedClipInForce => _clips.Count > 0 ? _clips[^1].Rounded : -1;
+
+        private int TransformInForce => _transforms.Count > 0 ? _transforms[^1].Transform : -1;
 
         /// <summary>Starts drawing through <paramref name="matrix"/> (absolute: already composed with the enclosing transforms).</summary>
         public void PushTransform(Affine matrix)
         {
-            PixelRect outer = _transforms.Count > 0 ? Transforms[_transforms[^1].Transform].Outer : _clips.Count > 0 ? _clips[^1] : Unclipped;
+            PixelRect outer = _transforms.Count > 0 ? Transforms[_transforms[^1].Transform].Outer : _clips.Count > 0 ? _clips[^1].Rect : Unclipped;
             Transforms.Add(new DisplayTransform(matrix, outer));
             _transforms.Add((Transforms.Count - 1, _clips.Count));
             Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.PushTransform, Index = Transforms.Count - 1 });
