@@ -270,7 +270,7 @@ public static class DemoShell
         .rules { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #374151; }
         .stage { display: flex; flex-wrap: wrap; gap: 16px; }
         .sample { display: flex; flex-direction: column; gap: 6px; width: 220px; }
-        .track { height: 32px; border-radius: 16px; background: #e5e7eb; }
+        .lane { height: 32px; border-radius: 16px; background: #e5e7eb; }
         .slide, .stepped { width: 32px; height: 32px; border-radius: 50%; background: #4f46e5; }
         .slide { transition: transform 600ms ease-in-out 400ms; }
         .slide.moved { transform: translateX(188px); }
