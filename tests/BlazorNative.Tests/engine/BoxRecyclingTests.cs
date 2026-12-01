@@ -60,7 +60,7 @@ public class BoxRecyclingTests
         else if (type == typeof(CollapsedMargin))
             field.SetValue(box, new CollapsedMargin(3, -4));
         else if (type == typeof(LayoutMemo))
-            field.SetValue(box, new LayoutMemo { MeasuredPass = 1, LaidOutPass = 1, DeferredPass = 1, RangeKnown = true });
+            field.SetValue(box, new LayoutMemo { MeasuredPass = 1, Last = new ContentLayout { Pass = 1 }, Sizing = new ContentLayout { Pass = 1 }, DeferredPass = 1, RangeKnown = true });
         else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
             var list = (IList)(value ?? Activator.CreateInstance(type)!);

@@ -120,11 +120,15 @@ namespace BlazorNative.Layout
         /// Lays out the content of a box whose width is set, and sets its height: <paramref name="forcedHeight"/> (a border-box
         /// height) when not -1, else its own or its content's.
         /// </summary>
-        public void LayoutAtContentWidth(LayoutBox box, int content, int containingWidth, int containingHeight, int forcedHeight)
+        /// <param name="sizing">
+        /// Only the box's height and baselines are read before it is laid out again in the same parent's layout: an earlier
+        /// sizing layout's results may stand in, the subtree left as another layout left it (<see cref="LayoutMemo"/>).
+        /// </param>
+        public void LayoutAtContentWidth(LayoutBox box, int content, int containingWidth, int containingHeight, int forcedHeight, bool sizing = false)
         {
             box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop);
             box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom);
-            LayoutContentAndHeight(box, content, containingHeight, forcedHeight);
+            LayoutContentAndHeight(box, content, containingHeight, forcedHeight, sizing);
             if (box.Kind == BoxKind.Block && box.Children.Count == 0 && Resolve(box.Style.Height, containingHeight) == null)
                 box.CollapsesThrough = box.Height == 0 && !EstablishesContext(box);
             if (box.CollapsesThrough)
@@ -136,12 +140,12 @@ namespace BlazorNative.Layout
         /// Lays out the box's content <paramref name="content"/> wide and sets its height: <paramref name="forcedHeight"/> (a
         /// border-box height a flex container imposes) when not -1, else its own height, else its content's, clamped.
         /// </summary>
-        private void LayoutContentAndHeight(LayoutBox box, int content, int containingHeight, int forcedHeight)
+        private void LayoutContentAndHeight(LayoutBox box, int content, int containingHeight, int forcedHeight, bool sizing)
         {
             ComputedStyle style = box.Style;
             int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
             int definite = forcedHeight >= 0 ? forcedHeight - vertical : DefiniteHeight(box, containingHeight);
-            int contentHeight = LayoutContent(box, content, definite);
+            int contentHeight = LayoutContent(box, content, definite, sizing);
             if (box.Control == ControlKind.TextArea)
                 contentHeight = ControlRows(box);
             if (forcedHeight >= 0)
@@ -177,9 +181,11 @@ namespace BlazorNative.Layout
         /// </summary>
         /// <remarks>
         /// Memoised (<see cref="LayoutMemo"/>): the same constraints again in a pass, as a flex item's stretch or a measured
-        /// column item's layout repeats, leave the subtree as it is and put back what the last layout left on the box.
+        /// column item's layout repeats, leave the subtree as it is and put back what the last layout left on the box; a
+        /// <paramref name="sizing"/> layout also takes the last sizing layout's, as a nested flex item's in its parent's
+        /// repeated layouts.
         /// </remarks>
-        private int LayoutContent(LayoutBox box, int content, int definite)
+        private int LayoutContent(LayoutBox box, int content, int definite, bool sizing)
         {
             ContentKind kind = box.Replaced ? ContentKind.Replaced
                 : box.Element != null && box.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex ? ContentKind.Flex
@@ -190,12 +196,13 @@ namespace BlazorNative.Layout
             int bottomEdge = box.PaddingBottom + box.BorderBottom;
             ref LayoutMemo memo = ref box.Memo;
             bool memoise = engine.UseMemoisation;
-            if (memoise && memo.LaidOutPass == engine.Pass && memo.Width == content && memo.Definite == seen
-                && memo.Left == box.ContentLeft && memo.Top == box.ContentTop && memo.BottomEdge == bottomEdge)
+            if (memoise)
             {
-                if (kind == ContentKind.Blocks)
-                    CollapseThrough(box, memo.ThroughTop, memo.ThroughBottom, memo.CollapsesThrough);
-                return memo.ContentHeight;
+                int pass = engine.Pass;
+                if (memo.Last.Matches(pass, content, seen, box.ContentLeft, box.ContentTop, bottomEdge))
+                    return Restore(box, in memo.Last, kind);
+                if (sizing && memo.Sizing.Matches(pass, content, seen, box.ContentLeft, box.ContentTop, bottomEdge))
+                    return Restore(box, in memo.Sizing, kind);
             }
             engine.Counters.LaidOut(box);
             box.FirstBaseline = box.LastBaseline = -1;
@@ -211,10 +218,25 @@ namespace BlazorNative.Layout
                 CollapseThrough(box, top, bottom, box.CollapsesThrough);
             if (memoise)
             {
-                (memo.LaidOutPass, memo.Width, memo.Definite, memo.Left, memo.Top, memo.BottomEdge) = (engine.Pass, content, seen, box.ContentLeft, box.ContentTop, bottomEdge);
-                (memo.ContentHeight, memo.ThroughTop, memo.ThroughBottom, memo.CollapsesThrough) = (height, top, bottom, box.CollapsesThrough);
+                memo.Last = new ContentLayout
+                {
+                    Pass = engine.Pass, Width = content, Definite = seen, Left = box.ContentLeft, Top = box.ContentTop, BottomEdge = bottomEdge,
+                    Height = height, FirstBaseline = box.FirstBaseline, LastBaseline = box.LastBaseline,
+                    ThroughTop = top, ThroughBottom = bottom, CollapsesThrough = box.CollapsesThrough,
+                };
+                if (sizing)
+                    memo.Sizing = memo.Last;
             }
             return height;
+        }
+
+        private static int Restore(LayoutBox box, in ContentLayout layout, ContentKind kind)
+        {
+            if (kind == ContentKind.Blocks)
+                CollapseThrough(box, layout.ThroughTop, layout.ThroughBottom, layout.CollapsesThrough);
+            box.FirstBaseline = layout.FirstBaseline;
+            box.LastBaseline = layout.LastBaseline;
+            return layout.Height;
         }
 
         private static void CollapseThrough(LayoutBox box, CollapsedMargin top, CollapsedMargin bottom, bool collapsesThrough)
@@ -256,13 +278,14 @@ namespace BlazorNative.Layout
         /// Lays out a flex item at the border-box width the flex algorithm gave it (and height, or -1 to take its content's),
         /// in a container <paramref name="containingWidth"/> wide for its percentages.
         /// </summary>
-        public void LayoutAt(LayoutBox box, int width, int height, int containingWidth, int containingHeight)
+        /// <param name="sizing">As <see cref="LayoutAtContentWidth"/>'s.</param>
+        public void LayoutAt(LayoutBox box, int width, int height, int containingWidth, int containingHeight, bool sizing = false)
         {
             if (box.Element != null)
                 BoxModel(box, containingWidth);
             box.Width = width;
             int content = Math.Max(0, width - box.BorderLeft - box.PaddingLeft - box.PaddingRight - box.BorderRight);
-            LayoutAtContentWidth(box, content, containingWidth, containingHeight, height);
+            LayoutAtContentWidth(box, content, containingWidth, containingHeight, height, sizing);
         }
 
         /// <summary>

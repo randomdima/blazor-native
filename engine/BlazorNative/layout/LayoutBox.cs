@@ -42,29 +42,39 @@ namespace BlazorNative.Layout
         public CollapsedMargin With(CollapsedMargin other) => new CollapsedMargin(Math.Max(Positive, other.Positive), Math.Min(Negative, other.Negative));
     }
 
+    /// <summary>A content layout's constraints, stamped with its pass, and what it left on the box itself.</summary>
+    internal struct ContentLayout
+    {
+        // The key: the content width, the definite height the content can see (-1 where it sees none), the content box's
+        // offsets in the border box and the bottom border and padding, which margin collapsing looks at.
+        public int Pass, Width, Definite, Left, Top, BottomEdge;
+
+        // What it left on the box: its content height, baselines, the margins of children collapsing through its top and
+        // bottom edges, and whether its own margins collapse through it.
+        public int Height, FirstBaseline, LastBaseline;
+        public CollapsedMargin ThroughTop, ThroughBottom;
+        public bool CollapsesThrough;
+
+        public readonly bool Matches(int pass, int width, int definite, int left, int top, int bottomEdge)
+            => Pass == pass && Width == width && Definite == definite && Left == left && Top == top && BottomEdge == bottomEdge;
+    }
+
     /// <summary>
-    /// A box's work within one layout pass, stamped with the pass (Performance-Plan.md P6): its intrinsic widths, the last
-    /// constraints its content was laid out under with what that left on the box itself, whether it is queued as out of
-    /// flow, and its scroll range once asked.
+    /// A box's work within one layout pass, stamped with the pass (Performance-Plan.md P6): its intrinsic widths, its last
+    /// content layout and its last sizing one, whether it is queued as out of flow, and its scroll range once asked.
     /// </summary>
     /// <remarks>
     /// A repeat of the last content layout is skipped: the subtree still holds that layout's results, since nothing but the
-    /// box's own content layout writes into its descendants (measuring writes nothing). Not a result of layout: comparisons
-    /// of box trees leave it out.
+    /// box's own content layout writes into its descendants (measuring writes nothing). A sizing layout (a flex item's
+    /// height found before it is laid out again; Performance-Plan.md §9, S59) may also take the last sizing layout's results, which only
+    /// the box itself holds: the layout that follows it puts the subtree right. Not a result of layout: comparisons of box
+    /// trees leave it out.
     /// </remarks>
     internal struct LayoutMemo
     {
         public int MeasuredPass, MinContent, MaxContent;
 
-        // The key: the content width, the definite height the content can see (-1 where it sees none), the content box's
-        // offsets in the border box and the bottom border and padding, which margin collapsing looks at.
-        public int LaidOutPass, Width, Definite, Left, Top, BottomEdge;
-
-        // What the content's layout left on the box: its height, the margins of children collapsing through its top and
-        // bottom edges, and whether its own margins collapse through it.
-        public int ContentHeight;
-        public CollapsedMargin ThroughTop, ThroughBottom;
-        public bool CollapsesThrough;
+        public ContentLayout Last, Sizing;
 
         public int DeferredPass;
 
@@ -166,10 +176,14 @@ namespace BlazorNative.Layout
             InkLeft = InkTop = InkRight = InkBottom = Garbage;
             TransformEntry = Garbage;
             RelativeX = RelativeY = Garbage;
+            var content = new ContentLayout
+            {
+                Pass = Garbage, Height = Garbage, FirstBaseline = Garbage, LastBaseline = Garbage,
+                ThroughTop = CollapsedTop, ThroughBottom = CollapsedBottom, CollapsesThrough = true,
+            };
             Memo = new LayoutMemo
             {
-                MeasuredPass = Garbage, LaidOutPass = Garbage, DeferredPass = Garbage, ContentHeight = Garbage,
-                ThroughTop = CollapsedTop, ThroughBottom = CollapsedBottom, CollapsesThrough = true, RangeKnown = true, RangeX = Garbage, RangeY = Garbage,
+                MeasuredPass = Garbage, Last = content, Sizing = content, DeferredPass = Garbage, RangeKnown = true, RangeX = Garbage, RangeY = Garbage,
             };
         }
 
@@ -213,7 +227,7 @@ namespace BlazorNative.Layout
         /// flex container's are both its first line's (<see cref="FlexLayout.Layout"/>). Read the last through
         /// <see cref="BlockLayout.LastBaselineOf"/>, which applies the scroll container's rule.
         /// </summary>
-        /// <remarks>Written by the box's content layout, so a memoised repeat of it keeps them (<see cref="LayoutMemo"/>).</remarks>
+        /// <remarks>Written by the box's content layout, and put back by a memoised repeat of it (<see cref="LayoutMemo"/>).</remarks>
         internal int FirstBaseline, LastBaseline;
 
         /// <summary>An inline-block (or other atomic box) whose children are inline content: laid out as lines.</summary>

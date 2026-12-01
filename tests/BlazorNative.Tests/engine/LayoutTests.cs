@@ -177,6 +177,38 @@ public class LayoutTests
     }
 
     /// <summary>
+    /// Performance-Plan.md §9, S59: flex rows and columns nested six deep, each stretched, lay a box out at most twice a pass, however
+    /// deep: once to size it and once at its final size. With only the last content layout kept, each level doubled the
+    /// layouts of those under it. Centred columns stretched by a taller sibling have another baseline at their final height
+    /// than when sized, which the rows around them take; the tree equals an unmemoised pass.
+    /// </summary>
+    [Fact]
+    public void NestedStretchedFlexLaysEachBoxOutAtMostTwice()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            .row { display: flex; flex-wrap: wrap; gap: 2px; } .col { display: flex; flex-direction: column; gap: 2px; }
+            .row, .col { padding: 3px; border: 1px solid; } .mid { justify-content: center; } .big { font-size: 30px; }
+            </style></head><body>
+            <div class="row"><div class="col"><div class="row"><div class="col"><div class="row"><div class="col">
+              <div class="row"><div class="col mid"><span>a</span></div><div class="big">B</div></div>
+              <div class="row"><div class="col"><span>c</span><span>d</span></div><div>e</div></div>
+            </div><div class="col mid">f</div></div><div>g</div></div><div class="col mid">h</div></div><div>i</div></div><div class="big">J</div></div>
+            </body></html>
+            """;
+        DocumentView Laid(bool memoise) => HitTestTests.Page(Markup, before: v =>
+        {
+            v.Layout.UseMemoisation = memoise;
+            v.Layout.Counters.PerBox = true;
+        }).View;
+        DocumentView memoised = Laid(memoise: true), unmemoised = Laid(memoise: false);
+        PerBoxCounts layouts = memoised.Layout.Counters.LayoutsPerBox;
+        Assert.True(layouts.Most <= 2, $"{layouts.Total} layouts of {layouts.Boxes} boxes, at most {layouts.Most}");
+        Assert.True(unmemoised.Layout.Counters.LayoutsPerBox.Most > 32, "unmemoised, the deepest boxes are laid out once per layout of each level above");
+        Assert.Equal(BoxTreeDump.Write(unmemoised.Layout, unmemoised.Document), BoxTreeDump.Write(memoised.Layout, memoised.Document));
+    }
+
+    /// <summary>
     /// Line breaking with a running width (Performance-Plan.md P6) breaks rich text where the sum over every item did:
     /// paragraphs of many inline boxes with edges, empty ones, spaces before their ends, other fonts and sizes, spacing,
     /// inline-blocks, forced breaks, an indent, words cut by <c>overflow-wrap</c> and an ellipsis, laid out at 27 widths.

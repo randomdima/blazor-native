@@ -294,8 +294,8 @@ public class UiDemoTests
         Assert.True(longer.Width > leaf.Width || longer.Height > leaf.Height);
         Assert.Equal(outer.Width, demo.View.Layout.BoxOf(demo.Id("fxouter")).Width);
         string[] laidOut = demo.Text("cost-laidout").Replace(",", "").Split(' ');      // "N block layouts, M boxes"
-        // Bounded by P6's memo (unmemoised, 175 layouts a block box here); stretched nesting still repeats some (Tech-Debt S59).
-        Assert.True(int.Parse(laidOut[0]) <= 2 * int.Parse(laidOut[3]), demo.Text("cost-laidout"));
+        // Bounded by P6's memo (unmemoised, about 170 layouts a block box here) and S59's sizing layouts (221 before them, of 192 boxes).
+        Assert.True(int.Parse(laidOut[0]) <= int.Parse(laidOut[3]), demo.Text("cost-laidout"));
     }
 
     [Fact]

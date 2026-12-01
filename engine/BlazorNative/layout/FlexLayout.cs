@@ -102,7 +102,8 @@ namespace BlazorNative.Layout
                 int cross = 0, ascent = -1, descent = 0;
                 foreach (FlexItem item in Line(items, linesMark, l))
                 {
-                    LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: -1);
+                    // A row's item that stretches is laid out again at the line's height, so this one only sizes it.
+                    LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: -1, sizing: row && Stretches(item, row));
                     if (item.AlignSelf == CssKeywords.Baseline && !AutoCrossMargins(item.Box, row))
                     {
                         LayoutBox box = item.Box;
@@ -147,8 +148,8 @@ namespace BlazorNative.Layout
                 (_, int lineCross, int lineAscent) = _lines[linesMark + l];
                 foreach (FlexItem item in line)
                 {
-                    if (item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal && CrossSizeAuto(item.Box, row) && !AutoCrossMargins(item.Box, row))
-                        LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: lineCross);
+                    if (Stretches(item, row))
+                        LayoutItem(item, row, contentWidth, definiteHeight, crossFromLine: lineCross, sizing: false);
                 }
                 int free = main - Sum(line, mainGap);
                 int autoMargins = 0;
@@ -394,7 +395,7 @@ namespace BlazorNative.Layout
             if (row)
                 return engine.Block.IntrinsicContentWidths(box).Max;
             int width = Math.Max(0, contentWidth - box.MarginLeft - box.MarginRight);
-            engine.Block.LayoutAt(box, width, -1, contentWidth, -1);
+            engine.Block.LayoutAt(box, width, -1, contentWidth, -1, sizing: true);           // LayoutItem lays it out again
             return box.Height - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom;
         }
 
@@ -471,20 +472,23 @@ namespace BlazorNative.Layout
         private static bool CrossSizeAuto(LayoutBox box, bool row)
             => box.Element == null || (row ? box.Style.Height : box.Style.Width).IsKeyword(CssKeywords.Auto);
 
+        private static bool Stretches(FlexItem item, bool row)
+            => item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal && CrossSizeAuto(item.Box, row) && !AutoCrossMargins(item.Box, row);
+
         private static bool AutoCrossMargins(LayoutBox box, bool row)
             => box.Element != null
                && ((row ? box.Style.MarginTop : box.Style.MarginLeft).IsKeyword(CssKeywords.Auto)
                    || (row ? box.Style.MarginBottom : box.Style.MarginRight).IsKeyword(CssKeywords.Auto));
 
         /// <summary>Lays the item out at its main size; its cross size from its own height (width), or, stretched, from the line's.</summary>
-        private void LayoutItem(FlexItem item, bool row, int contentWidth, int definiteHeight, int crossFromLine)
+        private void LayoutItem(FlexItem item, bool row, int contentWidth, int definiteHeight, int crossFromLine, bool sizing)
         {
             LayoutBox box = item.Box;
             int main = item.Target + item.MainBorderPadding;
             int stretched = crossFromLine >= 0 ? crossFromLine - (item.CrossEdges - item.CrossBorderPadding) : -1;
             if (row)
             {
-                engine.Block.LayoutAt(box, main, stretched, contentWidth, definiteHeight);
+                engine.Block.LayoutAt(box, main, stretched, contentWidth, definiteHeight, sizing);
                 item.Cross = box.Height;
             }
             else
@@ -492,7 +496,7 @@ namespace BlazorNative.Layout
                 int width = stretched >= 0 ? stretched
                     : CrossSizeAuto(box, row) && item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal ? contentWidth - box.MarginLeft - box.MarginRight
                     : FitContentWidth(box, contentWidth);
-                engine.Block.LayoutAt(box, width, main, contentWidth, definiteHeight);
+                engine.Block.LayoutAt(box, width, main, contentWidth, definiteHeight, sizing);
                 item.Cross = box.Width;
             }
         }
