@@ -219,7 +219,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **No Windows machine.** X2 cannot be proven here. Mitigation:
   - the key and text translation is unit-tested on Linux;
   - the run itself needs a Windows machine or VM, or Wine, whose Vulkan forwards to the host's (§7).
-- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text.
+- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text. Planned on its own in [HiDPI-Plan.md](HiDPI-Plan.md).
 - **GNOME has no server-side decorations,** so its window is bare until X4.
 - **Interactive resize cost.** Whole layout per frame (S51) may stutter on large pages. Measured in X1 and X2.
 - **Keyboard edge cases:**
