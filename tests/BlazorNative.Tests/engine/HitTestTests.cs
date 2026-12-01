@@ -149,33 +149,76 @@ public class HitTestTests
             """);
         DisplayList list = view.List;
         Element round = ById(document, "roundFill");
-        Assert.NotSame(round, list.HitTest(5, 5).Element);                  // 63 px from the corner's centre (50, 50), radius 50
+        // Outside a curve nothing is hit: Interaction takes the root there, as Chromium's elementFromPoint gives html.
+        Assert.Null(list.HitTest(5, 5).Element);                            // 63 px from the corner's centre (50, 50), radius 50
         Assert.Same(round, list.HitTest(20, 20).Element);                   // 42 px from it
         Assert.Same(round, list.HitTest(2, 50).Element);
-        Assert.NotSame(round, list.HitTest(94, 94).Element);
+        Assert.Null(list.HitTest(94, 94).Element);
 
         // 50% of 200 × 100: radii 100 × 50, so (205, 3), which a circle of 50 would hold, is outside the curve.
         Element oval = ById(document, "ovalFill");
-        Assert.NotSame(oval, list.HitTest(160, 10).Element);
-        Assert.NotSame(oval, list.HitTest(205, 3).Element);
+        Assert.Null(list.HitTest(160, 10).Element);
+        Assert.Null(list.HitTest(205, 3).Element);
         Assert.Same(oval, list.HitTest(190, 20).Element);
-        Assert.NotSame(oval, list.HitTest(340, 90).Element);
+        Assert.Null(list.HitTest(340, 90).Element);
 
         // A rounded clip inside another: each clips its own corners.
         Element deep = ById(document, "deep");
-        Assert.NotSame(deep, list.HitTest(5, 155).Element);                 // the outer's top left
-        Assert.NotSame(deep, list.HitTest(94, 244).Element);                // the inner's bottom right
+        Assert.Null(list.HitTest(5, 155).Element);                          // the outer's top left
+        Assert.Same(ById(document, "outer"), list.HitTest(94, 244).Element); // the inner's bottom right, in the outer's square corner
         Assert.Same(deep, list.HitTest(50, 200).Element);
 
         // Content transformed inside a rounded clip is still clipped by its corners.
         Element scaled = ById(document, "scaled");
-        Assert.NotSame(scaled, list.HitTest(155, 155).Element);
+        Assert.Null(list.HitTest(155, 155).Element);
         Assert.Same(scaled, list.HitTest(200, 200).Element);
 
         // A rounded clip under its box's transform: the top left corner, turned, is at the bottom right.
         Element turned = ById(document, "turnedFill");
-        Assert.NotSame(turned, list.HitTest(395, 245).Element);
+        Assert.Null(list.HitTest(395, 245).Element);
         Assert.Same(turned, list.HitTest(305, 155).Element);
         Assert.Same(turned, list.HitTest(395, 155).Element);
+    }
+
+    [Fact]
+    public void ARoundedBoxsCornersHitWhatIsUnderThem()
+    {
+        // Chromium's elementFromPoint gives the same for each point (CSS Backgrounds 3 §5.3).
+        (Document document, DocumentView view) = Page("""
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; }
+            #parent { position: absolute; left: 0; top: 0; width: 400px; height: 300px; }
+            #round { position: absolute; left: 0; top: 0; width: 100px; height: 100px; border-radius: 50px; }
+            #oval { position: absolute; left: 150px; top: 0; width: 200px; height: 100px; border-radius: 50%; }
+            #over { position: absolute; left: 0; top: 150px; width: 100px; height: 100px; border-radius: 50px; }
+            #child { width: 150px; height: 150px; margin: -20px 0 0 -20px; }
+            #turned { position: absolute; left: 150px; top: 150px; width: 100px; height: 100px; border-radius: 50px 0 0 0; transform: rotate(180deg); }
+            </style></head>
+            <body><div id="parent"><div id="round"></div><div id="oval"></div><div id="over"><div id="child"></div></div><div id="turned"></div></div></body></html>
+            """);
+        DisplayList list = view.List;
+        Element parent = ById(document, "parent"), round = ById(document, "round");
+        Assert.Same(parent, list.HitTest(5, 5).Element);
+        Assert.Same(round, list.HitTest(20, 20).Element);
+        Assert.Same(round, list.HitTest(2, 50).Element);
+        Assert.Same(parent, list.HitTest(94, 94).Element);
+
+        // Radii 100 × 50: (205, 3), which a circle of 50 would hold, is outside the curve.
+        Element oval = ById(document, "oval");
+        Assert.Same(parent, list.HitTest(160, 10).Element);
+        Assert.Same(parent, list.HitTest(205, 3).Element);
+        Assert.Same(oval, list.HitTest(190, 20).Element);
+        Assert.Same(parent, list.HitTest(340, 90).Element);
+
+        // The shape is the box's own: a child overflowing it, unclipped, is hit in its corners.
+        Element child = ById(document, "child");
+        Assert.Same(child, list.HitTest(5, 155).Element);
+        Assert.Same(child, list.HitTest(98, 248).Element);
+
+        // Under its own transform: the top left corner, turned, is at the bottom right.
+        Element turned = ById(document, "turned");
+        Assert.Same(parent, list.HitTest(245, 245).Element);
+        Assert.Same(turned, list.HitTest(155, 155).Element);
     }
 }

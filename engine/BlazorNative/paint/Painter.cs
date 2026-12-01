@@ -1132,7 +1132,10 @@ namespace BlazorNative.Paint
         private void Decorate(LayoutBox box, int x, int y)
         {
             if (box.Element != null && Hittable(box.Style))
-                _list.AddHitRegion(Snap(x, y, box.Width, box.Height), box.Element);
+            {
+                PixelRect border = Snap(x, y, box.Width, box.Height);
+                _list.AddHitRegion(border, box.Element, HitPart.Box, Rounded(box.Style) ? Radii(box.Style, border.Width, border.Height) : default);
+            }
             if (box.Element != null)
                 Outline(box.Style, Snap(x, y, box.Width, box.Height));
             if (scroll != null && box.Element != null && (box.Element.State & ElementState.Hover) != 0 && scroll.IsScroller(box.Element))
@@ -1486,6 +1489,12 @@ namespace BlazorNative.Paint
             _cull = _culls[^1];
             _culls.RemoveAt(_culls.Count - 1);
         }
+
+        private static bool Rounded(ComputedStyle style)
+            => NonZero(style.BorderTopLeftRadius) || NonZero(style.BorderTopRightRadius)
+                || NonZero(style.BorderBottomRightRadius) || NonZero(style.BorderBottomLeftRadius);
+
+        private static bool NonZero(CompactValue radius) => radius.Number != 0 || radius.Kind == CssValueKind.Sum;
 
         /// <summary>The border radii for a box <paramref name="width"/> × <paramref name="height"/> px, scaled down together where adjacent ones would overlap (§5.5).</summary>
         private static CornerRadii Radii(ComputedStyle style, int width, int height)

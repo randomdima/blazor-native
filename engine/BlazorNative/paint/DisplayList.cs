@@ -116,7 +116,7 @@ namespace BlazorNative.Paint
     public readonly record struct HitRegion(PixelRect Rect, PixelRect Clip, Element Element, HitPart Part, int Transform = -1, int RoundedClip = -1);
 
     /// <summary>
-    /// A clip with radii that hit regions are tested against: its rectangle and radii in the coordinates of
+    /// A clip with radii, or a rounded box's own shape, that hit regions are tested against: its rectangle and radii in the coordinates of
     /// <see cref="DisplayList.Transforms"/>[<see cref="Transform"/>] (-1 for none), and the rounded clip around it (-1 for none).
     /// </summary>
     public readonly record struct RoundedHitClip(PixelRect Rect, CornerRadii Radii, int Transform, int Parent);
@@ -199,11 +199,22 @@ namespace BlazorNative.Paint
             _transforms.Clear();
         }
 
-        /// <summary>Records that <paramref name="element"/> can be hit over <paramref name="rect"/>, under the clips in effect.</summary>
-        public void AddHitRegion(PixelRect rect, Element element, HitPart part = HitPart.Box)
+        /// <summary>
+        /// Records that <paramref name="element"/> can be hit over <paramref name="rect"/> less the corners outside
+        /// <paramref name="radii"/> (CSS Backgrounds 3 §5.3), under the clips in effect.
+        /// </summary>
+        /// <remarks>The radii shape this region only, not its box's descendants: a shape is a rounded clip no other region names.</remarks>
+        public void AddHitRegion(PixelRect rect, Element element, HitPart part = HitPart.Box, CornerRadii radii = default)
         {
-            if (element != null && rect.Width > 0 && rect.Height > 0)
-                HitRegions.Add(new HitRegion(rect, LocalClip, element, part, TransformInForce, RoundedClipInForce));
+            if (element == null || rect.Width <= 0 || rect.Height <= 0)
+                return;
+            int rounded = RoundedClipInForce;
+            if (!radii.IsZero)
+            {
+                RoundedClips.Add(new RoundedHitClip(rect, radii, TransformInForce, rounded));
+                rounded = RoundedClips.Count - 1;
+            }
+            HitRegions.Add(new HitRegion(rect, LocalClip, element, part, TransformInForce, rounded));
         }
 
         /// <summary>The topmost region holding pixel (<paramref name="x"/>, <paramref name="y"/>); no element when none does.</summary>

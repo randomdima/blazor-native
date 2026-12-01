@@ -285,7 +285,7 @@ Each stage is a commit with its own tests, and results go into §9.
   - A hover with no rule that can match restyles nothing; `.tip:hover + .note` restyles only the note.
 - **Hit testing:** the painter records hit regions in paint order: border boxes, inline pieces, and text fragments marked as text. Each carries the clip in effect. `DisplayList.HitTest` takes the last region holding the point, so z-index, positioned layers and overflow clips decide as they do when painting.
   - `pointer-events: none` and `visibility: hidden` make no regions; `pointer-events` joined the subset.
-  - A rounded clip's corners are tested against their ellipses, in the coordinates of the transform it was pushed under (since 2026-12-01). A box's own radii are not: its corners still hit it (Tech-Debt S72).
+  - A rounded clip's corners are tested against their ellipses, in the coordinates of the transform it was pushed under (since 2026-12-01). So is a box's own border box with radii, for the box alone: a point outside the curve hits what is under it, and a descendant overflowing the box, unclipped, is still hit there (CSS Backgrounds 3 §5.3; checked against Chromium's `elementFromPoint`). An inline box's pieces are not shaped yet (Tech-Debt S73).
   - `LayoutEngine.ElementAt` (I5) is gone.
 - **`Interaction`:**
   - Pointer moves, presses and releases are hit-tested. The hover chain and, for the primary button, the active chain move with them, and the style engine hears of each state change.
@@ -600,6 +600,6 @@ Each part matches Chromium where Chromium can render the state (reference pages 
 - **Simplifications to revisit when a page needs them:**
   - transitions restart rather than reverse-shorten;
   - nested transforms keep the outermost clip;
-  - rounded clips hit as rectangles (until 2026-12-01; a box's own radii still do, Tech-Debt S72);
+  - rounded clips and rounded boxes hit as rectangles (until 2026-12-01; an inline box's pieces still do, Tech-Debt S73);
   - `vertical-align: top`, `bottom`, `sub` and `super` on atomic inlines stay on the baseline;
   - `select`, IME, and selection outside text controls are not in U3.
