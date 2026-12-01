@@ -300,12 +300,13 @@ public static class UiHost
         var pointer = new UiInput(page, app, platform);         // before "on the screen": a test clicks once it reads that
         UiWindowFrame frame = platform.DrawsNoFrame && !platform.Surface.SizedBySurface
             ? pointer.Frame = new UiWindowFrame(platform, pointer, page.Text, (GlyphCache)page.Glyphs, screen.Translucent) : null;
+        FollowRatio(platform, page, frame);
         (int Width, int Height)? framed = Fit(platform, frame, screen, page);
         screen.CheckResized();                                  // the first frame at the frame's size: its geometry must lie in it
         (int width, int height) = framed ?? (screen.Width, screen.Height);
         UiPacing pacing = Pacing(platform, device);
         bool waitsForShown = pacing == UiPacing.PresentWait;
-        Console.WriteLine($"{app}: {width}x{height} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
+        Console.WriteLine($"{app}: {width}x{height} at ratio {Ratio(page.DeviceScale)} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
             (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : "") +
             (pacing == UiPacing.Display ? ", paced by the display" : waitsForShown ? ", each frame drawn once the last is shown" : ""));
         frame?.Render(renderer);
@@ -353,6 +354,8 @@ public static class UiHost
                     renderer.SetImages(page.Images);
                     pointer.SetPage(page);
                 }
+                if (FollowRatio(platform, page, frame))
+                    Console.WriteLine($"{app}: the device pixel ratio is now {Ratio(page.DeviceScale)}: styled and laid out again");
                 framed = Fit(platform, frame, screen, page);
                 bool resized = screen.CheckResized();
                 (width, height) = framed ?? (screen.Width, screen.Height);
@@ -402,18 +405,46 @@ public static class UiHost
     }
 
     /// <summary>
-    /// Presents a frame; the app thread's milliseconds. Paced by the display, the platform is told before and after; else it
-    /// is not, and its pacing never starts (<see cref="FramePacer"/> waits only after a present).
+    /// Presents a frame; the app thread's milliseconds. The platform is told the buffer's size before each present
+    /// (<see cref="Presenting(UiPlatform, UiPacing, int, int)"/>); paced by the display, it is also told after.
     /// </summary>
     private static double Present(UiPlatform platform, UiPacing pacing, UiScreen screen, bool readBack = false)
     {
-        if (pacing != UiPacing.Display)
-            return screen.Present(readBack);
-        platform.Presenting();
+        Presenting(platform, pacing, screen.Width, screen.Height);
         double cost = screen.Present(readBack);
-        platform.Presented(screen.LastShown);
+        if (pacing == UiPacing.Display)
+            platform.Presented(screen.LastShown);
         return cost;
     }
+
+    /// <summary>
+    /// Before a present of a buffer of <paramref name="width"/> by <paramref name="height"/> device px: its size on every
+    /// pacing path (<see cref="UiPlatform.PresentingBuffer"/>, Wayland's viewport); paced by the display, the request for
+    /// its signal (<see cref="UiPlatform.Presenting"/>), whose pacing otherwise never starts (<see cref="FramePacer"/>
+    /// waits only after a present).
+    /// </summary>
+    internal static void Presenting(UiPlatform platform, UiPacing pacing, int width, int height)
+    {
+        platform.PresentingBuffer(width, height);
+        if (pacing == UiPacing.Display)
+            platform.Presenting();
+    }
+
+    /// <summary>
+    /// Gives the page and the frame the platform's device pixel ratio when it differs from theirs (HiDPI-Plan.md H3): both
+    /// are styled and laid out again at the next update; whether it differed.
+    /// </summary>
+    internal static bool FollowRatio(UiPlatform platform, UiPage page, UiWindowFrame frame)
+    {
+        float ratio = platform.DeviceScale;
+        bool changed = page.DeviceScale != ratio || (frame != null && frame.DeviceScale != ratio);
+        page.DeviceScale = ratio;
+        if (frame != null)
+            frame.DeviceScale = ratio;
+        return changed;
+    }
+
+    private static string Ratio(float ratio) => ratio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// How long ago the process started: on os.net its uptime, which its suite reads as time since boot; elsewhere from the

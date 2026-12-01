@@ -187,6 +187,10 @@ public class ElementApiTests
         Setup s = Render();
         UiWindow window = s.Renderer.Window;
         Assert.Equal((400, 300), (window.InnerWidth, window.InnerHeight));
+        s.View.DeviceScale = 1.5f;
+        s.View.Update(962, 723);                                                          // 641×482 at 1.5, 961.5 rounded away from zero
+        Assert.Equal((641, 482), (window.InnerWidth, window.InnerHeight));                // whole CSS px, as Chromium's innerWidth (S88)
+        s.View.DeviceScale = 1;
         window.Title = "Tasks";
         Assert.Equal("Tasks", window.Title);
         window.Close();                                                                   // not shown: nothing to close

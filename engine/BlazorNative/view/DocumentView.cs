@@ -70,18 +70,34 @@ namespace BlazorNative
         /// <summary>
         /// The device pixel ratio the document is styled at (<see cref="StyleEngine.DeviceScale"/>): <see cref="Update"/>'s
         /// size, layout, the display list, hit testing, scroll offsets and the frame are in device px; what the page reads
-        /// (<see cref="TryGetBoundingClientRect"/>, events' coordinates) is in CSS px. Setting it restyles and lays out the whole document.
+        /// (<see cref="TryGetBoundingClientRect"/>, events' coordinates) is in CSS px. Setting it restyles and lays out the whole
+        /// document; scroll offsets, a field's text's among them, keep their place in CSS px, and nothing transitions
+        /// (<see cref="Animation.Animations.Rescaling"/>).
         /// </summary>
         public float DeviceScale
         {
             get => style.DeviceScale;
             set
             {
-                if (value == style.DeviceScale)
+                float old = style.DeviceScale;
+                if (value == old)
                     return;
                 style.SetDeviceScale(value, document);
                 layout.DeviceScale = value;
                 document.DocumentElement?.MarkDirty(NodeFlags.LayoutDirty);   // images and markers size by it with no style changing
+                Scroll.Rescale(value / old);
+                RescaleFields(document.DocumentElement, value / old);
+                Animations.Rescaling = true;
+            }
+        }
+
+        private static void RescaleFields(Element element, float factor)
+        {
+            for (; element != null; element = element.NextElementSibling)
+            {
+                if (element.Control is { ScrollX: > 0 } field)
+                    field.ScrollX = (int)MathF.Round(field.ScrollX * factor);
+                RescaleFields(element.FirstElementChild, factor);
             }
         }
         public LayoutEngine Layout => layout;
@@ -176,6 +192,7 @@ namespace BlazorNative
             style.Style(document);
             if ((document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0)
                 style.Style(document);                  // descendants of an element whose inherited values animate
+            Animations.Rescaling = false;
             long styled = Stopwatch.GetTimestamp(), styledAllocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             StyleMilliseconds = Milliseconds(start, styled);
             if (measured)
@@ -245,6 +262,7 @@ namespace BlazorNative
             if (_width < 0 || (document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty | NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) == 0)
                 return;
             style.Style(document);
+            Animations.Rescaling = false;
             if ((document.Flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) == 0)
                 return;
             layout.Layout(document, _width, _height);

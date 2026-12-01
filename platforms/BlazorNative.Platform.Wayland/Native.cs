@@ -123,7 +123,7 @@ internal static unsafe partial class Wl
 
 /// <summary>
 /// The interfaces of the non-core protocols used, as libwayland's tables in native memory, written from the published
-/// protocols (xdg-shell, cursor-shape-v1, xdg-decoration-unstable-v1) at the versions bound. A message's types have one
+/// protocols (xdg-shell, cursor-shape-v1, xdg-decoration-unstable-v1, viewporter, fractional-scale-v1) at the versions bound. A message's types have one
 /// entry per argument: for object and new_id arguments the interface named in order (core ones are libwayland's), else null.
 /// </summary>
 internal static unsafe class Protocols
@@ -133,7 +133,8 @@ internal static unsafe class Protocols
     public static readonly WlInterface* XdgWmBase = Allocate("xdg_wm_base"), XdgPositioner = Allocate("xdg_positioner"), XdgSurface = Allocate("xdg_surface"),
         XdgToplevel = Allocate("xdg_toplevel"), XdgPopup = Allocate("xdg_popup"), CursorShapeManager = Allocate("wp_cursor_shape_manager_v1"),
         CursorShapeDevice = Allocate("wp_cursor_shape_device_v1"), DecorationManager = Allocate("zxdg_decoration_manager_v1"),
-        ToplevelDecoration = Allocate("zxdg_toplevel_decoration_v1");
+        ToplevelDecoration = Allocate("zxdg_toplevel_decoration_v1"), Viewporter = Allocate("wp_viewporter"), Viewport = Allocate("wp_viewport"),
+        FractionalScaleManager = Allocate("wp_fractional_scale_manager_v1"), FractionalScale = Allocate("wp_fractional_scale_v1");
 
     private const int XdgShell = (int)WaylandKeys.XdgShellVersion;
 
@@ -159,6 +160,10 @@ internal static unsafe class Protocols
         Fill(CursorShapeDevice, 1, [("destroy", "", ""), ("set_shape", "uu", "")], []);
         Fill(DecorationManager, 1, [("destroy", "", ""), ("get_toplevel_decoration", "no", "zxdg_toplevel_decoration_v1 xdg_toplevel")], []);
         Fill(ToplevelDecoration, 1, [("destroy", "", ""), ("set_mode", "u", ""), ("unset_mode", "", "")], [("configure", "u", "")]);
+        Fill(Viewporter, 1, [("destroy", "", ""), ("get_viewport", "no", "wp_viewport wl_surface")], []);
+        Fill(Viewport, 1, [("destroy", "", ""), ("set_source", "ffff", ""), ("set_destination", "ii", "")], []);
+        Fill(FractionalScaleManager, 1, [("destroy", "", ""), ("get_fractional_scale", "no", "wp_fractional_scale_v1 wl_surface")], []);
+        Fill(FractionalScale, 1, [("destroy", "", "")], [("preferred_scale", "u", "")]);
     }
 
     private static WlInterface* Allocate(string name)

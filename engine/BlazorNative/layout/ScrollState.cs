@@ -56,6 +56,22 @@ namespace BlazorNative
         }
 
         /// <summary>
+        /// Every offset multiplied by <paramref name="factor"/> and rounded, unclamped: the device pixel ratio changed, and the
+        /// layout that follows clamps them (<see cref="Clamp"/>). The page stays where it was in CSS px.
+        /// </summary>
+        public void Rescale(float factor)
+        {
+            _clamping.Clear();
+            _clamping.AddRange(_offsets.Keys);
+            foreach (Element element in _clamping)
+            {
+                (int x, int y) = _offsets[element];
+                _offsets[element] = ((int)System.MathF.Round(x * factor), (int)System.MathF.Round(y * factor));
+            }
+            _clamping.Clear();
+        }
+
+        /// <summary>
         /// An overlay scrollbar's thickness, its distance from the scroller's padding edge and its least length, in CSS px:
         /// drawn at <see cref="LayoutUnits.DevicePixels"/> of them.
         /// </summary>
@@ -94,7 +110,7 @@ namespace BlazorNative
             _clamping.Clear();
         }
 
-        // The scrolled elements while Clamp changes the offsets.
+        // The scrolled elements while Clamp or Rescale changes the offsets.
         private readonly List<Element> _clamping = new List<Element>();
     }
 }

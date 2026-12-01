@@ -81,9 +81,19 @@ public sealed class UiWindow
     /// The viewport's width in CSS pixels, as the DOM's <c>innerWidth</c>: the size the page was last laid out at, divided by
     /// its device pixel ratio; 0 before.
     /// </summary>
-    public double InnerWidth => Renderer?.Interaction?.View is { } view ? view.Layout.ViewportWidth / (double)LayoutUnits.PerPixel / view.DeviceScale : 0;
+    /// <remarks>
+    /// At a ratio, rounded to whole CSS px, as the DOM's <c>long</c>: the device size was rounded from a whole CSS (logical)
+    /// size, which this gives back for any ratio of at least 1 (a 641 px window at 1.5 is 962 device px).
+    /// </remarks>
+    public double InnerWidth => Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportWidth, view.DeviceScale) : 0;
 
-    public double InnerHeight => Renderer?.Interaction?.View is { } view ? view.Layout.ViewportHeight / (double)LayoutUnits.PerPixel / view.DeviceScale : 0;
+    public double InnerHeight => Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportHeight, view.DeviceScale) : 0;
+
+    private static double Css(int units, float ratio)
+    {
+        double device = units / (double)LayoutUnits.PerPixel;
+        return ratio == 1 ? device : Math.Round(device / ratio, MidpointRounding.AwayFromZero);
+    }
 
     /// <summary>The window's title; one set here reaches the window at the next frame.</summary>
     public string Title

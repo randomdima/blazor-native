@@ -68,12 +68,15 @@ public sealed class UiWindowFrame : IUiInputSink
         _close = document.GetElementById("close");
         _interaction = _chrome.Interaction;
         _interaction.Dispatched += OnChromeEvent;
-        SetMinimumSize();
+        if (platform.DeviceScale != 1)
+            DeviceScale = platform.DeviceScale;             // its minimum size sent once, in device px at the platform's ratio
+        else
+            SetMinimumSize();
     }
 
     /// <summary>
-    /// The device pixel ratio the frame is drawn at, its page's: <see cref="UiPlatform.Size"/> is taken as device px. 1 until
-    /// set; setting it restyles the frame's document.
+    /// The device pixel ratio the frame is drawn at, its page's: <see cref="UiPlatform.Size"/> is taken as device px. The
+    /// platform's when made (<see cref="UiPlatform.DeviceScale"/>); setting it restyles the frame's document.
     /// </summary>
     public float DeviceScale
     {
@@ -123,8 +126,11 @@ public sealed class UiWindowFrame : IUiInputSink
     {
         (int width, int height) = _platform.Size;
         bool fullscreen = (_platform.State & UiWindowState.Fullscreen) != 0;
-        int margin = Floating && _translucent ? Device(Margin) : 0, title = fullscreen ? 0 : Device(TitleHeight);
-        Surface = (width + 2 * margin, height + 2 * margin);
+        bool shadow = Floating && _translucent;
+        int margin = shadow ? Device(Margin) : 0, margins = shadow ? Device(2 * Margin) : 0, title = fullscreen ? 0 : Device(TitleHeight);
+        // Both margins rounded as one, so the surface is its logical size at the ratio rounded as a whole (Wayland's buffer
+        // size): at 1.25 the shadow is 18 device px before the window and 17 after.
+        Surface = (width + margins, height + margins);
         Window = (margin, margin, width, height);
         Content = (margin, margin + title, width, Math.Max(0, height - title));
         _platform.SetWindowGeometry(margin, margin, width, height, margin > 0 ? Device(OuterGrip) : 0);

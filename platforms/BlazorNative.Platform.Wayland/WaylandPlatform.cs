@@ -14,6 +14,9 @@ namespace BlazorNative.Platform.Wayland;
 /// else <see cref="DrawsNoFrame"/> and the app draws them, moving and resizing through xdg_toplevel. Presented with
 /// MAILBOX and paced by frame callbacks (<see cref="FrameWaitMilliseconds"/>); nothing is drawn while the compositor says
 /// the window is suspended (<see cref="UiWindowState.Suspended"/>).
+/// At the output's scale (HiDPI-Plan.md H3): wp_fractional_scale_v1's preferred scale with a wp_viewport whose destination
+/// is the logical size, else an integer one (<c>wl_surface.preferred_buffer_scale</c>, else the outputs entered), and the
+/// buffer that many device px. The protocol's logical px are converted here; the host sees device px only.
 /// Every event is dispatched on the UI thread, inside <see cref="Wait"/> (or <see cref="Open"/>'s round trips); listeners
 /// reach the one platform of the process through a static.
 /// </summary>
@@ -21,26 +24,50 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 {
     private static WaylandPlatform s_current;
 
+    /// <summary>
+    /// Globals (by interface name) and events to act as if the compositor did not offer, comma-separated, for running the
+    /// fallbacks on a compositor that has the better ones: <c>wp_fractional_scale_manager_v1</c>, <c>wp_viewporter</c>,
+    /// <c>wl_surface.preferred_buffer_scale</c>.
+    /// </summary>
+    public const string IgnoreVariable = "BLAZOR_NATIVE_WAYLAND_IGNORE";
 
-    private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager;
-    private void* _surface, _xdgSurface, _toplevel, _decoration, _pointer, _keyboard, _shapeDevice;
+    private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager, _viewporter, _fractionalManager;
+    private void* _surface, _xdgSurface, _toplevel, _decoration, _pointer, _keyboard, _shapeDevice, _viewport, _fractional;
     private int _fd;
     /// <summary>An eventfd polled with the display's, which <see cref="WakeWait"/> makes readable; -1 when there is none.</summary>
     private int _wakeFd = -1;
     private UiSurface _uiSurface;
-    private (int Width, int Height) _size, _pending;
+    /// <summary>The window's geometry in logical px: what the compositor configured, or chose at opening; the next configure's; the largest it would show.</summary>
+    private (int Width, int Height) _logical, _pending, _bounds;
     private bool _configured, _lost, _serverFrame;
     private UiWindowState _state = UiWindowState.Active, _pendingState;
+    // What was last sent, in logical px.
     private (int X, int Y, int Width, int Height, int Grab) _geometry;
     private (int Width, int Height) _minimum;
     private PixelRect? _opaque;
     private uint _pressSerial;
     private IUiInputSink _sink;
 
+    private readonly HashSet<string> _ignored = new HashSet<string>(
+        (Environment.GetEnvironmentVariable(IgnoreVariable) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    /// <summary>The scale in 120ths (<see cref="SurfaceScale"/>), from what is known; its sources, 0 for unknown; the integer scale last sent without a viewport.</summary>
+    private int _scale = SurfaceScale.One, _forcedScale, _fractionalScale, _preferredBufferScale, _bufferScale = 1;
+    /// <summary>
+    /// The scale of the last buffer presented, 0 before the first: input is converted at it, as the page it reaches was laid
+    /// out for it, and the pointer is delivered again when it changes.
+    /// </summary>
+    private int _presentedScale;
+    private bool _redeliverPointer;
+    private ViewportDestination _destination;
+    private readonly Dictionary<uint, nint> _outputs = new Dictionary<uint, nint>();       // by global name
+    private readonly Dictionary<nint, int> _outputScales = new Dictionary<nint, int>();
+    private readonly List<nint> _entered = new List<nint>();
+
     private static WlInterface* s_callbackInterface;
     private readonly FramePacer _pacer = new FramePacer();
     private void* _frameCallback;
 
+    /// <summary>The pointer's position in logical <c>wl_fixed</c> (1/256 px), converted to device px when delivered.</summary>
     private int _pointerX, _pointerY;
     private bool _inside;
     private uint _enterSerial;
@@ -60,7 +87,36 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override UiSurface Surface => _uiSurface;
 
-    public override (int Width, int Height) Size => _size;
+    public override (int Width, int Height) Size => (SurfaceScale.Device(_logical.Width, _scale), SurfaceScale.Device(_logical.Height, _scale));
+
+    /// <summary>The compositor's preferred scale for the surface, or <see cref="UiPlatform.ForcedRatio"/>; whole without a viewport.</summary>
+    public override float DeviceScale => _scale / (float)SurfaceScale.One;
+
+    /// <remarks>
+    /// The viewport's destination (else the buffer scale) is double-buffered surface state: sent here, on the thread that
+    /// presents, it is in the commit Mesa makes inside vkQueuePresentKHR with this buffer (Engineering-Notes.md, Platforms).
+    /// At scale 1 nothing is sent, as before there was a viewport.
+    /// </remarks>
+    public override void PresentingBuffer(int width, int height)
+    {
+        if (_surface == null || width <= 0 || height <= 0)
+            return;
+        if (_viewport != null)
+        {
+            if (_destination.Next((width, height), _logical, _scale, out (int Width, int Height) destination))
+                Wl.Request(_viewport, 2, null, [destination.Width, destination.Height]);     // set_destination
+        }
+        else if (_scale / SurfaceScale.One != _bufferScale)
+        {
+            _bufferScale = _scale / SurfaceScale.One;
+            Wl.Request(_surface, 8, null, [_bufferScale]);                                  // set_buffer_scale
+        }
+        if (_scale != _presentedScale)
+        {
+            _redeliverPointer = _presentedScale != 0;
+            _presentedScale = _scale;
+        }
+    }
 
     /// <summary>
     /// Mesa's FIFO waits for the compositor's frame callbacks where the compositor has no fifo-v1, and a hidden window gets
@@ -90,6 +146,28 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (!shown)
             _pacer.NotShown();
+    }
+
+    private int InputScale => _presentedScale != 0 ? _presentedScale : _scale;
+
+    private (int X, int Y) PointerDevice => (SurfaceScale.DevicePoint(_pointerX, InputScale), SurfaceScale.DevicePoint(_pointerY, InputScale));
+
+    /// <summary>A device length the host gave, in logical px; the window's own size is its configured one, whatever the scale.</summary>
+    private int Logical(int device, int deviceWindow, int logicalWindow) => device == deviceWindow ? logicalWindow : SurfaceScale.Logical(device, _scale);
+
+    private int Logical(int device) => SurfaceScale.Logical(device, _scale);
+
+    /// <summary>The scale from what is known: forced, else the fractional one, else the integer one, else the outputs entered.</summary>
+    private void UpdateScale()
+    {
+        int outputs = 1;
+        foreach (nint output in _entered)
+            outputs = Math.Max(outputs, _outputScales.GetValueOrDefault(output, 1));
+        int scale = _forcedScale > 0 ? _forcedScale : _fractionalScale > 0 ? _fractionalScale
+            : SurfaceScale.One * (_preferredBufferScale > 0 ? _preferredBufferScale : outputs);
+        if (_viewport == null)
+            scale = Math.Max(1, (scale + SurfaceScale.One - 1) / SurfaceScale.One) * SurfaceScale.One;     // set_buffer_scale takes whole ones
+        _scale = scale;
     }
 
     public override bool DrawsNoFrame => !_serverFrame;
@@ -127,7 +205,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         s_callbackInterface = Wl.Core("wl_callback");
         _fd = Wl.DisplayGetFd(_display);
         _wakeFd = Libc.EventFd(0, Libc.EfdCloexec | Libc.EfdNonblock);
-        _size = (width, height);
+        _logical = (width, height);
+        _forcedScale = ForcedRatio is { } forced ? SurfaceScale.Of(forced) : 0;
         _registry = Wl.Request(_display, 1, Wl.Core("wl_registry"), [0]);
         Listen(_registry, s_registryListener);
         Wl.DisplayRoundtrip(_display);
@@ -135,6 +214,17 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             return "no display: the Wayland compositor offers no wl_compositor or xdg_wm_base";
         Listen(_wmBase, s_wmBaseListener);
         _surface = Wl.Request(_compositor, 0, Wl.Core("wl_surface"), [0]);
+        Listen(_surface, s_surfaceListener);
+        if (_viewporter != null)
+        {
+            _viewport = Wl.Request(_viewporter, 1, Protocols.Viewport, [0, (long)_surface]);
+            if (_fractionalManager != null)
+            {
+                _fractional = Wl.Request(_fractionalManager, 1, Protocols.FractionalScale, [0, (long)_surface]);
+                Listen(_fractional, s_fractionalListener);
+            }
+        }
+        UpdateScale();
         _xdgSurface = Wl.Request(_wmBase, 2, Protocols.XdgSurface, [0, (long)_surface]);
         Listen(_xdgSurface, s_xdgSurfaceListener);
         _toplevel = Wl.Request(_xdgSurface, 1, Protocols.XdgToplevel, [0]);
@@ -162,6 +252,14 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     public override bool Wait(int milliseconds, IUiInputSink input)
     {
         _sink = input;
+        if (_redeliverPointer && _inside)
+        {
+            // The page is laid out at a new ratio and still: what is under the pointer is found at its position converted anew.
+            (int x, int y) = PointerDevice;
+            input.Taken(Stopwatch.GetTimestamp());
+            input.PointerMove(x, y);
+        }
+        _redeliverPointer = false;
         int timeout = milliseconds;
         if (_repeatKey != 0)
             timeout = (int)Math.Clamp(_repeatNext - Environment.TickCount64, 0, timeout);
@@ -203,6 +301,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override void SetWindowGeometry(int x, int y, int width, int height, int grab)
     {
+        (int deviceWidth, int deviceHeight) = Size;
+        (x, y, width, height, grab) = (Logical(x), Logical(y), Logical(width, deviceWidth, _logical.Width), Logical(height, deviceHeight, _logical.Height), Logical(grab));
         if (_geometry == (x, y, width, height, grab) || width <= 0 || height <= 0)
             return;
         _geometry = (x, y, width, height, grab);
@@ -216,10 +316,16 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     /// <remarks>
     /// Without it Mutter takes the translucent swapchain's surface as see-through everywhere: what lies under the window is
     /// painted and keeps its frame callbacks, and is never suspended (Performance-Plan.md P16). Sent, like the input region, before
-    /// the present's commit, which applies it.
+    /// the present's commit, which applies it. In logical px rounded inward: a logical px claimed is wholly opaque.
     /// </remarks>
     public override void SetOpaqueRegion(PixelRect? rect)
     {
+        if (rect is { } device)
+        {
+            int left = SurfaceScale.LogicalCeiling(device.X, _scale), top = SurfaceScale.LogicalCeiling(device.Y, _scale);
+            int right = SurfaceScale.LogicalFloor(device.X + device.Width, _scale), bottom = SurfaceScale.LogicalFloor(device.Y + device.Height, _scale);
+            rect = right > left && bottom > top ? new PixelRect(left, top, right - left, bottom - top) : null;
+        }
         if (_surface == null || _opaque == rect)                                   // a new surface has none
             return;
         _opaque = rect;
@@ -236,6 +342,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override void SetMinimumSize(int width, int height)
     {
+        (width, height) = (Logical(width), Logical(height));
         if (_minimum == (width, height))
             return;
         _minimum = (width, height);
@@ -250,7 +357,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override void SetMaximized(bool maximized) => Wl.Request(_toplevel, maximized ? 9u : 10u, null, []);
 
-    public override void ShowWindowMenu(int x, int y) => Wl.Request(_toplevel, 4, null, [(long)_seat, _pressSerial, x, y]);
+    public override void ShowWindowMenu(int x, int y) => Wl.Request(_toplevel, 4, null, [(long)_seat, _pressSerial, Logical(x), Logical(y)]);
 
     public override void SetCursor(UiCursor cursor)
     {
@@ -276,6 +383,11 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             if (_frameCallback != null)
                 Wl.ProxyDestroy(_frameCallback);
             _frameCallback = null;
+            Wl.Destroy(_fractional, 0);
+            Wl.Destroy(_viewport, 0);
+            foreach (nint output in _outputs.Values)
+                ReleaseOutput((void*)output);
+            _outputs.Clear();
             Wl.Destroy(_shapeDevice, 0);
             Wl.Destroy(_decoration, 0);
             Wl.Destroy(_toplevel, 0);
@@ -324,10 +436,23 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     private void Global(uint name, string type, uint version)
     {
+        if (_ignored.Contains(type))
+            return;
         switch (type)
         {
             case "wl_compositor":
-                _compositor = Bind(_registry, name, Wl.Core("wl_compositor"), Math.Min(version, 4));
+                _compositor = Bind(_registry, name, Wl.Core("wl_compositor"), Math.Min(version, 6));    // 6: preferred_buffer_scale
+                break;
+            case "wl_output" when version >= 2:                                                       // 2: scale
+                void* output = Bind(_registry, name, Wl.Core("wl_output"), Math.Min(version, 4));
+                _outputs[name] = (nint)output;
+                Listen(output, s_outputListener);
+                break;
+            case "wp_viewporter":
+                _viewporter = Bind(_registry, name, Protocols.Viewporter, 1);
+                break;
+            case "wp_fractional_scale_manager_v1":
+                _fractionalManager = Bind(_registry, name, Protocols.FractionalScaleManager, 1);
                 break;
             case "xdg_wm_base":
                 _wmBase = Bind(_registry, name, Protocols.XdgWmBase, Math.Min(version, WaylandKeys.XdgShellVersion));
@@ -343,6 +468,24 @@ public sealed unsafe class WaylandPlatform : UiPlatform
                 _decorationManager = Bind(_registry, name, Protocols.DecorationManager, 1);
                 break;
         }
+    }
+
+    private void GlobalRemoved(uint name)
+    {
+        if (!_outputs.Remove(name, out nint output))
+            return;
+        _entered.Remove(output);
+        _outputScales.Remove(output);
+        ReleaseOutput((void*)output);
+        UpdateScale();
+    }
+
+    private static void ReleaseOutput(void* output)
+    {
+        if (Wl.ProxyGetVersion(output) >= 3)
+            Wl.Destroy(output, 0);                                  // release
+        else
+            Wl.ProxyDestroy(output);
     }
 
     private void Capabilities(uint capabilities)
@@ -432,8 +575,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         }
         if (notchesX != 0 || notchesY != 0)
         {
+            (int x, int y) = PointerDevice;
             _sink?.Taken(EventTime(_axisTime));
-            _sink?.Wheel(notchesX, notchesY, _pointerX, _pointerY);
+            _sink?.Wheel(notchesX, notchesY, x, y);
             // Smooth scrolling keeps what is short of a notch for the next frame; a wheel's notches are whole.
             _axisX = _hasDiscrete ? 0 : _axisX - notchesX * WaylandKeys.AxisPerNotch;
             _axisY = _hasDiscrete ? 0 : _axisY - notchesY * WaylandKeys.AxisPerNotch;
@@ -474,6 +618,22 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     private static readonly void** s_frameListener = Listener((delegate* unmanaged<void*, void*, uint, void>)&OnFrameDone);
 
+    private static readonly void** s_surfaceListener = Listener(
+        (delegate* unmanaged<void*, void*, void*, void>)&OnSurfaceEnter,
+        (delegate* unmanaged<void*, void*, void*, void>)&OnSurfaceLeave,
+        (delegate* unmanaged<void*, void*, int, void>)&OnPreferredBufferScale,
+        (delegate* unmanaged<void*, void*, uint, void>)&OnPreferredBufferTransform);
+
+    private static readonly void** s_outputListener = Listener(
+        (delegate* unmanaged<void*, void*, int, int, int, int, int, byte*, byte*, int, void>)&OnOutputGeometry,
+        (delegate* unmanaged<void*, void*, uint, int, int, int, void>)&OnOutputMode,
+        (delegate* unmanaged<void*, void*, void>)&OnOutputDone,
+        (delegate* unmanaged<void*, void*, int, void>)&OnOutputScale,
+        (delegate* unmanaged<void*, void*, byte*, void>)&OnOutputName,
+        (delegate* unmanaged<void*, void*, byte*, void>)&OnOutputDescription);
+
+    private static readonly void** s_fractionalListener = Listener((delegate* unmanaged<void*, void*, uint, void>)&OnPreferredScale);
+
     private static readonly void** s_keyboardListener = Listener(
         (delegate* unmanaged<void*, void*, uint, int, uint, void>)&OnKeymap,
         (delegate* unmanaged<void*, void*, uint, void*, WlArray*, void>)&OnKeyboardEnter,
@@ -487,8 +647,80 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         => s_current?.Global(name, Marshal.PtrToStringUTF8((nint)type), version);
 
     [UnmanagedCallersOnly]
-    private static void OnGlobalRemove(void* data, void* registry, uint name)
+    private static void OnGlobalRemove(void* data, void* registry, uint name) => s_current?.GlobalRemoved(name);
+
+    [UnmanagedCallersOnly]
+    private static void OnSurfaceEnter(void* data, void* surface, void* output)
     {
+        if (s_current is not { } platform || output == null || platform._entered.Contains((nint)output))
+            return;
+        platform._entered.Add((nint)output);
+        platform.UpdateScale();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnSurfaceLeave(void* data, void* surface, void* output)
+    {
+        if (s_current is not { } platform || !platform._entered.Remove((nint)output))
+            return;
+        platform.UpdateScale();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnPreferredBufferScale(void* data, void* surface, int factor)
+    {
+        if (s_current is not { } platform || factor < 1 || platform._ignored.Contains("wl_surface.preferred_buffer_scale"))
+            return;
+        platform._preferredBufferScale = factor;
+        platform.UpdateScale();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnPreferredBufferTransform(void* data, void* surface, uint transform)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputGeometry(void* data, void* output, int x, int y, int widthMm, int heightMm, int subpixel, byte* make, byte* model, int transform)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputMode(void* data, void* output, uint flags, int width, int height, int refresh)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputDone(void* data, void* output)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputScale(void* data, void* output, int factor)
+    {
+        if (s_current is not { } platform || factor < 1)
+            return;
+        platform._outputScales[(nint)output] = factor;
+        platform.UpdateScale();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputName(void* data, void* output, byte* name)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnOutputDescription(void* data, void* output, byte* description)
+    {
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnPreferredScale(void* data, void* fractional, uint scale)
+    {
+        if (s_current is not { } platform || scale == 0)
+            return;
+        platform._fractionalScale = (int)scale;
+        platform.UpdateScale();
     }
 
     [UnmanagedCallersOnly]
@@ -501,7 +733,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         if (s_current is not { } platform)
             return;
         if (platform._pending.Width > 0 && platform._pending.Height > 0)
-            platform._size = platform._pending;
+            platform._logical = platform._pending;
+        else if (!platform._configured && platform._bounds.Width > 0 && platform._bounds.Height > 0)
+            platform._logical = (Math.Min(platform._logical.Width, platform._bounds.Width), Math.Min(platform._logical.Height, platform._bounds.Height));
         platform._state = platform._pendingState;
         platform._configured = true;
     }
@@ -521,6 +755,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     [UnmanagedCallersOnly]
     private static void OnConfigureBounds(void* data, void* toplevel, int width, int height)
     {
+        if (s_current != null)
+            s_current._bounds = (width, height);            // 0×0: unknown
     }
 
     [UnmanagedCallersOnly]
@@ -561,10 +797,11 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (s_current is not { } platform)
             return;
-        (platform._inside, platform._enterSerial, platform._pointerX, platform._pointerY) = (true, serial, x >> 8, y >> 8);
+        (platform._inside, platform._enterSerial, platform._pointerX, platform._pointerY) = (true, serial, x, y);
         platform.ApplyCursor();
+        (int deviceX, int deviceY) = platform.PointerDevice;
         platform._sink?.Taken(Stopwatch.GetTimestamp());
-        platform._sink?.PointerMove(x >> 8, y >> 8);
+        platform._sink?.PointerMove(deviceX, deviceY);
     }
 
     [UnmanagedCallersOnly]
@@ -581,9 +818,10 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (s_current is not { } platform)
             return;
-        (platform._pointerX, platform._pointerY) = (x >> 8, y >> 8);
+        (platform._pointerX, platform._pointerY) = (x, y);
+        (int deviceX, int deviceY) = platform.PointerDevice;
         platform._sink?.Taken(EventTime(time));
-        platform._sink?.PointerMove(x >> 8, y >> 8);
+        platform._sink?.PointerMove(deviceX, deviceY);
     }
 
     [UnmanagedCallersOnly]
@@ -594,8 +832,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             return;
         if (state == 1)
             platform._pressSerial = serial;                 // a move or resize the press starts names it
+        (int x, int y) = platform.PointerDevice;
         platform._sink?.Taken(EventTime(time));
-        platform._sink?.PointerButton(dom, state == 1, platform._pointerX, platform._pointerY);
+        platform._sink?.PointerButton(dom, state == 1, x, y);
     }
 
     [UnmanagedCallersOnly]

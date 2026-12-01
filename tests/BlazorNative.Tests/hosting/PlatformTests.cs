@@ -168,12 +168,14 @@ public class PlatformTests
         public PixelRect? Opaque;
         public (int Width, int Height) Minimum;
         public (int Width, int Height) WindowSize = (400, 300);
+        public float Ratio = 1;
 
         public FramelessPlatform() => Title = "Jane's notes";
 
         public override string Name => "frameless";
         public override UiSurface Surface => UiSurface.Wayland(1, 1);
         public override (int Width, int Height) Size => WindowSize;
+        public override float DeviceScale => Ratio;
         public override bool DrawsNoFrame => true;
         public override UiWindowState State => WindowState;
 

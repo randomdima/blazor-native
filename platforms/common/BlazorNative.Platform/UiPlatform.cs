@@ -80,8 +80,9 @@ public enum UiEdges
 }
 
 /// <summary>
-/// Input as a platform delivers it during <see cref="UiPlatform.Wait"/>, on the UI thread, in the window's pixels (the
-/// screen's on os.net). Buttons are numbered as the DOM numbers them: 0 primary, 1 middle, 2 secondary, 3 back, 4 forward.
+/// Input as a platform delivers it during <see cref="UiPlatform.Wait"/>, on the UI thread, in the window's device px (the
+/// screen's on os.net; <see cref="UiPlatform.DeviceScale"/>). Buttons are numbered as the DOM numbers them: 0 primary, 1
+/// middle, 2 secondary, 3 back, 4 forward.
 /// </summary>
 public interface IUiInputSink
 {
@@ -121,6 +122,7 @@ public interface IUiInputSink
 /// host chooses it at startup, by name: os.net, else Windows, else Wayland. Each lives in an assembly of its own, so an
 /// image carries only its own; os.net's (BlazorNative.Platform.OsNet) ships with os.net, the only one that knows os.net.
 /// </summary>
+/// <remarks>Sizes, points and rectangles crossing the seam are device px; only <see cref="Open"/>'s size is CSS px.</remarks>
 public abstract class UiPlatform : IDisposable
 {
     /// <summary>The AppContext data os.net sets for every app (its kernel's AppContext): present only there.</summary>
@@ -133,8 +135,26 @@ public abstract class UiPlatform : IDisposable
 
     public abstract UiSurface Surface { get; }
 
-    /// <summary>The window's size in pixels; ignored for a surface sized by itself (<see cref="UiSurface.SizedBySurface"/>).</summary>
+    /// <summary>The window's size in device px; ignored for a surface sized by itself (<see cref="UiSurface.SizedBySurface"/>).</summary>
     public virtual (int Width, int Height) Size => (0, 0);
+
+    /// <summary>
+    /// The device pixel ratio: device px per CSS px, which are the system's logical px (HiDPI-Plan.md §4). <see cref="Size"/>,
+    /// input and what the window frame sends are in device px, and the platform converts its own protocol's units. 1 on a
+    /// platform not taught a ratio, whose pixels are then both. It may change while the window is open (another output).
+    /// </summary>
+    public virtual float DeviceScale => 1;
+
+    /// <summary>The variable that forces the device pixel ratio (<see cref="ForcedRatio"/>).</summary>
+    public const string RatioVariable = "BLAZOR_NATIVE_RATIO";
+
+    /// <summary>
+    /// The ratio <see cref="RatioVariable"/> forces, in place of the system's, on a platform that knows one (HiDPI-Plan.md §7);
+    /// null when it is unset or not a number in (0, 8].
+    /// </summary>
+    public static float? ForcedRatio
+        => float.TryParse(Environment.GetEnvironmentVariable(RatioVariable), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ratio)
+           && ratio > 0 && ratio <= 8 ? ratio : null;
 
     /// <summary>Whether to present without waiting for the display (MAILBOX), so a hidden window never blocks the UI thread.</summary>
     public virtual bool PrefersMailbox => false;
@@ -157,6 +177,15 @@ public abstract class UiPlatform : IDisposable
     /// frame callback, which must be on the surface before the present commits it).
     /// </summary>
     public virtual void Presenting()
+    {
+    }
+
+    /// <summary>
+    /// The host is about to present a buffer of <paramref name="width"/> by <paramref name="height"/> device px, whatever the
+    /// pacing, before <see cref="Presenting"/>: a platform whose surface's scale is state committed with the buffer (Wayland's
+    /// viewport) sends it here, so it lands in the commit of the buffer it describes.
+    /// </summary>
+    public virtual void PresentingBuffer(int width, int height)
     {
     }
 
@@ -187,7 +216,10 @@ public abstract class UiPlatform : IDisposable
     {
     }
 
-    /// <summary>Opens the platform's window for <paramref name="app"/> at about <paramref name="width"/> by <paramref name="height"/>; the reason it cannot, else null.</summary>
+    /// <summary>
+    /// Opens the platform's window for <paramref name="app"/> at about <paramref name="width"/> by <paramref name="height"/>
+    /// CSS px (the system's logical px, before <see cref="DeviceScale"/>); the reason it cannot, else null.
+    /// </summary>
     public abstract string Open(string app, int width, int height);
 
     /// <summary>How to fix the reason <see cref="Open"/> gave, asked before the platform is disposed; null when the platform names none.</summary>

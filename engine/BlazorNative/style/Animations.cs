@@ -52,6 +52,13 @@ namespace BlazorNative.Animation
         /// <summary>How many times an element's style was replaced here outside a restyle; a view refreshes its boxes' styles when it moves.</summary>
         public int StylesReplaced { get; private set; }
 
+        /// <summary>
+        /// The restyles until it is cleared follow a new device pixel ratio, not a change of the page: computed lengths differ
+        /// by the ratio only, so no transition starts, and running ones end at their new values (HiDPI-Plan.md §7). Animations
+        /// go on, their keyframes computed again.
+        /// </summary>
+        public bool Rescaling { get; set; }
+
         /// <summary>How many elements have transitions or animations.</summary>
         public int Count => _elements.Count;
 
@@ -106,7 +113,10 @@ namespace BlazorNative.Animation
                     running.Identities?.Clear();
                 }
             }
-            UpdateTransitions(ref animated, previous, after, now);
+            if (Rescaling)
+                animated?.Transitions.Clear();
+            else
+                UpdateTransitions(ref animated, previous, after, now);
             UpdateAnimations(ref animated, after, now);
             if (animated == null)
                 return;
