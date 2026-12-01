@@ -319,7 +319,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **The startup check:** `UiSystemCheck` runs before a desktop app opens its window, and os.net skips it. It checks:
   - the platform's own needs (`UiPlatform.Check`): on Wayland, the session's socket, `libwayland-client` and `libxkbcommon`;
   - the fonts;
-  - Vulkan (`VulkanSupport.Probe`): the loader and its version, the surface's instance extensions, and a GPU with Vulkan 1.1 (1.3 before Android 10 support, below), a graphics queue, and a swapchain.
+  - Vulkan (`VulkanSupport.Probe`): the loader and its version, the surface's instance extensions, and a GPU with Vulkan 1.1 (1.3 before Android 10 support, below), a graphics queue, and a swapchain. The surface's extensions come from the drivers, so with no GPU found only the driver is reported missing (Tech-Debt S78, closed 2026-12-01).
 
   What is missing is printed with how to get it: the install command for the Linux distribution, read from /etc/os-release (Fedora, Debian and Ubuntu, Arch, openSUSE), or the GPU maker's driver on Windows. A software-only GPU is a warning. `BLAZOR_NATIVE_CHECK=1` prints everything found as well.
 

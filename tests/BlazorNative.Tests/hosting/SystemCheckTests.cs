@@ -46,6 +46,18 @@ public class SystemCheckTests
     }
 
     [Fact]
+    public void SurfaceExtensionsMissingWithoutADriverReportOnlyTheDriver()
+    {
+        string[] surface = ["VK_KHR_surface", "VK_KHR_wayland_surface"];
+        List<UiRequirement> noDriver = UiSystemCheck.Evaluate(Support() with { MissingExtensions = surface }, true, false, LinuxPackages.Family.Fedora);
+        UiRequirement missing = Assert.Single(noDriver, n => n.State != UiRequirementState.Met);
+        Assert.Equal("a GPU", missing.What);
+        Assert.Contains("mesa-vulkan-drivers", missing.Fix);
+        List<UiRequirement> oldLoader = UiSystemCheck.Evaluate(Support(Radeon) with { MissingExtensions = surface }, true, false, LinuxPackages.Family.Fedora);
+        Assert.Contains(oldLoader, n => n.What == "Vulkan for windows" && n.State == UiRequirementState.Missing);
+    }
+
+    [Fact]
     public void AGpuWithoutASwapchainDrawsOnlyOffTheScreen()
     {
         VulkanSupport support = Support(Radeon with { Swapchain = false });

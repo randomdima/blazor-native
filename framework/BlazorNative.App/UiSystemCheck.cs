@@ -132,7 +132,8 @@ public static class UiSystemCheck
             needs.Add(new UiRequirement("Vulkan 1.1", UiRequirementState.Missing, $"the Vulkan loader is {support.LoaderVersionText}", update));
         else
             needs.Add(UiRequirement.Met("Vulkan", support.LoaderVersionText));
-        if (support.MissingExtensions.Count > 0)
+        // The loader lists the surface extensions only from its drivers (Engineering-Notes.md): with none, the GPU line says why.
+        if (support.MissingExtensions.Count > 0 && support.Gpus.Count > 0)
             needs.Add(new UiRequirement("Vulkan for windows", UiRequirementState.Missing, $"the loader lacks {string.Join(", ", support.MissingExtensions)}", update));
         VulkanGpu gpu = support.Gpus.Where(g => g.Usable(present)).OrderBy(g => g.Software).FirstOrDefault();
         if (support.Gpus.Count == 0)
