@@ -6,7 +6,7 @@ using BlazorNative.App;
 namespace BlazorNative.AndroidHost;
 
 /// <summary>
-/// The app this APK packs (the runtime option <see cref="AppData"/>, from `make android APP=...`): its assembly is in the
+/// The app this APK packs (the runtime option <see cref="AppData"/>, from the `Android` target's `App`): its assembly is in the
 /// APK; its files, which the engine reads from disk, are assets copied into the app's files directory once per install.
 /// </summary>
 internal static class PackedApp

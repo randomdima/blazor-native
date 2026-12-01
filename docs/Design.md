@@ -168,7 +168,7 @@ A page is drawn at the display's native resolution, one buffer pixel per device 
 
 ## 6. Test intentions
 
-On stock .NET (`make test`):
+On stock .NET (the `Test` target):
 
 - the markup parser: accepts the documents it should, and rejects malformed ones with locations;
 - CSS parsing and the cascade: computed styles match an oracle (AngleSharp.Css, or Chromium's computed styles) for a corpus of documents;
@@ -178,7 +178,7 @@ On stock .NET (`make test`):
 - incremental layout: after a change, the result equals a full layout of the changed document;
 - input routing: hit testing, focus order and default actions on synthetic event sequences (U3).
 
-On a runtime's own screen (os.net's `make venus-test`, a desktop window): reference pages shown and read back, relayout on resize, an idle page presenting nothing, no allocation per frame once warm.
+On a runtime's own screen (os.net's `VenusTest`, a desktop window): reference pages shown and read back, relayout on resize, an idle page presenting nothing, no allocation per frame once warm.
 
 Measured and recorded: time to first frame for a reference page (cold and warm), restyle and relayout after a hover change, input to shown, and frame times under scrolling.
 

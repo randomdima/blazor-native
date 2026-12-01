@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Performance-Plan.md P17: UiDemo's pointer scenario at 10,000 and 100,000 arrows off screen, each move split by stage
-       (make perf). Its own project, as UiDemoTests drive the demo from outside: uidemo's entry point turns the engine's
+       (the Perf target). Its own project, as UiDemoTests drive the demo from outside: uidemo's entry point turns the engine's
        diagnostics on first, where the bench leaves them to BLAZOR_NATIVE_DIAGNOSTICS for an A/B of their cost. -->
   <PropertyGroup>
     <AssemblyName>pointerbench</AssemblyName>

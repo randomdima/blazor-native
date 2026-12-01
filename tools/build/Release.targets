@@ -1,0 +1,155 @@
+<Project>
+  <!-- What ships, as targets of BlazorNative.proj: Release, Sdk, SdkAot, Android, Pack. Zips and APKs go to
+       build/release, named <name>-<date>-<commit>; a run replaces its own. -->
+
+  <!-- ZipDirectory leaves out the folder itself; these zips hold it, as unzipping one makes one folder. Files keep their
+       Unix modes (uidemo's executable bit). -->
+  <UsingTask TaskName="BlazorNativeZip" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Folder ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string folder = Folder.TrimEnd('/', '\\');
+        File.Delete(folder + ".zip");
+        ZipFile.CreateFromDirectory(folder, folder + ".zip", CompressionLevel.Optimal, true);
+        Log.LogMessage(MessageImportance.High, "{0}.zip", folder);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <PropertyGroup>
+    <!-- ReadyToRun for one Rid (Performance-Plan.md P9): each assembly's code compiled ahead of time beside its IL, which the
+         JIT still takes where the code cannot be used. An image is for its Rid's OS only: another OS's runtime refuses to
+         load it. The extra arguments let crossgen2 compile the framework's generics over the engine's types (List<T> of its
+         structs) into the engine's images; the runtime checks each one's IL against the framework it runs on and falls back
+         to the JIT if changed. %253B reaches dotnet as %3B, which its -p: unescapes to the arguments' ';'. -->
+    <ReadyToRun>-r $(Rid) --self-contained false -p:PublishReadyToRun=true &quot;-p:PublishReadyToRunCrossgen2ExtraArgs=--opt-cross-module:*%253B--non-local-generics-module:*&quot;</ReadyToRun>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == ''">$([MSBuild]::ValueOrDefault('$(ANDROID_HOME)', '$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.local/share/android-sdk'))</AndroidSdkDirectory>
+    <NuGetCache>$([MSBuild]::ValueOrDefault('$(NUGET_PACKAGES)', '$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.nuget/packages'))/</NuGetCache>
+  </PropertyGroup>
+
+  <Target Name="_ReleaseStamp">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_Commit" />
+    </Exec>
+    <PropertyGroup>
+      <ReleaseStamp>$([System.DateTime]::Now.ToString('yyyy-MM-dd'))-$(_Commit)</ReleaseStamp>
+    </PropertyGroup>
+  </Target>
+
+  <!-- App's project, wherever it is kept: apps/UiDemo/UiDemo.csproj, apps/tasks/RazorTasks/RazorTasks.csproj. -->
+  <Target Name="_AppProject">
+    <ItemGroup>
+      <_AppProject Include="apps/**/$(App)/$(App).csproj;platforms/**/$(App)/$(App).csproj" />
+    </ItemGroup>
+    <Error Condition="'@(_AppProject->Count())' != '1'" Text="App=$(App) names no app's project (apps/**/$(App)/$(App).csproj)." />
+    <PropertyGroup>
+      <AppProject>@(_AppProject->'%(FullPath)')</AppProject>
+      <AppDir>@(_AppProject->'%(RootDir)%(Directory)')</AppDir>
+    </PropertyGroup>
+  </Target>
+
+  <!-- A UI app as customers get it (Cross-Platform-Plan.md §9): a framework-dependent build for Rid (linux-x64 by default,
+       win-x64 for Windows), ReadyToRun, without debug symbols, with its README and the fonts' licence, zipped as
+       build/release/<app>-<date>-<commit>-<rid>.zip. Rid=any makes the one build, without ReadyToRun, that runs on Linux
+       and Windows both. -->
+  <Target Name="Release" DependsOnTargets="_AppProject;_ReleaseStamp">
+    <PropertyGroup>
+      <_ReleaseOut>$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp)-$(Rid)/</_ReleaseOut>
+      <_ReleaseOptions Condition="'$(Rid)' != 'any'">$(ReadyToRun)</_ReleaseOptions>
+    </PropertyGroup>
+    <!-- The project's compiled images go too: the SDK compiles again only for changed assemblies, not for changed arguments. -->
+    <RemoveDir Directories="$(_ReleaseOut);$(BuildDir)obj/$(App)/Release/net11.0/$(Rid)/R2R" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(AppProject)&quot; -c Release $(_ReleaseOptions) -o &quot;$(_ReleaseOut)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false" />
+    <Copy SourceFiles="$(AppDir)README.md" DestinationFolder="$(_ReleaseOut)" />
+    <BlazorNativeZip Folder="$(_ReleaseOut)" />
+  </Target>
+
+  <!-- The SDK as a zip for app developers without a package feed (framework/sdk/README.md): apps/UiDemo as a standalone
+       project, with the assemblies and their XML docs, Vortice.Vulkan and the fonts in its lib/ beside an MSBuild import
+       that references them; zipped as build/release/blazor-native-sdk-<date>-<commit>.zip. Doc-comment warnings stay
+       warnings here: the other builds do not generate docs, so nothing else checks them. The global NoWarn replaces each
+       project's own, so it repeats the generator's RS2008. -->
+  <PropertyGroup>
+    <_SdkNoWarn>BL0006%253BCS1591%253BCS1573%253BCS1734%253BCS0419%253BCS1574%253BCS1572%253BCS1570%253BCS1571%253BCS1580%253BCS1584%253BCS1587%253BCS1658%253BRS2008</_SdkNoWarn>
+    <_SdkPublish>$(BuildDir)sdk-publish/</_SdkPublish>
+  </PropertyGroup>
+  <Target Name="Sdk" DependsOnTargets="_ReleaseStamp">
+    <PropertyGroup>
+      <SdkDir>$(ReleaseDir)blazor-native-sdk-$(ReleaseStamp)/</SdkDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(SdkDir);$(_SdkPublish)" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish apps/UiDemo/UiDemo.csproj -c Release -o &quot;$(_SdkPublish)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false -p:GenerateDocumentationFile=true -p:TreatWarningsAsErrors=false &quot;-p:NoWarn=$(_SdkNoWarn)&quot;" />
+    <ItemGroup>
+      <!-- bin, obj and out: what a build of the folder in place would leave (its .gitignore). -->
+      <_SdkFile Include="framework/sdk/**" Exclude="framework/sdk/template/**;framework/sdk/bin/**;framework/sdk/obj/**;framework/sdk/out/**" />
+      <_SdkLib Include="$(_SdkPublish)BlazorNative*.dll;$(_SdkPublish)BlazorNative*.xml;$(_SdkPublish)Vortice.Vulkan.dll" />
+      <_SdkFont Include="$(_SdkPublish)fonts/**" />
+      <_SdkSource Include="apps/UiDemo/*.cs;apps/UiDemo/*.razor" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SdkFile)" DestinationFiles="@(_SdkFile->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="framework/sdk/template/UiDemo.csproj.template" DestinationFiles="$(SdkDir)UiDemo.csproj" />
+    <Copy SourceFiles="@(_SdkLib)" DestinationFolder="$(SdkDir)lib/" />
+    <Copy SourceFiles="@(_SdkFont)" DestinationFiles="@(_SdkFont->'$(SdkDir)lib/fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_SdkSource)" DestinationFolder="$(SdkDir)" />
+    <BlazorNativeZip Folder="$(SdkDir)" />
+  </Target>
+
+  <!-- The SDK's project published NativeAOT for Rid (linux-x64; NativeAOT compiles only for the OS it runs on), from a copy
+       of it in build/sdk-aot, as an app developer would (its empty Directory.Build files keep the repository's out): the
+       executable, its fonts and uidemo's README, zipped as build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang
+       and zlib's headers (framework/sdk/README.md). -->
+  <Target Name="SdkAot" DependsOnTargets="Sdk">
+    <PropertyGroup>
+      <_SdkAotBuild>$(BuildDir)sdk-aot/</_SdkAotBuild>
+      <_SdkAotOut>$(ReleaseDir)uidemo-$(ReleaseStamp)-$(Rid)-aot/</_SdkAotOut>
+      <_SdkAotExe>uidemo</_SdkAotExe>
+      <_SdkAotExe Condition="$(Rid.Contains('win'))">uidemo.exe</_SdkAotExe>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_SdkAotBuild);$(_SdkAotOut)" />
+    <ItemGroup>
+      <_SdkAotSource Include="$(SdkDir)**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SdkAotSource)" DestinationFiles="@(_SdkAotSource->'$(_SdkAotBuild)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(_SdkAotBuild)UiDemo.csproj&quot; -c Release -r $(Rid) -o &quot;$(_SdkAotBuild)out&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false" />
+    <ItemGroup>
+      <_SdkAotFont Include="$(_SdkAotBuild)out/fonts/**" />
+    </ItemGroup>
+    <Copy SourceFiles="$(_SdkAotBuild)out/$(_SdkAotExe);apps/UiDemo/README.md" DestinationFolder="$(_SdkAotOut)" />
+    <Copy SourceFiles="@(_SdkAotFont)" DestinationFiles="@(_SdkAotFont->'$(_SdkAotOut)fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <BlazorNativeZip Folder="$(_SdkAotOut)" />
+  </Target>
+
+  <!-- A UI app as an Android APK (platforms/android/AndroidHost): App's project with the Android platform, the class
+       library trimmed to what it uses, arm64, signed with this machine's debug key, as build/release/<app>-<date>-<commit>.apk.
+       Needs the android workload and SDK (AndroidSdkDirectory: ANDROID_HOME, else ~/.local/share/android-sdk). -->
+  <Target Name="Android" DependsOnTargets="_AppProject;_ReleaseStamp">
+    <PropertyGroup>
+      <_Apk>$(BuildDir)bin/AndroidHost-$(App)/Release/net11.0-android/android-arm64/net.blazornative.$(App.ToLowerInvariant())-Signed.apk</_Apk>
+    </PropertyGroup>
+    <Exec Command="&quot;$(Dotnet)&quot; build platforms/android/AndroidHost/AndroidHost.csproj -c Release --nologo -v q -p:BlazorNativeApp=$(App) &quot;-p:BlazorNativeAppProject=$(AppProject)&quot; &quot;-p:AndroidSdkDirectory=$(AndroidSdkDirectory)&quot;" />
+    <Copy SourceFiles="$(_Apk)" DestinationFiles="$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp).apk" />
+    <Message Importance="high" Text="$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp).apk" />
+  </Target>
+
+  <!-- The packages, as build/packages/*.<version>.nupkg: the libraries, and BlazorNative.Samples (the sample apps and
+       reference pages, for runtimes that test themselves with them). A consumer adds build/packages as a package source.
+       Packing a version again drops that version from the NuGet cache (NUGET_PACKAGES, else ~/.nuget/packages), so
+       consumers restore the new contents. -->
+  <Target Name="Pack">
+    <ItemGroup>
+      <_StalePackage Include="$(BuildDir)packages/*.$(PackageVersion).nupkg" />
+    </ItemGroup>
+    <Delete Files="@(_StalePackage)" />
+    <MSBuild Projects="$(Solution)" Targets="Pack" Properties="Configuration=Release" BuildInParallel="true" />
+    <ItemGroup>
+      <_Package Include="$(BuildDir)packages/*.$(PackageVersion).nupkg" />
+      <_PackageCache Include="$(NuGetCache)$([System.String]::Copy('%(_Package.Filename)').Replace('.$(PackageVersion)', '').ToLowerInvariant())/$(PackageVersion)" />
+    </ItemGroup>
+    <RemoveDir Directories="@(_PackageCache)" />
+    <Message Importance="high" Text="%(_Package.FullPath)" />
+  </Target>
+</Project>

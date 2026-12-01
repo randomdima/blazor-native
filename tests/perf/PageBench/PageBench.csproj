@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- htmlview with the Performance plan's change measurements (make perf): its viewer, referenced, with changes on an
+  <!-- htmlview with the Performance plan's change measurements (the Perf target): its viewer, referenced, with changes on an
        element (Performance-Plan.md P0, P13) and culling off (P15). Its own project, so the viewer that ships has none. -->
   <PropertyGroup>
     <AssemblyName>pagebench</AssemblyName>

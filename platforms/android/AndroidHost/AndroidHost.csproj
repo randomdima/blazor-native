@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- One UI app as an Android APK (`make android APP=UiDemo`): the app's project, the Android platform, the Razor packages
-       Android has no shared framework for, and the fonts as assets. NativeAOT compiles what the app uses, trimmed, into one
-       library: no runtime, JIT or IL in the APK, and nothing compiled while the app runs. The host makes the Android
-       platform itself, so the engine's search by name is trimmed away (UiHost.FindsPlatformSwitch);
-       the app is kept whole, since the host loads it by name. -->
+  <!-- One UI app as an Android APK (`dotnet build BlazorNative.proj -t:Android -p:App=UiDemo`): the app's project, the
+       Android platform, the Razor packages Android has no shared framework for, and the fonts as assets. NativeAOT compiles
+       what the app uses, trimmed, into one library: no runtime, JIT or IL in the APK, and nothing compiled while the app
+       runs. The host makes the Android platform itself, so the engine's search by name is trimmed away
+       (UiHost.FindsPlatformSwitch); the app is kept whole, since the host loads it by name. -->
   <PropertyGroup>
     <BlazorNativeApp Condition="'$(BlazorNativeApp)' == ''">UiDemo</BlazorNativeApp>
-    <!-- The Makefile passes the app's project; UiDemo's is the default. -->
+    <!-- The Android target passes the app's project; UiDemo's is the default. -->
     <BlazorNativeAppProject Condition="'$(BlazorNativeAppProject)' == ''">$(MSBuildThisFileDirectory)../../apps/UiDemo/UiDemo.csproj</BlazorNativeAppProject>
     <TargetFramework>net11.0-android</TargetFramework>
     <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>

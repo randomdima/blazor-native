@@ -136,7 +136,7 @@ C is recommended: it is the only option with an oracle at a ratio, it keeps the 
 
 ## 8. Test intentions
 
-- **Ratio 1 is untouched:** `make test` and `make ui-reference-check` pass with no reference regenerated.
+- **Ratio 1 is untouched:** the `Test` and `UiReferenceCheck` targets pass with no reference regenerated.
 - **Oracle at a ratio:** a chosen set of reference pages (boxes, text, flex, borders and triangles, transforms, inline pieces) rendered by Chromium at 2 and 1.5 and compared with the engine's offscreen render at the same ratio, geometry first, then pixels.
 - **Conversion sweep:** each page and UiTest scenario in the set run at ratios 1 and 2. What the page sees (event coordinates, client rects, scroll positions, the component API's measurements) must be equal in CSS px, to the rounding of a device pixel. For pages without text, the ratio-2 frame equals the ratio-1 frame upscaled 2×, within anti-aliasing at edges. This catches engine-drawn parts (scrollbars, caret, focus, select popup, the window frame) that never went through style.
 - **Units at the boundary:** `em`, `rem`, `%`, `vw`/`vh` and `calc()` mixing them give the same CSS values at 1, 1.5 and 2; `@media` breakpoints switch at the same CSS widths.
@@ -217,7 +217,7 @@ Shares fall at a ratio, as edges are a smaller part of more pixels. What is left
 - The fallbacks, by `BLAZOR_NATIVE_WAYLAND_IGNORE`: without fractional scale, `preferred_buffer_scale(2)` came before the first configure and the window opened at 2 through the viewport; without the viewport too, `set_buffer_scale(2)` went in the commit of the first buffer; without `preferred_buffer_scale` too, the scale came from `wl_surface.enter` after the first frame, so the window opened at 1 and changed to 2 at run time ("the device pixel ratio is now 2", the swapchain made anew at 1336×856, the destination or buffer scale in the commit of its first buffer). No protocol error in any run.
 - Not tried here: a resize by dragging an edge, clicks and wheel scrolling landing where expected (no input can be sent to the desktop from this sandbox without moving the person's own pointer), the pointer's re-delivery after a ratio change with the pointer over the window, 125 % and 150 % set in GNOME's settings, a window between two outputs. The conversions they rely on are unit-tested; the checks below are pending for the person at the desk.
 
-*Pending checks, by hand* (each with `make window APP=UiDemo` in a terminal, its output read alongside):
+*Pending checks, by hand* (each with `dotnet run --project apps/UiDemo -c Release` in a terminal, its output read alongside):
 1. At 200 %: text as sharp as GNOME's own apps', and the window as large; drag an edge to resize, maximise and restore by the title bar's button and by double-click, and the window menu by right-click on the title bar opens where the pointer is.
 2. Clicks land where they are aimed: the Events tab's pad reports coordinates under the pointer, a button under the pointer is the one pressed, the frame's minimise, maximise and close buttons work, the resize cursor shows at the edges.
 3. The wheel scrolls the Scroll tab by about the same physical distance as in a GNOME app; dragging a thumb follows the pointer.

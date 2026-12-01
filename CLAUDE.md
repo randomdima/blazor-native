@@ -20,12 +20,13 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 - **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5, P0–P22, H1–H5, T1–T5). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
+- **The build** is `BlazorNative.proj` (targets in `tools/build/`; README.md, Building): `dotnet build BlazorNative.proj -t:TARGET`. Name the file: `BlazorNative.slnx` beside it, kept for the IDE, makes a bare `dotnet build` fail with MSB1011. Results dated before Tooling-Plan T4 say `make test`, `make pack`, `make perf` and the like: the targets of the same names (`make window` is `dotnet run`).
 - **Before a commit:**
-  - always `make test`: the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
-  - pages, CSS or text changed: `make ui-reference-check` (needs Chromium); new references only through `make ui-reference`, looked at before committing;
-  - a platform or the UI host changed: run an app in a window (`make window APP=UiDemo`) and say what was tried by hand;
-  - packaging changed: `make pack`, and build a consumer (os.net, below).
-- **os.net is a consumer.** Its checkout, when present, is `../os.net`. After `make pack` here, `dotnet build -t:Unit` and `dotnet build -t:VenusTest` there (its test tiers are MSBuild targets since its Build-Plan M3; older docs here say `make unit` and `make venus-test`) exercise the engine in its guest. A new version is pinned there (`BlazorNativeVersion` in its `Directory.Packages.props`); packing the same version again replaces it.
+  - always `dotnet build BlazorNative.proj -t:Test`: the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
+  - pages, CSS or text changed: `-t:UiReferenceCheck` (needs Chromium); new references only through `-t:UiReference`, looked at before committing;
+  - a platform or the UI host changed: run an app in a window (`dotnet run --project apps/UiDemo -c Release`) and say what was tried by hand;
+  - packaging changed: `-t:Pack`, and build a consumer (os.net, below).
+- **os.net is a consumer.** Its checkout, when present, is `../os.net`. After `dotnet build BlazorNative.proj -t:Pack` here, `dotnet build -t:Unit` and `dotnet build -t:VenusTest` there (under the lock its QEMU tiers share, Engineering-Notes "This machine") (its test tiers are MSBuild targets since its Build-Plan M3; older docs here say `make unit` and `make venus-test`) exercise the engine in its guest. A new version is pinned there (`BlazorNativeVersion` in its `Directory.Packages.props`); packing the same version again replaces it.
 
 ## Rules
 

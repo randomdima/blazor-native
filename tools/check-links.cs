@@ -1,7 +1,7 @@
 #!/usr/bin/env -S dotnet run --file
 // Checks that every relative link in the repository's Markdown files names a file or folder that exists.
 //
-//   tools/check-links.cs            fail on a dangling link (make test)
+//   tools/check-links.cs            fail on a dangling link (the Test target)
 //   tools/check-links.cs --report   list them, exit 0
 
 using System;

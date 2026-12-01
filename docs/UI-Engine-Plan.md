@@ -49,7 +49,7 @@ Each section below fixes the direction and its constraints. Details that are bet
 - **The viewer app shows any reference page full screen on Venus.** A resized QEMU window lays the page out again.
 - **Budgets (§7) hold** in the guest under KVM: the time from file to first frame, styling, layout, painting, and first-use costs.
 - **An idle page costs nothing:** no submissions, no presents and no CPU time once shown. Nothing is allocated per frame.
-- **The engine core builds and runs its tests on stock .NET** with no os.net or Vulkan dependency. The renderer's tests run on lavapipe in `make check`.
+- **The engine core builds and runs its tests on stock .NET** with no os.net or Vulkan dependency. The renderer's tests run on lavapipe in the `Test` target.
 - **The extension points named in §4 exist and are used by U1's own features.** Adding a CSS property, a selector feature, a formatting context or a display-list command touches the places §4 names, and nothing else.
 
 **Not in U1:** input and its routing, `:hover` and `:focus`, scrolling, transitions and animations, forms, grid, floats beyond what flows need, bidi and complex scripts in the UI, SVG, JPEG, opacity layers, and invalidation finer than a subtree.
@@ -239,7 +239,7 @@ flowchart LR
 - **The atlas pages and images are sampled textures,** which needs S38. Instance and uniform data live in a few persistently mapped host-visible buffers the renderer allocates once and suballocates itself (rings per frame in flight), grown by replacement when outgrown: an allocation costs a few round trips (S39), never one per frame.
 - **Frames are drawn when something changed, and shown when ready** (Design.md §3.3; S41). A frame re-records one command buffer with a handful of draws, which is simpler than reusing recorded buffers and costs about 0.1 ms. Instance data is rewritten only for changed partitions.
 - **Presentation:** a `VK_KHR_display` swapchain on the leased screen, as the samples do. A mode change or `VK_SUBOPTIMAL_KHR` triggers a relayout at the new size. On device loss the renderer rebuilds everything from the current display list, or gives the screen back to the console when no device opens.
-- **The renderer has to run on lavapipe too** (the stock-.NET tests in `make check`), so it uses only what both lavapipe and Venus offer.
+- **The renderer has to run on lavapipe too** (the stock-.NET tests in the `Test` target), so it uses only what both lavapipe and Venus offer.
 - **Open details:**
   - one pipeline per kind or an uber-shader;
   - the atlas format (R8 coverage; colour glyphs later);
@@ -333,7 +333,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 ## 9. Test intentions
 
-- **On stock .NET (`make check`):**
+- **On stock .NET (the `Test` target):**
   - **Parser:** well-formed pages give the expected trees; malformed ones fail with locations; entities decode.
   - **CSS:** tokenizer and parser against CSS Syntax 3's examples; the registry's parsers per property; diagnostics for what is outside the subset.
   - **Style:** computed values for every element of the reference pages against Chromium's computed styles, dumped by the harness. The ancestor filter and the matched-properties cache never change a result: compare with both on and off, as the spike did.
@@ -345,7 +345,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - Chromium renders each page at fixed sizes with the flags of §8.
   - It writes a screenshot plus element geometry, taken by a script the harness injects (through `--dump-dom` or the DevTools protocol, whichever U1.0 finds works).
   - References are reviewed before they are committed, as the GPU harness's are.
-- **In the guest (`make venus-test`):**
+- **In the guest (os.net's `VenusTest`):**
   - the viewer shows the reference pages, read back through VNC and through `--dump` (os.net's OS-Plan D53);
   - a resize relays them out;
   - the budgets of §7 are recorded as baselines, judged on a quiet host only.

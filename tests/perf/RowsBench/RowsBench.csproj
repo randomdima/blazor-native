@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <!-- The 1,000-row bench and the list edits, through Razor and the direct API (Components-Plan.md U4.5, Performance-Plan.md
-       P7, make perf), and the bench's list as a page for pagebench (P13). -->
+       P7, the Perf target), and the bench's list as a page for pagebench (P13). -->
   <PropertyGroup>
     <AssemblyName>rowsbench</AssemblyName>
     <OutputType>Exe</OutputType>

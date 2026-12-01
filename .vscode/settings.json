@@ -1,0 +1,4 @@
+{
+  // The IDE's project list; BlazorNative.proj beside it is the command-line build's root (README.md, Building).
+  "dotnet.defaultSolution": "BlazorNative.slnx"
+}

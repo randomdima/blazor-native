@@ -215,7 +215,7 @@ Each stage is a commit with its own tests, and results go into §9.
 
 ## 7. Test intentions
 
-- **On stock .NET, in `make check`:**
+- **On stock .NET, in the `Test` target:**
   - incremental equals full: display lists and lavapipe frames after scripted mutations, state changes, scrolls and animation steps;
   - hit testing against expected targets on pages with stacking, clipping, scrolling and transforms;
   - event paths, default actions and their cancellation, on synthetic sequences;

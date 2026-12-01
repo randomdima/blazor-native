@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The sample apps as a package (make pack): each published framework-dependent into apps/<name>/, with the reference
+  <!-- The sample apps as a package (the Pack target): each published framework-dependent into apps/<name>/, with the reference
        and motion pages in pages/. For a runtime that runs them as its own tests (os.net's image and GPU harness); not for
        building apps, which reference the library packages. -->
   <PropertyGroup>

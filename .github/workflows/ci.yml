@@ -22,10 +22,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends glslc mesa-vulkan-drivers libvulkan1
 
       - name: Test
-        run: make test
+        run: dotnet build BlazorNative.proj -t:Test
 
       - name: Pack
-        run: make pack
+        run: dotnet build BlazorNative.proj -t:Pack
 
       - uses: actions/upload-artifact@v4
         with:

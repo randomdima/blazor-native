@@ -1,0 +1,45 @@
+<Project DefaultTargets="Build">
+  <!-- The build's root (docs/Tooling-Plan.md §4.3): `dotnet build BlazorNative.proj` builds everything but Android, as
+       BlazorNative.slnx lists it; the rest are targets (`dotnet build BlazorNative.proj -t:Test`). A plain project, not the
+       Traversal SDK: the solution stays the one list of projects, for the IDE (C# Dev Kit) and for this build, so Restore,
+       Build, Rebuild and Clean pass to it. With both files at the root a bare `dotnet build` fails with MSB1011: name one.
+
+       Properties: Configuration of Build and Rebuild (Release); App, a sample's project name (UiDemo); Rid (linux-x64);
+       Pages and Ratio of the Chromium references; PerfDiagnostics (1). -->
+  <Import Project="Directory.Build.props" />
+
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Solution>$(MSBuildThisFileDirectory)BlazorNative.slnx</Solution>
+    <BuildDir>$(MSBuildThisFileDirectory)build/</BuildDir>
+    <ReleaseDir>$(BuildDir)release/</ReleaseDir>
+    <PackageVersion>$(VersionPrefix)</PackageVersion>
+    <PackageVersion Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</PackageVersion>
+    <App Condition="'$(App)' == ''">UiDemo</App>
+    <Rid Condition="'$(Rid)' == ''">linux-x64</Rid>
+    <!-- The dotnet this build runs in, for the builds and programs it starts. -->
+    <Dotnet>$([MSBuild]::ValueOrDefault('$(DOTNET_HOST_PATH)', 'dotnet'))</Dotnet>
+    <!-- A file-based program under tools/, compiled on its first run and cached. -->
+    <RunFile>&quot;$(Dotnet)&quot; run --file</RunFile>
+  </PropertyGroup>
+
+  <Target Name="Restore">
+    <MSBuild Projects="$(Solution)" Targets="Restore" Properties="Configuration=$(Configuration)" />
+  </Target>
+
+  <Target Name="Build">
+    <MSBuild Projects="$(Solution)" Targets="Build" Properties="Configuration=$(Configuration)" BuildInParallel="true" />
+  </Target>
+
+  <Target Name="Rebuild">
+    <MSBuild Projects="$(Solution)" Targets="Rebuild" Properties="Configuration=$(Configuration)" BuildInParallel="true" />
+  </Target>
+
+  <!-- All of build/, the Android projects' outputs and the releases with it. -->
+  <Target Name="Clean">
+    <RemoveDir Directories="$(BuildDir)" />
+  </Target>
+
+  <Import Project="tools/build/Release.targets" />
+  <Import Project="tools/build/Tests.targets" />
+</Project>

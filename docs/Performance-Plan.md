@@ -159,7 +159,7 @@ Targets are set by P0's numbers (§9), not guessed here: a paint-only change on 
 
 - **Measure in one process, A/B where possible.** Lavapipe and the host's load move timings, so a stage's claim is measured with its switch on and off in one run, or over repeated runs. A stage records its before and after in §9.
 - **Measurements are diagnostics, off by default** (Design.md §3.2, user 2026-11-30: "We are fine with diagnostic options as long as they don't affect release flow"). P0's bytes and counters run only with `PerformanceDiagnostics` on, which the measuring tools and the tests turn on; the release path is the one before them.
-- **Allocation is a gate, time a measurement.** Allocation tests are exact (`GetAllocatedBytesForCurrentThread`) and go in `make test`. Times go in §9.
+- **Allocation is a gate, time a measurement.** Allocation tests are exact (`GetAllocatedBytesForCurrentThread`) and go in the `Test` target. Times go in §9.
 - **Reuse never leaks state.** Anything recycled across passes (boxes, lists, glyph arrays) is either reset completely or immutable. `IncrementalTests`' full-pass oracle covers each new reuse, and gains cases where needed: text edits, inserts and removes, `display` toggles.
 - **Public API holding recycled objects.** `DocumentView.BoxFor` and anything else that hands out layout boxes says how long a box is valid. Callers inside the engine (`Painter`'s canvas source) do not hold one across passes.
 - **No new interfaces or delegates on hot paths** (Design.md §3.2). The existing `ITextPort` calls per item and line are measured in P6; any change to them is decided there.
@@ -167,7 +167,7 @@ Targets are set by P0's numbers (§9), not guessed here: a paint-only change on 
 
 ## 5. Stages
 
-Each stage ends with `make test` green, its results in §9, Tech-Debt updated (rows closed or narrowed), and a commit.
+Each stage ends with the `Test` target green, its results in §9, Tech-Debt updated (rows closed or narrowed), and a commit.
 
 - **P0. Measurement and gates.**
   - A reproducible way to run this plan's measurements: the spike page, htmlview's `--frames` and `--changes` on a leaf and on `body`, and razortasks' bench, with one command and its output kept in `.tmp/`.
@@ -233,7 +233,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
   - Fix it so the update costs the same per row at 10,000 as at 1,000, as P7 did for the edits themselves.
 - **P11. S55.** An absolutely positioned box resolves percentages against its containing block, checked against a Chromium reference page.
 - **P12. The frame's GPU time (S50's first step).**
-  - GPU timestamp queries around the frame's draws, reported by `make perf` and `BLAZOR_NATIVE_METRICS`.
+  - GPU timestamp queries around the frame's draws, reported by the `Perf` target and `BLAZOR_NATIVE_METRICS`.
   - Then the cheap remedies the numbers support: fragment-shader early exits for border interiors and shadow insides, which are suspected costly under the window frame's whole-window shadow.
   - Damage-limited redraw and layers stay in S50 unless the numbers ask for them.
 - **P13. Layout by dirty subtree (S51 option A), if a budget needs it.**
@@ -254,7 +254,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 **The third round (§1.3): styles that change every move.** Both of the pointer scenario's flows, Razor writing styles and pure CSS, cost what their change costs. The numbers decide the order of P18–P22; a spike that refutes its lead drops its stage. P17 measured them (§9): the order is P21, P19, P18, P20, and P22 is dropped.
 
 - **P17. Measure, and spike each lead.**
-  - A pointer bench in `make perf`: a move at 10,000 and 100,000 arrows in both modes, off screen, split into Razor (render, diff, edits), the edits applied, style-attribute parsing, restyle (matching, cascade, substitution, values), paint, instances and the GPU, with bytes for each.
+  - A pointer bench in the `Perf` target: a move at 10,000 and 100,000 arrows in both modes, off screen, split into Razor (render, diff, edits), the edits applied, style-attribute parsing, restyle (matching, cascade, substitution, values), paint, instances and the GPU, with bytes for each.
   - Spikes are throwaway code (in `.tmp/` or a branch), each answering one question with a number, recorded in §9:
     - **A. Transforms in place:** do display-list partitions carry their transform to the renderer, so that a change of `transform` alone could rewrite one matrix instead of repainting? What would a transform-only restyle need to skip paint, and what does it save at 100,000 arrows?
     - **B. Typed substitution:** can a declaration whose `var()`s sit inside math functions be parsed once into an expression with slots, then evaluated per element from its custom properties without text? What does an arrow's restyle cost then?
@@ -285,7 +285,7 @@ Each stage ends with `make test` green, its results in §9, Tech-Debt updated (r
 - S52: a child of an element animating an inherited property shows the animated value on every frame.
 - Restyle counts: a subject-only hover restyles one element; an untested attribute restyles none; results equal a full restyle.
 - Layout reuse: after text edits, inserts, removes and `display` toggles, the tree equals a fresh full pass (geometry, fragments, ellipses, markers).
-- Allocation bounds per change, at the targets P0 sets, so a regression fails `make test`.
+- Allocation bounds per change, at the targets P0 sets, so a regression fails the `Test` target.
 
 ## 8. Open decisions
 

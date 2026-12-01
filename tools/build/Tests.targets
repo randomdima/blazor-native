@@ -1,0 +1,50 @@
+<Project>
+  <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Perf. -->
+
+  <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the docs' links; BlazorNative.Tests, which checks its layers,
+       the vendored fonts and the reference set, and the renderer's frames on lavapipe. -->
+  <Target Name="Test">
+    <Exec Command="$(RunFile) tools/check-links.cs" StandardOutputImportance="high" />
+    <Exec Command="&quot;$(Dotnet)&quot; test tests/BlazorNative.Tests --nologo -v q" StandardOutputImportance="high" />
+  </Target>
+
+  <!-- The engine's Chromium references (tests/reference/expected): screenshots and geometry of tests/reference/pages,
+       rendered with the vendored fonts only. Run on purpose (-p:Pages=02-text for some, space-separated) and look at them
+       before committing; the check renders again and reports drift, as after a Chromium update. Some pages are rendered at
+       device pixel ratios too (HiDPI-Plan.md H1, NAME@R.*); -p:Ratio="2 1.5" limits a run to those ratios (1: the plain
+       references). -->
+  <Target Name="_ReferenceOptions">
+    <ItemGroup>
+      <!-- Unescape: a property function's ';' is escaped and would not split the list. -->
+      <_Ratio Include="$([MSBuild]::Unescape($(Ratio.Replace(' ', ';'))))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ReferenceOptions>$(Pages.Replace(';', ' ')) @(_Ratio->'--ratio %(Identity)', ' ')</_ReferenceOptions>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="UiReference" DependsOnTargets="_ReferenceOptions">
+    <Exec Command="$(RunFile) tools/ui-reference.cs -- references $(_ReferenceOptions)" StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+
+  <Target Name="UiReferenceCheck" DependsOnTargets="_ReferenceOptions">
+    <Exec Command="$(RunFile) tools/ui-reference.cs -- check $(_ReferenceOptions)" StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+
+  <!-- The Performance plan's measurements (Performance-Plan.md P0), in Release: the solution and the U1 spike built, htmlview
+       published ReadyToRun for Rid into build/perf as a release has it (its R2R images removed first, Release.targets), then
+       tools/perf.cs runs the benches and keeps the report as .tmp/perf/<time>-<commit>.txt. The engine's diagnostics are on
+       for every run; -p:PerfDiagnostics=0 measures the same runs without them, for an A/B of their cost. -->
+  <PropertyGroup>
+    <PerfDiagnostics Condition="'$(PerfDiagnostics)' == ''">1</PerfDiagnostics>
+    <_PerfHtmlView>$(BuildDir)perf/htmlview-$(Rid)/</_PerfHtmlView>
+  </PropertyGroup>
+  <Target Name="Perf">
+    <MSBuild Projects="$(Solution)" Targets="Build" Properties="Configuration=Release" BuildInParallel="true" />
+    <Exec Command="&quot;$(Dotnet)&quot; build tests/spikes/u1-html/HtmlSpike/HtmlSpike.csproj -c Release --nologo -v q" />
+    <RemoveDir Directories="$(BuildDir)obj/HtmlView/Release/net11.0/$(Rid)/R2R" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish apps/HtmlView/HtmlView.csproj -c Release $(ReadyToRun) -o &quot;$(_PerfHtmlView)&quot; --nologo -v q" />
+    <Exec Command="$(RunFile) tools/perf.cs -- --rid $(Rid) --htmlview &quot;$(_PerfHtmlView)htmlview.dll&quot; --diagnostics $(PerfDiagnostics)"
+          StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+</Project>

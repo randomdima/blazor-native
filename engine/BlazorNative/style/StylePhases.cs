@@ -31,7 +31,8 @@ namespace BlazorNative.Style
     /// </summary>
     /// <remarks>
     /// Kept only with <see cref="PerformanceDiagnostics"/> on, else all 0. Each phase's time includes its own clock reads,
-    /// two a run: about 4% of a restyle of many small elements (P17), which <c>make perf PERF_DIAGNOSTICS=0</c> shows.
+    /// two a run: about 4% of a restyle of many small elements (P17), which the <c>Perf</c> target with
+    /// <c>-p:PerfDiagnostics=0</c> shows.
     /// </remarks>
     public readonly record struct StylePhases(PhaseCost Matching, PhaseCost AttributeParsing, PhaseCost Cascade, PhaseCost CustomProperties,
         PhaseCost Values, PhaseCost Substitution)

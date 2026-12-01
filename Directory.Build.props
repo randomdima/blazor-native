@@ -6,13 +6,14 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- The Android host packs the app BlazorNativeApp names: each app gets outputs of its own. -->
+    <!-- The Android host packs the app BlazorNativeApp names: each app gets a host of its own. Only the host: its references
+         build without the property (GlobalPropertiesToRemove) but restore with it, so their outputs must not depend on it. -->
     <BlazorNativeOutputName>$(MSBuildProjectName)</BlazorNativeOutputName>
-    <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != ''">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
+    <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != '' and '$(MSBuildProjectName)' == 'AndroidHost'">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
     <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(BlazorNativeOutputName)/</BaseIntermediateOutputPath>
   </PropertyGroup>
-  <!-- Packages (make pack): the libraries opt in with IsPackable and a Description. -->
+  <!-- Packages (BlazorNative.proj's Pack): the libraries opt in with IsPackable and a Description. -->
   <PropertyGroup>
     <VersionPrefix>0.1.0</VersionPrefix>
     <VersionSuffix>dev</VersionSuffix>

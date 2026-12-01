@@ -33,6 +33,23 @@
       ],
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": "$msCompile"
+    },
+    {
+      // Everything but Android (BlazorNative.proj; README.md, Building).
+      "label": "build all",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/BlazorNative.proj", "--nologo", "-v", "q"],
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "test",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/BlazorNative.proj", "-t:Test", "--nologo"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": "$msCompile"
     }
   ]
 }
