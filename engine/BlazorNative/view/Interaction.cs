@@ -592,6 +592,7 @@ namespace BlazorNative
 
         private void SetFocus(Element element, bool visible, bool scroll)
         {
+            ForgetRemoved();                                            // focus from code may follow a removal with no input between
             if (element == _focused)
             {
                 if (element != null && element.SetState(ElementState.FocusVisible, visible))
@@ -940,7 +941,7 @@ namespace BlazorNative
         private void ForgetRemoved()
         {
             if (_focused != null && !_focused.IsConnected)
-                (_focused, _focusWithin) = (null, null);
+                ForgetRemovedFocus();
             if (_hovered != null && !_hovered.IsConnected)
                 _hovered = ConnectedChainStart(ElementState.Hover);
             if (_active != null && !_active.IsConnected)
@@ -972,6 +973,18 @@ namespace BlazorNative
                     (deepest, deepestDepth) = (e, depth);
             }
             return deepest;
+        }
+
+        /// <summary>
+        /// The focused element was removed: the focus goes to none, and <c>:focus-within</c> leaves its former ancestors.
+        /// HTML's removing steps fire no <c>blur</c> or <c>change</c>.
+        /// </summary>
+        private void ForgetRemovedFocus()
+        {
+            _focused.SetState(ElementState.Focus | ElementState.FocusVisible, false);   // unannounced: an insertion restyles it
+            _focused = null;
+            _focusWithin = ConnectedChainStart(ElementState.FocusWithin);
+            SetChain(ref _focusWithin, null, ElementState.FocusWithin);
         }
 
 

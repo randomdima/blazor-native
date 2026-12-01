@@ -132,6 +132,40 @@ public class FocusTests
     }
 
     [Fact]
+    public void RemovingTheFocusedElementLeavesNoFocusStateOnItOrItsFormerAncestors()
+    {
+        (Document document, DocumentView view, Interaction interaction, List<UiEvent> events, _) = Setup();
+        Element button = Id(document, "button"), panel = Id(document, "panel"), root = document.DocumentElement!;
+        interaction.Focus(button, visible: true);
+        view.Update(400, 300);
+        panel.RemoveChild(button);
+        view.Update(400, 300);
+        interaction.PointerMove(1, 1);                                  // any input runs the fix-up; focus goes to none
+        Assert.Null(interaction.Focused);
+        Assert.False(panel.State.HasFlag(ElementState.FocusWithin));
+        Assert.False(root.State.HasFlag(ElementState.FocusWithin));
+        Assert.Equal(default, button.State & (ElementState.Focus | ElementState.FocusVisible | ElementState.FocusWithin));
+        view.Update(400, 300);
+        Assert.NotEqual(0xEEEEEEFFu, panel.Style.BackgroundColor.Rgba);
+
+        panel.AppendChild(button);
+        view.Update(400, 300);
+        Assert.False(button.State.HasFlag(ElementState.Focus) || panel.State.HasFlag(ElementState.FocusWithin));
+        interaction.KeyDown(UiKey.Tab, UiModifiers.None);
+        Assert.Same(Id(document, "one"), interaction.Focused);
+        Assert.True(root.State.HasFlag(ElementState.FocusWithin));
+        Assert.False(panel.State.HasFlag(ElementState.FocusWithin));
+
+        interaction.Focus(button, visible: true);
+        panel.RemoveChild(button);
+        events.Clear();
+        interaction.Focus(Id(document, "zero"), visible: true);         // focus from code, with no input between
+        Assert.False(panel.State.HasFlag(ElementState.FocusWithin));
+        Assert.True(Id(document, "zero").State.HasFlag(ElementState.Focus) && root.State.HasFlag(ElementState.FocusWithin));
+        Assert.DoesNotContain(events, e => e.Type == UiEventType.Blur);  // HTML's removing steps fire no blur
+    }
+
+    [Fact]
     public void TabFindsElementsMadeSinceTheLastFrame()
     {
         (Document document, DocumentView view, Interaction interaction, _, _) = Setup();
