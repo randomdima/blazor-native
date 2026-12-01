@@ -1,0 +1,3833 @@
+# UAX #14's line-break data: the Unicode Character Database as ICU carries it, written by tools/snapshot-unicode.cs: do not edit.
+# "classes" are the Line_Break classes, numbered as ICU numbers them. Then the runs of code points with the same data, one a
+# line: where it starts, its class, and its flags: east-asian (East_Asian_Width F, W or H), initial-quote and final-quote
+# (General_Category Pi and Pf), pictographic-unassigned (Extended_Pictographic and unassigned), mark (Mn or Mc).
+
+unicode 17.0.0
+icu 78
+classes XX AI AL B2 BA BB BK CB CL CM CR EX GL HY ID IN IS LF NS NU OP PO PR QU SA SG SP SY ZW NL WJ H2 H3 JL JT JV CP CJ HL RI EB EM ZWJ AK AP AS VF VI HH
+U+0000 CM
+U+0009 BA
+U+000A LF
+U+000B BK
+U+000D CR
+U+000E CM
+U+0020 SP
+U+0021 EX
+U+0022 QU
+U+0023 AL
+U+0024 PR
+U+0025 PO
+U+0026 AL
+U+0027 QU
+U+0028 OP
+U+0029 CP
+U+002A AL
+U+002B PR
+U+002C IS
+U+002D HY
+U+002E IS
+U+002F SY
+U+0030 NU
+U+003A IS
+U+003C AL
+U+003F EX
+U+0040 AL
+U+005B OP
+U+005C PR
+U+005D CP
+U+005E AL
+U+007B OP
+U+007C BA
+U+007D CL
+U+007E AL
+U+007F CM
+U+0085 NL
+U+0086 CM
+U+00A0 GL
+U+00A1 OP
+U+00A2 PO
+U+00A3 PR
+U+00A6 AL
+U+00A7 AI
+U+00A9 AL
+U+00AA AI
+U+00AB QU initial-quote
+U+00AC AL
+U+00AD BA
+U+00AE AL
+U+00B0 PO
+U+00B1 PR
+U+00B2 AI
+U+00B4 BB
+U+00B5 AL
+U+00B6 AI
+U+00BB QU final-quote
+U+00BC AI
+U+00BF OP
+U+00C0 AL
+U+00D7 AI
+U+00D8 AL
+U+00F7 AI
+U+00F8 AL
+U+02C7 AI
+U+02C8 BB
+U+02C9 AI
+U+02CC BB
+U+02CD AI
+U+02CE AL
+U+02D0 AI
+U+02D1 AL
+U+02D8 AI
+U+02DC AL
+U+02DD AI
+U+02DE AL
+U+02DF BB
+U+02E0 AL
+U+0300 CM mark
+U+035C GL mark
+U+0363 CM mark
+U+0370 AL
+U+0378 XX
+U+037A AL
+U+037E IS
+U+037F AL
+U+0380 XX
+U+0384 AL
+U+038B XX
+U+038C AL
+U+038D XX
+U+038E AL
+U+03A2 XX
+U+03A3 AL
+U+0483 CM mark
+U+0488 CM
+U+048A AL
+U+0530 XX
+U+0531 AL
+U+0557 XX
+U+0559 AL
+U+0589 IS
+U+058A HH
+U+058B XX
+U+058D AL
+U+058F PR
+U+0590 XX
+U+0591 CM mark
+U+05BE HH
+U+05BF CM mark
+U+05C0 AL
+U+05C1 CM mark
+U+05C3 AL
+U+05C4 CM mark
+U+05C6 EX
+U+05C7 CM mark
+U+05C8 XX
+U+05D0 HL
+U+05EB XX
+U+05EF HL
+U+05F3 AL
+U+05F5 XX
+U+0600 NU
+U+0606 AL
+U+0609 PO
+U+060C IS
+U+060E AL
+U+0610 CM mark
+U+061B EX
+U+061C CM
+U+061D EX
+U+0620 AL
+U+064B CM mark
+U+0660 NU
+U+066A PO
+U+066B NU
+U+066D AL
+U+0670 CM mark
+U+0671 AL
+U+06D4 EX
+U+06D5 AL
+U+06D6 CM mark
+U+06DD NU
+U+06DE AL
+U+06DF CM mark
+U+06E5 AL
+U+06E7 CM mark
+U+06E9 AL
+U+06EA CM mark
+U+06EE AL
+U+06F0 NU
+U+06FA AL
+U+070E XX
+U+070F AL
+U+0711 CM mark
+U+0712 AL
+U+0730 CM mark
+U+074B XX
+U+074D AL
+U+07A6 CM mark
+U+07B1 AL
+U+07B2 XX
+U+07C0 NU
+U+07CA AL
+U+07EB CM mark
+U+07F4 AL
+U+07F8 IS
+U+07F9 EX
+U+07FA AL
+U+07FB XX
+U+07FD CM mark
+U+07FE PR
+U+0800 AL
+U+0816 CM mark
+U+081A AL
+U+081B CM mark
+U+0824 AL
+U+0825 CM mark
+U+0828 AL
+U+0829 CM mark
+U+082E XX
+U+0830 AL
+U+083F XX
+U+0840 AL
+U+0859 CM mark
+U+085C XX
+U+085E AL
+U+085F XX
+U+0860 AL
+U+086B XX
+U+0870 AL
+U+0890 NU
+U+0892 XX
+U+0897 CM mark
+U+08A0 AL
+U+08CA CM mark
+U+08E2 NU
+U+08E3 CM mark
+U+0904 AL
+U+093A CM mark
+U+093D AL
+U+093E CM mark
+U+0950 AL
+U+0951 CM mark
+U+0958 AL
+U+0962 CM mark
+U+0964 BA
+U+0966 NU
+U+0970 AL
+U+0981 CM mark
+U+0984 XX
+U+0985 AL
+U+098D XX
+U+098F AL
+U+0991 XX
+U+0993 AL
+U+09A9 XX
+U+09AA AL
+U+09B1 XX
+U+09B2 AL
+U+09B3 XX
+U+09B6 AL
+U+09BA XX
+U+09BC CM mark
+U+09BD AL
+U+09BE CM mark
+U+09C5 XX
+U+09C7 CM mark
+U+09C9 XX
+U+09CB CM mark
+U+09CE AL
+U+09CF XX
+U+09D7 CM mark
+U+09D8 XX
+U+09DC AL
+U+09DE XX
+U+09DF AL
+U+09E2 CM mark
+U+09E4 XX
+U+09E6 NU
+U+09F0 AL
+U+09F2 PO
+U+09F4 AL
+U+09F9 PO
+U+09FA AL
+U+09FB PR
+U+09FC AL
+U+09FE CM mark
+U+09FF XX
+U+0A01 CM mark
+U+0A04 XX
+U+0A05 AL
+U+0A0B XX
+U+0A0F AL
+U+0A11 XX
+U+0A13 AL
+U+0A29 XX
+U+0A2A AL
+U+0A31 XX
+U+0A32 AL
+U+0A34 XX
+U+0A35 AL
+U+0A37 XX
+U+0A38 AL
+U+0A3A XX
+U+0A3C CM mark
+U+0A3D XX
+U+0A3E CM mark
+U+0A43 XX
+U+0A47 CM mark
+U+0A49 XX
+U+0A4B CM mark
+U+0A4E XX
+U+0A51 CM mark
+U+0A52 XX
+U+0A59 AL
+U+0A5D XX
+U+0A5E AL
+U+0A5F XX
+U+0A66 NU
+U+0A70 CM mark
+U+0A72 AL
+U+0A75 CM mark
+U+0A76 AL
+U+0A77 XX
+U+0A81 CM mark
+U+0A84 XX
+U+0A85 AL
+U+0A8E XX
+U+0A8F AL
+U+0A92 XX
+U+0A93 AL
+U+0AA9 XX
+U+0AAA AL
+U+0AB1 XX
+U+0AB2 AL
+U+0AB4 XX
+U+0AB5 AL
+U+0ABA XX
+U+0ABC CM mark
+U+0ABD AL
+U+0ABE CM mark
+U+0AC6 XX
+U+0AC7 CM mark
+U+0ACA XX
+U+0ACB CM mark
+U+0ACE XX
+U+0AD0 AL
+U+0AD1 XX
+U+0AE0 AL
+U+0AE2 CM mark
+U+0AE4 XX
+U+0AE6 NU
+U+0AF0 AL
+U+0AF1 PR
+U+0AF2 XX
+U+0AF9 AL
+U+0AFA CM mark
+U+0B00 XX
+U+0B01 CM mark
+U+0B04 XX
+U+0B05 AL
+U+0B0D XX
+U+0B0F AL
+U+0B11 XX
+U+0B13 AL
+U+0B29 XX
+U+0B2A AL
+U+0B31 XX
+U+0B32 AL
+U+0B34 XX
+U+0B35 AL
+U+0B3A XX
+U+0B3C CM mark
+U+0B3D AL
+U+0B3E CM mark
+U+0B45 XX
+U+0B47 CM mark
+U+0B49 XX
+U+0B4B CM mark
+U+0B4E XX
+U+0B55 CM mark
+U+0B58 XX
+U+0B5C AL
+U+0B5E XX
+U+0B5F AL
+U+0B62 CM mark
+U+0B64 XX
+U+0B66 NU
+U+0B70 AL
+U+0B78 XX
+U+0B82 CM mark
+U+0B83 AL
+U+0B84 XX
+U+0B85 AL
+U+0B8B XX
+U+0B8E AL
+U+0B91 XX
+U+0B92 AL
+U+0B96 XX
+U+0B99 AL
+U+0B9B XX
+U+0B9C AL
+U+0B9D XX
+U+0B9E AL
+U+0BA0 XX
+U+0BA3 AL
+U+0BA5 XX
+U+0BA8 AL
+U+0BAB XX
+U+0BAE AL
+U+0BBA XX
+U+0BBE CM mark
+U+0BC3 XX
+U+0BC6 CM mark
+U+0BC9 XX
+U+0BCA CM mark
+U+0BCE XX
+U+0BD0 AL
+U+0BD1 XX
+U+0BD7 CM mark
+U+0BD8 XX
+U+0BE6 NU
+U+0BF0 AL
+U+0BF9 PR
+U+0BFA AL
+U+0BFB XX
+U+0C00 CM mark
+U+0C05 AL
+U+0C0D XX
+U+0C0E AL
+U+0C11 XX
+U+0C12 AL
+U+0C29 XX
+U+0C2A AL
+U+0C3A XX
+U+0C3C CM mark
+U+0C3D AL
+U+0C3E CM mark
+U+0C45 XX
+U+0C46 CM mark
+U+0C49 XX
+U+0C4A CM mark
+U+0C4E XX
+U+0C55 CM mark
+U+0C57 XX
+U+0C58 AL
+U+0C5B XX
+U+0C5C AL
+U+0C5E XX
+U+0C60 AL
+U+0C62 CM mark
+U+0C64 XX
+U+0C66 NU
+U+0C70 XX
+U+0C77 BB
+U+0C78 AL
+U+0C81 CM mark
+U+0C84 BB
+U+0C85 AL
+U+0C8D XX
+U+0C8E AL
+U+0C91 XX
+U+0C92 AL
+U+0CA9 XX
+U+0CAA AL
+U+0CB4 XX
+U+0CB5 AL
+U+0CBA XX
+U+0CBC CM mark
+U+0CBD AL
+U+0CBE CM mark
+U+0CC5 XX
+U+0CC6 CM mark
+U+0CC9 XX
+U+0CCA CM mark
+U+0CCE XX
+U+0CD5 CM mark
+U+0CD7 XX
+U+0CDC AL
+U+0CDF XX
+U+0CE0 AL
+U+0CE2 CM mark
+U+0CE4 XX
+U+0CE6 NU
+U+0CF0 XX
+U+0CF1 AL
+U+0CF3 CM mark
+U+0CF4 XX
+U+0D00 CM mark
+U+0D04 AL
+U+0D0D XX
+U+0D0E AL
+U+0D11 XX
+U+0D12 AL
+U+0D3B CM mark
+U+0D3D AL
+U+0D3E CM mark
+U+0D45 XX
+U+0D46 CM mark
+U+0D49 XX
+U+0D4A CM mark
+U+0D4E AL
+U+0D50 XX
+U+0D54 AL
+U+0D57 CM mark
+U+0D58 AL
+U+0D62 CM mark
+U+0D64 XX
+U+0D66 NU
+U+0D70 AL
+U+0D79 PO
+U+0D7A AL
+U+0D80 XX
+U+0D81 CM mark
+U+0D84 XX
+U+0D85 AL
+U+0D97 XX
+U+0D9A AL
+U+0DB2 XX
+U+0DB3 AL
+U+0DBC XX
+U+0DBD AL
+U+0DBE XX
+U+0DC0 AL
+U+0DC7 XX
+U+0DCA CM mark
+U+0DCB XX
+U+0DCF CM mark
+U+0DD5 XX
+U+0DD6 CM mark
+U+0DD7 XX
+U+0DD8 CM mark
+U+0DE0 XX
+U+0DE6 NU
+U+0DF0 XX
+U+0DF2 CM mark
+U+0DF4 AL
+U+0DF5 XX
+U+0E01 SA
+U+0E31 SA mark
+U+0E32 SA
+U+0E34 SA mark
+U+0E3B XX
+U+0E3F PR
+U+0E40 SA
+U+0E47 SA mark
+U+0E4F AL
+U+0E50 NU
+U+0E5A BA
+U+0E5C XX
+U+0E81 SA
+U+0E83 XX
+U+0E84 SA
+U+0E85 XX
+U+0E86 SA
+U+0E8B XX
+U+0E8C SA
+U+0EA4 XX
+U+0EA5 SA
+U+0EA6 XX
+U+0EA7 SA
+U+0EB1 SA mark
+U+0EB2 SA
+U+0EB4 SA mark
+U+0EBD SA
+U+0EBE XX
+U+0EC0 SA
+U+0EC5 XX
+U+0EC6 SA
+U+0EC7 XX
+U+0EC8 SA mark
+U+0ECF XX
+U+0ED0 NU
+U+0EDA XX
+U+0EDC SA
+U+0EE0 XX
+U+0F00 AL
+U+0F01 BB
+U+0F05 AL
+U+0F06 BB
+U+0F08 GL
+U+0F09 BB
+U+0F0B BA
+U+0F0C GL
+U+0F0D EX
+U+0F12 GL
+U+0F13 AL
+U+0F14 EX
+U+0F15 AL
+U+0F18 CM mark
+U+0F1A AL
+U+0F20 NU
+U+0F2A AL
+U+0F34 BA
+U+0F35 CM mark
+U+0F36 AL
+U+0F37 CM mark
+U+0F38 AL
+U+0F39 CM mark
+U+0F3A OP
+U+0F3B CL
+U+0F3C OP
+U+0F3D CL
+U+0F3E CM mark
+U+0F40 AL
+U+0F48 XX
+U+0F49 AL
+U+0F6D XX
+U+0F71 CM mark
+U+0F7F BA mark
+U+0F80 CM mark
+U+0F85 BA
+U+0F86 CM mark
+U+0F88 AL
+U+0F8D CM mark
+U+0F98 XX
+U+0F99 CM mark
+U+0FBD XX
+U+0FBE BA
+U+0FC0 AL
+U+0FC6 CM mark
+U+0FC7 AL
+U+0FCD XX
+U+0FCE AL
+U+0FD0 BB
+U+0FD2 BA
+U+0FD3 BB
+U+0FD4 AL
+U+0FD9 GL
+U+0FDB XX
+U+1000 SA
+U+102B SA mark
+U+103F SA
+U+1040 NU
+U+104A BA
+U+104C AL
+U+1050 SA
+U+1056 SA mark
+U+105A SA
+U+105E SA mark
+U+1061 SA
+U+1062 SA mark
+U+1065 SA
+U+1067 SA mark
+U+106E SA
+U+1071 SA mark
+U+1075 SA
+U+1082 SA mark
+U+108E SA
+U+108F SA mark
+U+1090 NU
+U+109A SA mark
+U+109E SA
+U+10A0 AL
+U+10C6 XX
+U+10C7 AL
+U+10C8 XX
+U+10CD AL
+U+10CE XX
+U+10D0 AL
+U+1100 JL east-asian
+U+1160 JV
+U+11A8 JT
+U+1200 AL
+U+1249 XX
+U+124A AL
+U+124E XX
+U+1250 AL
+U+1257 XX
+U+1258 AL
+U+1259 XX
+U+125A AL
+U+125E XX
+U+1260 AL
+U+1289 XX
+U+128A AL
+U+128E XX
+U+1290 AL
+U+12B1 XX
+U+12B2 AL
+U+12B6 XX
+U+12B8 AL
+U+12BF XX
+U+12C0 AL
+U+12C1 XX
+U+12C2 AL
+U+12C6 XX
+U+12C8 AL
+U+12D7 XX
+U+12D8 AL
+U+1311 XX
+U+1312 AL
+U+1316 XX
+U+1318 AL
+U+135B XX
+U+135D CM mark
+U+1360 AL
+U+1361 BA
+U+1362 AL
+U+137D XX
+U+1380 AL
+U+139A XX
+U+13A0 AL
+U+13F6 XX
+U+13F8 AL
+U+13FE XX
+U+1400 HH
+U+1401 AL
+U+1680 BA
+U+1681 AL
+U+169B OP
+U+169C CL
+U+169D XX
+U+16A0 AL
+U+16EB BA
+U+16EE AL
+U+16F9 XX
+U+1700 AL
+U+1712 CM mark
+U+1716 XX
+U+171F AL
+U+1732 CM mark
+U+1735 BA
+U+1737 XX
+U+1740 AL
+U+1752 CM mark
+U+1754 XX
+U+1760 AL
+U+176D XX
+U+176E AL
+U+1771 XX
+U+1772 CM mark
+U+1774 XX
+U+1780 SA
+U+17B4 SA mark
+U+17D4 BA
+U+17D6 NS
+U+17D7 SA
+U+17D8 BA
+U+17D9 AL
+U+17DA BA
+U+17DB PR
+U+17DC SA
+U+17DD SA mark
+U+17DE XX
+U+17E0 NU
+U+17EA XX
+U+17F0 AL
+U+17FA XX
+U+1800 AL
+U+1802 EX
+U+1804 BA
+U+1806 BB
+U+1807 AL
+U+1808 EX
+U+180A AL
+U+180B CM mark
+U+180E GL
+U+180F CM mark
+U+1810 NU
+U+181A XX
+U+1820 AL
+U+1879 XX
+U+1880 AL
+U+1885 CM mark
+U+1887 AL
+U+18A9 CM mark
+U+18AA AL
+U+18AB XX
+U+18B0 AL
+U+18F6 XX
+U+1900 AL
+U+191F XX
+U+1920 CM mark
+U+192C XX
+U+1930 CM mark
+U+193C XX
+U+1940 AL
+U+1941 XX
+U+1944 EX
+U+1946 NU
+U+1950 SA
+U+196E XX
+U+1970 SA
+U+1975 XX
+U+1980 SA
+U+19AC XX
+U+19B0 SA
+U+19CA XX
+U+19D0 NU
+U+19DB XX
+U+19DE SA
+U+19E0 AL
+U+1A17 CM mark
+U+1A1C XX
+U+1A1E AL
+U+1A20 SA
+U+1A55 SA mark
+U+1A5F XX
+U+1A60 SA mark
+U+1A7D XX
+U+1A7F CM mark
+U+1A80 NU
+U+1A8A XX
+U+1A90 NU
+U+1A9A XX
+U+1AA0 SA
+U+1AAE XX
+U+1AB0 CM mark
+U+1ABE CM
+U+1ABF CM mark
+U+1ADE XX
+U+1AE0 CM mark
+U+1AEB GL mark
+U+1AEC XX
+U+1B00 CM mark
+U+1B05 AK
+U+1B34 CM mark
+U+1B44 VI mark
+U+1B45 AK
+U+1B4D XX
+U+1B4E BA
+U+1B50 AS
+U+1B5A BA
+U+1B5C ID
+U+1B5D BA
+U+1B61 ID
+U+1B6B CM mark
+U+1B74 ID
+U+1B7D BA
+U+1B80 CM mark
+U+1B83 AL
+U+1BA1 CM mark
+U+1BAE AL
+U+1BB0 NU
+U+1BBA AL
+U+1BC0 AS
+U+1BE6 CM mark
+U+1BF2 VF mark
+U+1BF4 XX
+U+1BFC AL
+U+1C24 CM mark
+U+1C38 XX
+U+1C3B BA
+U+1C40 NU
+U+1C4A XX
+U+1C4D AL
+U+1C50 NU
+U+1C5A AL
+U+1C7E BA
+U+1C80 AL
+U+1C8B XX
+U+1C90 AL
+U+1CBB XX
+U+1CBD AL
+U+1CC8 XX
+U+1CD0 CM mark
+U+1CD3 AL
+U+1CD4 CM mark
+U+1CE9 AL
+U+1CED CM mark
+U+1CEE AL
+U+1CF4 CM mark
+U+1CF5 AL
+U+1CF7 CM mark
+U+1CFA AL
+U+1CFB XX
+U+1D00 AL
+U+1DC0 CM mark
+U+1DCD GL mark
+U+1DCE CM mark
+U+1DFC GL mark
+U+1DFD CM mark
+U+1E00 AL
+U+1F16 XX
+U+1F18 AL
+U+1F1E XX
+U+1F20 AL
+U+1F46 XX
+U+1F48 AL
+U+1F4E XX
+U+1F50 AL
+U+1F58 XX
+U+1F59 AL
+U+1F5A XX
+U+1F5B AL
+U+1F5C XX
+U+1F5D AL
+U+1F5E XX
+U+1F5F AL
+U+1F7E XX
+U+1F80 AL
+U+1FB5 XX
+U+1FB6 AL
+U+1FC5 XX
+U+1FC6 AL
+U+1FD4 XX
+U+1FD6 AL
+U+1FDC XX
+U+1FDD AL
+U+1FF0 XX
+U+1FF2 AL
+U+1FF5 XX
+U+1FF6 AL
+U+1FFD BB
+U+1FFE AL
+U+1FFF XX
+U+2000 BA
+U+2007 GL
+U+2008 BA
+U+200B ZW
+U+200C CM
+U+200D ZWJ
+U+200E CM
+U+2010 HH
+U+2011 GL
+U+2012 HH
+U+2014 B2
+U+2015 AI
+U+2017 AL
+U+2018 QU initial-quote
+U+2019 QU final-quote
+U+201A OP
+U+201B QU initial-quote
+U+201D QU final-quote
+U+201E OP
+U+201F QU initial-quote
+U+2020 AI
+U+2022 AL
+U+2024 IN
+U+2027 BA
+U+2028 BK
+U+202A CM
+U+202F GL
+U+2030 PO
+U+2038 AL
+U+2039 QU initial-quote
+U+203A QU final-quote
+U+203B AI
+U+203C NS
+U+203E AL
+U+2044 IS
+U+2045 OP
+U+2046 CL
+U+2047 NS
+U+204A AL
+U+2056 BA
+U+2057 PO
+U+2058 BA
+U+205C AL
+U+205D BA
+U+2060 WJ
+U+2061 AL
+U+2065 XX
+U+2066 CM
+U+2070 AL
+U+2072 XX
+U+2074 AI
+U+2075 AL
+U+207D OP
+U+207E CL
+U+207F AI
+U+2080 AL
+U+2081 AI
+U+2085 AL
+U+208D OP
+U+208E CL
+U+208F XX
+U+2090 AL
+U+209D XX
+U+20A0 PR
+U+20A7 PO
+U+20A8 PR
+U+20A9 PR east-asian
+U+20AA PR
+U+20B6 PO
+U+20B7 PR
+U+20BB PO
+U+20BC PR
+U+20BE PO
+U+20BF PR
+U+20C0 PO
+U+20C1 PR
+U+20D0 CM mark
+U+20DD CM
+U+20E1 CM mark
+U+20E2 CM
+U+20E5 CM mark
+U+20F1 XX
+U+2100 AL
+U+2103 PO
+U+2104 AL
+U+2105 AI
+U+2106 AL
+U+2109 PO
+U+210A AL
+U+2113 AI
+U+2114 AL
+U+2116 PR
+U+2117 AL
+U+2121 AI
+U+2123 AL
+U+212B AI
+U+212C AL
+U+2150 AI
+U+215F AL
+U+2160 AI
+U+216C AL
+U+2170 AI
+U+217A AL
+U+2189 AI
+U+218A AL
+U+218C XX
+U+2190 AI
+U+219A AL
+U+21D2 AI
+U+21D3 AL
+U+21D4 AI
+U+21D5 AL
+U+2200 AI
+U+2201 AL
+U+2202 AI
+U+2204 AL
+U+2207 AI
+U+2209 AL
+U+220B AI
+U+220C AL
+U+220F AI
+U+2210 AL
+U+2211 AI
+U+2212 PR
+U+2214 AL
+U+2215 AI
+U+2216 AL
+U+221A AI
+U+221B AL
+U+221D AI
+U+2221 AL
+U+2223 AI
+U+2224 AL
+U+2225 AI
+U+2226 AL
+U+2227 AI
+U+222D AL
+U+222E AI
+U+222F AL
+U+2234 AI
+U+2238 AL
+U+223C AI
+U+223E AL
+U+2248 AI
+U+2249 AL
+U+224C AI
+U+224D AL
+U+2252 AI
+U+2253 AL
+U+2260 AI
+U+2262 AL
+U+2264 AI
+U+2268 AL
+U+226A AI
+U+226C AL
+U+226E AI
+U+2270 AL
+U+2282 AI
+U+2284 AL
+U+2286 AI
+U+2288 AL
+U+2295 AI
+U+2296 AL
+U+2299 AI
+U+229A AL
+U+22A5 AI
+U+22A6 AL
+U+22BF AI
+U+22C0 AL
+U+22EF IN
+U+22F0 AL
+U+2308 OP
+U+2309 CL
+U+230A OP
+U+230B CL
+U+230C AL
+U+2312 AI
+U+2313 AL
+U+231A ID east-asian
+U+231C AL
+U+2329 OP east-asian
+U+232A CL east-asian
+U+232B AL
+U+23E9 AL east-asian
+U+23ED AL
+U+23F0 ID east-asian
+U+23F1 ID
+U+23F3 ID east-asian
+U+23F4 AL
+U+242A XX
+U+2440 AL
+U+244B XX
+U+2460 AI
+U+24FF AL
+U+2500 AI
+U+254C AL
+U+2550 AI
+U+2575 AL
+U+2580 AI
+U+2590 AL
+U+2592 AI
+U+2596 AL
+U+25A0 AI
+U+25A2 AL
+U+25A3 AI
+U+25AA AL
+U+25B2 AI
+U+25B4 AL
+U+25B6 AI
+U+25B8 AL
+U+25BC AI
+U+25BE AL
+U+25C0 AI
+U+25C2 AL
+U+25C6 AI
+U+25C9 AL
+U+25CB AI
+U+25CC AL
+U+25CE AI
+U+25D2 AL
+U+25E2 AI
+U+25E6 AL
+U+25EF AI
+U+25F0 AL
+U+25FD AL east-asian
+U+25FF AL
+U+2600 ID
+U+2604 AL
+U+2605 AI
+U+2607 AL
+U+2609 AI
+U+260A AL
+U+260E AI
+U+2610 AL
+U+2614 ID east-asian
+U+2616 AI
+U+2618 ID
+U+2619 AL
+U+261A ID
+U+261D EB
+U+261E ID
+U+2620 AL
+U+2630 AL east-asian
+U+2638 AL
+U+2639 ID
+U+263C AL
+U+2640 AI
+U+2641 AL
+U+2642 AI
+U+2643 AL
+U+2648 AL east-asian
+U+2654 AL
+U+2660 AI
+U+2662 AL
+U+2663 AI
+U+2666 AL
+U+2667 AI
+U+2668 ID
+U+2669 AI
+U+266B AL
+U+266C AI
+U+266E AL
+U+266F AI
+U+2670 AL
+U+267F ID east-asian
+U+2680 AL
+U+268A AL east-asian
+U+2690 AL
+U+2693 AL east-asian
+U+2694 AL
+U+269E AI
+U+26A0 AL
+U+26A1 AL east-asian
+U+26A2 AL
+U+26AA AL east-asian
+U+26AC AL
+U+26BD ID east-asian
+U+26BF ID
+U+26C4 ID east-asian
+U+26C6 ID
+U+26C9 AI
+U+26CD ID
+U+26CE AL east-asian
+U+26CF ID
+U+26D2 AI
+U+26D3 ID
+U+26D4 ID east-asian
+U+26D5 AI
+U+26D8 ID
+U+26DA AI
+U+26DC ID
+U+26DD AI
+U+26DF ID
+U+26E2 AL
+U+26E3 AI
+U+26E4 AL
+U+26E8 AI
+U+26EA ID east-asian
+U+26EB AI
+U+26F1 ID
+U+26F2 ID east-asian
+U+26F4 ID
+U+26F5 ID east-asian
+U+26F6 AI
+U+26F7 ID
+U+26F9 EB
+U+26FA ID east-asian
+U+26FB AI
+U+26FD ID east-asian
+U+26FE ID
+U+2705 AL east-asian
+U+2706 AL
+U+2708 ID
+U+270A EB east-asian
+U+270C EB
+U+270E AL
+U+2728 AL east-asian
+U+2729 AL
+U+274C AL east-asian
+U+274D AL
+U+274E AL east-asian
+U+274F AL
+U+2753 AL east-asian
+U+2756 AL
+U+2757 AI east-asian
+U+2758 AL
+U+275B QU
+U+2761 AL
+U+2762 EX
+U+2764 ID
+U+2765 AL
+U+2768 OP
+U+2769 CL
+U+276A OP
+U+276B CL
+U+276C OP
+U+276D CL
+U+276E OP
+U+276F CL
+U+2770 OP
+U+2771 CL
+U+2772 OP
+U+2773 CL
+U+2774 OP
+U+2775 CL
+U+2776 AI
+U+2794 AL
+U+2795 AL east-asian
+U+2798 AL
+U+27B0 AL east-asian
+U+27B1 AL
+U+27BF AL east-asian
+U+27C0 AL
+U+27C5 OP
+U+27C6 CL
+U+27C7 AL
+U+27E6 OP
+U+27E7 CL
+U+27E8 OP
+U+27E9 CL
+U+27EA OP
+U+27EB CL
+U+27EC OP
+U+27ED CL
+U+27EE OP
+U+27EF CL
+U+27F0 AL
+U+2800 BA
+U+2801 AL
+U+2983 OP
+U+2984 CL
+U+2985 OP
+U+2986 CL
+U+2987 OP
+U+2988 CL
+U+2989 OP
+U+298A CL
+U+298B OP
+U+298C CL
+U+298D OP
+U+298E CL
+U+298F OP
+U+2990 CL
+U+2991 OP
+U+2992 CL
+U+2993 OP
+U+2994 CL
+U+2995 OP
+U+2996 CL
+U+2997 OP
+U+2998 CL
+U+2999 AL
+U+29D8 OP
+U+29D9 CL
+U+29DA OP
+U+29DB CL
+U+29DC AL
+U+29FC OP
+U+29FD CL
+U+29FE AL
+U+2B1B AL east-asian
+U+2B1D AL
+U+2B50 AL east-asian
+U+2B51 AL
+U+2B55 AI east-asian
+U+2B56 AI
+U+2B5A AL
+U+2B74 XX
+U+2B76 AL
+U+2CEF CM mark
+U+2CF2 AL
+U+2CF4 XX
+U+2CF9 EX
+U+2CFA BA
+U+2CFD AL
+U+2CFE EX
+U+2CFF BA
+U+2D00 AL
+U+2D26 XX
+U+2D27 AL
+U+2D28 XX
+U+2D2D AL
+U+2D2E XX
+U+2D30 AL
+U+2D68 XX
+U+2D6F AL
+U+2D70 BA
+U+2D71 XX
+U+2D7F CM mark
+U+2D80 AL
+U+2D97 XX
+U+2DA0 AL
+U+2DA7 XX
+U+2DA8 AL
+U+2DAF XX
+U+2DB0 AL
+U+2DB7 XX
+U+2DB8 AL
+U+2DBF XX
+U+2DC0 AL
+U+2DC7 XX
+U+2DC8 AL
+U+2DCF XX
+U+2DD0 AL
+U+2DD7 XX
+U+2DD8 AL
+U+2DDF XX
+U+2DE0 CM mark
+U+2E00 QU
+U+2E02 QU initial-quote
+U+2E03 QU final-quote
+U+2E04 QU initial-quote
+U+2E05 QU final-quote
+U+2E06 QU
+U+2E09 QU initial-quote
+U+2E0A QU final-quote
+U+2E0B QU
+U+2E0C QU initial-quote
+U+2E0D QU final-quote
+U+2E0E BA
+U+2E16 AL
+U+2E17 HH
+U+2E18 OP
+U+2E19 BA
+U+2E1A AL
+U+2E1C QU initial-quote
+U+2E1D QU final-quote
+U+2E1E AL
+U+2E20 QU initial-quote
+U+2E21 QU final-quote
+U+2E22 OP
+U+2E23 CL
+U+2E24 OP
+U+2E25 CL
+U+2E26 OP
+U+2E27 CL
+U+2E28 OP
+U+2E29 CL
+U+2E2A BA
+U+2E2E EX
+U+2E2F AL
+U+2E30 BA
+U+2E32 AL
+U+2E33 BA
+U+2E35 AL
+U+2E3A B2
+U+2E3C BA
+U+2E3F AL
+U+2E40 HH
+U+2E41 BA
+U+2E42 OP
+U+2E43 BA
+U+2E4B AL
+U+2E4C BA
+U+2E4D AL
+U+2E4E BA
+U+2E50 AL
+U+2E53 EX
+U+2E55 OP
+U+2E56 CP
+U+2E57 OP
+U+2E58 CP
+U+2E59 OP
+U+2E5A CP
+U+2E5B OP
+U+2E5C CP
+U+2E5D HH
+U+2E5E XX
+U+2E80 ID east-asian
+U+2E9A XX
+U+2E9B ID east-asian
+U+2EF4 XX
+U+2F00 ID east-asian
+U+2FD6 XX
+U+2FF0 ID east-asian
+U+3000 BA east-asian
+U+3001 CL east-asian
+U+3003 ID east-asian
+U+3005 NS east-asian
+U+3006 ID east-asian
+U+3008 OP east-asian
+U+3009 CL east-asian
+U+300A OP east-asian
+U+300B CL east-asian
+U+300C OP east-asian
+U+300D CL east-asian
+U+300E OP east-asian
+U+300F CL east-asian
+U+3010 OP east-asian
+U+3011 CL east-asian
+U+3012 ID east-asian
+U+3014 OP east-asian
+U+3015 CL east-asian
+U+3016 OP east-asian
+U+3017 CL east-asian
+U+3018 OP east-asian
+U+3019 CL east-asian
+U+301A OP east-asian
+U+301B CL east-asian
+U+301C NS east-asian
+U+301D OP east-asian
+U+301E CL east-asian
+U+3020 ID east-asian
+U+302A CM east-asian mark
+U+3030 ID east-asian
+U+3035 CM east-asian
+U+3036 ID east-asian
+U+303B NS east-asian
+U+303D ID east-asian
+U+303F ID
+U+3040 XX
+U+3041 CJ east-asian
+U+3042 ID east-asian
+U+3043 CJ east-asian
+U+3044 ID east-asian
+U+3045 CJ east-asian
+U+3046 ID east-asian
+U+3047 CJ east-asian
+U+3048 ID east-asian
+U+3049 CJ east-asian
+U+304A ID east-asian
+U+3063 CJ east-asian
+U+3064 ID east-asian
+U+3083 CJ east-asian
+U+3084 ID east-asian
+U+3085 CJ east-asian
+U+3086 ID east-asian
+U+3087 CJ east-asian
+U+3088 ID east-asian
+U+308E CJ east-asian
+U+308F ID east-asian
+U+3095 CJ east-asian
+U+3097 XX
+U+3099 CM east-asian mark
+U+309B NS east-asian
+U+309F ID east-asian
+U+30A0 NS east-asian
+U+30A1 CJ east-asian
+U+30A2 ID east-asian
+U+30A3 CJ east-asian
+U+30A4 ID east-asian
+U+30A5 CJ east-asian
+U+30A6 ID east-asian
+U+30A7 CJ east-asian
+U+30A8 ID east-asian
+U+30A9 CJ east-asian
+U+30AA ID east-asian
+U+30C3 CJ east-asian
+U+30C4 ID east-asian
+U+30E3 CJ east-asian
+U+30E4 ID east-asian
+U+30E5 CJ east-asian
+U+30E6 ID east-asian
+U+30E7 CJ east-asian
+U+30E8 ID east-asian
+U+30EE CJ east-asian
+U+30EF ID east-asian
+U+30F5 CJ east-asian
+U+30F7 ID east-asian
+U+30FB NS east-asian
+U+30FC CJ east-asian
+U+30FD NS east-asian
+U+30FF ID east-asian
+U+3100 XX
+U+3105 ID east-asian
+U+3130 XX
+U+3131 ID east-asian
+U+318F XX
+U+3190 ID east-asian
+U+31E6 XX
+U+31EF ID east-asian
+U+31F0 CJ east-asian
+U+3200 ID east-asian
+U+321F XX
+U+3220 ID east-asian
+U+3248 AI
+U+3250 ID east-asian
+U+4DC0 AL east-asian
+U+4E00 ID east-asian
+U+A015 NS east-asian
+U+A016 ID east-asian
+U+A48D XX
+U+A490 ID east-asian
+U+A4C7 XX
+U+A4D0 AL
+U+A4FE BA
+U+A500 AL
+U+A60D BA
+U+A60E EX
+U+A60F BA
+U+A610 AL
+U+A620 NU
+U+A62A AL
+U+A62C XX
+U+A640 AL
+U+A66F CM mark
+U+A670 CM
+U+A673 AL
+U+A674 CM mark
+U+A67E AL
+U+A69E CM mark
+U+A6A0 AL
+U+A6F0 CM mark
+U+A6F2 AL
+U+A6F3 BA
+U+A6F8 XX
+U+A700 AL
+U+A7DD XX
+U+A7F1 AL
+U+A802 CM mark
+U+A803 AL
+U+A806 CM mark
+U+A807 AL
+U+A80B CM mark
+U+A80C AL
+U+A823 CM mark
+U+A828 AL
+U+A82C CM mark
+U+A82D XX
+U+A830 AL
+U+A838 PO
+U+A839 AL
+U+A83A XX
+U+A840 AL
+U+A874 BB
+U+A876 EX
+U+A878 XX
+U+A880 CM mark
+U+A882 AL
+U+A8B4 CM mark
+U+A8C6 XX
+U+A8CE BA
+U+A8D0 NU
+U+A8DA XX
+U+A8E0 CM mark
+U+A8F2 AL
+U+A8FC BB
+U+A8FD AL
+U+A8FF CM mark
+U+A900 NU
+U+A90A AL
+U+A926 CM mark
+U+A92E BA
+U+A930 AL
+U+A947 CM mark
+U+A954 XX
+U+A95F AL
+U+A960 JL east-asian
+U+A97D XX
+U+A980 CM mark
+U+A984 AK
+U+A9B3 CM mark
+U+A9C0 VI mark
+U+A9C1 ID
+U+A9C7 BA
+U+A9CA ID
+U+A9CE XX
+U+A9CF BA
+U+A9D0 AS
+U+A9DA XX
+U+A9DE ID
+U+A9E0 SA
+U+A9E5 SA mark
+U+A9E6 SA
+U+A9F0 NU
+U+A9FA SA
+U+A9FF XX
+U+AA00 AS
+U+AA29 CM mark
+U+AA37 XX
+U+AA40 BA
+U+AA43 CM mark
+U+AA44 BA
+U+AA4C CM mark
+U+AA4E XX
+U+AA50 AS
+U+AA5A XX
+U+AA5C ID
+U+AA5D BA
+U+AA60 SA
+U+AA7B SA mark
+U+AA7E SA
+U+AAB0 SA mark
+U+AAB1 SA
+U+AAB2 SA mark
+U+AAB5 SA
+U+AAB7 SA mark
+U+AAB9 SA
+U+AABE SA mark
+U+AAC0 SA
+U+AAC1 SA mark
+U+AAC2 SA
+U+AAC3 XX
+U+AADB SA
+U+AAE0 AL
+U+AAEB CM mark
+U+AAF0 BA
+U+AAF2 AL
+U+AAF5 CM mark
+U+AAF7 XX
+U+AB01 AL
+U+AB07 XX
+U+AB09 AL
+U+AB0F XX
+U+AB11 AL
+U+AB17 XX
+U+AB20 AL
+U+AB27 XX
+U+AB28 AL
+U+AB2F XX
+U+AB30 AL
+U+AB6C XX
+U+AB70 AL
+U+ABE3 CM mark
+U+ABEB BA
+U+ABEC CM mark
+U+ABEE XX
+U+ABF0 NU
+U+ABFA XX
+U+AC00 H2 east-asian
+U+AC01 H3 east-asian
+U+AC1C H2 east-asian
+U+AC1D H3 east-asian
+U+AC38 H2 east-asian
+U+AC39 H3 east-asian
+U+AC54 H2 east-asian
+U+AC55 H3 east-asian
+U+AC70 H2 east-asian
+U+AC71 H3 east-asian
+U+AC8C H2 east-asian
+U+AC8D H3 east-asian
+U+ACA8 H2 east-asian
+U+ACA9 H3 east-asian
+U+ACC4 H2 east-asian
+U+ACC5 H3 east-asian
+U+ACE0 H2 east-asian
+U+ACE1 H3 east-asian
+U+ACFC H2 east-asian
+U+ACFD H3 east-asian
+U+AD18 H2 east-asian
+U+AD19 H3 east-asian
+U+AD34 H2 east-asian
+U+AD35 H3 east-asian
+U+AD50 H2 east-asian
+U+AD51 H3 east-asian
+U+AD6C H2 east-asian
+U+AD6D H3 east-asian
+U+AD88 H2 east-asian
+U+AD89 H3 east-asian
+U+ADA4 H2 east-asian
+U+ADA5 H3 east-asian
+U+ADC0 H2 east-asian
+U+ADC1 H3 east-asian
+U+ADDC H2 east-asian
+U+ADDD H3 east-asian
+U+ADF8 H2 east-asian
+U+ADF9 H3 east-asian
+U+AE14 H2 east-asian
+U+AE15 H3 east-asian
+U+AE30 H2 east-asian
+U+AE31 H3 east-asian
+U+AE4C H2 east-asian
+U+AE4D H3 east-asian
+U+AE68 H2 east-asian
+U+AE69 H3 east-asian
+U+AE84 H2 east-asian
+U+AE85 H3 east-asian
+U+AEA0 H2 east-asian
+U+AEA1 H3 east-asian
+U+AEBC H2 east-asian
+U+AEBD H3 east-asian
+U+AED8 H2 east-asian
+U+AED9 H3 east-asian
+U+AEF4 H2 east-asian
+U+AEF5 H3 east-asian
+U+AF10 H2 east-asian
+U+AF11 H3 east-asian
+U+AF2C H2 east-asian
+U+AF2D H3 east-asian
+U+AF48 H2 east-asian
+U+AF49 H3 east-asian
+U+AF64 H2 east-asian
+U+AF65 H3 east-asian
+U+AF80 H2 east-asian
+U+AF81 H3 east-asian
+U+AF9C H2 east-asian
+U+AF9D H3 east-asian
+U+AFB8 H2 east-asian
+U+AFB9 H3 east-asian
+U+AFD4 H2 east-asian
+U+AFD5 H3 east-asian
+U+AFF0 H2 east-asian
+U+AFF1 H3 east-asian
+U+B00C H2 east-asian
+U+B00D H3 east-asian
+U+B028 H2 east-asian
+U+B029 H3 east-asian
+U+B044 H2 east-asian
+U+B045 H3 east-asian
+U+B060 H2 east-asian
+U+B061 H3 east-asian
+U+B07C H2 east-asian
+U+B07D H3 east-asian
+U+B098 H2 east-asian
+U+B099 H3 east-asian
+U+B0B4 H2 east-asian
+U+B0B5 H3 east-asian
+U+B0D0 H2 east-asian
+U+B0D1 H3 east-asian
+U+B0EC H2 east-asian
+U+B0ED H3 east-asian
+U+B108 H2 east-asian
+U+B109 H3 east-asian
+U+B124 H2 east-asian
+U+B125 H3 east-asian
+U+B140 H2 east-asian
+U+B141 H3 east-asian
+U+B15C H2 east-asian
+U+B15D H3 east-asian
+U+B178 H2 east-asian
+U+B179 H3 east-asian
+U+B194 H2 east-asian
+U+B195 H3 east-asian
+U+B1B0 H2 east-asian
+U+B1B1 H3 east-asian
+U+B1CC H2 east-asian
+U+B1CD H3 east-asian
+U+B1E8 H2 east-asian
+U+B1E9 H3 east-asian
+U+B204 H2 east-asian
+U+B205 H3 east-asian
+U+B220 H2 east-asian
+U+B221 H3 east-asian
+U+B23C H2 east-asian
+U+B23D H3 east-asian
+U+B258 H2 east-asian
+U+B259 H3 east-asian
+U+B274 H2 east-asian
+U+B275 H3 east-asian
+U+B290 H2 east-asian
+U+B291 H3 east-asian
+U+B2AC H2 east-asian
+U+B2AD H3 east-asian
+U+B2C8 H2 east-asian
+U+B2C9 H3 east-asian
+U+B2E4 H2 east-asian
+U+B2E5 H3 east-asian
+U+B300 H2 east-asian
+U+B301 H3 east-asian
+U+B31C H2 east-asian
+U+B31D H3 east-asian
+U+B338 H2 east-asian
+U+B339 H3 east-asian
+U+B354 H2 east-asian
+U+B355 H3 east-asian
+U+B370 H2 east-asian
+U+B371 H3 east-asian
+U+B38C H2 east-asian
+U+B38D H3 east-asian
+U+B3A8 H2 east-asian
+U+B3A9 H3 east-asian
+U+B3C4 H2 east-asian
+U+B3C5 H3 east-asian
+U+B3E0 H2 east-asian
+U+B3E1 H3 east-asian
+U+B3FC H2 east-asian
+U+B3FD H3 east-asian
+U+B418 H2 east-asian
+U+B419 H3 east-asian
+U+B434 H2 east-asian
+U+B435 H3 east-asian
+U+B450 H2 east-asian
+U+B451 H3 east-asian
+U+B46C H2 east-asian
+U+B46D H3 east-asian
+U+B488 H2 east-asian
+U+B489 H3 east-asian
+U+B4A4 H2 east-asian
+U+B4A5 H3 east-asian
+U+B4C0 H2 east-asian
+U+B4C1 H3 east-asian
+U+B4DC H2 east-asian
+U+B4DD H3 east-asian
+U+B4F8 H2 east-asian
+U+B4F9 H3 east-asian
+U+B514 H2 east-asian
+U+B515 H3 east-asian
+U+B530 H2 east-asian
+U+B531 H3 east-asian
+U+B54C H2 east-asian
+U+B54D H3 east-asian
+U+B568 H2 east-asian
+U+B569 H3 east-asian
+U+B584 H2 east-asian
+U+B585 H3 east-asian
+U+B5A0 H2 east-asian
+U+B5A1 H3 east-asian
+U+B5BC H2 east-asian
+U+B5BD H3 east-asian
+U+B5D8 H2 east-asian
+U+B5D9 H3 east-asian
+U+B5F4 H2 east-asian
+U+B5F5 H3 east-asian
+U+B610 H2 east-asian
+U+B611 H3 east-asian
+U+B62C H2 east-asian
+U+B62D H3 east-asian
+U+B648 H2 east-asian
+U+B649 H3 east-asian
+U+B664 H2 east-asian
+U+B665 H3 east-asian
+U+B680 H2 east-asian
+U+B681 H3 east-asian
+U+B69C H2 east-asian
+U+B69D H3 east-asian
+U+B6B8 H2 east-asian
+U+B6B9 H3 east-asian
+U+B6D4 H2 east-asian
+U+B6D5 H3 east-asian
+U+B6F0 H2 east-asian
+U+B6F1 H3 east-asian
+U+B70C H2 east-asian
+U+B70D H3 east-asian
+U+B728 H2 east-asian
+U+B729 H3 east-asian
+U+B744 H2 east-asian
+U+B745 H3 east-asian
+U+B760 H2 east-asian
+U+B761 H3 east-asian
+U+B77C H2 east-asian
+U+B77D H3 east-asian
+U+B798 H2 east-asian
+U+B799 H3 east-asian
+U+B7B4 H2 east-asian
+U+B7B5 H3 east-asian
+U+B7D0 H2 east-asian
+U+B7D1 H3 east-asian
+U+B7EC H2 east-asian
+U+B7ED H3 east-asian
+U+B808 H2 east-asian
+U+B809 H3 east-asian
+U+B824 H2 east-asian
+U+B825 H3 east-asian
+U+B840 H2 east-asian
+U+B841 H3 east-asian
+U+B85C H2 east-asian
+U+B85D H3 east-asian
+U+B878 H2 east-asian
+U+B879 H3 east-asian
+U+B894 H2 east-asian
+U+B895 H3 east-asian
+U+B8B0 H2 east-asian
+U+B8B1 H3 east-asian
+U+B8CC H2 east-asian
+U+B8CD H3 east-asian
+U+B8E8 H2 east-asian
+U+B8E9 H3 east-asian
+U+B904 H2 east-asian
+U+B905 H3 east-asian
+U+B920 H2 east-asian
+U+B921 H3 east-asian
+U+B93C H2 east-asian
+U+B93D H3 east-asian
+U+B958 H2 east-asian
+U+B959 H3 east-asian
+U+B974 H2 east-asian
+U+B975 H3 east-asian
+U+B990 H2 east-asian
+U+B991 H3 east-asian
+U+B9AC H2 east-asian
+U+B9AD H3 east-asian
+U+B9C8 H2 east-asian
+U+B9C9 H3 east-asian
+U+B9E4 H2 east-asian
+U+B9E5 H3 east-asian
+U+BA00 H2 east-asian
+U+BA01 H3 east-asian
+U+BA1C H2 east-asian
+U+BA1D H3 east-asian
+U+BA38 H2 east-asian
+U+BA39 H3 east-asian
+U+BA54 H2 east-asian
+U+BA55 H3 east-asian
+U+BA70 H2 east-asian
+U+BA71 H3 east-asian
+U+BA8C H2 east-asian
+U+BA8D H3 east-asian
+U+BAA8 H2 east-asian
+U+BAA9 H3 east-asian
+U+BAC4 H2 east-asian
+U+BAC5 H3 east-asian
+U+BAE0 H2 east-asian
+U+BAE1 H3 east-asian
+U+BAFC H2 east-asian
+U+BAFD H3 east-asian
+U+BB18 H2 east-asian
+U+BB19 H3 east-asian
+U+BB34 H2 east-asian
+U+BB35 H3 east-asian
+U+BB50 H2 east-asian
+U+BB51 H3 east-asian
+U+BB6C H2 east-asian
+U+BB6D H3 east-asian
+U+BB88 H2 east-asian
+U+BB89 H3 east-asian
+U+BBA4 H2 east-asian
+U+BBA5 H3 east-asian
+U+BBC0 H2 east-asian
+U+BBC1 H3 east-asian
+U+BBDC H2 east-asian
+U+BBDD H3 east-asian
+U+BBF8 H2 east-asian
+U+BBF9 H3 east-asian
+U+BC14 H2 east-asian
+U+BC15 H3 east-asian
+U+BC30 H2 east-asian
+U+BC31 H3 east-asian
+U+BC4C H2 east-asian
+U+BC4D H3 east-asian
+U+BC68 H2 east-asian
+U+BC69 H3 east-asian
+U+BC84 H2 east-asian
+U+BC85 H3 east-asian
+U+BCA0 H2 east-asian
+U+BCA1 H3 east-asian
+U+BCBC H2 east-asian
+U+BCBD H3 east-asian
+U+BCD8 H2 east-asian
+U+BCD9 H3 east-asian
+U+BCF4 H2 east-asian
+U+BCF5 H3 east-asian
+U+BD10 H2 east-asian
+U+BD11 H3 east-asian
+U+BD2C H2 east-asian
+U+BD2D H3 east-asian
+U+BD48 H2 east-asian
+U+BD49 H3 east-asian
+U+BD64 H2 east-asian
+U+BD65 H3 east-asian
+U+BD80 H2 east-asian
+U+BD81 H3 east-asian
+U+BD9C H2 east-asian
+U+BD9D H3 east-asian
+U+BDB8 H2 east-asian
+U+BDB9 H3 east-asian
+U+BDD4 H2 east-asian
+U+BDD5 H3 east-asian
+U+BDF0 H2 east-asian
+U+BDF1 H3 east-asian
+U+BE0C H2 east-asian
+U+BE0D H3 east-asian
+U+BE28 H2 east-asian
+U+BE29 H3 east-asian
+U+BE44 H2 east-asian
+U+BE45 H3 east-asian
+U+BE60 H2 east-asian
+U+BE61 H3 east-asian
+U+BE7C H2 east-asian
+U+BE7D H3 east-asian
+U+BE98 H2 east-asian
+U+BE99 H3 east-asian
+U+BEB4 H2 east-asian
+U+BEB5 H3 east-asian
+U+BED0 H2 east-asian
+U+BED1 H3 east-asian
+U+BEEC H2 east-asian
+U+BEED H3 east-asian
+U+BF08 H2 east-asian
+U+BF09 H3 east-asian
+U+BF24 H2 east-asian
+U+BF25 H3 east-asian
+U+BF40 H2 east-asian
+U+BF41 H3 east-asian
+U+BF5C H2 east-asian
+U+BF5D H3 east-asian
+U+BF78 H2 east-asian
+U+BF79 H3 east-asian
+U+BF94 H2 east-asian
+U+BF95 H3 east-asian
+U+BFB0 H2 east-asian
+U+BFB1 H3 east-asian
+U+BFCC H2 east-asian
+U+BFCD H3 east-asian
+U+BFE8 H2 east-asian
+U+BFE9 H3 east-asian
+U+C004 H2 east-asian
+U+C005 H3 east-asian
+U+C020 H2 east-asian
+U+C021 H3 east-asian
+U+C03C H2 east-asian
+U+C03D H3 east-asian
+U+C058 H2 east-asian
+U+C059 H3 east-asian
+U+C074 H2 east-asian
+U+C075 H3 east-asian
+U+C090 H2 east-asian
+U+C091 H3 east-asian
+U+C0AC H2 east-asian
+U+C0AD H3 east-asian
+U+C0C8 H2 east-asian
+U+C0C9 H3 east-asian
+U+C0E4 H2 east-asian
+U+C0E5 H3 east-asian
+U+C100 H2 east-asian
+U+C101 H3 east-asian
+U+C11C H2 east-asian
+U+C11D H3 east-asian
+U+C138 H2 east-asian
+U+C139 H3 east-asian
+U+C154 H2 east-asian
+U+C155 H3 east-asian
+U+C170 H2 east-asian
+U+C171 H3 east-asian
+U+C18C H2 east-asian
+U+C18D H3 east-asian
+U+C1A8 H2 east-asian
+U+C1A9 H3 east-asian
+U+C1C4 H2 east-asian
+U+C1C5 H3 east-asian
+U+C1E0 H2 east-asian
+U+C1E1 H3 east-asian
+U+C1FC H2 east-asian
+U+C1FD H3 east-asian
+U+C218 H2 east-asian
+U+C219 H3 east-asian
+U+C234 H2 east-asian
+U+C235 H3 east-asian
+U+C250 H2 east-asian
+U+C251 H3 east-asian
+U+C26C H2 east-asian
+U+C26D H3 east-asian
+U+C288 H2 east-asian
+U+C289 H3 east-asian
+U+C2A4 H2 east-asian
+U+C2A5 H3 east-asian
+U+C2C0 H2 east-asian
+U+C2C1 H3 east-asian
+U+C2DC H2 east-asian
+U+C2DD H3 east-asian
+U+C2F8 H2 east-asian
+U+C2F9 H3 east-asian
+U+C314 H2 east-asian
+U+C315 H3 east-asian
+U+C330 H2 east-asian
+U+C331 H3 east-asian
+U+C34C H2 east-asian
+U+C34D H3 east-asian
+U+C368 H2 east-asian
+U+C369 H3 east-asian
+U+C384 H2 east-asian
+U+C385 H3 east-asian
+U+C3A0 H2 east-asian
+U+C3A1 H3 east-asian
+U+C3BC H2 east-asian
+U+C3BD H3 east-asian
+U+C3D8 H2 east-asian
+U+C3D9 H3 east-asian
+U+C3F4 H2 east-asian
+U+C3F5 H3 east-asian
+U+C410 H2 east-asian
+U+C411 H3 east-asian
+U+C42C H2 east-asian
+U+C42D H3 east-asian
+U+C448 H2 east-asian
+U+C449 H3 east-asian
+U+C464 H2 east-asian
+U+C465 H3 east-asian
+U+C480 H2 east-asian
+U+C481 H3 east-asian
+U+C49C H2 east-asian
+U+C49D H3 east-asian
+U+C4B8 H2 east-asian
+U+C4B9 H3 east-asian
+U+C4D4 H2 east-asian
+U+C4D5 H3 east-asian
+U+C4F0 H2 east-asian
+U+C4F1 H3 east-asian
+U+C50C H2 east-asian
+U+C50D H3 east-asian
+U+C528 H2 east-asian
+U+C529 H3 east-asian
+U+C544 H2 east-asian
+U+C545 H3 east-asian
+U+C560 H2 east-asian
+U+C561 H3 east-asian
+U+C57C H2 east-asian
+U+C57D H3 east-asian
+U+C598 H2 east-asian
+U+C599 H3 east-asian
+U+C5B4 H2 east-asian
+U+C5B5 H3 east-asian
+U+C5D0 H2 east-asian
+U+C5D1 H3 east-asian
+U+C5EC H2 east-asian
+U+C5ED H3 east-asian
+U+C608 H2 east-asian
+U+C609 H3 east-asian
+U+C624 H2 east-asian
+U+C625 H3 east-asian
+U+C640 H2 east-asian
+U+C641 H3 east-asian
+U+C65C H2 east-asian
+U+C65D H3 east-asian
+U+C678 H2 east-asian
+U+C679 H3 east-asian
+U+C694 H2 east-asian
+U+C695 H3 east-asian
+U+C6B0 H2 east-asian
+U+C6B1 H3 east-asian
+U+C6CC H2 east-asian
+U+C6CD H3 east-asian
+U+C6E8 H2 east-asian
+U+C6E9 H3 east-asian
+U+C704 H2 east-asian
+U+C705 H3 east-asian
+U+C720 H2 east-asian
+U+C721 H3 east-asian
+U+C73C H2 east-asian
+U+C73D H3 east-asian
+U+C758 H2 east-asian
+U+C759 H3 east-asian
+U+C774 H2 east-asian
+U+C775 H3 east-asian
+U+C790 H2 east-asian
+U+C791 H3 east-asian
+U+C7AC H2 east-asian
+U+C7AD H3 east-asian
+U+C7C8 H2 east-asian
+U+C7C9 H3 east-asian
+U+C7E4 H2 east-asian
+U+C7E5 H3 east-asian
+U+C800 H2 east-asian
+U+C801 H3 east-asian
+U+C81C H2 east-asian
+U+C81D H3 east-asian
+U+C838 H2 east-asian
+U+C839 H3 east-asian
+U+C854 H2 east-asian
+U+C855 H3 east-asian
+U+C870 H2 east-asian
+U+C871 H3 east-asian
+U+C88C H2 east-asian
+U+C88D H3 east-asian
+U+C8A8 H2 east-asian
+U+C8A9 H3 east-asian
+U+C8C4 H2 east-asian
+U+C8C5 H3 east-asian
+U+C8E0 H2 east-asian
+U+C8E1 H3 east-asian
+U+C8FC H2 east-asian
+U+C8FD H3 east-asian
+U+C918 H2 east-asian
+U+C919 H3 east-asian
+U+C934 H2 east-asian
+U+C935 H3 east-asian
+U+C950 H2 east-asian
+U+C951 H3 east-asian
+U+C96C H2 east-asian
+U+C96D H3 east-asian
+U+C988 H2 east-asian
+U+C989 H3 east-asian
+U+C9A4 H2 east-asian
+U+C9A5 H3 east-asian
+U+C9C0 H2 east-asian
+U+C9C1 H3 east-asian
+U+C9DC H2 east-asian
+U+C9DD H3 east-asian
+U+C9F8 H2 east-asian
+U+C9F9 H3 east-asian
+U+CA14 H2 east-asian
+U+CA15 H3 east-asian
+U+CA30 H2 east-asian
+U+CA31 H3 east-asian
+U+CA4C H2 east-asian
+U+CA4D H3 east-asian
+U+CA68 H2 east-asian
+U+CA69 H3 east-asian
+U+CA84 H2 east-asian
+U+CA85 H3 east-asian
+U+CAA0 H2 east-asian
+U+CAA1 H3 east-asian
+U+CABC H2 east-asian
+U+CABD H3 east-asian
+U+CAD8 H2 east-asian
+U+CAD9 H3 east-asian
+U+CAF4 H2 east-asian
+U+CAF5 H3 east-asian
+U+CB10 H2 east-asian
+U+CB11 H3 east-asian
+U+CB2C H2 east-asian
+U+CB2D H3 east-asian
+U+CB48 H2 east-asian
+U+CB49 H3 east-asian
+U+CB64 H2 east-asian
+U+CB65 H3 east-asian
+U+CB80 H2 east-asian
+U+CB81 H3 east-asian
+U+CB9C H2 east-asian
+U+CB9D H3 east-asian
+U+CBB8 H2 east-asian
+U+CBB9 H3 east-asian
+U+CBD4 H2 east-asian
+U+CBD5 H3 east-asian
+U+CBF0 H2 east-asian
+U+CBF1 H3 east-asian
+U+CC0C H2 east-asian
+U+CC0D H3 east-asian
+U+CC28 H2 east-asian
+U+CC29 H3 east-asian
+U+CC44 H2 east-asian
+U+CC45 H3 east-asian
+U+CC60 H2 east-asian
+U+CC61 H3 east-asian
+U+CC7C H2 east-asian
+U+CC7D H3 east-asian
+U+CC98 H2 east-asian
+U+CC99 H3 east-asian
+U+CCB4 H2 east-asian
+U+CCB5 H3 east-asian
+U+CCD0 H2 east-asian
+U+CCD1 H3 east-asian
+U+CCEC H2 east-asian
+U+CCED H3 east-asian
+U+CD08 H2 east-asian
+U+CD09 H3 east-asian
+U+CD24 H2 east-asian
+U+CD25 H3 east-asian
+U+CD40 H2 east-asian
+U+CD41 H3 east-asian
+U+CD5C H2 east-asian
+U+CD5D H3 east-asian
+U+CD78 H2 east-asian
+U+CD79 H3 east-asian
+U+CD94 H2 east-asian
+U+CD95 H3 east-asian
+U+CDB0 H2 east-asian
+U+CDB1 H3 east-asian
+U+CDCC H2 east-asian
+U+CDCD H3 east-asian
+U+CDE8 H2 east-asian
+U+CDE9 H3 east-asian
+U+CE04 H2 east-asian
+U+CE05 H3 east-asian
+U+CE20 H2 east-asian
+U+CE21 H3 east-asian
+U+CE3C H2 east-asian
+U+CE3D H3 east-asian
+U+CE58 H2 east-asian
+U+CE59 H3 east-asian
+U+CE74 H2 east-asian
+U+CE75 H3 east-asian
+U+CE90 H2 east-asian
+U+CE91 H3 east-asian
+U+CEAC H2 east-asian
+U+CEAD H3 east-asian
+U+CEC8 H2 east-asian
+U+CEC9 H3 east-asian
+U+CEE4 H2 east-asian
+U+CEE5 H3 east-asian
+U+CF00 H2 east-asian
+U+CF01 H3 east-asian
+U+CF1C H2 east-asian
+U+CF1D H3 east-asian
+U+CF38 H2 east-asian
+U+CF39 H3 east-asian
+U+CF54 H2 east-asian
+U+CF55 H3 east-asian
+U+CF70 H2 east-asian
+U+CF71 H3 east-asian
+U+CF8C H2 east-asian
+U+CF8D H3 east-asian
+U+CFA8 H2 east-asian
+U+CFA9 H3 east-asian
+U+CFC4 H2 east-asian
+U+CFC5 H3 east-asian
+U+CFE0 H2 east-asian
+U+CFE1 H3 east-asian
+U+CFFC H2 east-asian
+U+CFFD H3 east-asian
+U+D018 H2 east-asian
+U+D019 H3 east-asian
+U+D034 H2 east-asian
+U+D035 H3 east-asian
+U+D050 H2 east-asian
+U+D051 H3 east-asian
+U+D06C H2 east-asian
+U+D06D H3 east-asian
+U+D088 H2 east-asian
+U+D089 H3 east-asian
+U+D0A4 H2 east-asian
+U+D0A5 H3 east-asian
+U+D0C0 H2 east-asian
+U+D0C1 H3 east-asian
+U+D0DC H2 east-asian
+U+D0DD H3 east-asian
+U+D0F8 H2 east-asian
+U+D0F9 H3 east-asian
+U+D114 H2 east-asian
+U+D115 H3 east-asian
+U+D130 H2 east-asian
+U+D131 H3 east-asian
+U+D14C H2 east-asian
+U+D14D H3 east-asian
+U+D168 H2 east-asian
+U+D169 H3 east-asian
+U+D184 H2 east-asian
+U+D185 H3 east-asian
+U+D1A0 H2 east-asian
+U+D1A1 H3 east-asian
+U+D1BC H2 east-asian
+U+D1BD H3 east-asian
+U+D1D8 H2 east-asian
+U+D1D9 H3 east-asian
+U+D1F4 H2 east-asian
+U+D1F5 H3 east-asian
+U+D210 H2 east-asian
+U+D211 H3 east-asian
+U+D22C H2 east-asian
+U+D22D H3 east-asian
+U+D248 H2 east-asian
+U+D249 H3 east-asian
+U+D264 H2 east-asian
+U+D265 H3 east-asian
+U+D280 H2 east-asian
+U+D281 H3 east-asian
+U+D29C H2 east-asian
+U+D29D H3 east-asian
+U+D2B8 H2 east-asian
+U+D2B9 H3 east-asian
+U+D2D4 H2 east-asian
+U+D2D5 H3 east-asian
+U+D2F0 H2 east-asian
+U+D2F1 H3 east-asian
+U+D30C H2 east-asian
+U+D30D H3 east-asian
+U+D328 H2 east-asian
+U+D329 H3 east-asian
+U+D344 H2 east-asian
+U+D345 H3 east-asian
+U+D360 H2 east-asian
+U+D361 H3 east-asian
+U+D37C H2 east-asian
+U+D37D H3 east-asian
+U+D398 H2 east-asian
+U+D399 H3 east-asian
+U+D3B4 H2 east-asian
+U+D3B5 H3 east-asian
+U+D3D0 H2 east-asian
+U+D3D1 H3 east-asian
+U+D3EC H2 east-asian
+U+D3ED H3 east-asian
+U+D408 H2 east-asian
+U+D409 H3 east-asian
+U+D424 H2 east-asian
+U+D425 H3 east-asian
+U+D440 H2 east-asian
+U+D441 H3 east-asian
+U+D45C H2 east-asian
+U+D45D H3 east-asian
+U+D478 H2 east-asian
+U+D479 H3 east-asian
+U+D494 H2 east-asian
+U+D495 H3 east-asian
+U+D4B0 H2 east-asian
+U+D4B1 H3 east-asian
+U+D4CC H2 east-asian
+U+D4CD H3 east-asian
+U+D4E8 H2 east-asian
+U+D4E9 H3 east-asian
+U+D504 H2 east-asian
+U+D505 H3 east-asian
+U+D520 H2 east-asian
+U+D521 H3 east-asian
+U+D53C H2 east-asian
+U+D53D H3 east-asian
+U+D558 H2 east-asian
+U+D559 H3 east-asian
+U+D574 H2 east-asian
+U+D575 H3 east-asian
+U+D590 H2 east-asian
+U+D591 H3 east-asian
+U+D5AC H2 east-asian
+U+D5AD H3 east-asian
+U+D5C8 H2 east-asian
+U+D5C9 H3 east-asian
+U+D5E4 H2 east-asian
+U+D5E5 H3 east-asian
+U+D600 H2 east-asian
+U+D601 H3 east-asian
+U+D61C H2 east-asian
+U+D61D H3 east-asian
+U+D638 H2 east-asian
+U+D639 H3 east-asian
+U+D654 H2 east-asian
+U+D655 H3 east-asian
+U+D670 H2 east-asian
+U+D671 H3 east-asian
+U+D68C H2 east-asian
+U+D68D H3 east-asian
+U+D6A8 H2 east-asian
+U+D6A9 H3 east-asian
+U+D6C4 H2 east-asian
+U+D6C5 H3 east-asian
+U+D6E0 H2 east-asian
+U+D6E1 H3 east-asian
+U+D6FC H2 east-asian
+U+D6FD H3 east-asian
+U+D718 H2 east-asian
+U+D719 H3 east-asian
+U+D734 H2 east-asian
+U+D735 H3 east-asian
+U+D750 H2 east-asian
+U+D751 H3 east-asian
+U+D76C H2 east-asian
+U+D76D H3 east-asian
+U+D788 H2 east-asian
+U+D789 H3 east-asian
+U+D7A4 XX
+U+D7B0 JV
+U+D7C7 XX
+U+D7CB JT
+U+D7FC XX
+U+D800 SG
+U+E000 XX
+U+F900 ID east-asian
+U+FB00 AL
+U+FB07 XX
+U+FB13 AL
+U+FB18 XX
+U+FB1D HL
+U+FB1E CM mark
+U+FB1F HL
+U+FB29 AL
+U+FB2A HL
+U+FB37 XX
+U+FB38 HL
+U+FB3D XX
+U+FB3E HL
+U+FB3F XX
+U+FB40 HL
+U+FB42 XX
+U+FB43 HL
+U+FB45 XX
+U+FB46 HL
+U+FB50 AL
+U+FD3E CL
+U+FD3F OP
+U+FD40 AL
+U+FDD0 XX
+U+FDF0 AL
+U+FDFC PO
+U+FDFD AL
+U+FE00 CM mark
+U+FE10 CL east-asian
+U+FE13 NS east-asian
+U+FE15 EX east-asian
+U+FE17 OP east-asian
+U+FE18 CL east-asian
+U+FE19 IN east-asian
+U+FE1A XX
+U+FE20 GL mark
+U+FE21 CM mark
+U+FE22 GL mark
+U+FE23 CM mark
+U+FE24 GL mark
+U+FE25 CM mark
+U+FE26 GL mark
+U+FE28 CM mark
+U+FE29 GL mark
+U+FE2A CM mark
+U+FE2B GL mark
+U+FE2C CM mark
+U+FE2D GL mark
+U+FE2F CM mark
+U+FE30 ID east-asian
+U+FE35 OP east-asian
+U+FE36 CL east-asian
+U+FE37 OP east-asian
+U+FE38 CL east-asian
+U+FE39 OP east-asian
+U+FE3A CL east-asian
+U+FE3B OP east-asian
+U+FE3C CL east-asian
+U+FE3D OP east-asian
+U+FE3E CL east-asian
+U+FE3F OP east-asian
+U+FE40 CL east-asian
+U+FE41 OP east-asian
+U+FE42 CL east-asian
+U+FE43 OP east-asian
+U+FE44 CL east-asian
+U+FE45 ID east-asian
+U+FE47 OP east-asian
+U+FE48 CL east-asian
+U+FE49 ID east-asian
+U+FE50 CL east-asian
+U+FE51 ID east-asian
+U+FE52 CL east-asian
+U+FE53 XX
+U+FE54 NS east-asian
+U+FE56 EX east-asian
+U+FE58 ID east-asian
+U+FE59 OP east-asian
+U+FE5A CL east-asian
+U+FE5B OP east-asian
+U+FE5C CL east-asian
+U+FE5D OP east-asian
+U+FE5E CL east-asian
+U+FE5F ID east-asian
+U+FE67 XX
+U+FE68 ID east-asian
+U+FE69 PR east-asian
+U+FE6A PO east-asian
+U+FE6B ID east-asian
+U+FE6C XX
+U+FE70 AL
+U+FE75 XX
+U+FE76 AL
+U+FEFD XX
+U+FEFF WJ
+U+FF00 XX
+U+FF01 EX east-asian
+U+FF02 ID east-asian
+U+FF04 PR east-asian
+U+FF05 PO east-asian
+U+FF06 ID east-asian
+U+FF08 OP east-asian
+U+FF09 CL east-asian
+U+FF0A ID east-asian
+U+FF0C CL east-asian
+U+FF0D ID east-asian
+U+FF0E CL east-asian
+U+FF0F ID east-asian
+U+FF1A NS east-asian
+U+FF1C ID east-asian
+U+FF1F EX east-asian
+U+FF20 ID east-asian
+U+FF3B OP east-asian
+U+FF3C ID east-asian
+U+FF3D CL east-asian
+U+FF3E ID east-asian
+U+FF5B OP east-asian
+U+FF5C ID east-asian
+U+FF5D CL east-asian
+U+FF5E ID east-asian
+U+FF5F OP east-asian
+U+FF60 CL east-asian
+U+FF62 OP east-asian
+U+FF63 CL east-asian
+U+FF65 NS east-asian
+U+FF66 ID east-asian
+U+FF67 CJ east-asian
+U+FF71 ID east-asian
+U+FF9E NS east-asian
+U+FFA0 ID east-asian
+U+FFBF XX
+U+FFC2 ID east-asian
+U+FFC8 XX
+U+FFCA ID east-asian
+U+FFD0 XX
+U+FFD2 ID east-asian
+U+FFD8 XX
+U+FFDA ID east-asian
+U+FFDD XX
+U+FFE0 PO east-asian
+U+FFE1 PR east-asian
+U+FFE2 ID east-asian
+U+FFE5 PR east-asian
+U+FFE7 XX
+U+FFE8 AL east-asian
+U+FFEF XX
+U+FFF9 CM
+U+FFFC CB
+U+FFFD AI
+U+FFFE XX
+U+10000 AL
+U+1000C XX
+U+1000D AL
+U+10027 XX
+U+10028 AL
+U+1003B XX
+U+1003C AL
+U+1003E XX
+U+1003F AL
+U+1004E XX
+U+10050 AL
+U+1005E XX
+U+10080 AL
+U+100FB XX
+U+10100 BA
+U+10103 XX
+U+10107 AL
+U+10134 XX
+U+10137 AL
+U+1018F XX
+U+10190 AL
+U+1019D XX
+U+101A0 AL
+U+101A1 XX
+U+101D0 AL
+U+101FD CM mark
+U+101FE XX
+U+10280 AL
+U+1029D XX
+U+102A0 AL
+U+102D1 XX
+U+102E0 CM mark
+U+102E1 AL
+U+102FC XX
+U+10300 AL
+U+10324 XX
+U+1032D AL
+U+1034B XX
+U+10350 AL
+U+10376 CM mark
+U+1037B XX
+U+10380 AL
+U+1039E XX
+U+1039F BA
+U+103A0 AL
+U+103C4 XX
+U+103C8 AL
+U+103D0 BA
+U+103D1 AL
+U+103D6 XX
+U+10400 AL
+U+1049E XX
+U+104A0 NU
+U+104AA XX
+U+104B0 AL
+U+104D4 XX
+U+104D8 AL
+U+104FC XX
+U+10500 AL
+U+10528 XX
+U+10530 AL
+U+10564 XX
+U+1056F AL
+U+1057B XX
+U+1057C AL
+U+1058B XX
+U+1058C AL
+U+10593 XX
+U+10594 AL
+U+10596 XX
+U+10597 AL
+U+105A2 XX
+U+105A3 AL
+U+105B2 XX
+U+105B3 AL
+U+105BA XX
+U+105BB AL
+U+105BD XX
+U+105C0 AL
+U+105F4 XX
+U+10600 AL
+U+10737 XX
+U+10740 AL
+U+10756 XX
+U+10760 AL
+U+10768 XX
+U+10780 AL
+U+10786 XX
+U+10787 AL
+U+107B1 XX
+U+107B2 AL
+U+107BB XX
+U+10800 AL
+U+10806 XX
+U+10808 AL
+U+10809 XX
+U+1080A AL
+U+10836 XX
+U+10837 AL
+U+10839 XX
+U+1083C AL
+U+1083D XX
+U+1083F AL
+U+10856 XX
+U+10857 BA
+U+10858 AL
+U+1089F XX
+U+108A7 AL
+U+108B0 XX
+U+108E0 AL
+U+108F3 XX
+U+108F4 AL
+U+108F6 XX
+U+108FB AL
+U+1091C XX
+U+1091F BA
+U+10920 AL
+U+1093A XX
+U+1093F AL
+U+1095A XX
+U+10980 AL
+U+109B8 XX
+U+109BC AL
+U+109D0 XX
+U+109D2 AL
+U+10A01 CM mark
+U+10A04 XX
+U+10A05 CM mark
+U+10A07 XX
+U+10A0C CM mark
+U+10A10 AL
+U+10A14 XX
+U+10A15 AL
+U+10A18 XX
+U+10A19 AL
+U+10A36 XX
+U+10A38 CM mark
+U+10A3B XX
+U+10A3F CM mark
+U+10A40 AL
+U+10A49 XX
+U+10A50 BA
+U+10A58 AL
+U+10A59 XX
+U+10A60 AL
+U+10AA0 XX
+U+10AC0 AL
+U+10AE5 CM mark
+U+10AE7 XX
+U+10AEB AL
+U+10AF0 BA
+U+10AF6 IN
+U+10AF7 XX
+U+10B00 AL
+U+10B36 XX
+U+10B39 BA
+U+10B40 AL
+U+10B56 XX
+U+10B58 AL
+U+10B73 XX
+U+10B78 AL
+U+10B92 XX
+U+10B99 AL
+U+10B9D XX
+U+10BA9 AL
+U+10BB0 XX
+U+10C00 AL
+U+10C49 XX
+U+10C80 AL
+U+10CB3 XX
+U+10CC0 AL
+U+10CF3 XX
+U+10CFA AL
+U+10D24 CM mark
+U+10D28 XX
+U+10D30 NU
+U+10D3A XX
+U+10D40 NU
+U+10D4A AL
+U+10D66 XX
+U+10D69 CM mark
+U+10D6E HH
+U+10D6F AL
+U+10D86 XX
+U+10D8E AL
+U+10D90 XX
+U+10E60 AL
+U+10E7F XX
+U+10E80 AL
+U+10EAA XX
+U+10EAB CM mark
+U+10EAD HH
+U+10EAE XX
+U+10EB0 AL
+U+10EB2 XX
+U+10EC2 AL
+U+10EC8 XX
+U+10ED0 BA
+U+10ED1 AL
+U+10ED9 XX
+U+10EFA CM mark
+U+10F00 AL
+U+10F28 XX
+U+10F30 AL
+U+10F46 CM mark
+U+10F51 AL
+U+10F5A XX
+U+10F70 AL
+U+10F82 CM mark
+U+10F86 AL
+U+10F8A XX
+U+10FB0 AL
+U+10FCC XX
+U+10FE0 AL
+U+10FF7 XX
+U+11000 CM mark
+U+11003 AP
+U+11005 AK
+U+11038 CM mark
+U+11046 VI mark
+U+11047 BA
+U+11049 ID
+U+1104E XX
+U+11052 ID
+U+11066 AS
+U+11070 CM mark
+U+11071 AK
+U+11073 CM mark
+U+11075 AK
+U+11076 XX
+U+1107F GL mark
+U+11080 CM mark
+U+11083 AL
+U+110B0 CM mark
+U+110BB AL
+U+110BD NU
+U+110BE BA
+U+110C2 CM mark
+U+110C3 XX
+U+110CD NU
+U+110CE XX
+U+110D0 AL
+U+110E9 XX
+U+110F0 NU
+U+110FA XX
+U+11100 CM mark
+U+11103 AL
+U+11127 CM mark
+U+11135 XX
+U+11136 NU
+U+11140 BA
+U+11144 AL
+U+11145 CM mark
+U+11147 AL
+U+11148 XX
+U+11150 AL
+U+11173 CM mark
+U+11174 AL
+U+11175 BB
+U+11176 AL
+U+11177 XX
+U+11180 CM mark
+U+11183 AL
+U+111B3 CM mark
+U+111C1 AL
+U+111C5 BA
+U+111C7 AL
+U+111C8 BA
+U+111C9 CM mark
+U+111CD AL
+U+111CE CM mark
+U+111D0 NU
+U+111DA AL
+U+111DB BB
+U+111DC AL
+U+111DD BA
+U+111E0 XX
+U+111E1 AL
+U+111F5 XX
+U+11200 AL
+U+11212 XX
+U+11213 AL
+U+1122C CM mark
+U+11238 BA
+U+1123A AL
+U+1123B BA
+U+1123D AL
+U+1123E CM mark
+U+1123F AL
+U+11241 CM mark
+U+11242 XX
+U+11280 AL
+U+11287 XX
+U+11288 AL
+U+11289 XX
+U+1128A AL
+U+1128E XX
+U+1128F AL
+U+1129E XX
+U+1129F AL
+U+112A9 BA
+U+112AA XX
+U+112B0 AL
+U+112DF CM mark
+U+112EB XX
+U+112F0 NU
+U+112FA XX
+U+11300 CM mark
+U+11304 XX
+U+11305 AK
+U+1130D XX
+U+1130F AK
+U+11311 XX
+U+11313 AK
+U+11329 XX
+U+1132A AK
+U+11331 XX
+U+11332 AK
+U+11334 XX
+U+11335 AK
+U+1133A XX
+U+1133B CM mark
+U+1133D BA
+U+1133E CM mark
+U+11345 XX
+U+11347 CM mark
+U+11349 XX
+U+1134B CM mark
+U+1134D VI mark
+U+1134E XX
+U+11350 AS
+U+11351 XX
+U+11357 CM mark
+U+11358 XX
+U+1135D BA
+U+1135E AS
+U+11360 AK
+U+11362 CM mark
+U+11364 XX
+U+11366 CM mark
+U+1136D XX
+U+11370 CM mark
+U+11375 XX
+U+11380 AS
+U+1138A XX
+U+1138B AS
+U+1138C XX
+U+1138E AS
+U+1138F XX
+U+11390 AS
+U+11392 AK
+U+113B6 XX
+U+113B7 ID
+U+113B8 CM mark
+U+113C1 XX
+U+113C2 CM mark
+U+113C3 XX
+U+113C5 CM mark
+U+113C6 XX
+U+113C7 CM mark
+U+113CB XX
+U+113CC CM mark
+U+113D0 VI mark
+U+113D1 AP
+U+113D2 CM mark
+U+113D3 ID
+U+113D6 XX
+U+113D7 ID
+U+113D9 XX
+U+113E1 CM mark
+U+113E3 XX
+U+11400 AL
+U+11435 CM mark
+U+11447 AL
+U+1144B BA
+U+1144F AL
+U+11450 NU
+U+1145A BA
+U+1145C XX
+U+1145D AL
+U+1145E CM mark
+U+1145F AL
+U+11462 XX
+U+11480 AL
+U+114B0 CM mark
+U+114C4 AL
+U+114C8 XX
+U+114D0 NU
+U+114DA XX
+U+11580 AL
+U+115AF CM mark
+U+115B6 XX
+U+115B8 CM mark
+U+115C1 BB
+U+115C2 BA
+U+115C4 EX
+U+115C6 AL
+U+115C9 BA
+U+115D8 AL
+U+115DC CM mark
+U+115DE XX
+U+11600 AL
+U+11630 CM mark
+U+11641 BA
+U+11643 AL
+U+11645 XX
+U+11650 NU
+U+1165A XX
+U+11660 BB
+U+1166D XX
+U+11680 AL
+U+116AB CM mark
+U+116B8 AL
+U+116BA XX
+U+116C0 NU
+U+116CA XX
+U+116D0 NU
+U+116E4 XX
+U+11700 SA
+U+1171B XX
+U+1171D SA mark
+U+1172C XX
+U+11730 NU
+U+1173A SA
+U+1173C BA
+U+1173F SA
+U+11747 XX
+U+11800 AL
+U+1182C CM mark
+U+1183B AL
+U+1183C XX
+U+118A0 AL
+U+118E0 NU
+U+118EA AL
+U+118F3 XX
+U+118FF AL
+U+11900 AK
+U+11907 XX
+U+11909 AK
+U+1190A XX
+U+1190C AK
+U+11914 XX
+U+11915 AK
+U+11917 XX
+U+11918 AK
+U+11930 CM mark
+U+11936 XX
+U+11937 CM mark
+U+11939 XX
+U+1193B CM mark
+U+1193E VI mark
+U+1193F AP
+U+11940 CM mark
+U+11941 AP
+U+11942 CM mark
+U+11944 BA
+U+11947 XX
+U+11950 AS
+U+1195A XX
+U+119A0 AL
+U+119A8 XX
+U+119AA AL
+U+119D1 CM mark
+U+119D8 XX
+U+119DA CM mark
+U+119E1 AL
+U+119E2 BB
+U+119E3 AL
+U+119E4 CM mark
+U+119E5 XX
+U+11A00 AL
+U+11A01 CM mark
+U+11A0B AL
+U+11A33 CM mark
+U+11A3A AL
+U+11A3B CM mark
+U+11A3F BB
+U+11A40 AL
+U+11A41 BA
+U+11A45 BB
+U+11A46 AL
+U+11A47 CM mark
+U+11A48 XX
+U+11A50 AL
+U+11A51 CM mark
+U+11A5C AL
+U+11A8A CM mark
+U+11A9A BA
+U+11A9D AL
+U+11A9E BB
+U+11AA1 BA
+U+11AA3 XX
+U+11AB0 AL
+U+11AF9 XX
+U+11B00 BB
+U+11B0A XX
+U+11B60 CM mark
+U+11B68 XX
+U+11BC0 AL
+U+11BE2 XX
+U+11BF0 NU
+U+11BFA XX
+U+11C00 AL
+U+11C09 XX
+U+11C0A AL
+U+11C2F CM mark
+U+11C37 XX
+U+11C38 CM mark
+U+11C40 AL
+U+11C41 BA
+U+11C46 XX
+U+11C50 NU
+U+11C5A AL
+U+11C6D XX
+U+11C70 BB
+U+11C71 EX
+U+11C72 AL
+U+11C90 XX
+U+11C92 CM mark
+U+11CA8 XX
+U+11CA9 CM mark
+U+11CB7 XX
+U+11D00 AL
+U+11D07 XX
+U+11D08 AL
+U+11D0A XX
+U+11D0B AL
+U+11D31 CM mark
+U+11D37 XX
+U+11D3A CM mark
+U+11D3B XX
+U+11D3C CM mark
+U+11D3E XX
+U+11D3F CM mark
+U+11D46 AL
+U+11D47 CM mark
+U+11D48 XX
+U+11D50 NU
+U+11D5A XX
+U+11D60 AL
+U+11D66 XX
+U+11D67 AL
+U+11D69 XX
+U+11D6A AL
+U+11D8A CM mark
+U+11D8F XX
+U+11D90 CM mark
+U+11D92 XX
+U+11D93 CM mark
+U+11D98 AL
+U+11D99 XX
+U+11DA0 NU
+U+11DAA XX
+U+11DB0 AL
+U+11DDC XX
+U+11DE0 NU
+U+11DEA XX
+U+11EE0 AS
+U+11EF2 BA
+U+11EF3 CM mark
+U+11EF7 BA
+U+11EF9 XX
+U+11F00 CM mark
+U+11F02 AP
+U+11F03 CM mark
+U+11F04 AK
+U+11F11 XX
+U+11F12 AK
+U+11F34 CM mark
+U+11F3B XX
+U+11F3E CM mark
+U+11F42 VI mark
+U+11F43 BA
+U+11F45 ID
+U+11F50 AS
+U+11F5A CM mark
+U+11F5B XX
+U+11FB0 AL
+U+11FB1 XX
+U+11FC0 AL
+U+11FDD PO
+U+11FE1 AL
+U+11FF2 XX
+U+11FFF BA
+U+12000 AL
+U+1239A XX
+U+12400 AL
+U+1246F XX
+U+12470 BA
+U+12475 XX
+U+12480 AL
+U+12544 XX
+U+12F90 AL
+U+12FF3 XX
+U+13000 AL
+U+13258 OP
+U+1325B CL
+U+1325E AL
+U+13282 CL
+U+13283 AL
+U+13286 OP
+U+13287 CL
+U+13288 OP
+U+13289 CL
+U+1328A AL
+U+13379 OP
+U+1337A CL
+U+1337C AL
+U+1342F OP
+U+13430 GL
+U+13437 OP
+U+13438 CL
+U+13439 GL
+U+1343C OP
+U+1343D CL
+U+1343E OP
+U+1343F CL
+U+13440 CM mark
+U+13441 AL
+U+13447 CM mark
+U+13456 XX
+U+13460 AL
+U+143FB XX
+U+14400 AL
+U+145CE OP
+U+145CF CL
+U+145D0 AL
+U+14647 XX
+U+16100 AS
+U+1611E CM mark
+U+16130 AS
+U+1613A XX
+U+16800 AL
+U+16A39 XX
+U+16A40 AL
+U+16A5F XX
+U+16A60 NU
+U+16A6A XX
+U+16A6E BA
+U+16A70 AL
+U+16ABF XX
+U+16AC0 NU
+U+16ACA XX
+U+16AD0 AL
+U+16AEE XX
+U+16AF0 CM mark
+U+16AF5 BA
+U+16AF6 XX
+U+16B00 AL
+U+16B30 CM mark
+U+16B37 BA
+U+16B3A AL
+U+16B44 BA
+U+16B45 AL
+U+16B46 XX
+U+16B50 NU
+U+16B5A XX
+U+16B5B AL
+U+16B62 XX
+U+16B63 AL
+U+16B78 XX
+U+16B7D AL
+U+16B90 XX
+U+16D40 AL
+U+16D6E BA
+U+16D70 NU
+U+16D7A XX
+U+16E40 AL
+U+16E97 BA
+U+16E99 AL
+U+16E9B XX
+U+16EA0 AL
+U+16EB9 XX
+U+16EBB AL
+U+16ED4 XX
+U+16F00 AL
+U+16F4B XX
+U+16F4F CM mark
+U+16F50 AL
+U+16F51 CM mark
+U+16F88 XX
+U+16F8F CM mark
+U+16F93 AL
+U+16FA0 XX
+U+16FE0 NS east-asian
+U+16FE4 GL east-asian mark
+U+16FE5 XX
+U+16FF0 CM east-asian mark
+U+16FF2 NS east-asian
+U+16FF4 ID east-asian
+U+16FF7 XX
+U+17000 ID east-asian
+U+18B00 AL east-asian
+U+18CD6 XX
+U+18CFF AL east-asian
+U+18D00 ID east-asian
+U+18D1F XX
+U+18D80 ID east-asian
+U+18DF3 XX
+U+1AFF0 AL east-asian
+U+1AFF4 XX
+U+1AFF5 AL east-asian
+U+1AFFC XX
+U+1AFFD AL east-asian
+U+1AFFF XX
+U+1B000 ID east-asian
+U+1B123 XX
+U+1B132 CJ east-asian
+U+1B133 XX
+U+1B150 CJ east-asian
+U+1B153 XX
+U+1B155 CJ east-asian
+U+1B156 XX
+U+1B164 CJ east-asian
+U+1B168 XX
+U+1B170 ID east-asian
+U+1B2FC XX
+U+1BC00 AL
+U+1BC6B XX
+U+1BC70 AL
+U+1BC7D XX
+U+1BC80 AL
+U+1BC89 XX
+U+1BC90 AL
+U+1BC9A XX
+U+1BC9C AL
+U+1BC9D CM mark
+U+1BC9F BA
+U+1BCA0 CM
+U+1BCA4 XX
+U+1CC00 AL
+U+1CCF0 NU
+U+1CCFA AL
+U+1CCFD XX
+U+1CD00 AL
+U+1CEB4 XX
+U+1CEBA AL
+U+1CED1 XX
+U+1CEE0 AL
+U+1CEF1 XX
+U+1CF00 CM mark
+U+1CF2E XX
+U+1CF30 CM mark
+U+1CF47 XX
+U+1CF50 AL
+U+1CFC4 XX
+U+1D000 AL
+U+1D0F6 XX
+U+1D100 AL
+U+1D127 XX
+U+1D129 AL
+U+1D165 CM mark
+U+1D16A AL
+U+1D16D CM mark
+U+1D173 CM
+U+1D17B CM mark
+U+1D183 AL
+U+1D185 CM mark
+U+1D18C AL
+U+1D1AA CM mark
+U+1D1AE AL
+U+1D1EB XX
+U+1D200 AL
+U+1D242 CM mark
+U+1D245 AL
+U+1D246 XX
+U+1D2C0 AL
+U+1D2D4 XX
+U+1D2E0 AL
+U+1D2F4 XX
+U+1D300 AL east-asian
+U+1D357 XX
+U+1D360 AL east-asian
+U+1D377 AL
+U+1D379 XX
+U+1D400 AL
+U+1D455 XX
+U+1D456 AL
+U+1D49D XX
+U+1D49E AL
+U+1D4A0 XX
+U+1D4A2 AL
+U+1D4A3 XX
+U+1D4A5 AL
+U+1D4A7 XX
+U+1D4A9 AL
+U+1D4AD XX
+U+1D4AE AL
+U+1D4BA XX
+U+1D4BB AL
+U+1D4BC XX
+U+1D4BD AL
+U+1D4C4 XX
+U+1D4C5 AL
+U+1D506 XX
+U+1D507 AL
+U+1D50B XX
+U+1D50D AL
+U+1D515 XX
+U+1D516 AL
+U+1D51D XX
+U+1D51E AL
+U+1D53A XX
+U+1D53B AL
+U+1D53F XX
+U+1D540 AL
+U+1D545 XX
+U+1D546 AL
+U+1D547 XX
+U+1D54A AL
+U+1D551 XX
+U+1D552 AL
+U+1D6A6 XX
+U+1D6A8 AL
+U+1D7CC XX
+U+1D7CE NU
+U+1D800 AL
+U+1DA00 CM mark
+U+1DA37 AL
+U+1DA3B CM mark
+U+1DA6D AL
+U+1DA75 CM mark
+U+1DA76 AL
+U+1DA84 CM mark
+U+1DA85 AL
+U+1DA87 BA
+U+1DA8B AL
+U+1DA8C XX
+U+1DA9B CM mark
+U+1DAA0 XX
+U+1DAA1 CM mark
+U+1DAB0 XX
+U+1DF00 AL
+U+1DF1F XX
+U+1DF25 AL
+U+1DF2B XX
+U+1E000 CM mark
+U+1E007 XX
+U+1E008 CM mark
+U+1E019 XX
+U+1E01B CM mark
+U+1E022 XX
+U+1E023 CM mark
+U+1E025 XX
+U+1E026 CM mark
+U+1E02B XX
+U+1E030 AL
+U+1E06E XX
+U+1E08F CM mark
+U+1E090 XX
+U+1E100 AL
+U+1E12D XX
+U+1E130 CM mark
+U+1E137 AL
+U+1E13E XX
+U+1E140 NU
+U+1E14A XX
+U+1E14E AL
+U+1E150 XX
+U+1E290 AL
+U+1E2AE CM mark
+U+1E2AF XX
+U+1E2C0 AL
+U+1E2EC CM mark
+U+1E2F0 NU
+U+1E2FA XX
+U+1E2FF PR
+U+1E300 XX
+U+1E4D0 AL
+U+1E4EC CM mark
+U+1E4F0 NU
+U+1E4FA XX
+U+1E5D0 AL
+U+1E5EE CM mark
+U+1E5F0 AL
+U+1E5F1 NU
+U+1E5FB XX
+U+1E5FF AL
+U+1E600 XX
+U+1E6C0 AL
+U+1E6DF XX
+U+1E6E0 AL
+U+1E6E3 CM mark
+U+1E6E4 AL
+U+1E6E6 CM mark
+U+1E6E7 AL
+U+1E6EE CM mark
+U+1E6F0 AL
+U+1E6F5 CM mark
+U+1E6F6 XX
+U+1E6FE AL
+U+1E700 XX
+U+1E7E0 AL
+U+1E7E7 XX
+U+1E7E8 AL
+U+1E7EC XX
+U+1E7ED AL
+U+1E7EF XX
+U+1E7F0 AL
+U+1E7FF XX
+U+1E800 AL
+U+1E8C5 XX
+U+1E8C7 AL
+U+1E8D0 CM mark
+U+1E8D7 XX
+U+1E900 AL
+U+1E944 CM mark
+U+1E94B AL
+U+1E94C XX
+U+1E950 NU
+U+1E95A XX
+U+1E95E OP
+U+1E960 XX
+U+1EC71 AL
+U+1ECAC PO
+U+1ECAD AL
+U+1ECB0 PO
+U+1ECB1 AL
+U+1ECB5 XX
+U+1ED01 AL
+U+1ED3E XX
+U+1EE00 AL
+U+1EE04 XX
+U+1EE05 AL
+U+1EE20 XX
+U+1EE21 AL
+U+1EE23 XX
+U+1EE24 AL
+U+1EE25 XX
+U+1EE27 AL
+U+1EE28 XX
+U+1EE29 AL
+U+1EE33 XX
+U+1EE34 AL
+U+1EE38 XX
+U+1EE39 AL
+U+1EE3A XX
+U+1EE3B AL
+U+1EE3C XX
+U+1EE42 AL
+U+1EE43 XX
+U+1EE47 AL
+U+1EE48 XX
+U+1EE49 AL
+U+1EE4A XX
+U+1EE4B AL
+U+1EE4C XX
+U+1EE4D AL
+U+1EE50 XX
+U+1EE51 AL
+U+1EE53 XX
+U+1EE54 AL
+U+1EE55 XX
+U+1EE57 AL
+U+1EE58 XX
+U+1EE59 AL
+U+1EE5A XX
+U+1EE5B AL
+U+1EE5C XX
+U+1EE5D AL
+U+1EE5E XX
+U+1EE5F AL
+U+1EE60 XX
+U+1EE61 AL
+U+1EE63 XX
+U+1EE64 AL
+U+1EE65 XX
+U+1EE67 AL
+U+1EE6B XX
+U+1EE6C AL
+U+1EE73 XX
+U+1EE74 AL
+U+1EE78 XX
+U+1EE79 AL
+U+1EE7D XX
+U+1EE7E AL
+U+1EE7F XX
+U+1EE80 AL
+U+1EE8A XX
+U+1EE8B AL
+U+1EE9C XX
+U+1EEA1 AL
+U+1EEA4 XX
+U+1EEA5 AL
+U+1EEAA XX
+U+1EEAB AL
+U+1EEBC XX
+U+1EEF0 AL
+U+1EEF2 XX
+U+1F000 ID
+U+1F004 ID east-asian
+U+1F005 ID
+U+1F02C ID pictographic-unassigned
+U+1F030 ID
+U+1F094 ID pictographic-unassigned
+U+1F0A0 ID
+U+1F0AF ID pictographic-unassigned
+U+1F0B1 ID
+U+1F0C0 ID pictographic-unassigned
+U+1F0C1 ID
+U+1F0CF ID east-asian
+U+1F0D0 ID pictographic-unassigned
+U+1F0D1 ID
+U+1F0F6 ID pictographic-unassigned
+U+1F100 AI
+U+1F10D AL
+U+1F110 AI
+U+1F12E AL
+U+1F130 AI
+U+1F16A AL
+U+1F170 AI
+U+1F18E AI east-asian
+U+1F18F AI
+U+1F191 AI east-asian
+U+1F19B AI
+U+1F1AD AL
+U+1F1AE ID pictographic-unassigned
+U+1F1E6 RI
+U+1F200 ID east-asian
+U+1F203 ID pictographic-unassigned
+U+1F210 ID east-asian
+U+1F23C ID pictographic-unassigned
+U+1F240 ID east-asian
+U+1F249 ID pictographic-unassigned
+U+1F250 ID east-asian
+U+1F252 ID pictographic-unassigned
+U+1F260 ID east-asian
+U+1F266 ID pictographic-unassigned
+U+1F300 ID east-asian
+U+1F321 ID
+U+1F32D ID east-asian
+U+1F336 ID
+U+1F337 ID east-asian
+U+1F37D ID
+U+1F37E ID east-asian
+U+1F385 EB east-asian
+U+1F386 ID east-asian
+U+1F394 ID
+U+1F39C AL
+U+1F39E ID
+U+1F3A0 ID east-asian
+U+1F3B5 AL east-asian
+U+1F3B7 ID east-asian
+U+1F3BC AL east-asian
+U+1F3BD ID east-asian
+U+1F3C2 EB east-asian
+U+1F3C5 ID east-asian
+U+1F3C7 EB east-asian
+U+1F3C8 ID east-asian
+U+1F3CA EB east-asian
+U+1F3CB EB
+U+1F3CD ID
+U+1F3CF ID east-asian
+U+1F3D4 ID
+U+1F3E0 ID east-asian
+U+1F3F1 ID
+U+1F3F4 ID east-asian
+U+1F3F5 ID
+U+1F3F8 ID east-asian
+U+1F3FB EM east-asian
+U+1F400 ID east-asian
+U+1F43F ID
+U+1F440 ID east-asian
+U+1F441 ID
+U+1F442 EB east-asian
+U+1F444 ID east-asian
+U+1F446 EB east-asian
+U+1F451 ID east-asian
+U+1F466 EB east-asian
+U+1F479 ID east-asian
+U+1F47C EB east-asian
+U+1F47D ID east-asian
+U+1F481 EB east-asian
+U+1F484 ID east-asian
+U+1F485 EB east-asian
+U+1F488 ID east-asian
+U+1F48F EB east-asian
+U+1F490 ID east-asian
+U+1F491 EB east-asian
+U+1F492 ID east-asian
+U+1F4A0 AL east-asian
+U+1F4A1 ID east-asian
+U+1F4A2 AL east-asian
+U+1F4A3 ID east-asian
+U+1F4A4 AL east-asian
+U+1F4A5 ID east-asian
+U+1F4AA EB east-asian
+U+1F4AB ID east-asian
+U+1F4AF AL east-asian
+U+1F4B0 ID east-asian
+U+1F4B1 AL east-asian
+U+1F4B3 ID east-asian
+U+1F4FD ID
+U+1F4FF ID east-asian
+U+1F500 AL east-asian
+U+1F507 ID east-asian
+U+1F517 AL east-asian
+U+1F525 ID east-asian
+U+1F532 AL east-asian
+U+1F53E AL
+U+1F54A ID
+U+1F54B ID east-asian
+U+1F54F ID
+U+1F550 ID east-asian
+U+1F568 ID
+U+1F574 EB
+U+1F576 ID
+U+1F57A EB east-asian
+U+1F57B ID
+U+1F590 EB
+U+1F591 ID
+U+1F595 EB east-asian
+U+1F597 ID
+U+1F5A4 ID east-asian
+U+1F5A5 ID
+U+1F5D4 AL
+U+1F5DC ID
+U+1F5F4 AL
+U+1F5FA ID
+U+1F5FB ID east-asian
+U+1F645 EB east-asian
+U+1F648 ID east-asian
+U+1F64B EB east-asian
+U+1F650 AL
+U+1F676 QU
+U+1F679 NS
+U+1F67C AL
+U+1F680 ID east-asian
+U+1F6A3 EB east-asian
+U+1F6A4 ID east-asian
+U+1F6B4 EB east-asian
+U+1F6B7 ID east-asian
+U+1F6C0 EB east-asian
+U+1F6C1 ID east-asian
+U+1F6C6 ID
+U+1F6CC EB east-asian
+U+1F6CD ID
+U+1F6D0 ID east-asian
+U+1F6D3 ID
+U+1F6D5 ID east-asian
+U+1F6D9 ID pictographic-unassigned
+U+1F6DC ID east-asian
+U+1F6E0 ID
+U+1F6EB ID east-asian
+U+1F6ED ID pictographic-unassigned
+U+1F6F0 ID
+U+1F6F4 ID east-asian
+U+1F6FD ID pictographic-unassigned
+U+1F700 AL
+U+1F774 ID
+U+1F777 AL
+U+1F77B ID
+U+1F780 AL
+U+1F7D5 ID
+U+1F7DA ID pictographic-unassigned
+U+1F7E0 ID east-asian
+U+1F7EC ID pictographic-unassigned
+U+1F7F0 ID east-asian
+U+1F7F1 ID pictographic-unassigned
+U+1F800 AL
+U+1F80C XX pictographic-unassigned
+U+1F810 AL
+U+1F848 XX pictographic-unassigned
+U+1F850 AL
+U+1F85A XX pictographic-unassigned
+U+1F860 AL
+U+1F888 XX pictographic-unassigned
+U+1F890 AL
+U+1F8AE XX pictographic-unassigned
+U+1F8B0 AL
+U+1F8BC XX pictographic-unassigned
+U+1F8C0 AL
+U+1F8C2 XX pictographic-unassigned
+U+1F8D0 AL
+U+1F8D9 XX pictographic-unassigned
+U+1F900 AL
+U+1F90C EB east-asian
+U+1F90D ID east-asian
+U+1F90F EB east-asian
+U+1F910 ID east-asian
+U+1F918 EB east-asian
+U+1F920 ID east-asian
+U+1F926 EB east-asian
+U+1F927 ID east-asian
+U+1F930 EB east-asian
+U+1F93A ID east-asian
+U+1F93B ID
+U+1F93C EB east-asian
+U+1F93F ID east-asian
+U+1F946 ID
+U+1F947 ID east-asian
+U+1F977 EB east-asian
+U+1F978 ID east-asian
+U+1F9B5 EB east-asian
+U+1F9B7 ID east-asian
+U+1F9B8 EB east-asian
+U+1F9BA ID east-asian
+U+1F9BB EB east-asian
+U+1F9BC ID east-asian
+U+1F9CD EB east-asian
+U+1F9D0 ID east-asian
+U+1F9D1 EB east-asian
+U+1F9DE ID east-asian
+U+1FA00 AL
+U+1FA58 ID pictographic-unassigned
+U+1FA60 ID
+U+1FA6E ID pictographic-unassigned
+U+1FA70 ID east-asian
+U+1FA7D ID pictographic-unassigned
+U+1FA80 ID east-asian
+U+1FA8B ID pictographic-unassigned
+U+1FA8E ID east-asian
+U+1FAC3 EB east-asian
+U+1FAC6 ID east-asian
+U+1FAC7 ID pictographic-unassigned
+U+1FAC8 ID east-asian
+U+1FAC9 ID pictographic-unassigned
+U+1FACD ID east-asian
+U+1FADD ID pictographic-unassigned
+U+1FADF ID east-asian
+U+1FAEB ID pictographic-unassigned
+U+1FAEF ID east-asian
+U+1FAF0 EB east-asian
+U+1FAF9 ID pictographic-unassigned
+U+1FB00 AL
+U+1FB93 XX
+U+1FB94 AL
+U+1FBF0 NU
+U+1FBFA AL
+U+1FBFB XX
+U+1FC00 ID pictographic-unassigned
+U+1FFFE XX
+U+20000 ID east-asian
+U+2FFFE XX
+U+30000 ID east-asian
+U+3FFFE XX
+U+E0001 CM
+U+E0002 XX
+U+E0020 CM
+U+E0080 XX
+U+E0100 CM mark
+U+E01F0 XX

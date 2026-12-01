@@ -16,8 +16,6 @@ build:
 # reference set; the renderer's frames on lavapipe.
 test:
 	dotnet run --file tools/check-links.cs
-	python3 -I engine/tools/gen-entities.py --check
-	python3 -I engine/tools/gen-css-properties.py --check
 	dotnet test tests/BlazorNative.Tests --nologo -v q
 
 # A UI app in a window on this machine's desktop (Cross-Platform-Plan.md X1, X2): Wayland or X11 on Linux, Win32 on

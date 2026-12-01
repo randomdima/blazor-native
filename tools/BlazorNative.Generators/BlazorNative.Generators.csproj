@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The engine's tables as source generators (Tooling-Plan.md §4.1): CSS properties, named character references, named
+       colours, line-break data and shaders, from data files the engine projects give as AdditionalFiles. Referenced as an
+       analyzer only, so nothing of it is in the packages. netstandard2.0, as Roslyn loads analyzers. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <!-- Analyzer release tracking is for shipped analyzers' rules; these diagnostics only report bad data files. -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- No newer than the oldest Roslyn that builds the engine (the SDK's). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

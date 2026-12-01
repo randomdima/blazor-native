@@ -1,6 +1,7 @@
-# The UI engine's CSS properties (UI-Engine-Plan.md §4.4): the one place a property is defined. engine/tools/gen-css-properties.py
-# turns it into Properties.g.cs (ids, names, inheritance, groups, grammars, initial values, keyword atoms, shorthands),
-# so nothing can drift apart; `make ui-test` checks the generated file is current. U1's subset is UI-Plan.md §4.5's.
+# The UI engine's CSS properties (UI-Engine-Plan.md §4.4): the one place a property is defined. A source generator
+# (tools/BlazorNative.Generators, CssPropertiesGenerator) turns it into Properties.g.cs (ids, names, inheritance, groups,
+# grammars, initial values, keyword atoms, shorthands) and ComputedStyle.g.cs at each build, so nothing can drift apart.
+# U1's subset is UI-Plan.md §4.5's.
 #
 # Longhands:   NAMES | inherited or not | GROUP | GRAMMAR | INITIAL [| paint]
 #   NAMES may be several properties that share everything else. "paint" marks a property whose change needs only a

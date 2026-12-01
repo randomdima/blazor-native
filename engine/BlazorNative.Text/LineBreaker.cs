@@ -15,7 +15,11 @@ namespace BlazorNative.Text
         /// <summary>Below this, a direct table: Latin, Greek, Cyrillic and the common punctuation and symbols.</summary>
         private const int DirectLimit = 0x3000;
 
-        private static readonly ushort[] s_direct = Direct();
+        /// <summary>Built on first use, after the generated tables it reads: field initialisers of a partial class run in no set order across its files.</summary>
+        private static class DirectTable
+        {
+            public static readonly ushort[] Values = Direct();
+        }
 
         private static ushort[] Direct()
         {
@@ -25,7 +29,7 @@ namespace BlazorNative.Text
             return direct;
         }
 
-        public static int Of(int codePoint) => (uint)codePoint < DirectLimit ? s_direct[codePoint] : Search(codePoint);
+        public static int Of(int codePoint) => (uint)codePoint < DirectLimit ? DirectTable.Values[codePoint] : Search(codePoint);
 
         /// <summary>The last range starting at or before <paramref name="codePoint"/>; written out, as Array.BinarySearch's comparer is not devirtualised under os.net's JIT.</summary>
         private static int Search(int codePoint)
@@ -46,7 +50,7 @@ namespace BlazorNative.Text
 
     /// <summary>
     /// Line-break opportunities by Unicode's line breaking algorithm, UAX #14 (UI-Engine-Plan.md §4.6), its rules LB1 to
-    /// LB31 in order, with the data of engine/tools/gen-unicode.py. Checked against ICU, which Chromium breaks lines with.
+    /// LB31 in order, with the data of line-break.txt (tools/snapshot-unicode.cs). Checked against ICU, which Chromium breaks lines with.
     /// </summary>
     /// <remarks>
     /// Without tailoring, and without dictionaries: South East Asian scripts (class SA) break only where the rules allow,

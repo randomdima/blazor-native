@@ -1,0 +1,26 @@
+<Project>
+  <!-- Compiles the project's Shader items (GLSL: the stage from the extension; ShaderInclude items are files they include)
+       to SPIR-V with glslc, one file of words each, which tools/BlazorNative.Generators (ShadersGenerator) compiles in as
+       uint arrays of ShadersClass: the app's IL carries its shaders, the image no GLSL. The project references the
+       generator. -->
+  <PropertyGroup>
+    <ShadersClass Condition="'$(ShadersClass)' == ''">$(RootNamespace).Shaders</ShadersClass>
+    <!-- The oldest Vulkan the shaders load on. -->
+    <ShadersTargetEnv Condition="'$(ShadersTargetEnv)' == ''">vulkan1.2</ShadersTargetEnv>
+    <_ShaderWords>$(BaseIntermediateOutputPath)shaders/</_ShaderWords>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="ShadersClass" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="BlazorNativeShader" />
+    <!-- In the Shader items' order, which is the fields'. -->
+    <AdditionalFiles Include="@(Shader->'$(_ShaderWords)%(Filename)%(Extension).txt')" BlazorNativeShader="%(Filename)" />
+  </ItemGroup>
+
+  <!-- Per shader: glslc runs only for a shader newer than its words, or for all when an include or a build file changed. -->
+  <Target Name="CompileShaders" BeforeTargets="CoreCompile" Condition="'@(Shader)' != ''"
+          Inputs="@(Shader);@(ShaderInclude);$(MSBuildThisFileFullPath);$(MSBuildProjectFullPath)"
+          Outputs="@(Shader->'$(_ShaderWords)%(Filename)%(Extension).txt')">
+    <MakeDir Directories="$(_ShaderWords)" />
+    <Exec Command="glslc --target-env=$(ShadersTargetEnv) -O -mfmt=num -o &quot;$(_ShaderWords)%(Shader.Filename)%(Shader.Extension).txt&quot; &quot;%(Shader.FullPath)&quot;" />
+  </Target>
+</Project>

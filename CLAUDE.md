@@ -21,7 +21,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 - **By stages.** Each plan in `docs/` has stages (U1.x–U4.x, U5.8–U5.9, X0–X5, P0–P22, H1–H5, T1–T5). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **Before a commit:**
-  - always `make test`: the generators' checks, the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
+  - always `make test`: the docs' links, `BlazorNative.Tests` (the renderer on lavapipe);
   - pages, CSS or text changed: `make ui-reference-check` (needs Chromium); new references only through `make ui-reference`, looked at before committing;
   - a platform or the UI host changed: run an app in a window (`make window APP=UiDemo`) and say what was tried by hand;
   - packaging changed: `make pack`, and build a consumer (os.net, below).

@@ -6,9 +6,15 @@
     <IsPackable>true</IsPackable>
     <Description>The engine's text: font files, shaping, line breaking, glyph rasterising and atlas packing.</Description>
     <RootNamespace>BlazorNative.Text</RootNamespace>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
+  </ItemGroup>
+  <!-- Its line-break data. -->
+  <ItemGroup>
+    <ProjectReference Include="../../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <AdditionalFiles Include="line-break.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BlazorNative.Tests" />

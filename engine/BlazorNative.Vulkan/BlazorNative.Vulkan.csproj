@@ -9,13 +9,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ShadersClass>BlazorNative.Vulkan.Shaders</ShadersClass>
     <ShadersTargetEnv>vulkan1.1</ShadersTargetEnv>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Vortice.Vulkan" Version="3.4.0" />
     <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <InternalsVisibleTo Include="BlazorNative.Tests" />
     <Shader Include="quad.vert;quad.frag;glyph.vert;glyph.frag;image.vert;image.frag" />
     <ShaderInclude Include="ui.glsl" />
   </ItemGroup>
-  <Import Project="../tools/Shaders.targets" />
+  <Import Project="../../tools/build/Shaders.targets" />
 </Project>

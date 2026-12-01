@@ -124,7 +124,7 @@ flowchart LR
 
 - **A tokenizer and parser following CSS Syntax Level 3,** fully and not only as far as U1 needs. U6 reuses them unchanged; only the set of properties and selectors grows.
 - **A property registry is the one place a property is defined:** name, atom, inherited or not, initial value, value parser, how the computed value is derived, and which computed-style group holds it.
-  - Generated from a declarative list (`engine/BlazorNative/css/properties.txt`), so ids, dispatch and computed-style fields cannot drift apart. U1.2 chose a Python generator with checked-in output (`engine/tools/gen-css-properties.py`, checked by `make ui-test`) over a Roslyn one, like the repo's other generators: the generated code is reviewed in diffs.
+  - Generated from a declarative list (`engine/BlazorNative/css/properties.txt`), so ids, dispatch and computed-style fields cannot drift apart. U1.2 chose a Python generator with checked-in output over a Roslyn one, so the generated code was reviewed in diffs; Tooling-Plan T1 made it a source generator (`tools/BlazorNative.Generators`), its output emitted under `build/obj` for reading.
   - Shorthands are registry entries that expand into longhands at parse time.
 - **Values are typed when parsed:** lengths with units, percentages, colours, keywords as atoms, and function values such as gradients, so the cascade does no parsing.
   - A declaration containing `var()` keeps its tokens and is parsed after substitution, at computed-value time, as the spec requires.
@@ -230,7 +230,7 @@ flowchart LR
   - later shadows.
 
   Each instance carries its draw order. Batches are cut where the order moves from one kind to another, or where the texture changes.
-- **Shaders compute coverage analytically,** in GLSL compiled to SPIR-V at build time (`Shaders.targets`):
+- **Shaders compute coverage analytically,** in GLSL compiled to SPIR-V at build time (`tools/build/Shaders.targets`):
   - a rounded rectangle's signed distance clamped at half a pixel;
   - an approximate inner edge for borders of unequal widths;
   - fast paths for straight edges and interiors.
@@ -456,7 +456,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - It accepts what §4.3 lists: the doctype, comments, void elements with or without `/>`, the raw text of `style` and `script`, the escapable raw text of `title` and `textarea`, quoted and boolean attributes, and references ending in `;`.
   - It folds names to lower case, turns line breaks into LF, and drops the line break after `<pre>` and `<textarea>`, as HTML does.
   - It stops at the first error, with file, line and column. Eighteen malformed cases are tested, each with its exact location.
-  - The 2,125 named references are generated from WHATWG's table (`engine/tools/gen-entities.py`, checked by `make ui-test`).
+  - The 2,125 named references are generated from WHATWG's table (`engine/BlazorNative/markup/entities.txt`, by `tools/BlazorNative.Generators`).
 - **Against Chromium:** each reference page parses without a diagnostic into Chromium's own tree: the same elements by path and the same text, in order (white-space-only text aside, which HTML5's tree builder moves where nothing renders it).
 - **Budget** (§7: parse markup ≤ 0.5 ms in the guest), on the spike's 2,852-element page (`htmlspike 4 25 parse`), with the host busy with other work:
 
@@ -485,7 +485,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - The keyword atoms follow `KnownAtoms` in every atom table, so keyword checks compare ints. A keyword that is also an element or attribute name (`pre`, `small`, `sub`, `content`) shares its atom.
 - **Values** (`CssValue.cs`, `CssValueParser.cs`):
   - Typed when parsed: lengths in px, em, rem, vw and vh, percentages, numbers, keywords, colours, `linear-gradient()` and font-family lists.
-  - Colours are hex in all four lengths, the 148 named colours (valued by Chromium, `engine/tools/gen-css-colors.py`), `rgb()` and `hsl()` in both syntaxes, `transparent` and `currentcolor`.
+  - Colours are hex in all four lengths, the 148 named colours (valued by Chromium, `tools/snapshot-css-colors.cs`), `rgb()` and `hsl()` in both syntaxes, `transparent` and `currentcolor`.
   - Shorthands expand where they are written: four-sided, pairs, any-order, `border`, `flex` and `font`. Each longhand a shorthand leaves out is set to `initial`.
   - The CSS-wide keywords are kept. A value with `var()` is kept as text, with its shorthand if it came through one, for substitution at computed-value time (U1.3). Custom properties keep their text.
 - **Stylesheets** (`CssStyleSheet.cs`): style rules with compiled selectors and typed declarations in source order; style attributes; at-rules reported and ignored.
@@ -540,7 +540,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
   - Characters to glyphs and advances, then pair kerning: GPOS `kern` (formats 1 and 2, extension lookups, `latn` then `DFLT`), else the `kern` table.
   - The vendored fonts have no default ligatures, so that is all their default shaping does (§10's feature question is settled).
   - The reference pages' texts and the kerning probes shape as HarfBuzz shapes them, glyph for glyph, in all four fonts.
-- **Line breaking** (`LineBreaker.cs`, `engine/tools/gen-unicode.py`):
+- **Line breaking** (`LineBreaker.cs`, its data from ICU by `tools/snapshot-unicode.cs`):
   - The data: the Line_Break class and the other properties UAX #14 tests, generated from the UCD 17.0 as ICU carries it.
   - The rules LB1–LB31 in order, including Unicode 15.1's number rules and 16's HH class.
   - All 6,122 cases agree with ICU, which Chromium breaks lines with: every pair of classes with 0–2 spaces, the pages' texts, and probes.

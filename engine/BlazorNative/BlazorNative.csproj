@@ -5,8 +5,14 @@
     <IsPackable>true</IsPackable>
     <Description>The engine's core: DOM, HTML parser, CSS, style, layout, paint and the display list, on the BCL only.</Description>
     <RootNamespace>BlazorNative</RootNamespace>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+  <!-- Its tables: CSS properties (with KnownAtoms), named character references and named colours. -->
+  <ItemGroup>
+    <ProjectReference Include="../../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <AdditionalFiles Include="css/properties.txt;markup/entities.txt;css/named-colors.txt" />
   </ItemGroup>
 </Project>
