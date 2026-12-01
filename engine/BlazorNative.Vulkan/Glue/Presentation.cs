@@ -26,6 +26,12 @@ internal interface IScene : IDisposable
     /// </summary>
     void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent);
 
+    /// <summary>
+    /// Reads what finished frames left on the GPU (their timestamps) without waiting. Called after the frame's fence wait and
+    /// before its timed sections, as such a read may be a round trip to the host (os.net's Venus); a frame may not follow.
+    /// </summary>
+    void ReadFinished();
+
     ImageWrite Written { get; }
 
     /// <summary>The render pass the scene draws in (Vulkan 1.1), for which a target keeps a framebuffer per image view; null for none.</summary>
@@ -548,6 +554,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         int slot = _frame++ % FramesInFlight;
         VkFence inFlight = _inFlight[slot];
         Gpu.Check(_gpu.Api.vkWaitForFences(1, &inFlight, true, ulong.MaxValue), "vkWaitForFences");
+        scene.ReadFinished();
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         uint index;
         VkResult acquired = _gpu.Api.vkAcquireNextImageKHR(_swapchain, ulong.MaxValue, _acquired[slot], VkFence.Null, &index);

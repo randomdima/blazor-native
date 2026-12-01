@@ -72,6 +72,8 @@ namespace BlazorNative.Vulkan
         public void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent)
             => renderer.Record(commands, image, view, framebuffer, extent);
 
+        public void ReadFinished() => renderer.ReadGpuTime();
+
         public int Check(ReadOnlySpan<uint> pixels, int width, int height) => 0;
 
         public void Dispose()
@@ -102,6 +104,7 @@ namespace BlazorNative.Vulkan
             {
                 if (_scene?.Renderer != renderer)
                     _scene = new RendererScene(renderer);
+                _scene.ReadFinished();
                 _recorder.Begin();
                 _target.Record(_recorder.Buffer, _scene, readBack: true);
                 _recorder.End();

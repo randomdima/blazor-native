@@ -5,7 +5,7 @@ namespace BlazorNative.Vulkan.Glue;
 
 /// <summary>
 /// GPU timestamps (vkCmdWriteTimestamp, core since Vulkan 1.0) in a ring of slots, one per frame a renderer keeps in
-/// flight. A slot's results are read when the slot is next begun: the frame that wrote them has finished by then, so
+/// flight. A slot's results are read before the slot is next begun: the frame that wrote them has finished by then, so
 /// reading never waits.
 /// </summary>
 internal sealed unsafe class Timestamps : IDisposable
@@ -39,21 +39,29 @@ internal sealed unsafe class Timestamps : IDisposable
     }
 
     /// <summary>
-    /// Reads <paramref name="slot"/>'s results from its last use into <paramref name="ticks"/>, if they are all there,
-    /// and records the reset of its queries for this use; true when read.
+    /// Reads <paramref name="slot"/>'s results from its last use into <paramref name="ticks"/>, if they are all there and
+    /// were not read yet; true when read.
     /// </summary>
-    public bool Begin(VkCommandBuffer commands, int slot, Span<ulong> ticks)
+    /// <remarks>A round trip to the host on os.net's Venus front end: kept out of a frame's timed sections.</remarks>
+    public bool TryRead(int slot, Span<ulong> ticks)
     {
-        bool read = false;
-        if (_written[slot])
-        {
-            fixed (ulong* results = ticks)
-                read = _gpu.Api.vkGetQueryPoolResults(_pool, (uint)(slot * _perSlot), (uint)_perSlot, (nuint)(_perSlot * sizeof(ulong)), results,
-                    sizeof(ulong), VkQueryResultFlags.Bit64) == VkResult.Success;
-        }
+        if (!_written[slot])
+            return false;
+        VkResult result;
+        fixed (ulong* results = ticks)
+            result = _gpu.Api.vkGetQueryPoolResults(_pool, (uint)(slot * _perSlot), (uint)_perSlot, (nuint)(_perSlot * sizeof(ulong)), results,
+                sizeof(ulong), VkQueryResultFlags.Bit64);
+        if (result != VkResult.Success)
+            return false;
+        _written[slot] = false;
+        return true;
+    }
+
+    /// <summary>Records the reset of <paramref name="slot"/>'s queries for this use.</summary>
+    public void Begin(VkCommandBuffer commands, int slot)
+    {
         _gpu.Api.vkCmdResetQueryPool(commands, _pool, (uint)(slot * _perSlot), (uint)_perSlot);
         _written[slot] = true;
-        return read;
     }
 
     /// <summary>Writes query <paramref name="query"/> of <paramref name="slot"/> once the work before it has passed <paramref name="stage"/>.</summary>

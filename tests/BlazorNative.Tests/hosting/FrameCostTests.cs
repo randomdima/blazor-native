@@ -79,6 +79,39 @@ public class FrameCostTests
     }
 
     /// <summary>
+    /// A frame's recording reads no GPU times: they are read before it, after the frame's fence wait, outside the timed
+    /// recording (a host round trip on os.net's Venus guest), and a slot's once though a present that drew nothing reads again.
+    /// </summary>
+    [Fact]
+    public void GpuTimesAreReadBeforeTheRecordingAndOncePerFrame()
+    {
+        (UiDevice device, _) = RenderTests.Device.Value;
+        if (device == null)
+            return;
+        var text = (TextPort)TextPorts.Vendored;
+        var glyphs = new GlyphCache(text);
+        var page = new UiPage("test.html", "<!DOCTYPE html><html><body><div style='height: 40px; background-color: #336699'>timed</div></body></html>", text, glyphs);
+        using var renderer = new UiRenderer(device, glyphs);
+        page.Render(renderer, 200, 100);
+        Assert.True(renderer.MeasureGpu(), "lavapipe's queue has timestamps");
+        using var target = new Vulkan.Glue.OffscreenTarget(device.Gpu, new Vortice.Vulkan.VkExtent2D(200, 100), UiDevice.Format);
+        using var recorder = device.Gpu.CreateRecorder();
+        var scene = new RendererScene(renderer);
+        for (int i = 0; i < 4; i++)                             // past the renderer's three slots
+        {
+            recorder.Begin();
+            target.Record(recorder.Buffer, scene, readBack: false);
+            recorder.End();
+            recorder.SubmitAndWait();
+        }
+        Assert.Equal(0, renderer.GpuTimesRead);
+        scene.ReadFinished();
+        scene.ReadFinished();
+        Assert.Equal(1, renderer.GpuTimesRead);
+        Assert.True(renderer.LastGpuTime.Draws > 0 && renderer.LastGpuTime.Clear >= 0, renderer.LastGpuTime.ToString());
+    }
+
+    /// <summary>
     /// Frames of transform animations alone, under the window frame (Performance-Plan.md P18): each rewrites the page's
     /// matrices in the list and the renderer's entries after the frame's, painting nothing and allocating nothing once warm.
     /// </summary>

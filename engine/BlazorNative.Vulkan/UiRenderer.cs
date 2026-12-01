@@ -384,6 +384,18 @@ namespace BlazorNative.Vulkan
         /// <summary>How many frames' GPU times were read: changes when <see cref="LastGpuTime"/> does.</summary>
         public int GpuTimesRead { get; private set; }
 
+        /// <summary>
+        /// Reads the GPU times of the frame that last used the next frame's slot, if they are there and not read yet. Called
+        /// before the next <see cref="Record"/>, outside its timing: on os.net's Venus guest the read is a round trip to the host.
+        /// </summary>
+        internal void ReadGpuTime()
+        {
+            if (_timestamps == null || !_timestamps.TryRead(_frame % Slots, _ticks))
+                return;
+            LastGpuTime = new GpuFrameTime(_timestamps.Milliseconds(_ticks[0], _ticks[1]), _timestamps.Milliseconds(_ticks[1], _ticks[2]));
+            GpuTimesRead++;
+        }
+
         // ---- consuming the display list ----
 
         /// <summary>
@@ -909,11 +921,7 @@ namespace BlazorNative.Vulkan
             Slot slot = _slots[slotIndex];
             if (_timestamps != null)
             {
-                if (_timestamps.Begin(commands, slotIndex, _ticks))
-                {
-                    LastGpuTime = new GpuFrameTime(_timestamps.Milliseconds(_ticks[0], _ticks[1]), _timestamps.Milliseconds(_ticks[1], _ticks[2]));
-                    GpuTimesRead++;
-                }
+                _timestamps.Begin(commands, slotIndex);
                 _timestamps.Write(commands, slotIndex, 0, VkPipelineStageFlags.TopOfPipe);
             }
             Ensure(slot, _quads.Count, _stops.Count, _glyphInstances.Count, _imageInstances.Count, _transformInstances.Count, _roundedClips.Count);
