@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BlazorNative.Css;
 
 namespace BlazorNative.Style
@@ -7,7 +8,40 @@ namespace BlazorNative.Style
     /// What lengths resolve against: the element's font size, the root's and the viewport, all in device px, and the zoom
     /// absolute lengths are multiplied by to reach device px (the device pixel ratio, HiDPI-Plan.md §3.1 C).
     /// </summary>
-    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight, float Zoom);
+    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight, float Zoom, ZoomedValues Zoomed = null);
+
+    /// <summary>
+    /// Transforms, origins and shadows whose lengths are all px, zoomed, kept by the identity of the object they were
+    /// zoomed from: their result depends on the zoom alone, so restyles share one object at a ratio as they share the
+    /// declared one at 1 (Tech-Debt S83, HiDPI-Plan.md H5). Emptied when the zoom changes and when full.
+    /// </summary>
+    /// <remarks>
+    /// Declared and attribute values are long-lived and shared, so they hit. A value substituted anew per element (a px
+    /// var() in a transform) misses and is held until the next emptying: no worse than the copy it would be anyway.
+    /// </remarks>
+    internal sealed class ZoomedValues
+    {
+        private const int Limit = 4096;
+        private readonly Dictionary<object, CssValue> _values = new Dictionary<object, CssValue>(ReferenceEqualityComparer.Instance);
+        private float _zoom = 1;
+
+        public bool TryGet(object declared, float zoom, out CssValue zoomed)
+        {
+            if (zoom != _zoom)
+            {
+                _values.Clear();
+                _zoom = zoom;
+            }
+            return _values.TryGetValue(declared, out zoomed);
+        }
+
+        public void Add(object declared, CssValue zoomed)
+        {
+            if (_values.Count >= Limit)
+                _values.Clear();
+            _values[declared] = zoomed;
+        }
+    }
 
     /// <summary>
     /// Specified values to computed ones (CSS Cascade §4.4 and each property's "computed value" line): lengths to px,
@@ -100,10 +134,48 @@ namespace BlazorNative.Style
 
         /// <summary>
         /// A transform's, an origin's or a shadow's lengths in px: the value itself when it has none to resolve, so a restyle
-        /// shares the declared or substituted object (Tech-Debt S63, Performance-Plan.md P19); computed values are never
-        /// written into.
+        /// shares the declared or substituted object (Tech-Debt S63, Performance-Plan.md P19); at a ratio, the one zoomed
+        /// object kept for it when only the zoom changes it (<see cref="ZoomedValues"/>). Computed values are never written into.
         /// </summary>
         private static CssValue Absolute(CssValue value, ValueContext context)
+        {
+            if (context.Zoom == 1 || context.Zoomed == null || !ZoomedOnly(value, context.Zoom))
+                return Resolve(value, context);
+            if (!context.Zoomed.TryGet(value.Data, context.Zoom, out CssValue zoomed))
+                context.Zoomed.Add(value.Data, zoomed = Resolve(value, context));
+            return zoomed;
+        }
+
+        /// <summary>Whether the zoom changes the value and nothing else of the context does: its lengths are px, and it has one.</summary>
+        private static bool ZoomedOnly(CssValue value, float zoom)
+        {
+            if (value.Kind == CssValueKind.Transform)
+            {
+                bool zoomed = false;
+                foreach (TransformFunction function in ((TransformList)value.Data).Functions)
+                {
+                    if (AnyRelative(function.Arguments, 1))
+                        return false;
+                    zoomed |= function.Kind == TransformKind.Matrix || AnyRelative(function.Arguments, zoom);
+                }
+                return zoomed;
+            }
+            if (value.Kind == CssValueKind.Shadow)
+            {
+                bool zoomed = false;
+                foreach (BoxShadow shadow in ((ShadowList)value.Data).Shadows)
+                {
+                    if (IsRelative(shadow.OffsetX, 1) || IsRelative(shadow.OffsetY, 1) || IsRelative(shadow.Blur, 1) || IsRelative(shadow.Spread, 1))
+                        return false;
+                    zoomed |= IsRelative(shadow.OffsetX, zoom) || IsRelative(shadow.OffsetY, zoom) || IsRelative(shadow.Blur, zoom) || IsRelative(shadow.Spread, zoom);
+                }
+                return zoomed;
+            }
+            CssValue[] items = ((ValueList)value.Data).Items;
+            return !AnyRelative(items, 1) && AnyRelative(items, zoom);
+        }
+
+        private static CssValue Resolve(CssValue value, ValueContext context)
         {
             if (value.Kind == CssValueKind.Transform)
             {

@@ -139,6 +139,18 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - The engine loads markup that apps write. The parser accepts well-formed HTML and rejects the rest with a location, not HTML5's error recovery.
 - A browser would bring the spec parser for the web. Both feed the same DOM.
 
+### 3.6 Device pixels: the ratio is zoom at style
+
+A page is drawn at the display's native resolution, one buffer pixel per device pixel, while a CSS px keeps the size the user chose for the desktop ([HiDPI-Plan.md](HiDPI-Plan.md), done 2026-12-01). Blink's design ("zoom for DSF"), and the only one with an oracle: Chromium at `--force-device-scale-factor`.
+
+- **Three units, two boundaries.** *CSS px* are what the page writes and reads, and equal the compositor's logical px. *Device px* are what style computes to and what layout, paint, hit testing, glyphs, the renderer and the swapchain use. *Logical surface coordinates* are the platform protocol's (Wayland's sizes, regions and pointer positions). The page boundary converts CSS ↔ device, the platform converts logical ↔ device, and nowhere else converts: logical coordinates never reach the engine, CSS px never reach the renderer.
+- **The ratio is zoom at style.** Absolute lengths are multiplied by the device pixel ratio where style computes them (`ValueComputer`), px inside transforms, origins, shadows, gradients and math functions included; em, rem, percentages and viewport units resolve against bases already in device px and are not zoomed again. `@media` compares the viewport divided back to CSS px. Layout, paint, glyphs and the renderer know no ratio: they work in device px exactly as they did in px. Border widths and font metrics round in device px, as Chromium's do.
+- **The engine's own lengths are CSS px**, multiplied where they are used (`LayoutUnits.DevicePixels`, `DeviceLine`): scroll steps, scrollbars, the caret, form controls' marks and lists, images' natural sizes, the window frame. Where Chromium does not zoom one (an outside list marker's offsets), the oracle decides.
+- **The page sees CSS px.** Points reach `Interaction` in device px; event coordinates (`double`, fractional at a ratio), client rects and the window's inner size are divided by the ratio on the way out, once.
+- **The ratio belongs to a document view** (`StyleEngine.DeviceScale`, set through `DocumentView`/`UiPage.DeviceScale`). A change of ratio restyles and lays out the whole document, as a font load would: it happens when a window changes outputs, not per frame. Scroll offsets are rescaled so the page stays where it was in CSS px, and nothing transitions.
+- **The platform reports the ratio** (`UiPlatform.DeviceScale`, 1 by default) and its size in device px; a platform that has not been taught one reports 1. `BLAZOR_NATIVE_RATIO` replaces the platform's ratio, for tests and for displays a heuristic gets wrong. On a display without a compositor the ratio comes from the display's physical size against CSS's 96 dpi reference (`UiDisplay`).
+- **No per-frame cost.** The ratio is applied when styles are computed and when input arrives; at ratio 1 everything is a multiplication by one. At a ratio, a transform, origin or shadow whose lengths are all px is zoomed once per declared object and shared (`ZoomedValues`), as the declared object is shared at 1 (§3.2).
+
 ## 4. Licences
 
 - Blazor Native is MIT ([LICENSE](../LICENSE)); third-party components are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

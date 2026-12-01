@@ -2,6 +2,8 @@
 
 Draw every app at the output's native resolution, one buffer pixel per device pixel, while CSS px keep the physical size the user chose for their desktop: text at 200 % is twice as many pixels tall, not half as big. This is the HiDPI part of Cross-Platform-Plan.md X4 (Tech-Debt W4), planned on its own because it reaches through style, input and the platform seam.
 
+**Status (2026-12-01): done,** H1–H5 (§9, with its closing summary). Left: the checks by hand on this desktop, the display path on a real display, and Windows', Android's and X11's ratios (Tech-Debt W4).
+
 ## 1. Problem
 
 ### 1.1 One CSS px is one buffer pixel, and the compositor stretches it
@@ -130,7 +132,7 @@ C is recommended: it is the only option with an oracle at a ratio, it keeps the 
 - **Where the display path's ratio lives** (H4): the engine reads the display (`ScreenPresenter.CreateDisplaySurface` chooses the mode and keeps what the display reported as `UiScreen.Display`), and the seam decides: `UiHost.OpenScreen` hands it to the platform (`UiPlatform.Display`), whose `DeviceScale` is then, by default, `BLAZOR_NATIVE_RATIO` if set, else `UiDisplay.Ratio`, read once when the display is set. A platform with a ratio of its own (os.net's, from a setting of its system) overrides `DeviceScale`, as Wayland does; os.net's platform needs no change to get the display's ratio. The host follows it as it follows Wayland's (`UiHost.FollowRatio`). A display's px are device px, so input needs no conversion there. The ratio is not chosen again when a display's mode changes under the app (os.net's guest, by its VNC client): a real display changes modes only when asked, and the guest's made-up size gives 1 at every mode.
 - ~~The override's name and whether it multiplies the platform's ratio or replaces it.~~ Decided in H3 (2026-12-01): `BLAZOR_NATIVE_RATIO=R` replaces it (`UiPlatform.ForcedRatio`, R in (0, 8]). A forced ratio is for tests, comparison runs and a display the heuristic gets wrong, which all want a known ratio whatever the output; a multiplier would make a run's result depend on the desk it ran at, and composing a zoom with the ratio is page zoom's job (below). On Wayland the buffer is then the logical size at R and the destination still the logical size, so the window keeps its size and the compositor scales R to the output's scale (sharp only where they agree). Only a platform that converts its own coordinates can honour it: Wayland now, the display path in H4; Win32, X11 and Android ignore it (not extended, CLAUDE.md).
 - Page zoom (Ctrl +/-): it would compose with the ratio, multiplying the same zoom, but changes the CSS viewport. Not in this plan; the design should not preclude it.
-- The glyph atlas's size at ratio 2, decided from H5's occupancy.
+- ~~The glyph atlas's size at ratio 2, decided from H5's occupancy.~~ Decided in H5 (2026-12-01): unchanged, four pages of 1024×1024 that grow to sixteen for one frame that needs them (Tech-Debt S79). UiDemo's every tab and Tests scenario, visited in one process, rasterise 2,225 masks at 2 into 0.65 of the first page (0.49 at 1, 0.44 at 1.5); the spike page and `02-text` take 0.16 and 0.21 of it. No page measured started the atlas again or left a glyph out. A mask at 2 covers four times the pixels, so a frame's capacity in glyphs of one size is about a quarter of 1's (S79's limit is reached four times sooner by large text), which no ordinary page comes near.
 
 ## 8. Test intentions
 
@@ -173,7 +175,7 @@ Shares fall at a ratio, as edges are a smaller part of more pixels. What is left
 
 *Found for H2* (CSS px outside style, from a sweep of layout, paint, view and the host; §1.3's list confirmed besides): an `<img>`'s `width` and `height` attributes go to layout unzoomed (`BoxTreeBuilder.Dimension`), as natural sizes do; the scroll thumb's 20 px minimum (`ScrollState`); `Interaction.DoubleClickSlop`; the list marker's 8 px and 1 px offsets (`InlineLayout`) and the bullet's inset and ring (`Painter`), whose zoom in Chromium a `21-lists` reference at 2 should settle; the select's chevron, popup padding, frame and row insets, and the check and radio marks' insets (`Painter`); the frame's grips, radius and minimum size, and its CSS written from the window's geometry in px (`WindowFrame`), to be divided if the window is in device px; `DocumentView.TryGetBoundingClientRect` returns device px; the default window size and the 8192 px cap on `bn-viewport` are CSS px. `UiPage` is still made with a 1280×800 style viewport, replaced at the first render.
 
-*Left as it is.* At a ratio other than 1, every transform, shadow and origin holding px is copied when computed, losing P19's sharing (Tech-Debt S83, to measure in H5). A running transition or animation keeps the values it started with across a ratio change (H3, which brings run-time changes).
+*Left as it is.* At a ratio other than 1, every transform, shadow and origin holding px is copied when computed, losing P19's sharing (Tech-Debt S83; measured and fixed in H5). A running transition or animation keeps the values it started with across a ratio change (H3, which brings run-time changes).
 
 **H2 result (2026-12-01).** The page sees CSS px and the engine's own px follow the ratio. UiDemo's clicks, scrolls, swipes, measurements and form at 2 and 1.5 do what they do at 1 in CSS px; every client rect on the eleven pages with references at a ratio is Chromium's `getBoundingClientRect()` at that ratio; and a page without text, or the window frame, drawn at 2 averages back to the frame at 1. Ratio 1 is unchanged: no ratio-1 reference regenerated, `make test` (1,532 tests) and `make ui-reference-check` (56 pages) green.
 
@@ -239,3 +241,56 @@ Shares fall at a ratio, as edges are a smaller part of more pixels. What is left
 - Under Mutter here VK_KHR_display lists no display, so the display path has never run on a real display (Tech-Debt W4).
 
 *Left as it is.* The ratio is not chosen again when a display's mode changes under the app (§7). The display's name, size and mode are read once, at opening.
+
+**H5 result (2026-12-01).** At ratio 2 the app thread does the work it does at 1 and allocates nothing per frame; the GPU's time grows with the pixels, about 3 times on lavapipe and to a tenth of a millisecond on RADV; the swapchain is four times larger; and the glyph atlas fills 0.65 of the first of its four pages over all of UiDemo. One cost was the engine's to fix: at ratio 2 transforms, origins and shadows holding px were copied each time they were computed (Tech-Debt S83), 9.6 MB and 11 ms of the collector's pauses a move at 100,000 arrows; zoomed values are now kept by the declared object, and the move allocates what it does at 1. Ratio 1 is unchanged: no reference regenerated, `make test` (1,565 tests) and `make ui-reference-check` (56 pages) green.
+
+*How.* Off screen the CSS size is 1280×800, so the frame is 1280×800, 1920×1200 and 2560×1600 device px at 1, 1.5 and 2, the same page and changes at each, Release, on lavapipe and on RADV (RX 9070 XT):
+- htmlview `--ratio R`: the spike page (2,852 elements) with `--frames 200 --changes 50`, and the 10,000-row list (`rows-10000.html`, `--changes 50 --target row`), three runs of each; its cold first frame under the JIT and, five runs each, as a ReadyToRun release (`make perf`'s publish).
+- `pointerbench 10 --ratio R` (the option is new, for this stage): UiDemo's pointer scenario at 10,000 and 100,000 arrows on lavapipe, twice at each ratio.
+- A probe (`.tmp/h5/probe`): UiDemo's seven tabs and ten Tests scenarios visited in one process, each settled and then drawn 100 times (the app thread's frame, its bytes, the GPU, by kind), with the glyphs drawn and the atlas after each; the restyle of a change of ratio and back, the median of 10 after a second of them; the same for single pages.
+- In a window (Wayland, RADV, this machine's TV at scale 2, Mutter): UiDemo with `BLAZOR_NATIVE_METRICS=1` and htmlview's spike page with `--frames 200`, at `BLAZOR_NATIVE_RATIO` 1 and 2 (the window's logical size the same), three runs of UiDemo.
+
+*Measured* (ranges over the runs; "frame" off screen is instances, record, submit and the wait, which includes reading the frame back):
+
+| | lavapipe 1 | lavapipe 1.5 | lavapipe 2 | RADV 1 | RADV 1.5 | RADV 2 |
+|---|---|---|---|---|---|---|
+| GPU per frame, spike page | 0.72–0.77 ms | 1.40–1.45 | 2.31–2.34 | 0.026 | 0.048 | 0.080 |
+| of which clear / fills alone / glyphs alone | 0.12–0.14 / 0.59–0.64 / 0.21 (one run 1.21) | 0.20–0.22 / 1.30–2.16 / 0.33–0.34 | 0.34–0.35 / 2.13–2.14 / 0.49–0.50 | 0.006 / 0.025 / 0.009 | 0.009 / 0.046 / 0.010 | 0.013 / 0.078 / 0.014 |
+| GPU per frame, UiDemo's tabs / Tests scenarios | 1.10–1.71 / 1.26–2.70 | 2.26–3.84 / 2.47–4.45 | 3.34–4.92 / 3.74–6.77 | 0.037–0.047 / 0.036–0.056 | 0.068–0.105 / 0.038–0.066 | 0.073–0.137 / 0.061–0.096 |
+| GPU per frame, 10,000 / 100,000 arrows | 13.1–13.8 / 87–90 | | 19.0–20.4 / 91–97 | | | |
+| Steady frame on the app thread, spike page | 0.92–1.02 ms, 0 B | 1.67–1.80, 0 B | 2.88–2.92, 0 B | 0.30–0.31, 0 B | 0.50–0.51, 0 B | 0.79–0.80, 0 B |
+| Layout change on the spike page: style, layout, paint | 0.002, 1.94–1.98, 0.38–0.39 ms; 0 B | 0.003, 2.06–2.09, 0.39 | 0.005–0.006, 2.43–2.51, 0.41 | 0.001, 1.87–1.92, 0.37 | 0.001, 1.89–1.92, 0.37 | 0.001, 1.88–1.94, 0.37 |
+| One row's text in 10,000: layout, paint, frame | 5.64–5.92, 1.25–1.26, 0.89–0.91 ms | 6.20–6.54, 1.26–1.28, 1.60–1.65 | 6.23–6.48, 1.26–1.27, 2.73–2.76 | 5.16–5.18, 1.23, 0.57–0.62 | 5.29–5.42, 1.23–1.24, 0.77–0.82 | 5.29–5.43, 1.24–1.25, 1.09–1.10 |
+| First frame, htmlview, cold (JIT); its draw | 267–278 ms; 13.6–14.7 | 272–280; 15.4–16.0 | 272–277; 18.4–18.7 | 240–241; 6.6–6.7 | 243–247; 6.8–6.9 | 239–248; 7.0–7.2 |
+| First frame, htmlview, ReadyToRun; its draw | 118–126 ms; 9 | | 120–127; 13 | | | |
+| Glyph atlas after all of UiDemo: masks, share of page 1 | 2,209, 0.49 | 2,201, 0.44 | 2,225, 0.65 | the same | | |
+| Off-screen target and its read-back | 8.2 MB | 18.4 | 32.8 | 8.2 | 18.4 | 32.8 |
+
+In a window (RADV, the frame's shadow included): UiDemo opens at 1308×828 device px at 1 and 2616×1656 at 2, three swapchain images of 13.0 and 52.0 MB (29.2 MB at 1.5, 20.3 at 1.25; maximised on the TV at 2, 3840×2082, 95.9 MB); its first frame 248–255 ms at 1 and 253–257 at 2 under the JIT; its opening animation's frames take the GPU 0.07 ms at 1 and 0.26 at 2, the app thread 0.38–0.47 and 0.27–0.41 ms (stages the same: paint 0.16–0.20, instances 0.14–0.19). htmlview's spike page in its window: GPU 0.046 ms at 1 and 0.157 at 2 (fills 0.036 and 0.126, the frame's shadows 0.016 and 0.038), the app thread's paint, instances and present 0.153, 0.068, 0.022 ms at 1 and 0.158, 0.073, 0.024 at 2, 0 B a frame at both.
+
+*A change of ratio* (lavapipe, warm, median of 10): the spike page restyles 2,853 elements in 4.3 ms and lays out in 2.2 ms (paint 0.34); the 10,000-row list 10,006 elements in 3.8 ms, layout 5.2, paint 1.3; UiDemo's dashboard 148 elements in 0.8–1.2 ms, layout 0.4–0.6; its large list scenario 10,050 elements in 1.9–2.0 ms, layout 7–10. One full restyle and layout, as §7 decided, paid when a window changes outputs, not per frame.
+
+*What the numbers say.*
+- **The app thread's work does not follow the pixels.** Style, layout, paint and instances work on the same boxes and commands at every ratio: on RADV a change's stages are equal at 1 and 2 to the run-to-run spread. On lavapipe layout reads up to a quarter slower at 2 (1.94 → 2.47 ms on the spike page, 5.6 → 6.3 on the row change): lavapipe's rasteriser threads draw the previous frame on the same CPU meanwhile, so that is lavapipe's GPU work showing on the app thread, not the engine's. Allocation per frame and per change is 0 B at every ratio, as at H4.
+- **The GPU's time grows with the area, as §6 expected, but less than four times on lavapipe.** At 2 fills grow 3.3–3.8 times, the clear 2.7 times, glyphs 1.6–2.8 times (what a glyph costs besides its pixels does not grow); the 100,000 arrows, whose quads are small and many, only 5–10%. A full frame of UiDemo at 2 is 3.3–6.8 ms of lavapipe, within a 60 Hz frame with room for the update, and 0.06–0.14 ms of RADV. S50's 0.4 ms per screen of fill area counts device pixels: a 1280×800 CSS screen at 2 is four such screens.
+- **The first frame does not notice the ratio** but for its draw (4–5 ms more on lavapipe, 0.5 ms on RADV); the rest of startup is the same work.
+- **The glyph atlas has room.** At 2 a mask has four times the pixels, but the masks a page draws are few: every tab and scenario of UiDemo together fill 0.65 of one page; the spike page 0.16, `02-text` 0.21, the 10,000-row list 0.07. No page started the atlas again or left a glyph out (S79). Its size stays (§7).
+- **Memory is what §6 said:** the swapchain and the read-back four times larger at 2, 52 MB for UiDemo's window and 96 MB maximised on a 4K output, against which the atlas (a 1 MiB page and its GPU layer) is small.
+
+*S83, measured and fixed.* `pointerbench`, pure CSS, 100,000 arrows, a move (each arrow's `transform-origin: 20px 50%` and the dot's shadow were zoomed into new objects each restyle):
+
+| | Move | Allocated | The collector's pauses | Style (computing values) |
+|---|---|---|---|---|
+| Ratio 1 | 361–374 ms | 48.81 MB | 56–58 ms | 266–277 ms (122–129 ms, 30.4 MB) |
+| Ratio 2, before | 381–400 ms | 58.41 MB | 68–71 ms | 283–298 ms (139–147 ms, 40.0 MB) |
+| Ratio 2, after | 377–381 ms | 48.81 MB | 58–59 ms | 273–277 ms (118–131 ms, 30.4 MB) |
+
+At 10,000 arrows a move allocated 5.85 MB at 2 before and 4.88 MB after (4.88 at 1); with one arrow (5 elements restyled) 2,216 B before and 1,656 after, against 1,496 at 1; those 160 B were not traced. The fix (`ValueComputer.Absolute`, `ZoomedValues`): a transform, origin or shadow whose lengths are all px, so that its zoomed value depends on the zoom alone, is zoomed once per declared object, kept by that object's identity in a table of the style engine's, emptied when the zoom changes or past 4,096 entries. Rules' and shared style attributes' values hit; a value substituted anew per element misses as it copied before. `DeviceScaleTests.PxTransformsOriginsAndShadowsAreSharedAtARatio` checks the sharing, a restyle's bytes equal to ratio 1's, a new ratio, and that values with em are not shared; without the table it fails.
+
+*Found.* The probe's first run of `02-text` on lavapipe at 1 read 4.9 ms of GPU (p90 8.2) against 0.58 ms in two later runs: another load on the machine; such outliers are rerun before being read. One `pointerbench` run at 2 showed 406 B a frame in the 100,000 arrows' eased frames, and the other three runs 0 B (Engineering-Notes.md, Measuring: such bytes come and go).
+
+**Closing summary (2026-12-01).** HiDPI is done for Wayland and the display path, and in the engine for every platform that reports a ratio. The device pixel ratio is zoom at style, so layout, paint, glyphs and the renderer work in device px as they did in px, and the page sees CSS px at one boundary (Design.md §3.6). The engine matches Chromium at 2 and 1.5 as it does at 1 (geometry exact, frames within the ratio-1 budgets, client rects equal), Wayland draws at the output's fractional or integer scale with the buffer shown 1:1, a ratio change at run time takes one pass, the display path picks the native mode and a ratio from the display's size, and at ratio 1 nothing changed. Its cost is the GPU's and memory's, by the pixels, and nothing on the app thread. Open:
+- the six checks by hand above (H3's pending list): sharpness and size beside GNOME's apps, input, 125 % and 150 % set in GNOME, a window between outputs and a scale changed while it runs (Tech-Debt W4);
+- the display path on a real display (W4);
+- Windows' per-monitor DPI, Android's density and X11's `Xft.dpi`, with their platforms' first runs (W1, W21, W22, W4);
+- what was left as it is along the way: a shadow edge between device pixels anti-aliased where Chromium's is sharp (S84), dotted sides of odd length (S85), whole-device-px scroll offsets (S87); and pages seeing the ratio (a `resolution` media feature) and page zoom, not planned (§7).

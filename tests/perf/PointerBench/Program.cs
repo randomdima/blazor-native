@@ -10,8 +10,8 @@ using BlazorNative.Vulkan;
 using Microsoft.Extensions.DependencyInjection;
 using UiDemo;
 
-// pointerbench [MOVES] [--fonts DIR] (Performance-Plan.md P17): UiDemo's pointer scenario off screen on lavapipe at
-// 1280x800, at 10,000 and 100,000 arrows, by pure CSS (the pointer moved from hover zone to hover zone) and by inline
+// pointerbench [MOVES] [--fonts DIR] [--ratio R] (Performance-Plan.md P17): UiDemo's pointer scenario off screen on
+// lavapipe at 1280x800 CSS px (at device pixel ratio R, 1 by default: HiDPI-Plan.md H5), at 10,000 and 100,000 arrows, by pure CSS (the pointer moved from hover zone to hover zone) and by inline
 // styles (the same points), MOVES moves each (10 by default) after a second of them to warm up. Each move is split as the
 // host runs it: the pointer's input and Razor's event (render and diff, the edits applied), then the update (style,
 // split into its phases, layout, paint), the instances and the frame (record, submit, wait), with the GPU's time, each
@@ -24,17 +24,18 @@ using UiDemo;
 // (DocumentView.TransformsInPlace, P18's A/B); POINTERBENCH_TYPES=1 adds, to each count of moves, what they allocated by
 // type (GCAllocationTick, Engineering-Notes.md).
 const string App = "pointerbench";
-const int Width = 1280, Height = 800;
 const string Eased = "bench-eased";
 PerformanceDiagnostics.EnableUnlessConfigured();
 int moves = args.Length > 0 && int.TryParse(args[0], out int m) && m > 0 ? m : 10;
 string fonts = Array.IndexOf(args, "--fonts") is var f and >= 0 && f + 1 < args.Length ? args[f + 1] : null;
+float ratio = Array.IndexOf(args, "--ratio") is var r and >= 0 && r + 1 < args.Length && float.TryParse(args[r + 1], CultureInfo.InvariantCulture, out float given) && given > 0 ? given : 1;
+(int Width, int Height) = UiPage.DeviceSize((1280, 800), ratio);
 fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
 
 (var text, var glyphs) = UiHost.LoadText(fonts);
 long startup = Stopwatch.GetTimestamp();
 string html = DemoShell.Html.Replace("</style>", $".{Eased} .ptrarrow {{ transition: transform 300ms linear; }}\n</style>", StringComparison.Ordinal);
-var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), html, text, glyphs);
+var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), html, text, glyphs) { DeviceScale = ratio };
 long parsed = Stopwatch.GetTimestamp();
 using ServiceProvider services = new ServiceCollection().AddUiComponents().BuildServiceProvider();
 using var razor = new DomRenderer(page.Document, services) { Interaction = page.Interaction };
@@ -52,7 +53,7 @@ DocumentView view = page.View;
 view.Style.UseTypedSubstitution = Environment.GetEnvironmentVariable("POINTERBENCH_TYPED") != "0";
 view.TransformsInPlace = Environment.GetEnvironmentVariable("POINTERBENCH_INPLACE") != "0";
 using AllocationsByType allocations = Environment.GetEnvironmentVariable("POINTERBENCH_TYPES") == "1" ? new AllocationsByType() : null;
-Console.WriteLine($"{App}: off screen {Width}x{Height} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, " +
+Console.WriteLine($"{App}: off screen {Width}x{Height}{(ratio != 1 ? $" device px at ratio {ratio:0.###}" : "")} on {device.Name}, diagnostics {(PerformanceDiagnostics.Enabled ? "on" : "off")}, " +
     $"typed var() {(view.Style.UseTypedSubstitution ? "on" : "off")}, transforms in place {(view.TransformsInPlace ? "on" : "off")}");
 
 void Frame()

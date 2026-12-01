@@ -79,6 +79,7 @@ namespace BlazorNative.Style
         private bool _attributesUseViewportUnits;
         private float _rootFontSize = DefaultFontSize;
         private float _mediumFontSize = DefaultFontSize;   // the initial font size in device px: the root's parent's, and rem at the root
+        private readonly ZoomedValues _zoomed = new ZoomedValues();
 
         /// <summary>The initial font size (medium), in CSS px.</summary>
         private const float DefaultFontSize = 16;
@@ -110,7 +111,7 @@ namespace BlazorNative.Style
         /// </summary>
         private void ComputeInitials()
         {
-            var context = new ValueContext(_mediumFontSize, _mediumFontSize, ViewportWidth, ViewportHeight, DeviceScale);
+            var context = new ValueContext(_mediumFontSize, _mediumFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
             for (int i = 0; i < CssProperties.Count; i++)
                 _initialComputed[i] = ValueComputer.Compute((CssProperty)i, _initial[i], context, null);
             _initialComputed[(int)CssProperty.FontSize] = CssValue.Length(ValueComputer.FontSize(_initial[(int)CssProperty.FontSize], _mediumFontSize, context), CssUnit.Px);
@@ -417,7 +418,7 @@ namespace BlazorNative.Style
             ComputedStyle style = element.Style;
             ComputedStyle parent = (element.Parent as Element)?.Style;
             float fontSize = style?.FontSize ?? _mediumFontSize;
-            var context = new ValueContext(fontSize, element.Parent is Document ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
+            var context = new ValueContext(fontSize, element.Parent is Document ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
             if (value.Kind is CssValueKind.Initial or CssValueKind.Unset && !CssProperties.IsInherited(property))
                 return _initialComputed[(int)property];
             if (value.Kind is CssValueKind.Inherit or CssValueKind.Unset)
@@ -1158,7 +1159,7 @@ namespace BlazorNative.Style
             }
             if ((compute & 1 << (int)CssGroup.Text) != 0)
                 _computed[(int)CssProperty.Color] = CssValue.Color(ComputeColor(parent));
-            var context = new ValueContext(fontSize, isRoot ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
+            var context = new ValueContext(fontSize, isRoot ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
 
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -1215,7 +1216,7 @@ namespace BlazorNative.Style
                 return parentFontSize;
             if (value.Kind == CssValueKind.Initial)
                 value = _initial[(int)CssProperty.FontSize];
-            var context = new ValueContext(parentFontSize, parent == null ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale);
+            var context = new ValueContext(parentFontSize, parent == null ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
             return ValueComputer.FontSize(value, parentFontSize, context);
         }
 

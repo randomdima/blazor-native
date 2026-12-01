@@ -53,7 +53,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 - **Fonts:** `UiHost.DefaultFonts` is `fonts/` beside the app (on os.net too, since the split: `/disk/apps/fonts`). The repo vendors Liberation in `engine/fonts`.
 - **Clipboard:** `Interaction.Clipboard` is a process-wide string (Interaction-Plan §4.7).
-- **HiDPI:** the engine has no device pixel ratio. One CSS px is one device pixel.
+- **HiDPI:** the engine had no device pixel ratio: one CSS px was one device pixel. Since 2026-12-01 it draws at one ([HiDPI-Plan.md](HiDPI-Plan.md), Design.md §3.6), Wayland and the display path report theirs, and Windows, X11 and Android still report 1 (§9, Tech-Debt W4).
 
 ### 1.6 The machines
 
@@ -219,7 +219,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **No Windows machine.** X2 cannot be proven here. Mitigation:
   - the key and text translation is unit-tested on Linux;
   - the run itself needs a Windows machine or VM, or Wine, whose Vulkan forwards to the host's (§7).
-- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text. Planned on its own in [HiDPI-Plan.md](HiDPI-Plan.md).
+- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text. Planned on its own in [HiDPI-Plan.md](HiDPI-Plan.md), and done there for Wayland and the display path (2026-12-01): the ratio is zoom at style, so layout runs in device px rather than CSS px as X4's row first had it.
 - **GNOME has no server-side decorations,** so its window is bare until X4.
 - **Interactive resize cost.** Whole layout per frame (S51) may stutter on large pages. Measured in X1 and X2.
 - **Keyboard edge cases:**
@@ -408,3 +408,10 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
   - `make sdk-aot` publishes the SDK's project from a copy of it, as an app developer would, and zips the executable, its fonts and uidemo's README as `uidemo-<date>-<commit>-<rid>-aot.zip`.
 - **Measured** (uidemo, linux-x64, this machine's Wayland session, RADV): the executable 6.6 MB, fonts 1.2 MB; no trim or AOT warnings but the silenced Components summary. First frame 61–70 ms after the process started (three runs), against 266–275 ms for the same project under the JIT (3,247 methods compiled in about 195 ms). The binary holds no path of the build machine.
 - **Proven in a window:** the NativeAOT uidemo opens on Wayland, renders and presents with `BLAZOR_NATIVE_METRICS`. A probe (uidemo's project with a `Program.cs` that clicks through the page's `Interaction`, NativeAOT) opened the Tests tab, every scenario, appended to and highlighted the large list, and switched tabs, with no diagnostics; the window was covered, so Mutter suspended it after about 3 s and the later steps were laid out without frames. Not tried: input by hand, X11 and Windows.
+
+**2026-12-01: X4's HiDPI, for Wayland and the display path** ([HiDPI-Plan.md](HiDPI-Plan.md), H1–H5).
+
+- **Built:** a device pixel ratio as zoom at style (Design.md §3.6): layout, paint, glyphs and the renderer in device px, the page in CSS px. Wayland draws at its output's scale through `wp_fractional_scale_v1` and `wp_viewporter`, else an integer scale; a ratio change at run time restyles and lays out in one pass; the window opens at its CSS size in logical px, within `configure_bounds`. The display path (os.net's) takes the display's native mode and a ratio from its physical size. `BLAZOR_NATIVE_RATIO` forces a ratio.
+- **Proven:** references rendered by Chromium at 2 and 1.5 match the engine's geometry exactly; what the page sees is the same in CSS px at 1, 1.5 and 2; on this machine's TV at scale 2 the read-back window equals the offscreen render at its ratio, floating and maximised, and at 1.5 and 1.25 forced; os.net's guest runs every UI app at the display's ratio (1 there). H5 measured the cost (HiDPI-Plan.md §9): the app thread's work is the same at 2, the GPU's grows with the pixels, the swapchain is four times larger.
+- **Not proven:** the by-hand checks (HiDPI-Plan.md §9: sharpness and size beside GNOME's apps, input, 125 % and 150 % set in GNOME, a window between outputs), and the display path on a real display (Tech-Debt W4).
+- **Left for X4:** Windows' per-monitor DPI, Android's density and X11's `Xft.dpi` (W4, W21, W22), with their first runs; the system clipboard (W5).

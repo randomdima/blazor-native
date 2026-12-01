@@ -156,6 +156,67 @@ public class DeviceScaleTests(ITestOutputHelper output)
         Assert.Equal(30, ((Css.TransformList)b[Css.CssProperty.Transform].Data!).Functions[1].Arguments[0].Number);
     }
 
+    /// <summary>
+    /// At a ratio, a transform, origin or shadow whose lengths are all px is zoomed once per declared object and shared, as
+    /// the declared object is at 1 (Tech-Debt S83): elements from one rule or one style attribute's text hold the same
+    /// computed object, a restyle keeps it and allocates no more than at 1, a new ratio zooms it anew, and values that
+    /// also depend on the element (em) are not shared.
+    /// </summary>
+    [Fact]
+    public void PxTransformsOriginsAndShadowsAreSharedAtARatio()
+    {
+        const string Markup = """
+            <!DOCTYPE html><html><head><style>
+            .r { transform: translateX(3px) rotate(10deg); transform-origin: 20px 50%; box-shadow: 0 1px 4px red; }
+            .e { transform: translateX(1em); }
+            .big { font-size: 20px; }
+            .on { color: blue; }
+            </style></head><body id="body">
+            <div id="c0" class="r">a</div><div id="c1" class="r">b</div><div id="c2" class="r">c</div>
+            <div id="c3" style="transform: translate(5px, 6px)">d</div><div id="c4" style="transform: translate(5px, 6px)">e</div>
+            <div id="c5" class="e">f</div><div id="c6" class="e big">g</div>
+            </body></html>
+            """;
+        long RestyleBytes(DocumentView view, float ratio)
+        {
+            Element body = HitTestTests.ById(view.Document, "body");
+            long bytes = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                body.SetAttribute(view.Document.Atoms.Intern("class"), i % 2 == 0 ? "on" : "");
+                view.Update(200 * ratio, 100 * ratio);
+                bytes = view.StyleBytes;
+            }
+            return bytes;
+        }
+        object Data(DocumentView view, int child, Css.CssProperty property)
+            => HitTestTests.ById(view.Document, "c" + child).Style![property].Data!;
+
+        DocumentView atOne = At(Markup, 1, 200, 100), atTwo = At(Markup, 2, 200, 100);
+        foreach (Css.CssProperty property in new[] { Css.CssProperty.Transform, Css.CssProperty.TransformOrigin, Css.CssProperty.BoxShadow })
+        {
+            object first = Data(atTwo, 0, property);
+            Assert.Same(first, Data(atTwo, 1, property));
+            Assert.Same(first, Data(atTwo, 2, property));
+        }
+        Assert.Equal(6, ((Css.TransformList)Data(atTwo, 0, Css.CssProperty.Transform)).Functions[0].Arguments[0].Number);
+        Assert.Equal(40, ((Css.ValueList)Data(atTwo, 0, Css.CssProperty.TransformOrigin)).Items[0].Number);
+        Assert.Equal(8, ((Css.ShadowList)Data(atTwo, 0, Css.CssProperty.BoxShadow)).Shadows[0].Blur.Number);
+        Assert.Same(Data(atTwo, 3, Css.CssProperty.Transform), Data(atTwo, 4, Css.CssProperty.Transform));
+        Assert.Equal([10f, 12], ((Css.TransformList)Data(atTwo, 3, Css.CssProperty.Transform)).Functions[0].Arguments.Select(a => a.Number));
+        Assert.Equal(32, ((Css.TransformList)Data(atTwo, 5, Css.CssProperty.Transform)).Functions[0].Arguments[0].Number);
+        Assert.Equal(40, ((Css.TransformList)Data(atTwo, 6, Css.CssProperty.Transform)).Functions[0].Arguments[0].Number);
+
+        object kept = Data(atTwo, 0, Css.CssProperty.TransformOrigin);
+        Assert.Equal(RestyleBytes(atOne, 1), RestyleBytes(atTwo, 2));
+        Assert.Same(kept, Data(atTwo, 0, Css.CssProperty.TransformOrigin));
+
+        atTwo.DeviceScale = 1.5f;
+        atTwo.Update(300, 150);
+        Assert.Equal(30, ((Css.ValueList)Data(atTwo, 0, Css.CssProperty.TransformOrigin)).Items[0].Number);
+        Assert.Same(Data(atTwo, 0, Css.CssProperty.TransformOrigin), Data(atTwo, 2, Css.CssProperty.TransformOrigin));
+    }
+
     /// <summary>A change of ratio restyles the whole document: the list equals a fresh view's at the new ratio, and at 1 again a fresh view's at 1.</summary>
     [Fact]
     public void AChangeOfRatioPaintsWhatAFreshViewDoes()
