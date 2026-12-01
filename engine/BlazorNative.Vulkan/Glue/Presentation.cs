@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Vortice.Vulkan;
 using static Vortice.Vulkan.Vulkan;
 
@@ -317,7 +318,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     /// <summary>The first display's surface and a swapchain on it; null, with the reason, when there is no screen to present to.</summary>
     public static ScreenPresenter TryCreate(Gpu gpu, VkFormat format, bool mailbox, out string reason)
     {
-        VkSurfaceKHR surface = CreateDisplaySurface(gpu, out reason);
+        VkSurfaceKHR surface = CreateDisplaySurface(gpu, out reason, out _);
         return surface == VkSurfaceKHR.Null ? null : TryCreate(gpu, surface, format, mailbox, default, out reason);
     }
 
@@ -370,9 +371,13 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         return false;
     }
 
-    /// <summary>A plane surface on the first display's first mode (VK_KHR_display); null, with the reason, when there is no display.</summary>
-    public static VkSurfaceKHR CreateDisplaySurface(Gpu gpu, out string reason)
+    /// <summary>
+    /// A plane surface on the first display's native mode (<see cref="UiDisplay.ChooseMode"/>), on the first plane that
+    /// supports the display; null, with the reason, when there is no display. <paramref name="display"/>: what it reports.
+    /// </summary>
+    public static VkSurfaceKHR CreateDisplaySurface(Gpu gpu, out string reason, out UiDisplay display)
     {
+        display = null;
         uint count = 0;
         Gpu.Check(gpu.InstanceApi.vkGetPhysicalDeviceDisplayPropertiesKHR(gpu.PhysicalDevice, &count, null), "vkGetPhysicalDeviceDisplayPropertiesKHR");
         if (count == 0)
@@ -380,24 +385,60 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             reason = "no display (no GPU scanout)";
             return VkSurfaceKHR.Null;
         }
-        VkDisplayPropertiesKHR display;
+        VkDisplayPropertiesKHR properties;
         count = 1;
-        gpu.InstanceApi.vkGetPhysicalDeviceDisplayPropertiesKHR(gpu.PhysicalDevice, &count, &display);
-        VkDisplayModePropertiesKHR mode;
-        count = 1;
-        Gpu.Check(gpu.InstanceApi.vkGetDisplayModePropertiesKHR(gpu.PhysicalDevice, display.display, &count, &mode), "vkGetDisplayModePropertiesKHR");
+        gpu.InstanceApi.vkGetPhysicalDeviceDisplayPropertiesKHR(gpu.PhysicalDevice, &count, &properties);
+        count = 0;
+        Gpu.Check(gpu.InstanceApi.vkGetDisplayModePropertiesKHR(gpu.PhysicalDevice, properties.display, &count, null), "vkGetDisplayModePropertiesKHR");
+        var modes = new VkDisplayModePropertiesKHR[count];
+        fixed (VkDisplayModePropertiesKHR* pointer = modes)
+            Gpu.Check(gpu.InstanceApi.vkGetDisplayModePropertiesKHR(gpu.PhysicalDevice, properties.display, &count, pointer), "vkGetDisplayModePropertiesKHR");
+        var sizes = new UiDisplayMode[count];
+        for (int i = 0; i < count; i++)
+            sizes[i] = new UiDisplayMode((int)modes[i].parameters.visibleRegion.width, (int)modes[i].parameters.visibleRegion.height, (int)modes[i].parameters.refreshRate);
+        int chosen = UiDisplay.ChooseMode((int)properties.physicalResolution.width, (int)properties.physicalResolution.height, sizes);
+        if (chosen < 0)
+        {
+            reason = "the display has no mode";
+            return VkSurfaceKHR.Null;
+        }
+        display = new UiDisplay(Marshal.PtrToStringUTF8((nint)properties.displayName) ?? "display",
+            (int)properties.physicalResolution.width, (int)properties.physicalResolution.height,
+            (int)properties.physicalDimensions.width, (int)properties.physicalDimensions.height, sizes[chosen]);
         var info = new VkDisplaySurfaceCreateInfoKHR
         {
-            displayMode = mode.displayMode,
-            planeIndex = 0,
+            displayMode = modes[chosen].displayMode,
+            planeIndex = PlaneFor(gpu, properties.display),
             transform = VkSurfaceTransformFlagsKHR.Identity,
             alphaMode = VkDisplayPlaneAlphaFlagsKHR.Opaque,
-            imageExtent = mode.parameters.visibleRegion,
+            imageExtent = modes[chosen].parameters.visibleRegion,
         };
         VkSurfaceKHR surface;
         Gpu.Check(gpu.InstanceApi.vkCreateDisplayPlaneSurfaceKHR(&info, null, &surface), "vkCreateDisplayPlaneSurfaceKHR");
         reason = null;
         return surface;
+    }
+
+    /// <summary>The first plane that can show <paramref name="display"/>; 0 when none says so, as before planes were asked.</summary>
+    private static uint PlaneFor(Gpu gpu, VkDisplayKHR display)
+    {
+        uint planes = 0;
+        if (gpu.InstanceApi.vkGetPhysicalDeviceDisplayPlanePropertiesKHR(gpu.PhysicalDevice, &planes, null) != VkResult.Success)
+            return 0;
+        VkDisplayKHR* displays = stackalloc VkDisplayKHR[16];
+        for (uint plane = 0; plane < planes; plane++)
+        {
+            uint count = 16;
+            VkResult result = gpu.InstanceApi.vkGetDisplayPlaneSupportedDisplaysKHR(gpu.PhysicalDevice, plane, &count, displays);
+            if (result != VkResult.Success && result != VkResult.Incomplete)
+                continue;
+            for (int i = 0; i < count; i++)
+            {
+                if (displays[i] == display)
+                    return plane;
+            }
+        }
+        return 0;
     }
 
     /// <summary>

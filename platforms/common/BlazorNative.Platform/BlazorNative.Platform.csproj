@@ -12,5 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../engine/BlazorNative/BlazorNative.csproj" />
     <ProjectReference Include="../../../engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <InternalsVisibleTo Include="BlazorNative.App" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
   </ItemGroup>
 </Project>

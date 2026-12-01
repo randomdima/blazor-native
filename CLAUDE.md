@@ -25,7 +25,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
   - pages, CSS or text changed: `make ui-reference-check` (needs Chromium); new references only through `make ui-reference`, looked at before committing;
   - a platform or the UI host changed: run an app in a window (`make window APP=UiDemo`) and say what was tried by hand;
   - packaging changed: `make pack`, and build a consumer (os.net, below).
-- **os.net is a consumer.** Its checkout, when present, is `../os.net`. After `make pack` here, `make unit` and `make venus-test` there exercise the engine in its guest. A new version is pinned there (`BlazorNativeVersion` in its `Directory.Build.props`); packing the same version again replaces it.
+- **os.net is a consumer.** Its checkout, when present, is `../os.net`. After `make pack` here, `dotnet build -t:Unit` and `dotnet build -t:VenusTest` there (its test tiers are MSBuild targets since its Build-Plan M3; older docs here say `make unit` and `make venus-test`) exercise the engine in its guest. A new version is pinned there (`BlazorNativeVersion` in its `Directory.Packages.props`); packing the same version again replaces it.
 
 ## Rules
 

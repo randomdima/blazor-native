@@ -63,11 +63,15 @@ namespace BlazorNative.Vulkan
             _ => ScreenPresenter.InstanceExtensions,
         };
 
-        /// <summary>The Vulkan surface; null, with the reason, when there is none to present to.</summary>
-        internal unsafe VkSurfaceKHR Create(Gpu gpu, out string reason)
+        /// <summary>
+        /// The Vulkan surface; null, with the reason, when there is none to present to. <paramref name="display"/>: the
+        /// display a <see cref="UiSurfaceKind.Display"/> surface shows on, else null.
+        /// </summary>
+        internal unsafe VkSurfaceKHR Create(Gpu gpu, out string reason, out UiDisplay display)
         {
             VkSurfaceKHR surface;
             reason = null;
+            display = null;
             switch (Kind)
             {
                 case UiSurfaceKind.Wayland:
@@ -95,7 +99,7 @@ namespace BlazorNative.Vulkan
                     return surface;
                 }
                 default:
-                    return ScreenPresenter.CreateDisplaySurface(gpu, out reason);
+                    return ScreenPresenter.CreateDisplaySurface(gpu, out reason, out display);
             }
         }
     }

@@ -143,7 +143,32 @@ public abstract class UiPlatform : IDisposable
     /// input and what the window frame sends are in device px, and the platform converts its own protocol's units. 1 on a
     /// platform not taught a ratio, whose pixels are then both. It may change while the window is open (another output).
     /// </summary>
-    public virtual float DeviceScale => 1;
+    /// <remarks>
+    /// On a <see cref="Display"/> (a surface sized by itself) it is by default <see cref="RatioVariable"/>'s, else the one
+    /// the display's physical size suggests (<see cref="UiDisplay.Ratio"/>); a platform whose system has a setting of its
+    /// own overrides it. A display's px are device px, so nothing at the seam converts there.
+    /// </remarks>
+    public virtual float DeviceScale => _displayScale;
+
+    private UiDisplay _display;
+    private float _displayScale = 1;
+
+    /// <summary>
+    /// The display a surface sized by itself shows on (VK_KHR_display: what it reports, the mode chosen); null for a window.
+    /// The host sets it when the screen is open, before the first frame.
+    /// </summary>
+    public UiDisplay Display
+    {
+        get => _display;
+        internal set
+        {
+            _display = value;
+            _displayScale = DisplayScale(value, ForcedRatio);      // read once: the variable's read allocates
+        }
+    }
+
+    /// <summary>The ratio on <paramref name="display"/>: <paramref name="forced"/> if any, else the display's own; 1 without a display.</summary>
+    internal static float DisplayScale(UiDisplay display, float? forced) => display == null ? 1 : forced ?? display.Ratio;
 
     /// <summary>The variable that forces the device pixel ratio (<see cref="ForcedRatio"/>).</summary>
     public const string RatioVariable = "BLAZOR_NATIVE_RATIO";

@@ -167,11 +167,11 @@ namespace BlazorNative.Vulkan
             }
             try
             {
-                VkSurfaceKHR handle = surface.Create(device.Gpu, out reason);
+                VkSurfaceKHR handle = surface.Create(device.Gpu, out reason, out UiDisplay display);
                 if (handle == VkSurfaceKHR.Null)
                     return null;
                 ScreenPresenter presenter = ScreenPresenter.TryCreate(device.Gpu, handle, UiDevice.Format, mailbox, new VkExtent2D(width, height), out reason, translucent);
-                return presenter == null ? null : new UiScreen(device.Gpu, presenter, renderer);
+                return presenter == null ? null : new UiScreen(device.Gpu, presenter, renderer) { Display = display };
             }
             catch (VulkanFailure e)
             {
@@ -181,6 +181,9 @@ namespace BlazorNative.Vulkan
 
         public int Width => (int)_presenter.Extent.width;
         public int Height => (int)_presenter.Extent.height;
+
+        /// <summary>The display a VK_KHR_display screen shows on, with the mode chosen (HiDPI-Plan.md H4); null for a window's.</summary>
+        public UiDisplay Display { get; private init; }
 
         /// <summary>The compositor blends the frames' (premultiplied) alpha with what is behind the window.</summary>
         public bool Translucent => _presenter.Translucent;

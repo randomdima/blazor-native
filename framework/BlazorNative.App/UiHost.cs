@@ -286,7 +286,10 @@ public static class UiHost
     {
         (int width, int height) = platform.Size;
         mailbox |= platform.PrefersMailbox && Pacing(platform, device) != UiPacing.None;
-        return UiScreen.TryCreate(device, renderer, platform.Surface, mailbox, width, height, out reason, translucent: platform.DrawsNoFrame);
+        UiScreen screen = UiScreen.TryCreate(device, renderer, platform.Surface, mailbox, width, height, out reason, translucent: platform.DrawsNoFrame);
+        if (screen != null)
+            platform.Display = screen.Display;
+        return screen;
     }
 
     /// <summary>
@@ -306,7 +309,9 @@ public static class UiHost
         (int width, int height) = framed ?? (screen.Width, screen.Height);
         UiPacing pacing = Pacing(platform, device);
         bool waitsForShown = pacing == UiPacing.PresentWait;
-        Console.WriteLine($"{app}: {width}x{height} at ratio {Ratio(page.DeviceScale)} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
+        if (platform.Display is { } display)
+            Console.WriteLine($"{app}: the display {display.Describe()}{RatioSource(platform, display)}");
+        Console.WriteLine($"{app}: {width}x{height}{(page.DeviceScale != 1 ? $" at ratio {Ratio(page.DeviceScale)}" : "")} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
             (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : "") +
             (pacing == UiPacing.Display ? ", paced by the display" : waitsForShown ? ", each frame drawn once the last is shown" : ""));
         frame?.Render(renderer);
@@ -445,6 +450,14 @@ public static class UiHost
     }
 
     private static string Ratio(float ratio) => ratio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Why the ratio on a display is not the one its size suggests: the variable forces another, or the platform has its own.</summary>
+    private static string RatioSource(UiPlatform platform, UiDisplay display)
+    {
+        if (platform.DeviceScale == display.Ratio)
+            return "";
+        return UiPlatform.ForcedRatio == platform.DeviceScale ? $", {UiPlatform.RatioVariable} forces {Ratio(platform.DeviceScale)}" : $", the platform's is {Ratio(platform.DeviceScale)}";
+    }
 
     /// <summary>
     /// How long ago the process started: on os.net its uptime, which its suite reads as time since boot; elsewhere from the
