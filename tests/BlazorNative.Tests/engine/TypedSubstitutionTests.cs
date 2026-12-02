@@ -9,6 +9,7 @@ namespace BlazorNative.Tests;
 /// Typed var() substitution (Performance-Plan.md P19): a declaration whose var()s sit inside math functions compiled once
 /// and evaluated per element without text gives every style the text path gives, and allocates no more than the value.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class TypedSubstitutionTests
 {
     [Theory]

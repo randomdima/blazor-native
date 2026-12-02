@@ -10,6 +10,7 @@ namespace BlazorNative.Tests;
 /// declarations sharing computed styles through the matched-properties cache. Every style equals the one computed with
 /// neither cache, and diagnostics are reported as often.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class StyleAttributeTests
 {
     /// <summary>

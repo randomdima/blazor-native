@@ -4,6 +4,10 @@
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>BlazorNative.Tests</RootNamespace>
+    <!-- The allocation tests read GC.GetAllocatedBytesForCurrentThread, which with background collections on now and then
+         counts up to 8 KB the thread never allocated (Tech-Debt S68's finding, Engineering-Notes.md "Tests"). Blocking
+         collections leave it exact. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../engine/BlazorNative/BlazorNative.csproj" />

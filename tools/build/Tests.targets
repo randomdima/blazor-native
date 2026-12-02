@@ -6,7 +6,8 @@
        lavapipe. -->
   <Target Name="Test">
     <Exec Command="$(RunFile) tools/tree-check.cs" StandardOutputImportance="high" />
-    <Exec Command="&quot;$(Dotnet)&quot; test tests/BlazorNative.Tests --nologo -v q" StandardOutputImportance="high" />
+    <!-- The console logger at minimal: a failed test's message and stack, which -v q alone leaves out. -->
+    <Exec Command="&quot;$(Dotnet)&quot; test tests/BlazorNative.Tests --nologo -v q --logger &quot;console;verbosity=minimal&quot;" StandardOutputImportance="high" />
   </Target>
 
   <!-- The engine's Chromium references (tests/reference/expected): screenshots and geometry of tests/reference/pages,
