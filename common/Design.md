@@ -37,7 +37,7 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 
 **Rough size of our own parts:** a strict markup parser and the DOM are small. CSS parsing, selector matching and the cascade are medium. Layout (block, inline, flex, then grid, incremental) is large. The display list and the Vulkan renderer are medium.
 
-**Measured by the spike** ([common/tests/perf/u1-html](tests/perf/u1-html/README.md), in os.net's guest under KVM):
+**Measured by the spike** ([common/tests/perf/HtmlSpike](tests/perf/HtmlSpike/README.md), in os.net's guest under KVM):
 
 - A prototype written to §3.2's rules styles a page of 2,852 elements in 1.08 ms, within 1.1–1.3 times stock .NET.
 - AngleSharp.Css takes 52.7 ms through its best API and 1.05 s through `GetComputedStyle`, at 2.6 times stock.

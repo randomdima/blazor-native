@@ -20,15 +20,15 @@ The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was 
 
 ## Layout
 
-Four layers, each depending only on the ones below it, split into feature slices, and a root `common/` for what spans them; the rules are in [Structure-Plan.md](common/Structure-Plan.md), and `Test` checks them.
+Four layers, each depending only on the ones below it, split into feature slices, and a root `common/` for what spans them; the rules are in [Structure-Plan.md](common/Structure-Plan.md), and `Test` checks them. Each folder's README lists its slices.
 
 | Folder | Holds | Docs |
 |---|---|---|
-| [1-engine/](1-engine/README.md) | `common/`: `BlazorNative` (DOM, markup, CSS, style, layout, paint, view), the reference pages and Chromium's renderings of them, the source generators; `text/`: `BlazorNative.Text` (fonts, shaping, line breaking, glyphs), the fonts (Liberation, vendored), the text references; `vulkan/`: `BlazorNative.Vulkan` (the renderer and its device glue) | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md), [Mirror-Plan.md](1-engine/Mirror-Plan.md) |
-| [2-platforms/](2-platforms/README.md) | `common/`: `BlazorNative.Platform` (the seam); `wayland/`, `win32/`, `x11/`, `android/`: the platforms | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
-| [3-framework/](3-framework/README.md) | `common/`: `BlazorNative.App` (the UI host); `components/`: `BlazorNative.Components` (Razor on the engine's DOM); `sdk/` (the zip SDK) | [Components-Plan.md](3-framework/Components-Plan.md) |
-| [4-apps/](4-apps/README.md) | Samples: `uidemo/`, `htmlview/` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `android/` (the APK host); `BlazorNative.Samples.csproj` (the samples as a package) | |
-| [common/](common/README.md) | The project-wide docs; `build/` (the build's targets); `tools/` (`tree-check.cs`, `perf.cs`); `tests/` (`BlazorNative.Tests`, the benchmarks) | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
+| [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md), [Mirror-Plan.md](1-engine/Mirror-Plan.md) |
+| [2-platforms/](2-platforms/README.md) | The platform seam (`BlazorNative.Platform`) and the platforms: Wayland, Win32, X11, Android | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
+| [3-framework/](3-framework/README.md) | The UI host (`BlazorNative.App`), Razor on the engine (`BlazorNative.Components`), the zip SDK | [Components-Plan.md](3-framework/Components-Plan.md) |
+| [4-apps/](4-apps/README.md) | The samples, the Android APK host, the samples' package | |
+| [common/](common/README.md) | The build's targets, `tree-check.cs` and `perf.cs`, `BlazorNative.Tests`, the benchmarks | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
 
 Host code runs on the development machine and never ships: everything in a `tools/` or `tests/` folder, at any depth, builds into `build/host/`, is never packed, and is referenced by shipped projects only as a source generator; the rest builds into `build/bin/`. The repository holds no Python or shell scripts.
 

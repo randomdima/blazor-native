@@ -52,7 +52,7 @@ const string Page = Dir + "/spike-page.html";
 const string Rows = Dir + "/rows-10000.html";
 string[] offscreen = ["--offscreen", "--size", "1280x800", "--device", "llvmpipe"];
 Directory.CreateDirectory(Dir);
-if (Run(null, Bench("common/tests/perf/u1-html/HtmlSpike", "4", "1", "page", Page)) != 0
+if (Run(null, Bench("common/tests/perf/HtmlSpike", "4", "1", "page", Page)) != 0
     || Run(null, Bench("common/tests/perf/RowsBench", "--page", "10000", Rows)) != 0)
     return 1;
 

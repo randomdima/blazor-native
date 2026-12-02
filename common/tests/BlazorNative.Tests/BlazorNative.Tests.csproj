@@ -24,7 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The U1 spike's page, for the layout-allocation bound (Performance-Plan.md P4). -->
-    <Compile Include="../perf/u1-html/HtmlSpike/Corpus.cs" Link="support/Corpus.cs" />
+    <Compile Include="../perf/HtmlSpike/Corpus.cs" Link="support/Corpus.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

@@ -1,4 +1,4 @@
-# UAX #14's line-break data: the Unicode Character Database as ICU carries it, written by tools/snapshot-unicode.cs: do not edit.
+# UAX #14's line-break data: the Unicode Character Database as ICU carries it, written by 1-engine/text/tools/snapshot-unicode.cs: do not edit.
 # "classes" are the Line_Break classes, numbered as ICU numbers them. Then the runs of code points with the same data, one a
 # line: where it starts, its class, and its flags: east-asian (East_Asian_Width F, W or H), initial-quote and final-quote
 # (General_Category Pi and Pf), pictographic-unassigned (Extended_Pictographic and unassigned), mark (Mn or Mc).

@@ -14,12 +14,12 @@
 
 ## Method
 
-- **Corpus** (`HtmlSpike/Corpus.cs`): a page shaped like an OS UI, generated with a fixed seed:
+- **Corpus** (`Corpus.cs`): a page shaped like an OS UI, generated with a fixed seed:
   - panels, cards, rows, labels, values, text and buttons;
   - 2,852 elements and 341 rules (class, compound, descendant, child, id and `:first-child` selectors, custom properties);
   - 133 KiB of HTML and 20 KiB of CSS.
 - **The restyle workload** toggles a class on a panel and restyles its subtree of 178 elements. Rules such as `.active .card` depend on that class.
-- **The prototype** (`HtmlSpike/Mini.cs`):
+- **The prototype** (`Mini.cs`):
   - a strict tokenizer and a sealed DOM;
   - atoms as dense ints;
   - typed declarations;
@@ -94,8 +94,8 @@ The code cache was warm for these runs. The figures with it cold (the first boot
 
 - Stock .NET:
   ```
-  dotnet build common/tests/perf/u1-html/HtmlSpike -c Release
+  dotnet build common/tests/perf/HtmlSpike -c Release
   DOTNET_TieredCompilation=0 dotnet build/host/HtmlSpike/Release/net11.0/htmlspike.dll [SCALE] [ITERATIONS]
   ```
 - `htmlspike SCALE ITERATIONS parse` (`MODE=parse` for the guest script) runs only the prototype's parser against the engine's (UI-Engine-Plan.md U1.1).
-- The guest: the os.net figures above came from `HtmlSpike/run-guest.sh`, removed in Tooling-Plan.md T2 because it no longer worked: it ran os.net's `system-test.py`, which os.net replaced with a C# program (its Build-Plan M6). The same run by hand: copy `htmlspike.dll`, its `deps.json` and `runtimeconfig.json`, `AngleSharp.dll`, `AngleSharp.Css.dll`, `BlazorNative.dll` and `BlazorNative.Text.dll` from `build/host/HtmlSpike/Release/net11.0` into `::/apps/` of a copy of os.net's `build/osnet-disk.img` (`mcopy`), and run `run htmlspike SCALE ITERATIONS [MODE];gc` through os.net's `system-test --commands` with that disk (`--keep-disk-writes` keeps the code cache between runs).
+- The guest: the os.net figures above came from `run-guest.sh`, removed in Tooling-Plan.md T2 because it no longer worked: it ran os.net's `system-test.py`, which os.net replaced with a C# program (its Build-Plan M6). The same run by hand: copy `htmlspike.dll`, its `deps.json` and `runtimeconfig.json`, `AngleSharp.dll`, `AngleSharp.Css.dll`, `BlazorNative.dll` and `BlazorNative.Text.dll` from `build/host/HtmlSpike/Release/net11.0` into `::/apps/` of a copy of os.net's `build/osnet-disk.img` (`mcopy`), and run `run htmlspike SCALE ITERATIONS [MODE];gc` through os.net's `system-test --commands` with that disk (`--keep-disk-writes` keeps the code cache between runs).

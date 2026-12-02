@@ -1,4 +1,4 @@
-# CSS Color 4 §6.1's named colours as Chromium 158 computes them, written by tools/snapshot-css-colors.cs: do not edit.
+# CSS Color 4 §6.1's named colours as Chromium 158 computes them, written by 1-engine/common/tools/snapshots/snapshot-css-colors.cs: do not edit.
 # One colour a line: its name, then its value as RRGGBB (all are opaque).
 
 aliceblue F0F8FF

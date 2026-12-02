@@ -1,5 +1,5 @@
 # The UI engine's CSS properties (UI-Engine-Plan.md §4.4): the one place a property is defined. A source generator
-# (tools/BlazorNative.Generators, CssPropertiesGenerator) turns it into Properties.g.cs (ids, names, inheritance, groups,
+# (CssPropertiesGenerator, 1-engine/common/tools) turns it into Properties.g.cs (ids, names, inheritance, groups,
 # grammars, initial values, keyword atoms, shorthands) and ComputedStyle.g.cs at each build, so nothing can drift apart.
 # U1's subset is UI-Plan.md §4.5's.
 #

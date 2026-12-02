@@ -1,32 +1,30 @@
 <Solution>
-  <Folder Name="/engine/">
+  <Folder Name="/1-engine/">
     <Project Path="1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <Project Path="1-engine/common/tools/BlazorNative.Generators/BlazorNative.Generators.csproj" />
     <Project Path="1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
     <Project Path="1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
   </Folder>
-  <Folder Name="/framework/">
-    <Project Path="3-framework/common/BlazorNative.App/BlazorNative.App.csproj" />
-    <Project Path="3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
-  </Folder>
-  <Folder Name="/platforms/">
+  <Folder Name="/2-platforms/">
     <Project Path="2-platforms/common/BlazorNative.Platform/BlazorNative.Platform.csproj" />
     <Project Path="2-platforms/wayland/BlazorNative.Platform.Wayland/BlazorNative.Platform.Wayland.csproj" />
     <Project Path="2-platforms/win32/BlazorNative.Platform.Win32/BlazorNative.Platform.Win32.csproj" />
     <Project Path="2-platforms/x11/BlazorNative.Platform.X11/BlazorNative.Platform.X11.csproj" />
   </Folder>
-  <Folder Name="/apps/">
-    <Project Path="4-apps/htmlview/HtmlView/HtmlView.csproj" />
-    <Project Path="4-apps/uidemo/UiDemo/UiDemo.csproj" />
-    <Project Path="4-apps/settings/Settings/Settings.csproj" />
-    <Project Path="4-apps/settings/RazorSettings/RazorSettings.csproj" />
-    <Project Path="4-apps/tasks/TaskList/TaskList.csproj" />
-    <Project Path="4-apps/tasks/RazorTasks/RazorTasks.csproj" />
+  <Folder Name="/3-framework/">
+    <Project Path="3-framework/common/BlazorNative.App/BlazorNative.App.csproj" />
+    <Project Path="3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+  </Folder>
+  <Folder Name="/4-apps/">
     <Project Path="4-apps/BlazorNative.Samples.csproj" />
+    <Project Path="4-apps/htmlview/HtmlView/HtmlView.csproj" />
+    <Project Path="4-apps/settings/RazorSettings/RazorSettings.csproj" />
+    <Project Path="4-apps/settings/Settings/Settings.csproj" />
+    <Project Path="4-apps/tasks/RazorTasks/RazorTasks.csproj" />
+    <Project Path="4-apps/tasks/TaskList/TaskList.csproj" />
+    <Project Path="4-apps/uidemo/UiDemo/UiDemo.csproj" />
   </Folder>
-  <Folder Name="/tools/">
-    <Project Path="1-engine/common/tools/BlazorNative.Generators/BlazorNative.Generators.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
+  <Folder Name="/common/">
     <Project Path="common/tests/BlazorNative.Tests/BlazorNative.Tests.csproj" />
     <Project Path="common/tests/perf/PageBench/PageBench.csproj" />
     <Project Path="common/tests/perf/PointerBench/PointerBench.csproj" />

@@ -12,7 +12,7 @@
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.11.0" />
     <PackageReference Include="AngleSharp.Css" Version="1.6.1-beta.474" />
-    <ProjectReference Include="../../../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
-    <ProjectReference Include="../../../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
+    <ProjectReference Include="../../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
   </ItemGroup>
 </Project>

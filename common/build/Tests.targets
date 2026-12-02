@@ -43,7 +43,7 @@
   </PropertyGroup>
   <Target Name="Perf">
     <MSBuild Projects="$(Solution)" Targets="Build" Properties="Configuration=Release" BuildInParallel="true" />
-    <Exec Command="&quot;$(Dotnet)&quot; build common/tests/perf/u1-html/HtmlSpike/HtmlSpike.csproj -c Release --nologo -v q" />
+    <Exec Command="&quot;$(Dotnet)&quot; build common/tests/perf/HtmlSpike/HtmlSpike.csproj -c Release --nologo -v q" />
     <RemoveDir Directories="$(BuildDir)obj/HtmlView/Release/net11.0/$(Rid)/R2R" />
     <Exec Command="&quot;$(Dotnet)&quot; publish 4-apps/htmlview/HtmlView/HtmlView.csproj -c Release $(ReadyToRun) -o &quot;$(_PerfHtmlView)&quot; --nologo -v q" />
     <Exec Command="$(RunFile) common/tools/perf.cs -- --rid $(Rid) --htmlview &quot;$(_PerfHtmlView)htmlview.dll&quot; --diagnostics $(PerfDiagnostics)"

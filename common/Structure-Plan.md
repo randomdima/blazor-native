@@ -2,7 +2,7 @@
 
 How the repository is laid out and the rules that keep it so. It applies a project-independent structure template (shared with os.net, whose Restructure-Plan made the same move) to this repository: layers that depend only downwards, feature slices inside them, folder rules a tool checks, and docs beside what they describe.
 
-**Status (2026-12-02):** R1 and R2 done (§8). The tree is in layers and slices, `docs/` is gone, and `common/tools/tree-check.cs` enforces the folder and layer rules in the `Test` target. Open: R3 (a test runner per layer), R4 (a prerequisites manifest), R5 (central package versions).
+**Status (2026-12-02):** R1, R2 and R6 done (§8). The tree is in layers and slices, `docs/` is gone, and `common/tools/tree-check.cs` enforces the folder and layer rules in the `Test` target. Open: R3 (a test runner per layer), R4 (a prerequisites manifest), R5 (central package versions).
 
 ## 1. Layers
 
@@ -106,6 +106,7 @@ CLAUDE.md's table is the rule. In short: project-wide design, rules and decision
 - **R3 — a test runner per layer.** Split `BlazorNative.Tests` so that each layer's tests build without the layers above it; the tests that need UiDemo or the platforms move up; the shared support (`Repository`, `Png`, `TextPorts`) becomes a host project in `1-engine/common/tests`. Gate: the same tests pass, none lost.
 - **R4 — prerequisites manifest** (§4), checked before the build.
 - **R5 — central package versions** (§4).
+- **R6 — consistency pass** after R2: the one project not in a folder named for it moved (renames, then fixes), the solution's folders by layer, stale paths in data files, the root README's layout table cut to a line per layer. Gate: `Test`, `Perf`'s spike build.
 
 ## 8. Results
 
@@ -117,3 +118,11 @@ CLAUDE.md's table is the rule. In short: project-wide design, rules and decision
 - `tree-check.cs`: four checks (links, host, folders, layers), each reported with its count. Planted violations (a file beside subfolders, ten subfolders, a project referencing up, a sibling slice and the root `common/`) were each reported.
 - Gate: `Test` (the four checks clean; `BlazorNative.Tests` 1,568 passed, 1 skipped); `UiReferenceCheck` 56 of 56 pages match (one run before it timed out in Chromium on `07-images`, which matched alone and in the full rerun); `Pack` makes the same ten packages, the samples' with its 39 pages; UiDemo started from its new path, ran 25 s without an error, and its output has the fonts beside it (nothing tried by hand: no project code changed); os.net's `Unit` passes on the new packages (`VenusTest` not run: no engine code changed).
 - Found: `AndroidHost`'s default app path pointed at `platforms/apps/UiDemo` (two folders up from `platforms/android/AndroidHost` is `platforms/`), a path that never existed; unused, since the `Android` target always passes the app.
+
+### R6 (2026-12-02)
+
+- `common/tests/perf/u1-html/HtmlSpike` was the one project not in a folder named for it, its report one level up; both are `common/tests/perf/HtmlSpike/` now, the report its README, so the four benchmarks are siblings. Renames in one commit, the paths in the next.
+- `BlazorNative.slnx` grouped its projects by the old top-level folders (`engine`, `framework`, `platforms`, `apps`, `tools`, `tests`); its folders are the layers and `common/` now. Its list is unchanged: the Android projects (they need the workload) and the spike (AngleSharp) stay out, built by their targets.
+- The headers of `named-colors.txt`, `line-break.txt` and `properties.txt` named their writers by R2's old paths: R2's rewrite skipped data files. The snapshot tools already wrote the new paths, so a run of them would have changed the headers alone.
+- The root README's layout table repeated each layer's README slice by slice; it has a line per layer now, and the layer READMEs are the one list of slices.
+- Gate: `Test` (the four checks clean; 1,568 passed, 1 skipped); the solution and the spike build. The first runs failed on the sandbox's task limit while an os.net session built beside them (Engineering-Notes, This machine), not on the change.
