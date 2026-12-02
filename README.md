@@ -9,7 +9,7 @@ It runs on any .NET 11 runtime with a Vulkan driver:
 | Linux, Wayland | `BlazorNative.Platform.Wayland` | Runs; tested here. |
 | Linux, X11 | `BlazorNative.Platform.X11` | Built; never run (Tech-Debt W20). |
 | Windows | `BlazorNative.Platform.Win32` | Built; never run (W1). |
-| Android | `BlazorNative.Platform.Android` | Built as an APK; never run on a device (W22). |
+| Android | `BlazorNative.Platform.Android` | An APK; run by hand on an Android 10 and an Android 13+ phone, not here (W22). |
 | os.net | `BlazorNative.Platform.OsNet`, in os.net | Full screen, os.net's input service. |
 
 Pages are drawn at the display's native resolution, a CSS px as large as the desktop's scale makes it: on Wayland at the output's scale, fractional ones included, and on a display without a compositor at a ratio from its physical size; `BLAZOR_NATIVE_RATIO` forces one ([HiDPI-Plan.md](common/HiDPI-Plan.md)). Windows, X11 and Android draw at ratio 1 (Tech-Debt W4).

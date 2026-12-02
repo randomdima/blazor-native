@@ -8,6 +8,6 @@ What an app needs of its OS: a window or surface for Vulkan, input, the display'
 | [wayland/](wayland/) | `BlazorNative.Platform.Wayland`; `tools/wayland-info.cs` (the compositor's globals and outputs) | runs; tested here |
 | [win32/](win32/) | `BlazorNative.Platform.Win32` | never run (Tech-Debt W1) |
 | [x11/](x11/) | `BlazorNative.Platform.X11` | never run (W20) |
-| [android/](android/) | `BlazorNative.Platform.Android`; its APK host is in [4-apps/android](../4-apps/android/) | never run on a device (W22) |
+| [android/](android/) | `BlazorNative.Platform.Android`; its APK host is in [4-apps/android](../4-apps/android/) | run by hand on an Android 10 and an Android 13+ phone (W22) |
 
 os.net's platform, `BlazorNative.Platform.OsNet`, ships with os.net. Plan: [Cross-Platform-Plan.md](Cross-Platform-Plan.md).

@@ -5,11 +5,15 @@
 
 layout(set = 0, binding = 3) uniform sampler2DArray atlas;
 
-layout(location = 0) flat in Glyph glyph;
+layout(location = 0) flat in ivec4 gDest;
+layout(location = 1) flat in ivec4 gSource;
+layout(location = 2) flat in uvec4 gPaint;
+layout(location = 3) flat in ivec4 gClip;
 layout(location = 0) out vec4 colour;
 
 void main()
 {
+    Glyph glyph = Glyph(gDest, gSource, gPaint, gClip);
     int t = glyph.source.w;
     float cover, clipDistance = Unclipped;
     if (!Transformed)

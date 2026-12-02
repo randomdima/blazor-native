@@ -5,8 +5,16 @@
 // cover whole pixels, and corners are anti-aliased. Box shadows are blurred rounded rectangles, computed analytically.
 #include "ui.glsl"
 
-layout(location = 0) flat in Quad quad;
+layout(location = 0) flat in vec4 qRect;
+layout(location = 1) flat in vec4 qRadiiX;
+layout(location = 2) flat in vec4 qRadiiY;
+layout(location = 3) flat in vec4 qWidths;
+layout(location = 4) flat in uvec4 qColours;
+layout(location = 5) flat in ivec4 qClip;
+layout(location = 6) flat in uvec4 qMode;
+layout(location = 7) flat in vec4 qLine;
 layout(location = 8) flat in uint rounded;
+Quad quad;
 layout(location = 0) out vec4 colour;
 
 /// erf, to within 5e-4 (Abramowitz and Stegun 7.1.27), for both components.
@@ -185,6 +193,7 @@ vec4 gradient(Quad quad, vec2 p)
 
 void main()
 {
+    quad = Quad(qRect, qRadiiX, qRadiiY, qWidths, qColours, qClip, qMode, qLine);
     uint kind = quad.mode.x & 0xFFu, t = quad.mode.x >> 8;
     // A transformed quad is drawn in its own coordinates, its distances there carried to pixels by the transform's metric.
     vec2 p = LIST_COORD;

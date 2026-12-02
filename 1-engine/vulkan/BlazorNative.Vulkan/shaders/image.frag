@@ -6,11 +6,14 @@
 
 layout(set = 1, binding = 0) uniform sampler2D image;
 
-layout(location = 0) flat in Picture picture;
+layout(location = 0) flat in vec4 pDest;
+layout(location = 1) flat in ivec4 pClip;
+layout(location = 2) flat in uvec4 pPaint;
 layout(location = 0) out vec4 colour;
 
 void main()
 {
+    Picture picture = Picture(pDest, pClip, pPaint);
     uint t = picture.paint.y;
     vec2 p = LIST_COORD;
     float clipDistance = Unclipped;

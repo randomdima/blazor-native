@@ -5,7 +5,10 @@
 // the innermost around it, 0 for none.
 // Instances: each vertex shader reads its instance and hands it to the fragments as flat inputs, which reach a fragment
 // unchanged; a fragment shader that read the storage buffer itself would pay for the load at every pixel (on lavapipe
-// three times the rest of a fill's cost: Performance-Plan.md P12).
+// three times the rest of a fill's cost: Performance-Plan.md P12). They go member by member, each a flat vec4, ivec4 or
+// uvec4 at its own location, and the fragment shader puts the struct together again: a struct as a shader input or
+// output crashes some Android 10 drivers (Engineering-Notes.md, Platforms), and costs the same split up, since a struct's
+// members take a location each either way. ShaderInterfaceTests holds every shader to it.
 
 struct Quad
 {

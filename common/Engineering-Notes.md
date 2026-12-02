@@ -222,6 +222,7 @@ What Chromium does, as matched by the engine:
 
 ## Platforms
 
+- **No structs between shader stages.** An Android 10 phone's driver crashed on a struct as a flat vertex output and fragment input (P12's `flat out Quad instance`); lavapipe and RADV accept it, so only a phone shows it. Pass the members as flat `vec4`/`ivec4`/`uvec4` at their own locations and put the struct together in the fragment shader: the same locations and data, at the same cost. `ShaderInterfaceTests` enforces it. Found by bisecting APKs on that phone (Cross-Platform-Plan.md §9, 2026-12-03), without a log.
 - libwayland writes a new proxy into its argument array: never pass a constant span.
 - `Private="false"` on a reference still flows its assemblies transitively: use `PrivateAssets="all"`.
 - SIGINT is ignored by background jobs: test an app's stop with SIGTERM.
