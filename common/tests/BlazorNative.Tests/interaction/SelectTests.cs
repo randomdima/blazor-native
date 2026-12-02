@@ -110,7 +110,7 @@ public class SelectTests
         Assert.True(rows[0].Rect.Y >= view.Layout.BoxOf(fruit).Y / 64);
         Assert.Equal(view.List.HitRegions[^1], rows[^1]);
         interaction.PointerMove(Centre(rows[2].Rect).X, Centre(rows[2].Rect).Y);
-        Assert.Equal(2, fruit.Control.Highlight);
+        Assert.Equal("c", FormControl.ValueOf(fruit.Control.Highlight));
         Click(view, interaction, Centre(rows[2].Rect));
         Assert.Null(interaction.OpenedSelect);
         Assert.Equal("c", fruit.Control.Value);
@@ -142,7 +142,7 @@ public class SelectTests
         interaction.KeyDown(UiKey.Space, UiModifiers.None);
         Assert.Same(fruit.Control, interaction.OpenedSelect);
         interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);
-        Assert.Equal(2, fruit.Control.Highlight);                         // past the disabled one
+        Assert.Equal("c", FormControl.ValueOf(fruit.Control.Highlight));                         // past the disabled one
         Assert.Equal("a", fruit.Control.Value);                           // moving the highlight chooses nothing yet
         interaction.KeyDown(UiKey.Escape, UiModifiers.None);
         Assert.Null(interaction.OpenedSelect);
@@ -163,6 +163,73 @@ public class SelectTests
         Assert.False(interaction.RequestFocus(off));
         Click(view, interaction, CentreOf(view, off));
         Assert.Null(interaction.OpenedSelect);
+    }
+
+    /// <summary>Review-Plan Q3 (A3): the highlight was an index, so options removed while the list was open moved or broke it.</summary>
+    [Fact]
+    public void TheHighlightFollowsItsOptionWhenARenderRemovesOthers()
+    {
+        (Document document, DocumentView view, Interaction interaction, _) = Setup();
+        Element fruit = Id(document, "fruit");
+        interaction.RequestFocus(fruit);
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);           // Cherry
+        fruit.RemoveChild(fruit.FirstElementChild!);                      // Apple goes
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);
+        Assert.Equal("c", fruit.Control.Value);
+
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);           // Date, in the optgroup
+        fruit.RemoveChild(fruit.FirstElementChild!.NextElementSibling!.NextElementSibling!);   // the optgroup and Date go
+        view.Update(400, 300);
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);               // nothing highlighted is left: nothing chosen
+        Assert.Null(interaction.OpenedSelect);
+        Assert.Equal("c", fruit.Control.Value);
+    }
+
+    /// <summary>
+    /// Review-Plan Q3 (Design.md §3.2): a select's options and labels are walked, not listed, so its layout, its open list's
+    /// paint and the pointer's moves over it allocate nothing, labels that need white space collapsed included.
+    /// </summary>
+    [Fact]
+    public void AnOpenListIsLaidOutPaintedAndHoveredWithoutAllocating()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; } select { font-size: 14px; }</style></head>
+            <body><select id="s"><option>Apple</option><option value="b">
+              Banana   split </option><optgroup label="g"><option><b>Cherry</b> pie</option></optgroup></select></body></html>
+            """);
+        var interaction = new Interaction(view, view.Style);
+        Element select = Id(document, "s"), body = (Element)select.Parent!;
+        FormControl control = select.Control;
+        Assert.Equal(["Apple", "Banana split", "Cherry pie"], control.Options().Select(FormControl.LabelOf));
+        Click(view, interaction, CentreOf(view, select));
+        List<HitRegion> rows = view.List.HitRegions.Where(r => r.Element.Tag == KnownAtoms.Option).ToList();
+        Assert.Equal(3, rows.Count);
+        int style = document.Atoms.Intern("style");
+        string[] paddings = ["padding-top: 1px", "padding-top: 1.5px"];
+        const int Warm = 3, Rounds = 6;
+        long allocated = 0;
+        for (int i = 0; i < Warm + Rounds; i++)
+        {
+            body.SetAttribute(style, paddings[i % 2]);
+            view.Style.Style(document);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            (int x, int y) = Centre(rows[i % 3].Rect);
+            interaction.PointerMove(x, y);
+            ViewChange change = view.Update(400, 300);
+            int count = 0, index = control.SelectedIndex;
+            foreach (Element option in control.Options())
+                count += FormControl.LabelOf(option).Length + FormControl.ValueOf(option).Length;
+            if (i >= Warm)
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(ViewChange.LaidOut, change);
+            Assert.Equal(0, index);
+            Assert.Equal(5 + 5 + 12 + 1 + 10 + 10, count);
+        }
+        Assert.Same(control, interaction.OpenedSelect);
+        Assert.Equal(0, allocated);
     }
 
     [Fact]

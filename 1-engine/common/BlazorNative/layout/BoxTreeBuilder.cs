@@ -222,14 +222,11 @@ namespace BlazorNative.Layout
         /// </summary>
         private static int Ordinal(Element list, Element item, bool first, int previous)
         {
-            AtomTable atoms = item.Document.Atoms;
-            int value = atoms.Find("value");
-            if (value != AtomTable.None && int.TryParse(item.GetAttribute(value), out int own))
+            if (int.TryParse(item.GetAttribute(KnownAtoms.Value), out int own))
                 return own;
             if (!first)
                 return previous + 1;
-            int start = atoms.Find("start");
-            return start != AtomTable.None && int.TryParse(list.GetAttribute(start), out int given) ? given : 1;
+            return int.TryParse(list.GetAttribute(KnownAtoms.Start), out int given) ? given : 1;
         }
 
         /// <summary>A counter style's representation of <paramref name="n"/> with its suffix (CSS Counter Styles 3 §6–§7).</summary>
@@ -354,7 +351,7 @@ namespace BlazorNative.Layout
             if (control.Kind is ControlKind.Checkbox or ControlKind.Radio)
                 return;
             bool placeholder = control.ShowsPlaceholder;
-            string text = control.Kind == ControlKind.Select ? FormControl.LabelOf(control.SelectedOption) : placeholder ? control.Placeholder : control.Value;
+            string text = control.Kind == ControlKind.Select ? FormControl.LabelOf(control.SelectedOption) : placeholder ? control.Placeholder : control.ShownText;
             if (text.Length == 0)
                 text = " ";
             GeneratedText cache = control.Element.GeneratedText ??= new GeneratedText();

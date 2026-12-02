@@ -2,7 +2,7 @@
 
 A whole-project review on 2026-12-02 (seven readers, one per area: CSS and style, markup and view, layout and paint, text and Vulkan, platforms and host, build and tests, docs) found about 110 defects, inconsistencies, duplications and stale docs, none of them in [Tech-Debt.md](Tech-Debt.md). This plan fixes them in eight stages, Q1–Q8, one area each.
 
-**Status (2026-12-02):** Q1 and Q2 done (§9); Q3–Q8 open.
+**Status (2026-12-02):** Q1–Q3 done (§9); Q4–Q8 open.
 
 ## 1. Problem
 
@@ -246,7 +246,7 @@ Each stage reads its area's findings in §1, confirms, fixes, records its result
 
 ## 8. Open decisions
 
-- Whether password masking is built in Q3 or registered. Build it if it stays an S: bullets laid out per code point, caret mapped, copy and cut refused.
+- ~~Whether password masking is built in Q3 or registered. Build it if it stays an S: bullets laid out per code point, caret mapped, copy and cut refused.~~ Decided in Q3 (§9): built; it stayed an S.
 - The key-event rule at the seam: delivering down and up for such keys, as Wayland and X11 do, is the likely choice.
 - ~~How `Test` is told that a device and Chromium are required (a property, an environment variable), and what a developer without them runs.~~ Decided in Q1 (§9): required by default; `BLAZOR_NATIVE_REQUIRE_VULKAN=0` and `BLAZOR_NATIVE_REQUIRE_CHROMIUM=0` let a machine without them pass.
 - Whether `Viewer` keeps an entry of its own on `UiHost`, or `UiHost.Run` takes the viewer's off-screen fallback.
@@ -333,3 +333,31 @@ Every finding of §1.5's tests half held and is fixed; one item was kept as it i
   - With `BLAZOR_NATIVE_RENDER_DUMP=1`, the dump theory's 4 cases and the opaque-frame test pass.
   - Perf's builds: the solution builds in Release; HtmlSpike builds in Release and writes the spike page, identical to the one before.
 - **For the later stages:** the helper names are in Engineering-Notes ("Tests", Test support). A new helper that a second test file needs goes into `support/`.
+
+### Q3 (2026-12-02)
+
+Every finding of the stage held, each shown by a test that failed before its fix (15 new tests, all seen failing first); none was dropped, and nothing was registered but two gaps added to E2.
+
+- **One definition each** (§1.4). `Element.IsDisabled` (a `button`, `input`, `select` or `textarea` with `disabled`), `Element.CanBeDisabled` (those four, for `:enabled`), `Element.IsLink` and `Element.IsLabelable` (a button, select, text area, or an input that is not hidden) replace `Interaction.IsDisabled`, `Interaction.IsLink`, `FormControl.Disabled` (removed) and `Selector`'s two inline tests. Focus, clicks, `:disabled`, `:enabled`, `:any-link`, labels and the host's on-screen keyboard (`UiPage.FocusedText`) all read them.
+  - *A1, disabled button:* a click on `<button disabled>`, on its content or through its label ran the button's click listener (2 clicks where 0 were due). `Click` now refuses a target inside a disabled element, the target included.
+  - *Labelable:* `<label for>` naming an `input type=hidden` passed it the click, while a nested hidden input was skipped. Both paths read `IsLabelable` now.
+- **A3, select highlight.** An open list kept its highlight as an index into the options: removing an option before it moved the highlight (Enter chose Date where Cherry was highlighted), and removing it and those after it made Enter throw. `FormControl.Highlight` is an option element now, read as null once it is no longer one of the select's; `ChooseOption` and the select's keys take elements, and keys step with `NextOption` and `PreviousOption`.
+- **A2, password** (§8's decision: built). `FormControl.Masked` for `type=password`. Its box lays out `ShownText`, a U+2022 bullet per code point, made once per value; the painter's caret, selection and caret reveal and the pointer's caret placement convert between shown and value positions (`ToShown`, `FromShown`), so a surrogate pair is one bullet and one caret step. Ctrl+C and Ctrl+X do nothing; word moves, word deletion and a double click take the whole value, so word boundaries are not given away. A change of `type` between text types keeps the value (next item), so a "show password" toggle works. No reference page: a bullet is what Chromium's `-webkit-text-security: disc` draws, but the field's glyph metrics against Chromium were not compared.
+- **Allocation** (§1.3, Design.md §3.2). `FormControl.Options()` returns a struct (`OptionList`) walked without a list; `SelectedOption`, `SelectedIndex` and `Value` walk it. `LabelOf` allocates only when an option's text changed: a lone text child already collapsed is its own label, and any other label is kept by its select and checked against the text by walking it, not rebuilt. The open list's paint reused one glyph array per row instead of `ToArray` per row and paint. `SelectTests.AnOpenListIsLaidOutPaintedAndHoveredWithoutAllocating` lays out, paints the open list and moves the highlight six times, with labels that need collapsing and one in an optgroup: 0 B. Before, every layout, list paint and pointer move over it made a list, and every label a split and a join.
+- **Atoms.** `KnownAtoms` holds `value`, `checked`, `selected`, `disabled`, `placeholder`, `tabindex`, `for`, `start`, `rows`, `cols` and `size`, used by `FormControl`, `Interaction`, `StyleInvalidation`, `BlockLayout`, `BoxTreeBuilder`, `SelectorParser`, `ImageStore` (`src`, already known) and `UiPage` (`name`, `content`, `style`). Nothing in the engine interns an attribute name per call any more. `lang` and `charset` were unused (grep) and are gone. `start` is also a CSS keyword, so the generator now aliases `CssKeywords.Start` to `KnownAtoms.Start`, as it does `content`.
+- **Interaction defects** (§1.2):
+  - *A checkbox made after the first style pass:* an `<input type=checkbox checked>` inserted later had its control, and so its `:checked`, made by the box tree builder after style had matched it, with nothing told. The style engine now makes an input's control when it first styles it, which also replaces `FormControl.Initialize`'s walk before the first pass; a control made again later (a type change) tells the style engine.
+  - *Type change:* the value typed into a field was lost when its `type` changed; checkedness stayed on an input changed from a checkbox to a text field. `FormControl.Retype` keeps the value between text types and the checkedness between checkbox and radio, and clears `:checked` otherwise.
+  - *ForgetRemoved:* `KeyUp`, `PointerCancel` and `Tick` call it now. Seen: a cancel after the pressed element's removal left `:active` on its former parent, and `Tick` kept blinking a removed field's caret.
+  - *Space:* it activated on keyup after a prevented keydown, after a keydown elsewhere, and on a removed button. It now activates only the element it went down on, unprevented, if that still has the focus.
+  - *Tab from outside the order:* from a `tabindex=-1` element it restarted at the first element. It now continues with the nearest element in the order after (or before) it in tree order, whatever its tabindex, as HTML's DOM selection mechanism says (§6.6.3).
+  - *Window leave:* sends `pointerout` to the hovered element before the `pointerleave`s.
+  - *Dispatched:* reported `pointerleave` always but `pointerenter` only when some listener existed; it reports both now.
+  - *RemoveClass:* splits on all ASCII white space (`Element.Spaces`), as the class list is parsed.
+- **Consolidation:** `Interaction.FindById` and `UiPage.FindById` → `Document.GetElementById`, which finds the atom without interning it (a fragment link to no element no longer adds an atom for good); `LayoutUnits.Snap` and `PixelRect.Snap` are the one pixel snapping, used by the painter and by `Interaction.PositionAt`, the shift taken from `PerPixel`; `ScrollIntoView` uses `ClientWidth`; `MarkupParser` locates through `LineMap`; the redundant conditions in `KeyDown`, `SetFocus` and `Element.Control` are gone; the doc comments of `Interaction` (listeners "U4's"), `Selector` (`:disabled` without select) and `FormControl` (dirty value, which the code does not keep: attribute changes after a control is made are not read, now said and registered in E2) are fixed. `MarkupParser`'s and `Diagnostics`' citations of os.net's UI-Plan point at Design.md §3.5.
+- **Registered:** E2 gains `:disabled` not reaching options, optgroups and fieldsets, and `value`/`checked` attribute changes not read after a control is made.
+- **For the later stages (Q5):** `FormControl` API: `Options()` (a struct enumerable, `foreach` without allocation), `NextOption`, `PreviousOption`, `HasOption`, `SelectedOption`, `SelectedIndex`, `Highlight` (an `Element`), static `LabelOf`, `ValueOf`, `OptionDisabled`; `Masked`, `ShownText`, `ToShown`, `FromShown`. Element-level: `IsDisabled`, `CanBeDisabled`, `IsLink`, `IsLabelable`. Snapping: `LayoutUnits.Snap(units)`, `PixelRect.Snap(x, y, width, height)`. `BoxTreeBuilder.cs:129`'s always-true `!= Img` is left for Q5's dead-code item.
+- **Gate:**
+  - `Test`: the five checks clean; 1,579 passed, 0 skipped, in Release (Q2's 1,564 and the 15 new tests).
+  - `UiReferenceCheck`: 56 of 56 pages match (atoms renumbered, snapping moved, the list's paint changed).
+  - UiDemo in a Wayland window (RADV, ratio 2) for 20 s: it opened, drew its first frame 260 ms after start and ran idle with no error. No input can be sent from this sandbox, so its Form tab's select, fields and buttons were not tried by hand; they are exercised by `UiDemoTests` through the same `Interaction` calls.

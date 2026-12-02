@@ -54,6 +54,7 @@ namespace BlazorNative.Paint
         // An open select's list, painted over everything once the page is painted.
         private (LayoutBox Box, PixelRect Border)? _openList;
         private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
+        private TextGlyph[] _rowGlyphs = [];                // a row's glyphs, copied into the list as it is painted
 
         // A gradient's stop offsets while they are fixed up; grown, never shrunk.
         private float[] _stopOffsets = new float[8];
@@ -111,8 +112,8 @@ namespace BlazorNative.Paint
             _transformSources.Clear();
             _openTransforms.Clear();
             _boxPaintedTwice = false;
-            list.Width = Snap(layout.ViewportWidth);
-            list.Height = Snap(layout.ViewportHeight);
+            list.Width = LayoutUnits.Snap(layout.ViewportWidth);
+            list.Height = LayoutUnits.Snap(layout.ViewportHeight);
             LayoutBox root = layout.Root;
             _canvasSource = CanvasSource(root);
             uint canvas = _canvasSource != null ? ColorOf(_canvasSource.Style, _canvasSource.Style.BackgroundColor) : 0;
@@ -560,7 +561,7 @@ namespace BlazorNative.Paint
             bool transformed = (box.PaintFlags & Transformed) != 0;
             if (transformed)
             {
-                var border = new PixelRect(Snap(x), Snap(y), Snap(x + box.Width) - Snap(x), Snap(y + box.Height) - Snap(y));
+                var border = PixelRect.Snap(x, y, box.Width, box.Height);
                 Affine own = Own(box.Style.Groups[TransformGroup], border);
                 int entry = _transformSources.Count;
                 _boxPaintedTwice |= (uint)box.TransformEntry < (uint)entry && _transformSources[box.TransformEntry].Box == box;
@@ -735,7 +736,7 @@ namespace BlazorNative.Paint
             {
                 // The image fills the content box (object-fit: fill).
                 if (box.ImageId >= 0 && Visible(box.Style))
-                    Image(box, Snap(x + box.ContentLeft, y + box.ContentTop, box.ContentWidth, box.ContentHeight));
+                    Image(box, PixelRect.Snap(x + box.ContentLeft, y + box.ContentTop, box.ContentWidth, box.ContentHeight));
                 return;
             }
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
@@ -792,7 +793,7 @@ namespace BlazorNative.Paint
                             bool hittable = Hittable(child.Style);
                             FormControl editing = parent.Control is ControlKind.TextField or ControlKind.TextArea
                                 && parent.Element.Control is { } control && (parent.Element.State & ElementState.Focus) != 0 ? control : null;
-                            int caret = editing != null && editing.CaretVisible ? CaretFragment(child.Fragments, editing.Focus) : -1;
+                            int caret = editing != null && editing.CaretVisible ? CaretFragment(child.Fragments, editing.ToShown(editing.Focus)) : -1;
                             bool decorated = _decorations.Count > _decorationsFrom;
                             (int above, int below) = decorated ? PaintedReach() : default;
                             for (int f = 0; f < child.Fragments.Length; f++)
@@ -801,7 +802,7 @@ namespace BlazorNative.Paint
                                 if (fragment.Hidden || !_cull.Shows(decorated ? DecoratedRect(fragment, above, below) : fragment.Rect, x, y))
                                     continue;
                                 if (editing is { HasSelection: true } && !child.Placeholder)
-                                    Highlight(fragment, editing.SelectionStart, editing.SelectionEnd, x, y);
+                                    Highlight(fragment, editing.ToShown(editing.SelectionStart), editing.ToShown(editing.SelectionEnd), x, y);
                                 // Underlines and overlines go under the glyphs, line-throughs over them (CSS Text Decoration 3 §2.2).
                                 if (decorated)
                                     DecorateText(fragment, x, y, CssValueParser.Underline | CssValueParser.Overline);
@@ -811,12 +812,12 @@ namespace BlazorNative.Paint
                                 if (f == caret)
                                 {
                                     // The caret: a CSS pixel wide, the line's height, in the text's colour (no caret-color yet).
-                                    int at = Round(LayoutUnits.ToPixels(x + CaretX(fragment, child.Placeholder ? fragment.Start : editing.Focus)));
-                                    PixelRect line = Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height);
+                                    int at = Round(LayoutUnits.ToPixels(x + CaretX(fragment, child.Placeholder ? fragment.Start : editing.ToShown(editing.Focus))));
+                                    PixelRect line = PixelRect.Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height);
                                     _list.FillRect(new PixelRect(at, line.Y, LayoutUnits.DeviceLine(1, layout.DeviceScale), line.Height), default, ColorOf(child.Style, child.Style.Color));
                                 }
                                 if (hittable)
-                                    _list.AddHitRegion(Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height), child.Text.Parent as Element, HitPart.Text);
+                                    _list.AddHitRegion(PixelRect.Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height), child.Text.Parent as Element, HitPart.Text);
                             }
                         }
                         break;
@@ -842,14 +843,14 @@ namespace BlazorNative.Paint
                             Edges edges = PieceEdges(p, pieces.Length);
                             if (hittable)
                             {
-                                PixelRect border = Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height);
+                                PixelRect border = PixelRect.Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height);
                                 _list.AddHitRegion(border, child.Element, HitPart.Box, rounded ? Radii(child.Style, border.Width, border.Height, edges) : default);
                             }
-                            Outline(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
+                            Outline(child.Style, PixelRect.Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                             if ((child.PaintFlags & Decorated) != 0)
                                 Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges, before, stitched);
                             if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
-                                Bullet(child.Style, Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
+                                Bullet(child.Style, PixelRect.Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
                         int decorationsFrom = _decorationsFrom, decorations = _decorations.Count;
                         if (StopsDecorations(child))
@@ -892,7 +893,7 @@ namespace BlazorNative.Paint
                 pen += glyphs[i].Advance;
             }
             uint paint = color ?? (placeholder ? PlaceholderColor : ColorOf(style, style.Color));
-            _list.DrawGlyphs(Snap(left, containerY + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height),
+            _list.DrawGlyphs(PixelRect.Snap(left, containerY + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height),
                 new GlyphRun(fragment.Font, fragment.Size, paint, first, fragment.Glyphs.Count));
         }
 
@@ -980,7 +981,7 @@ namespace BlazorNative.Paint
         {
             if (fragment.Glyphs.Count == 0)
                 return;
-            int left = Snap(containerX + fragment.Rect.X), right = Snap(containerX + fragment.Rect.X + fragment.Rect.Width);
+            int left = LayoutUnits.Snap(containerX + fragment.Rect.X), right = LayoutUnits.Snap(containerX + fragment.Rect.X + fragment.Rect.Width);
             if (right <= left)
                 return;
             int baseline = Round(LayoutUnits.ToPixels(containerY + fragment.Rect.Y + fragment.Ascent));
@@ -1106,7 +1107,7 @@ namespace BlazorNative.Paint
             if (from >= to)
                 return;
             int left = CaretX(fragment, from), right = CaretX(fragment, to);
-            _list.FillRect(Snap(x + left, y + fragment.Rect.Y, right - left, fragment.Rect.Height), default, SelectionColor);
+            _list.FillRect(PixelRect.Snap(x + left, y + fragment.Rect.Y, right - left, fragment.Rect.Height), default, SelectionColor);
         }
 
         /// <summary>
@@ -1125,7 +1126,7 @@ namespace BlazorNative.Paint
                 return;
             }
             TextFragment fragment = text.Fragments[0];
-            int caret = CaretX(fragment, field.Focus) / LayoutUnits.PerPixel, end = (fragment.Rect.X + fragment.Rect.Width) / LayoutUnits.PerPixel;
+            int caret = CaretX(fragment, field.ToShown(field.Focus)) / LayoutUnits.PerPixel, end = (fragment.Rect.X + fragment.Rect.Width) / LayoutUnits.PerPixel;
             int left = box.ContentLeft / LayoutUnits.PerPixel, right = (box.ContentLeft + box.ContentWidth) / LayoutUnits.PerPixel - caretWidth;
             int scroll = field.ScrollX;
             if (caret - scroll < left)
@@ -1148,16 +1149,16 @@ namespace BlazorNative.Paint
         {
             if (box.Element != null && Hittable(box.Style))
             {
-                PixelRect border = Snap(x, y, box.Width, box.Height);
+                PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
                 _list.AddHitRegion(border, box.Element, HitPart.Box, Rounded(box.Style) ? Radii(box.Style, border.Width, border.Height) : default);
             }
             if (box.Element != null)
-                Outline(box.Style, Snap(x, y, box.Width, box.Height));
+                Outline(box.Style, PixelRect.Snap(x, y, box.Width, box.Height));
             if (scroll != null && box.Element != null && (box.Element.State & ElementState.Hover) != 0 && scroll.IsScroller(box.Element))
             {
                 PixelRect padding = box == layout.Root
-                    ? new PixelRect(0, 0, Snap(layout.ViewportWidth), Snap(layout.ViewportHeight))
-                    : Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
+                    ? new PixelRect(0, 0, LayoutUnits.Snap(layout.ViewportWidth), LayoutUnits.Snap(layout.ViewportHeight))
+                    : PixelRect.Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
                 _thumbs.Add((box, padding));
             }
             if ((box.PaintFlags & Decorated) == 0)
@@ -1166,10 +1167,10 @@ namespace BlazorNative.Paint
             Decorate(box.Style, x, y, box.Width, box.Height, background: !canvas);
             if (box.Control is ControlKind.Checkbox or ControlKind.Radio && (box.Element.State & ElementState.Checked) != 0
                 && box.Style.Appearance.Keyword == CssKeywords.Auto && Visible(box.Style))
-                Mark(box, Snap(x, y, box.Width, box.Height));
+                Mark(box, PixelRect.Snap(x, y, box.Width, box.Height));
             if (box.Control == ControlKind.Select && Visible(box.Style))
             {
-                PixelRect border = Snap(x, y, box.Width, box.Height);
+                PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
                 if (box.Style.Appearance.Keyword == CssKeywords.Auto)
                     Chevron(box, border);
                 if (box.Element.Control is { Open: true })
@@ -1200,8 +1201,8 @@ namespace BlazorNative.Paint
         {
             if (!Visible(style))
                 return;
-            PixelRect rect = Snap(x, y, width, height);
-            PixelRect whole = edges == Edges.Both ? rect : Snap(x - before, y, stitched, height);
+            PixelRect rect = PixelRect.Snap(x, y, width, height);
+            PixelRect whole = edges == Edges.Both ? rect : PixelRect.Snap(x - before, y, stitched, height);
             CornerRadii radii = Radii(style, rect.Width, rect.Height, edges);
             var sides = new BorderSides(
                 (int)style.BorderTopWidth.Number, (edges & Edges.Right) != 0 ? (int)style.BorderRightWidth.Number : 0,
@@ -1322,7 +1323,6 @@ namespace BlazorNative.Paint
         private void PaintSelectList(LayoutBox box, PixelRect border)
         {
             FormControl control = box.Element.Control;
-            List<Element> options = control.Options();
             ComputedStyle style = box.Style;
             int font = layout.Inline.FontOf(style);
             FontMetrics metrics = layout.Text.Metrics(font, style.FontSize);
@@ -1330,29 +1330,36 @@ namespace BlazorNative.Paint
             float ratio = layout.DeviceScale;
             int padding = LayoutUnits.DevicePixels(4, ratio), line = LayoutUnits.DeviceLine(1, ratio), labelTop = LayoutUnits.DevicePixels(2, ratio);
             int ascent = (int)MathF.Ceiling(metrics.Ascent), rowHeight = ascent + (int)MathF.Ceiling(metrics.Descent) + 2 * labelTop;
-            int widest = 0;
-            foreach (Element option in options)
-                widest = Math.Max(widest, Snap(layout.Inline.TextWidth(style, FormControl.LabelOf(option))));
-            int width = Math.Max(border.Width, widest + 2 * padding + 2 * line), height = options.Count * rowHeight + 2 * line;
+            int widest = 0, count = 0;
+            foreach (Element option in control.Options())
+            {
+                widest = Math.Max(widest, LayoutUnits.Snap(layout.Inline.TextWidth(style, FormControl.LabelOf(option))));
+                count++;
+            }
+            int width = Math.Max(border.Width, widest + 2 * padding + 2 * line), height = count * rowHeight + 2 * line;
             int top = border.Bottom + height > _list.Height && border.Y - height >= 0 ? border.Y - height : border.Bottom;
             var frame = new PixelRect(border.X, top, width, height);
             _list.FillRect(frame, default, 0xFFFFFFFF);
             _list.Border(frame, default, new BorderSides(line, line, line, line, 0x767676FF, 0x767676FF, 0x767676FF, 0x767676FF,
                 CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid));
-            for (int i = 0; i < options.Count; i++)
+            int i = 0;
+            foreach (Element option in control.Options())
             {
-                var row = new PixelRect(frame.X + line, frame.Y + line + i * rowHeight, frame.Width - 2 * line, rowHeight);
-                bool highlighted = i == control.Highlight;
+                var row = new PixelRect(frame.X + line, frame.Y + line + i++ * rowHeight, frame.Width - 2 * line, rowHeight);
+                bool highlighted = option == control.Highlight;
                 if (highlighted)
                     _list.FillRect(row, default, ListHighlight);
                 _shaped.Clear();
-                layout.Text.Shape(font, style.FontSize, FormControl.LabelOf(options[i]), _shaped);
+                layout.Text.Shape(font, style.FontSize, FormControl.LabelOf(option), _shaped);
+                if (_rowGlyphs.Length < _shaped.Count)
+                    _rowGlyphs = new TextGlyph[Math.Max(_shaped.Count, 2 * _rowGlyphs.Length)];
+                _shaped.CopyTo(_rowGlyphs);
                 var label = new TextFragment(new LayoutRect(LayoutUnits.FromPixels(row.X + padding), LayoutUnits.FromPixels(row.Y + labelTop), 0, LayoutUnits.FromPixels(rowHeight - 2 * labelTop)), 0, 0)
                 {
-                    Font = font, Size = style.FontSize, Ascent = LayoutUnits.FromPixels(ascent), Glyphs = _shaped.ToArray(),
+                    Font = font, Size = style.FontSize, Ascent = LayoutUnits.FromPixels(ascent), Glyphs = new ArraySegment<TextGlyph>(_rowGlyphs, 0, _shaped.Count),
                 };
-                PaintText(style, label, 0, 0, color: highlighted ? ListHighlightText : FormControl.OptionDisabled(options[i]) ? ListDisabledText : 0x000000FF);
-                _list.AddHitRegion(row, options[i]);
+                PaintText(style, label, 0, 0, color: highlighted ? ListHighlightText : FormControl.OptionDisabled(option) ? ListDisabledText : 0x000000FF);
+                _list.AddHitRegion(row, option);
             }
         }
 
@@ -1516,8 +1523,8 @@ namespace BlazorNative.Paint
         {
             if (!Clips(box))
                 return false;
-            PixelRect border = Snap(x, y, box.Width, box.Height);
-            PixelRect padding = Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
+            PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
+            PixelRect padding = PixelRect.Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
             CornerRadii outer = Radii(box.Style, border.Width, border.Height);
             float top = LayoutUnits.ToPixels(box.BorderTop), right = LayoutUnits.ToPixels(box.BorderRight);
             float bottom = LayoutUnits.ToPixels(box.BorderBottom), left = LayoutUnits.ToPixels(box.BorderLeft);
@@ -1657,15 +1664,6 @@ namespace BlazorNative.Paint
             => value.Kind == CssValueKind.Color ? value.Rgba : value.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : 0;
 
         private static uint Alpha(uint rgba) => rgba & 0xFF;
-
-        /// <summary>Layout units to the nearest pixel, halves up (LayoutUnit::Round).</summary>
-        private static int Snap(int units) => (units + LayoutUnits.PerPixel / 2) >> 6;
-
-        private static PixelRect Snap(int x, int y, int width, int height)
-        {
-            int left = Snap(x), top = Snap(y);
-            return new PixelRect(left, top, Snap(x + width) - left, Snap(y + height) - top);
-        }
 
         private static int Round(float pixels) => (int)MathF.Floor(pixels + 0.5f);
     }

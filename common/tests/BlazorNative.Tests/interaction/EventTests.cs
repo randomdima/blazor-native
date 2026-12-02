@@ -146,6 +146,50 @@ public class EventTests
     }
 
     [Fact]
+    public void LeavingTheWindowSendsOutAndLeave()
+    {
+        (Document document, DocumentView view, Interaction interaction, _) = Setup();
+        Element link = Id(document, "link");
+        var order = new List<string>();
+        link.AddEventListener(UiEventType.PointerOut, _ => order.Add("out"));
+        link.AddEventListener(UiEventType.PointerLeave, _ => order.Add("leave"));
+        (int x, int y) = Inside(view, link);
+        interaction.PointerMove(x, y);
+        interaction.PointerLeave();
+        Assert.Equal(["out", "leave"], order);
+        Assert.Null(interaction.Hovered);
+    }
+
+    [Fact]
+    public void DispatchedReportsEntersAsItReportsLeavesWithoutListeners()
+    {
+        (Document document, DocumentView view, Interaction interaction, _) = Setup();
+        var reported = new List<(UiEventType, Element)>();
+        interaction.Dispatched += e => { if (e.Type is UiEventType.PointerEnter or UiEventType.PointerLeave) reported.Add((e.Type, e.Target)); };
+        (int x, int y) = Inside(view, Id(document, "link"));
+        interaction.PointerMove(x, y);
+        Assert.Contains((UiEventType.PointerEnter, Id(document, "link")), reported);
+        Assert.Contains((UiEventType.PointerEnter, Id(document, "outer")), reported);
+        reported.Clear();
+        interaction.PointerLeave();
+        Assert.Contains((UiEventType.PointerLeave, Id(document, "link")), reported);
+        Assert.Contains((UiEventType.PointerLeave, Id(document, "outer")), reported);
+    }
+
+    [Fact]
+    public void ACancelAfterTheTargetsRemovalLeavesNoActiveAncestor()
+    {
+        (Document document, DocumentView view, Interaction interaction, _) = Setup();
+        Element inner = Id(document, "inner"), outer = Id(document, "outer");
+        (int x, int y) = Inside(view, inner);
+        interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        Assert.True(outer.State.HasFlag(ElementState.Active));
+        outer.RemoveChild(inner);
+        interaction.PointerCancel();
+        Assert.False(outer.State.HasFlag(ElementState.Active));
+    }
+
+    [Fact]
     public void FocusAndBlurDoNotBubble()
     {
         (Document document, DocumentView view, Interaction interaction, _) = Setup();

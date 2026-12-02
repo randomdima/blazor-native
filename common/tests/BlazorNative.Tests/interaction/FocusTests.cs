@@ -165,6 +165,77 @@ public class FocusTests
     }
 
     [Fact]
+    public void TabFromOutsideTheOrderGoesOnInTreeOrder()
+    {
+        (Document document, _, Interaction interaction, _, _) = Setup();
+        Assert.True(interaction.RequestFocus(Id(document, "minus")));    // tabindex -1: focusable, not in the order
+        interaction.KeyDown(UiKey.Tab, UiModifiers.None);
+        Assert.Same(Id(document, "zero"), interaction.Focused);         // the first after it in tree order
+        interaction.RequestFocus(Id(document, "minus"));
+        interaction.KeyDown(UiKey.Tab, UiModifiers.Shift);
+        Assert.Same(Id(document, "one"), interaction.Focused);          // the last before it in tree order, whatever its tabindex (HTML §6.6.3, DOM)
+    }
+
+    [Fact]
+    public void SpaceActivatesOnlyWhatItWentDownOnUnprevented()
+    {
+        (Document document, _, Interaction interaction, _, _) = Setup();
+        Element button = Id(document, "button");
+        int clicks = 0;
+        button.AddEventListener(UiEventType.Click, _ => clicks++);
+        void Prevent(UiEventArgs e) => e.PreventDefault();
+        button.AddEventListener(UiEventType.KeyDown, Prevent);
+        interaction.Focus(button, visible: true);
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        interaction.KeyUp(UiKey.Space, UiModifiers.None);
+        Assert.Equal(0, clicks);                                        // its keydown was prevented
+        button.RemoveEventListener(UiEventType.KeyDown, Prevent);
+
+        interaction.Focus(Id(document, "zero"), visible: true);
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        interaction.Focus(button, visible: true);
+        interaction.KeyUp(UiKey.Space, UiModifiers.None);
+        Assert.Equal(0, clicks);                                        // it went down elsewhere
+
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        button.Parent!.RemoveChild(button);
+        interaction.KeyUp(UiKey.Space, UiModifiers.None);
+        Assert.Equal(0, clicks);                                        // removed in between
+        Assert.Null(interaction.Focused);
+
+        Id(document, "panel").AppendChild(button);
+        interaction.Focus(button, visible: true);
+        interaction.KeyDown(UiKey.Space, UiModifiers.None);
+        interaction.KeyUp(UiKey.Space, UiModifiers.None);
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public void AFragmentTargetInternsNoName()
+    {
+        (Document document, _, Interaction interaction, _, _) = Setup();
+        int atoms = document.Atoms.Count;
+        interaction.SetTarget("no-such-element");
+        Assert.Equal(atoms, document.Atoms.Count);
+        interaction.SetTarget("fragment");
+        Assert.True(Id(document, "fragment").State.HasFlag(ElementState.Target));
+    }
+
+    [Fact]
+    public void TheCaretStopsBlinkingInARemovedField()
+    {
+        (Document document, DocumentView view, Interaction interaction, _, _) = Setup();
+        Element field = document.CreateElement("input");
+        Id(document, "panel").AppendChild(field);
+        view.Update(400, 300);
+        interaction.Focus(field, visible: true);
+        Assert.True(interaction.Tick() > 0);
+        field.Parent!.RemoveChild(field);
+        Assert.Equal(-1, interaction.Tick());
+        Assert.Null(interaction.Focused);
+    }
+
+    [Fact]
     public void TabFindsElementsMadeSinceTheLastFrame()
     {
         (Document document, DocumentView view, Interaction interaction, _, _) = Setup();

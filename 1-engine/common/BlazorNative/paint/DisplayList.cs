@@ -9,6 +9,13 @@ namespace BlazorNative.Paint
     {
         public int Right => X + Width;
         public int Bottom => Y + Height;
+
+        /// <summary>A rectangle in layout units, its edges snapped (<see cref="Layout.LayoutUnits.Snap"/>).</summary>
+        public static PixelRect Snap(int x, int y, int width, int height)
+        {
+            int left = Layout.LayoutUnits.Snap(x), top = Layout.LayoutUnits.Snap(y);
+            return new PixelRect(left, top, Layout.LayoutUnits.Snap(x + width) - left, Layout.LayoutUnits.Snap(y + height) - top);
+        }
     }
 
     /// <summary>A corner's radii in px, horizontal and vertical (CSS Backgrounds 3 §5.1).</summary>

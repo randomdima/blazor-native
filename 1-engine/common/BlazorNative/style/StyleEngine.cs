@@ -91,7 +91,7 @@ namespace BlazorNative.Style
             _diagnostics = diagnostics;
             ViewportWidth = viewportWidth;
             ViewportHeight = viewportHeight;
-            _rules = new RuleSet(sheets, viewportWidth, viewportHeight, atoms);
+            _rules = new RuleSet(sheets, viewportWidth, viewportHeight);
             _mediaMatched = MediaMatched();
             for (int i = 0; i < CssProperties.Count; i++)
             {
@@ -162,7 +162,7 @@ namespace BlazorNative.Style
             DeviceScale = ratio;
             _mediumFontSize = DefaultFontSize * ratio;
             ComputeInitials();
-            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, _atoms);
+            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
             _mediaMatched = MediaMatched();
             Attach(document);
             ClearCache();
@@ -294,7 +294,7 @@ namespace BlazorNative.Style
             bool flipped = MediaFlipped();
             if (flipped)
             {
-                _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, _atoms);
+                _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
                 _mediaMatched = MediaMatched();
                 Attach(document);
             }
@@ -389,8 +389,6 @@ namespace BlazorNative.Style
         /// <summary>The most a <see cref="Style"/> call changed: what the next stages must redo (Interaction-Plan.md §3.1).</summary>
         public StyleChange LastChange { get; private set; }
 
-        private bool _controlsReady;
-
         /// <summary>
         /// An element got a new computed style (Interaction-Plan.md U3.6): before and after, the cascade's both. The animator
         /// starts transitions and animations here; it may replace the element's style with an animated one afterwards.
@@ -441,11 +439,6 @@ namespace BlazorNative.Style
             Element root = document.DocumentElement;
             if (root == null)
                 return;
-            if (!_controlsReady)
-            {
-                FormControl.Initialize(document);       // the checked attributes into the state before the first match
-                _controlsReady = true;
-            }
             if (_ancestorCounts.Length < _atoms.Count)
                 Array.Resize(ref _ancestorCounts, Math.Max(_atoms.Count, _ancestorCounts.Length * 2));
             if (UseSiblingScans)
@@ -510,6 +503,8 @@ namespace BlazorNative.Style
             {
                 ComputedStyle before = element.Style;
                 CustomProperties customBefore = element.CustomProperties;
+                if (before == null && element.Tag == KnownAtoms.Input)
+                    FormControl.Of(element);            // its checked attribute into the state before :checked is matched
                 element.Style = Compute(element, parent, parentCustom);
                 if (element.Parent is Document && element.Style.FontSize != _rootFontSize)
                 {

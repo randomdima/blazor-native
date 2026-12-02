@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 namespace BlazorNative.Dom
 {
@@ -7,7 +8,10 @@ namespace BlazorNative.Dom
     {
         None,
 
-        /// <summary>A single-line text field: <c>input</c> of type text (the default), search, email, url, tel, password or number.</summary>
+        /// <summary>
+        /// A single-line text field: <c>input</c> of type text (the default), search, email, url, tel, password or number;
+        /// a password field is <see cref="FormControl.Masked"/>.
+        /// </summary>
         TextField,
         TextArea,
         Checkbox,
@@ -25,25 +29,39 @@ namespace BlazorNative.Dom
 
     /// <summary>
     /// A form control's own state, apart from its attributes (HTML §4.10): the value it holds and whether it is checked.
-    /// They start from the <c>value</c> (or a text area's text) and <c>checked</c> attributes and then follow the person,
-    /// as HTML's dirty value and dirty checkedness do. The behaviour object of U1.9's registry idea, kept on the element.
+    /// They are read from the <c>value</c> (or a text area's text) and <c>checked</c> attributes when the control is made,
+    /// then change only through the person and <see cref="Value"/> and <see cref="Checked"/>: later changes of those
+    /// attributes are not read (HTML's dirty flags are not kept; Razor's renderer sets both properties). The behaviour
+    /// object of U1.9's registry idea, kept on the element.
     /// </summary>
     public sealed class FormControl
     {
         private string _value;
 
-        private FormControl(Element element, ControlKind kind)
+        private FormControl(Element element, ControlKind kind, FormControl previous)
         {
             Element = element;
             Kind = kind;
-            Document document = element.Document;
-            _value = kind == ControlKind.TextArea ? TextOf(element) : kind == ControlKind.Select ? "" : element.GetAttribute(document.Atoms.Intern("value")) ?? (kind is ControlKind.Checkbox or ControlKind.Radio ? "on" : "");
-            if (kind is ControlKind.Checkbox or ControlKind.Radio && element.GetAttribute(document.Atoms.Intern("checked")) != null)
-                element.SetState(ElementState.Checked, true);
+            Masked = kind == ControlKind.TextField && TypeIs(element, "password");
+            if (previous is { IsText: true } && IsText)
+                Anchor = Focus = (_value = previous._value).Length;     // HTML keeps the value across text types (§4.10.5, type change)
+            else
+                _value = kind == ControlKind.TextArea ? TextOf(element) : kind == ControlKind.Select ? "" : element.GetAttribute(KnownAtoms.Value) ?? (IsCheckable ? "on" : "");
+            bool check = IsCheckable && (previous is { IsCheckable: true } ? previous.Checked : element.GetAttribute(KnownAtoms.Checked) != null);
+            if (element.SetState(ElementState.Checked, check) && element.Style != null)
+            {
+                element.Document.StateChanged(element, ElementState.Checked);
+                element.MarkDirty(NodeFlags.PaintDirty);
+            }
         }
 
         public Element Element { get; }
         public ControlKind Kind { get; }
+
+        /// <summary>A password field: shown as a bullet per code point, never copied or cut, its words not told apart.</summary>
+        public bool Masked { get; }
+
+        private bool IsCheckable => Kind is ControlKind.Checkbox or ControlKind.Radio;
 
         /// <summary>A text control's text; a select's chosen option's value (setting it chooses the option with that value).</summary>
         public string Value
@@ -163,10 +181,12 @@ namespace BlazorNative.Dom
 
         /// <summary>
         /// The end of the next word: past spaces and punctuation, then past letters and digits. Word boundaries are this simple
-        /// rule, not UAX 29 (Interaction-Plan.md §8).
+        /// rule, not UAX 29 (Interaction-Plan.md §8). A masked field is one word.
         /// </summary>
         public int NextWord(int position)
         {
+            if (Masked)
+                return _value.Length;
             while (position < _value.Length && !IsWordCharacter(_value[position]))
                 position++;
             while (position < _value.Length && IsWordCharacter(_value[position]))
@@ -176,6 +196,8 @@ namespace BlazorNative.Dom
 
         public int PreviousWord(int position)
         {
+            if (Masked)
+                return 0;
             while (position > 0 && !IsWordCharacter(_value[position - 1]))
                 position--;
             while (position > 0 && IsWordCharacter(_value[position - 1]))
@@ -183,9 +205,11 @@ namespace BlazorNative.Dom
             return position;
         }
 
-        /// <summary>The word around <paramref name="position"/> (for a double click): its start and end, or the run of other characters there.</summary>
+        /// <summary>The word around <paramref name="position"/> (for a double click): its start and end, or the run of other characters there; all of a masked field.</summary>
         public (int Start, int End) WordAt(int position)
         {
+            if (Masked)
+                return (0, _value.Length);
             position = System.Math.Clamp(position, 0, _value.Length);
             bool word = position < _value.Length ? IsWordCharacter(_value[position]) : position > 0 && IsWordCharacter(_value[position - 1]);
             int start = position, end = position;
@@ -221,30 +245,128 @@ namespace BlazorNative.Dom
 
         public bool IsText => Kind is ControlKind.TextField or ControlKind.TextArea;
 
+        // ---- what a text control shows: its value, or a masked field's bullets, whose positions are code points ----
+
+        private const char Bullet = '•';
+        private string _masked, _maskedValue;
+
+        /// <summary>The text a text control lays out: its value, or a bullet per code point of a masked field's (made once per value).</summary>
+        public string ShownText
+        {
+            get
+            {
+                if (!Masked)
+                    return _value;
+                if (!ReferenceEquals(_maskedValue, _value))
+                    (_masked, _maskedValue) = (new string(Bullet, ToShown(_value.Length)), _value);
+                return _masked;
+            }
+        }
+
+        /// <summary>A position in <see cref="Value"/> as one in <see cref="ShownText"/>.</summary>
+        public int ToShown(int position)
+        {
+            if (!Masked)
+                return position;
+            int shown = 0;
+            for (int at = 0; at < position; at = NextCharacter(at))
+                shown++;
+            return shown;
+        }
+
+        /// <summary>A position in <see cref="ShownText"/> as one in <see cref="Value"/>.</summary>
+        public int FromShown(int shown)
+        {
+            if (!Masked)
+                return shown;
+            int position = 0;
+            for (int i = 0; i < shown && position < _value.Length; i++)
+                position = NextCharacter(position);
+            return position;
+        }
+
         // ---- a select's options (HTML §4.10.7) ----
 
-        private Element _chosen;
+        private Element _chosen, _highlight;
         private string _requested;
 
-        /// <summary>The select's options in tree order: its option children and those of its optgroup children.</summary>
-        public List<Element> Options()
+        /// <summary>The select's options in tree order: its option children and those of its optgroup children, walked as enumerated.</summary>
+        public OptionList Options() => new OptionList(this);
+
+        /// <summary>The option after <paramref name="option"/> in tree order (the first after null); null past the last.</summary>
+        public Element NextOption(Element option)
         {
-            var options = new List<Element>();
-            for (Element child = Element.FirstElementChild; child != null; child = child.NextElementSibling)
+            if (option == null)
+                return FirstFrom(Element.FirstElementChild);
+            if (option.Parent != Element)
             {
-                if (child.Tag == KnownAtoms.Option)
-                    options.Add(child);
-                else if (child.Tag == KnownAtoms.Optgroup)
+                for (Element o = option.NextElementSibling; o != null; o = o.NextElementSibling)
                 {
-                    for (Element option = child.FirstElementChild; option != null; option = option.NextElementSibling)
+                    if (o.Tag == KnownAtoms.Option)
+                        return o;
+                }
+                return FirstFrom(((Element)option.Parent).NextElementSibling);
+            }
+            return FirstFrom(option.NextElementSibling);
+
+            static Element FirstFrom(Element child)
+            {
+                for (; child != null; child = child.NextElementSibling)
+                {
+                    if (child.Tag == KnownAtoms.Option)
+                        return child;
+                    if (child.Tag != KnownAtoms.Optgroup)
+                        continue;
+                    for (Element o = child.FirstElementChild; o != null; o = o.NextElementSibling)
                     {
-                        if (option.Tag == KnownAtoms.Option)
-                            options.Add(option);
+                        if (o.Tag == KnownAtoms.Option)
+                            return o;
                     }
                 }
+                return null;
             }
-            return options;
         }
+
+        /// <summary>The option before <paramref name="option"/> in tree order (the last before null); null before the first.</summary>
+        public Element PreviousOption(Element option)
+        {
+            if (option == null)
+                return LastFrom(LastElementChild(Element));
+            if (option.Parent != Element)
+            {
+                for (Element o = option.PreviousElementSibling; o != null; o = o.PreviousElementSibling)
+                {
+                    if (o.Tag == KnownAtoms.Option)
+                        return o;
+                }
+                return LastFrom(((Element)option.Parent).PreviousElementSibling);
+            }
+            return LastFrom(option.PreviousElementSibling);
+
+            static Element LastFrom(Element child)
+            {
+                for (; child != null; child = child.PreviousElementSibling)
+                {
+                    if (child.Tag == KnownAtoms.Option)
+                        return child;
+                    if (child.Tag != KnownAtoms.Optgroup)
+                        continue;
+                    for (Element o = LastElementChild(child); o != null; o = o.PreviousElementSibling)
+                    {
+                        if (o.Tag == KnownAtoms.Option)
+                            return o;
+                    }
+                }
+                return null;
+            }
+
+            static Element LastElementChild(Element parent) => parent.LastChild as Element ?? parent.LastChild?.PreviousElementSibling;
+        }
+
+        /// <summary>Whether <paramref name="option"/> is one of the select's options now.</summary>
+        public bool HasOption(Element option)
+            => option != null && option.Tag == KnownAtoms.Option
+               && (option.Parent == Element || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.Parent == Element));
 
         /// <summary>
         /// The option a select shows: the one chosen (by the person, or by <see cref="Value"/>, which may name an option
@@ -255,30 +377,45 @@ namespace BlazorNative.Dom
         {
             get
             {
-                if (_chosen != null && IsOptionOf(_chosen))
+                if (HasOption(_chosen))
                     return _chosen;
-                List<Element> options = Options();
                 if (_requested != null)
                 {
-                    foreach (Element option in options)
+                    foreach (Element option in Options())
                     {
                         if (ValueOf(option) == _requested)
                             return _chosen = option;
                     }
                     return null;
                 }
-                int selected = Element.Document.Atoms.Intern("selected");
-                Element found = null;
-                foreach (Element option in options)
+                Element selected = null, enabled = null;
+                foreach (Element option in Options())
                 {
-                    if (option.GetAttribute(selected) != null)
-                        found = option;
+                    if (option.GetAttribute(KnownAtoms.Selected) != null)
+                        selected = option;
+                    if (enabled == null && !OptionDisabled(option))
+                        enabled = option;
                 }
-                return found ?? options.Find(o => !OptionDisabled(o));
+                return selected ?? enabled;
             }
         }
 
-        public int SelectedIndex => Options().IndexOf(SelectedOption);
+        /// <summary>The index of <see cref="SelectedOption"/> among <see cref="Options"/>; -1 without one.</summary>
+        public int SelectedIndex
+        {
+            get
+            {
+                Element selected = SelectedOption;
+                int index = 0;
+                foreach (Element option in Options())
+                {
+                    if (option == selected)
+                        return index;
+                    index++;
+                }
+                return -1;
+            }
+        }
 
         /// <summary>Chooses <paramref name="option"/> (one of the select's) as the person does: no event here, the caller dispatches.</summary>
         public void Choose(Element option)
@@ -294,35 +431,127 @@ namespace BlazorNative.Dom
             Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
         }
 
-        private bool IsOptionOf(Element option)
-            => option.Parent == Element || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.Parent == Element);
-
-        /// <summary>An option's value: its <c>value</c> attribute, else its text.</summary>
+        /// <summary>An option's value: its <c>value</c> attribute, else its label.</summary>
         public static string ValueOf(Element option)
-            => option == null ? "" : option.GetAttribute(option.Document.Atoms.Intern("value")) ?? LabelOf(option);
+            => option == null ? "" : option.GetAttribute(KnownAtoms.Value) ?? LabelOf(option);
+
+        // Labels whose text needed collapsing, by option: kept while the text still collapses to them.
+        private Dictionary<Element, string> _labels;
 
         /// <summary>An option's text with its white space collapsed and trimmed, as a select shows it.</summary>
+        /// <remarks>
+        /// Allocates only when the text changed since last asked: a lone text child already collapsed is the label, and
+        /// a label made for any other text is kept by the option's select and checked against the text, not rebuilt.
+        /// </remarks>
         public static string LabelOf(Element option)
-            => option == null ? "" : string.Join(' ', option.TextContent.Split((char[])[' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries));
+        {
+            if (option == null)
+                return "";
+            if (option.FirstChild is TextNode only && only.NextSibling == null && IsCollapsed(only.Data))
+                return only.Data;
+            FormControl select = SelectOf(option);
+            if (select?._labels != null && select._labels.TryGetValue(option, out string kept) && CollapsesTo(option, kept))
+                return kept;
+            string label = string.Join(' ', option.TextContent.Split(Element.Spaces, StringSplitOptions.RemoveEmptyEntries));
+            if (select != null)
+            {
+                select._labels ??= new Dictionary<Element, string>();
+                if (select._labels.Count > 16 && !select._labels.ContainsKey(option))
+                    select.ForgetLabelsOfRemovedOptions();
+                select._labels[option] = label;
+            }
+            return label;
+        }
+
+        private void ForgetLabelsOfRemovedOptions()
+        {
+            List<Element> removed = null;
+            foreach (Element option in _labels.Keys)
+            {
+                if (!HasOption(option))
+                    (removed ??= new List<Element>()).Add(option);
+            }
+            if (removed != null)
+            {
+                foreach (Element option in removed)
+                    _labels.Remove(option);
+            }
+        }
+
+        private static FormControl SelectOf(Element option)
+        {
+            Element parent = option.Parent as Element;
+            if (parent?.Tag == KnownAtoms.Optgroup)
+                parent = parent.Parent as Element;
+            return parent?.Tag == KnownAtoms.Select ? Of(parent) : null;
+        }
+
+        private static bool IsCollapsed(string text)
+        {
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (Element.IsSpace(text[i]) && (text[i] != ' ' || i == 0 || i == text.Length - 1 || text[i - 1] == ' '))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>Whether the option's text, white space collapsed and trimmed, is <paramref name="label"/>.</summary>
+        private static bool CollapsesTo(Element option, string label)
+        {
+            int at = 0;
+            bool space = false;
+            return Walk(option, label, ref at, ref space) && at == label.Length;
+
+            static bool Walk(ParentNode node, string label, ref int at, ref bool space)
+            {
+                for (Node child = node.FirstChild; child != null; child = child.NextSibling)
+                {
+                    if (child is Element element)
+                    {
+                        if (!Walk(element, label, ref at, ref space))
+                            return false;
+                        continue;
+                    }
+                    if (child is not TextNode text)
+                        continue;
+                    foreach (char c in text.Data)
+                    {
+                        if (Element.IsSpace(c))
+                        {
+                            space = at > 0;
+                            continue;
+                        }
+                        if (space && (at >= label.Length || label[at++] != ' '))
+                            return false;
+                        space = false;
+                        if (at >= label.Length || label[at++] != c)
+                            return false;
+                    }
+                }
+                return true;
+            }
+        }
 
         /// <summary>A disabled option, or one in a disabled optgroup: it cannot be chosen.</summary>
         public static bool OptionDisabled(Element option)
-        {
-            int disabled = option.Document.Atoms.Intern("disabled");
-            return option.GetAttribute(disabled) != null || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.GetAttribute(disabled) != null);
-        }
+            => option.GetAttribute(KnownAtoms.Disabled) != null
+               || (option.Parent is Element group && group.Tag == KnownAtoms.Optgroup && group.GetAttribute(KnownAtoms.Disabled) != null);
 
-        /// <summary>Whether the select's list is open, and the option it highlights (by keys or the pointer), as an index of <see cref="Options"/>.</summary>
+        /// <summary>Whether the select's list is open.</summary>
         public bool Open { get; internal set; }
-        public int Highlight { get; internal set; } = -1;
+
+        /// <summary>The option the open list highlights (by keys or the pointer); null when none, or once it is no longer an option of the select.</summary>
+        public Element Highlight
+        {
+            get => HasOption(_highlight) ? _highlight : null;
+            internal set => _highlight = value;
+        }
 
         /// <summary>A text control shows its placeholder while it holds nothing.</summary>
         public bool ShowsPlaceholder => IsText && _value.Length == 0 && Placeholder != null;
 
-        public string Placeholder => Element.GetAttribute(Element.Document.Atoms.Intern("placeholder"));
-
-        /// <summary>The <c>disabled</c> attribute: no focus, no activation, <c>:disabled</c>.</summary>
-        public bool Disabled => Element.GetAttribute(Element.Document.Atoms.Intern("disabled")) != null;
+        public string Placeholder => Element.GetAttribute(KnownAtoms.Placeholder);
 
         /// <summary>The element's control, made on first use; null for an element that is not one.</summary>
         public static FormControl Of(Element element)
@@ -330,7 +559,15 @@ namespace BlazorNative.Dom
             if (element.ControlState != null)
                 return element.ControlState;
             ControlKind kind = KindOf(element);
-            return kind == ControlKind.None ? null : element.ControlState = new FormControl(element, kind);
+            return kind == ControlKind.None ? null : element.ControlState = new FormControl(element, kind, previous: null);
+        }
+
+        /// <summary>The element's <c>type</c> changed: its control is made anew, keeping the value between text types and the checkedness between checkable ones.</summary>
+        internal static void Retype(Element element)
+        {
+            FormControl previous = element.ControlState;
+            ControlKind kind = KindOf(element);
+            element.ControlState = kind == ControlKind.None ? null : new FormControl(element, kind, previous);
         }
 
         public static ControlKind KindOf(Element element)
@@ -341,29 +578,14 @@ namespace BlazorNative.Dom
                 return ControlKind.Select;
             if (element.Tag != KnownAtoms.Input)
                 return ControlKind.None;
-            return element.GetAttribute(KnownAtoms.Type)?.ToLowerInvariant() switch
-            {
-                "checkbox" => ControlKind.Checkbox,
-                "radio" => ControlKind.Radio,
-                "button" or "submit" or "reset" => ControlKind.InputButton,
-                "hidden" => ControlKind.Hidden,
-                _ => ControlKind.TextField,
-            };
+            return TypeIs(element, "checkbox") ? ControlKind.Checkbox
+                : TypeIs(element, "radio") ? ControlKind.Radio
+                : TypeIs(element, "button") || TypeIs(element, "submit") || TypeIs(element, "reset") ? ControlKind.InputButton
+                : TypeIs(element, "hidden") ? ControlKind.Hidden
+                : ControlKind.TextField;
         }
 
-        /// <summary>Makes every control of the document, so the <c>checked</c> attributes are in the state before the first style.</summary>
-        public static void Initialize(Document document)
-        {
-            if (document.DocumentElement != null)
-                Visit(document.DocumentElement);
-
-            static void Visit(Element element)
-            {
-                Of(element);
-                for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                    Visit(child);
-            }
-        }
+        private static bool TypeIs(Element element, string type) => string.Equals(element.GetAttribute(KnownAtoms.Type), type, StringComparison.OrdinalIgnoreCase);
 
         private static string TextOf(Element element)
         {
@@ -375,6 +597,40 @@ namespace BlazorNative.Dom
             }
             string value = text.ToString();
             return value.StartsWith('\n') ? value[1..] : value;         // HTML drops a text area's first newline
+        }
+
+        /// <summary>A select's options as <see cref="Options"/> walks them: enumerated without allocating.</summary>
+        public readonly struct OptionList(FormControl select) : IEnumerable<Element>
+        {
+            public Enumerator GetEnumerator() => new Enumerator(select);
+
+            IEnumerator<Element> IEnumerable<Element>.GetEnumerator() => GetEnumerator();
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+            public struct Enumerator(FormControl select) : IEnumerator<Element>
+            {
+                private bool _started;
+
+                public Element Current { get; private set; }
+
+                object IEnumerator.Current => Current;
+
+                public bool MoveNext()
+                {
+                    if (_started && Current == null)
+                        return false;
+                    _started = true;
+                    Current = select.NextOption(Current);
+                    return Current != null;
+                }
+
+                public void Reset() => (_started, Current) = (false, null);
+
+                public readonly void Dispose()
+                {
+                }
+            }
         }
     }
 }

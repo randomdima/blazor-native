@@ -84,8 +84,8 @@ namespace BlazorNative
     /// <remarks>
     /// Hit tests read the display list as last painted: between an event that restyles and the next frame, a move is
     /// tested against the frame on the screen, which is what the person sees. The engine's own default actions run here
-    /// (focusing, following links); listeners, and with them cancelling a default action, are U4's. <see cref="Dispatched"/>
-    /// reports each event.
+    /// (focusing, following links) unless a listener prevents them (<see cref="Dispatch"/>). <see cref="Dispatched"/>
+    /// reports each event, listened to or not.
     /// <para>
     /// Points and pan distances arrive in device px, the view's (<see cref="DocumentView.DeviceScale"/>); events reach the
     /// page in CSS px, divided once, in <see cref="Dispatch"/> (HiDPI-Plan.md §4). The engine's own distances (steps, slop)
@@ -109,7 +109,6 @@ namespace BlazorNative
 
         // A scrollbar thumb being dragged: its scroller, which way, and where the pointer and the offset were when it went down.
         private (Element Scroller, bool Vertical, int Pointer, int Offset, int Track, int Thumb)? _drag;
-        private readonly int _tabIndex = view.Document.Atoms.Intern("tabindex"), _for = view.Document.Atoms.Intern("for");
 
         /// <summary>Every event dispatched, in order.</summary>
         public event Action<UiEvent> Dispatched;
@@ -166,9 +165,9 @@ namespace BlazorNative
                 return;
             }
             Element target = Hover(x, y);
-            if (_openSelect != null && target?.Tag == KnownAtoms.Option && _openSelect.Options().IndexOf(target) is var index and >= 0 && index != _openSelect.Highlight)
+            if (_openSelect != null && _openSelect.HasOption(target) && target != _openSelect.Highlight)
             {
-                _openSelect.Highlight = index;
+                _openSelect.Highlight = target;
                 _openSelect.Element.MarkDirty(NodeFlags.PaintDirty);
             }
             Dispatch(UiEventType.PointerMove, target, x, y, -1);
@@ -194,10 +193,10 @@ namespace BlazorNative
                 // The open list takes the press: an option is chosen; anywhere else closes the list, and the press goes on.
                 FormControl open = _openSelect;
                 CloseSelect();
-                if (target?.Tag == KnownAtoms.Option && open.Options().IndexOf(target) is var index and >= 0)
+                if (open.HasOption(target))
                 {
                     if (button == PrimaryButton && !FormControl.OptionDisabled(target))
-                        ChooseOption(open, index);
+                        ChooseOption(open, target);
                     return;
                 }
                 closed = open;
@@ -214,7 +213,7 @@ namespace BlazorNative
                 Element focus = FocusableAncestor(target);
                 bool text = focus != null && FormControl.Of(focus)?.IsText == true;
                 Focus(focus, visible: text);
-                if (focus != null && FormControl.Of(focus) is { Kind: ControlKind.Select, Disabled: false } select && select != closed)
+                if (focus != null && FormControl.Of(focus) is { Kind: ControlKind.Select } select && select != closed)
                     OpenSelect(select);
                 long now = Clock();
                 int slop = Device(DoubleClickSlop);
@@ -268,9 +267,12 @@ namespace BlazorNative
             ForgetRemoved();
             _pointerModality = false;
             Element target = _focused ?? view.Document.DocumentElement;
+            if (key == UiKey.Space)
+                _spacePressed = null;
             if (!Dispatch(UiEventType.KeyDown, target, button: (int)key, key: key, modifiers: modifiers, text: text))
                 return;                                                 // a listener prevented the key's default action
-            if (_focused != null && FormControl.Of(_focused) is { Kind: ControlKind.Select, Disabled: false } select && SelectKey(select, key, modifiers))
+            bool enabled = _focused != null && !_focused.IsDisabled;
+            if (enabled && FormControl.Of(_focused) is { Kind: ControlKind.Select } select && SelectKey(select, key, modifiers))
                 return;
             if (key == UiKey.Tab && (modifiers & (UiModifiers.Control | UiModifiers.Alt | UiModifiers.Meta)) == 0)
             {
@@ -278,13 +280,18 @@ namespace BlazorNative
                 if (_focused != null && FormControl.Of(_focused) is { IsText: true } tabbed)
                     tabbed.SelectRange(0, tabbed.Value.Length);         // focus by Tab selects the text, as browsers do
             }
-            else if (_focused != null && FormControl.Of(_focused) is { IsText: true, Disabled: false } editing)
+            else if (enabled && FormControl.Of(_focused) is { IsText: true } editing)
                 Edit(editing, key, modifiers, text);
-            else if (key == UiKey.Enter && _focused != null && (IsLink(_focused) || _focused.Tag == KnownAtoms.Button || FormControl.Of(_focused)?.Kind == ControlKind.InputButton))
+            else if (key == UiKey.Enter && _focused != null && (_focused.IsLink || _focused.Tag == KnownAtoms.Button || FormControl.Of(_focused)?.Kind == ControlKind.InputButton))
                 Click(_focused, 0, 0);
-            else if (!(key == UiKey.Space && _focused != null && IsSpaceActivated(_focused)) && FormControl.Of(_focused ?? view.Document.DocumentElement)?.IsText != true)
-                ScrollByKey(key, modifiers);        // a button keeps Space for itself, a text field its editing keys
+            else if (key == UiKey.Space && _focused != null && IsSpaceActivated(_focused))
+                _spacePressed = _focused;                               // activated on the release, if still focused
+            else if (_focused == null || FormControl.Of(_focused)?.IsText != true)
+                ScrollByKey(key, modifiers);                            // a text field keeps its editing keys
         }
+
+        /// <summary>The element Space went down on, unprevented: its release activates it if it still has the focus.</summary>
+        private Element _spacePressed;
 
         // ---- a select's list (HTML §4.10.7, as Chromium's drop-down behaves) ----
 
@@ -295,11 +302,11 @@ namespace BlazorNative
 
         private void OpenSelect(FormControl select)
         {
-            if (select.Options().Count == 0)
+            if (select.NextOption(null) == null)
                 return;
             _openSelect = select;
             select.Open = true;
-            select.Highlight = select.SelectedIndex;
+            select.Highlight = select.SelectedOption;
             select.Element.MarkDirty(NodeFlags.PaintDirty);
         }
 
@@ -312,10 +319,9 @@ namespace BlazorNative
             _openSelect = null;
         }
 
-        /// <summary>Chooses option <paramref name="index"/>; a new choice fires input and change, as a person's does.</summary>
-        private void ChooseOption(FormControl select, int index)
+        /// <summary>Chooses <paramref name="option"/>; a new choice fires input and change, as a person's does.</summary>
+        private void ChooseOption(FormControl select, Element option)
         {
-            Element option = select.Options()[index];
             if (option == select.SelectedOption)
                 return;
             select.Choose(option);
@@ -330,10 +336,7 @@ namespace BlazorNative
         /// </summary>
         private bool SelectKey(FormControl select, UiKey key, UiModifiers modifiers)
         {
-            List<Element> options = select.Options();
             bool open = _openSelect == select;
-            int from = open ? select.Highlight : select.SelectedIndex;
-            int step = key switch { UiKey.ArrowDown => 1, UiKey.ArrowUp => -1, _ => 0 };
             if (key == UiKey.ArrowDown && (modifiers & UiModifiers.Alt) != 0 && !open || (!open && key is UiKey.Space or UiKey.Enter))
             {
                 OpenSelect(select);
@@ -341,21 +344,22 @@ namespace BlazorNative
             }
             if (open && key is UiKey.Enter or UiKey.Space or UiKey.Escape or UiKey.Tab)
             {
+                Element highlighted = select.Highlight;
                 CloseSelect();
-                if (key != UiKey.Escape && select.Highlight >= 0 && !FormControl.OptionDisabled(options[select.Highlight]))
-                    ChooseOption(select, select.Highlight);
+                if (key != UiKey.Escape && highlighted != null && !FormControl.OptionDisabled(highlighted))
+                    ChooseOption(select, highlighted);
                 return key != UiKey.Tab;
             }
-            int next = key switch
-            {
-                UiKey.Home => Enabled(0, 1),
-                UiKey.End => Enabled(options.Count - 1, -1),
-                _ when step != 0 => Enabled(from + step, step),
-                _ => -2,
-            };
-            if (next == -2)
+            if (key is not (UiKey.Home or UiKey.End or UiKey.ArrowDown or UiKey.ArrowUp))
                 return false;
-            if (next >= 0)
+            Element from = key is UiKey.Home or UiKey.End ? null : open ? select.Highlight : select.SelectedOption;
+            if (from == null && key == UiKey.ArrowUp)
+                return true;                                            // from no option, Up goes nowhere and Down to the first
+            bool forward = key is UiKey.Home or UiKey.ArrowDown;
+            Element next = Step(from);
+            while (next != null && FormControl.OptionDisabled(next))
+                next = Step(next);
+            if (next != null)
             {
                 if (open)
                 {
@@ -367,15 +371,7 @@ namespace BlazorNative
             }
             return true;
 
-            int Enabled(int at, int direction)
-            {
-                for (int i = at; i >= 0 && i < options.Count; i += direction)
-                {
-                    if (!FormControl.OptionDisabled(options[i]))
-                        return i;
-                }
-                return -1;
-            }
+            Element Step(Element option) => forward ? select.NextOption(option) : select.PreviousOption(option);
         }
 
         // A text control whose selection the primary button is dragging, and the last press, for double clicks.
@@ -396,9 +392,7 @@ namespace BlazorNative
             _caretSince = Clock();
         }
 
-        /// <summary>Layout units to the nearest pixel, as the painter snaps.</summary>
-        private static int Snap(int units) => (units + Layout.LayoutUnits.PerPixel / 2) >> 6;
-
+        /// <summary>The position in the control's value nearest the point; a masked field's bullets mapped back to its characters.</summary>
         private int PositionAt(FormControl control, int x, int y)
         {
             Layout.LayoutBox box = view.Layout.BoxFor(control.Element);
@@ -410,7 +404,7 @@ namespace BlazorNative
             }
             // Scrolled out of the viewport since the press, so not painted: where it would be.
             if (painted == null && view.TryGetClientRect(control.Element, out Layout.LayoutRect client))
-                painted = new PixelRect(Snap(client.X), Snap(client.Y), Snap(client.X + client.Width) - Snap(client.X), Snap(client.Y + client.Height) - Snap(client.Y));
+                painted = PixelRect.Snap(client.X, client.Y, client.Width, client.Height);
             if (box == null || painted == null || box.Children.Count == 0 || box.Children[0].Placeholder)
                 return control.Value.Length;
             (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? view.Scroll.Offset(control.Element) : (control.ScrollX, 0);
@@ -422,7 +416,7 @@ namespace BlazorNative
             while (line < fragments.Length - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
                 line++;
             int lineY = fragments[line].Rect.Y;
-            int best = control.Value.Length, bestDistance = int.MaxValue;
+            int best = control.ShownText.Length, bestDistance = int.MaxValue;
             foreach (Layout.TextFragment fragment in fragments)
             {
                 if (fragment.Rect.Y != lineY)
@@ -442,7 +436,7 @@ namespace BlazorNative
                     pen += fragment.Glyphs[i].Advance;
                 }
             }
-            return best;
+            return control.FromShown(best);
         }
 
         /// <summary>The text cut or copied last, shared by every document in the process (a system clipboard is OS work, §4.7).</summary>
@@ -472,7 +466,7 @@ namespace BlazorNative
                 control.SelectRange(0, before.Length);
             else if (control_ && text is 'c' or 'C' or 'x' or 'X')
             {
-                if (control.HasSelection)
+                if (control.HasSelection && !control.Masked)
                 {
                     Clipboard = control.SelectedText;
                     if (text is 'x' or 'X')
@@ -550,6 +544,7 @@ namespace BlazorNative
         /// </summary>
         public int Tick()
         {
+            ForgetRemoved();
             if (_focused == null || FormControl.Of(_focused) is not { IsText: true } control)
                 return -1;
             long elapsed = Clock() - _caretSince;
@@ -564,10 +559,14 @@ namespace BlazorNative
 
         public void KeyUp(UiKey key, UiModifiers modifiers)
         {
+            ForgetRemoved();
+            Element pressed = key == UiKey.Space ? _spacePressed : null;
+            if (key == UiKey.Space)
+                _spacePressed = null;
             Element target = _focused ?? view.Document.DocumentElement;
             if (!Dispatch(UiEventType.KeyUp, target, button: (int)key, key: key, modifiers: modifiers))
                 return;
-            if (key == UiKey.Space && _focused != null && IsSpaceActivated(_focused))
+            if (pressed != null && pressed == _focused)
                 Click(_focused, 0, 0);
         }
 
@@ -610,7 +609,7 @@ namespace BlazorNative
                     style.StateChanged(element, ElementState.FocusVisible);
                 return;
             }
-            if (_openSelect != null && _openSelect.Element == _focused && element != _focused)
+            if (_openSelect != null && _openSelect.Element == _focused)
                 CloseSelect();
             if (_focused != null)
             {
@@ -646,7 +645,7 @@ namespace BlazorNative
         /// <summary>Makes the element whose id is <paramref name="fragment"/> the <c>:target</c> (none when there is no such element).</summary>
         public void SetTarget(string fragment)
         {
-            Element next = string.IsNullOrEmpty(fragment) ? null : FindById(view.Document.DocumentElement, view.Document.Atoms.Intern(fragment));
+            Element next = string.IsNullOrEmpty(fragment) ? null : view.Document.GetElementById(fragment);
             if (next == _target)
                 return;
             if (_target != null && _target.SetState(ElementState.Target, false))
@@ -661,17 +660,20 @@ namespace BlazorNative
         /// <summary>
         /// A click and its default action (HTML's activation behaviour), from the target outwards: a checkbox toggles, a radio
         /// button is checked (and the others of its name not), a label passes the click on to its control, a link is followed.
-        /// A disabled control gets no click at all.
+        /// A disabled control, or what it holds (a disabled button's text), gets no click at all.
         /// </summary>
         private void Click(Element target, int x, int y)
         {
-            if (FormControl.Of(target) is { Disabled: true })
-                return;
+            for (Element e = target; e != null; e = e.Parent as Element)
+            {
+                if (e.IsDisabled)
+                    return;
+            }
             if (!Dispatch(UiEventType.Click, target, x, y, PrimaryButton))
                 return;                                                 // no activation: a link not followed, a box not toggled
             for (Element e = target; e != null; e = e.Parent as Element)
             {
-                if (FormControl.Of(e) is { } control && !control.Disabled && control.Kind is ControlKind.Checkbox or ControlKind.Radio)
+                if (FormControl.Of(e) is { Kind: ControlKind.Checkbox or ControlKind.Radio } control)
                 {
                     Check(control, control.Kind == ControlKind.Checkbox ? !control.Checked : true);
                     return;
@@ -683,7 +685,7 @@ namespace BlazorNative
                     Click(labelled, x, y);
                     return;
                 }
-                if (!IsLink(e))
+                if (!e.IsLink)
                     continue;
                 string href = e.GetAttribute(KnownAtoms.Href);
                 if (href.StartsWith('#'))
@@ -702,21 +704,18 @@ namespace BlazorNative
             Dispatch(UiEventType.Change, control.Element, 0, 0, -1);
         }
 
-        /// <summary>A label's control (HTML §4.10.4): the element its <c>for</c> names, else the first control inside it.</summary>
+        /// <summary>A label's control (HTML §4.10.4): the labelable element its <c>for</c> names, else the first labelable one inside it.</summary>
         private Element LabelledControl(Element label)
         {
-            if (label.GetAttribute(_for) is { } id)
-            {
-                Element named = FindById(view.Document.DocumentElement, view.Document.Atoms.Intern(id));
-                return named != null && (named.Tag == KnownAtoms.Button || FormControl.Of(named) != null) ? named : null;
-            }
+            if (label.GetAttribute(KnownAtoms.For) is { } id)
+                return view.Document.GetElementById(id) is { IsLabelable: true } named ? named : null;
             return FirstControl(label);
 
             static Element FirstControl(Element e)
             {
                 for (Element child = e.FirstElementChild; child != null; child = child.NextElementSibling)
                 {
-                    if (child.Tag == KnownAtoms.Button || FormControl.KindOf(child) is not (ControlKind.None or ControlKind.Hidden))
+                    if (child.IsLabelable)
                         return child;
                     if (FirstControl(child) is { } inner)
                         return inner;
@@ -739,19 +738,12 @@ namespace BlazorNative
         private static bool IsSpaceActivated(Element e)
             => e.Tag == KnownAtoms.Button || FormControl.Of(e)?.Kind is ControlKind.InputButton or ControlKind.Checkbox or ControlKind.Radio;
 
-        private static bool IsLink(Element e) => e.Tag is KnownAtoms.A or KnownAtoms.Area && e.GetAttribute(KnownAtoms.Href) != null;
-
         /// <summary>The element's tabindex attribute as an integer, or null when it has none (or not a valid one).</summary>
-        private int? TabIndex(Element e) => int.TryParse(e.GetAttribute(_tabIndex), out int index) ? index : null;
+        private static int? TabIndex(Element e) => int.TryParse(e.GetAttribute(KnownAtoms.Tabindex), out int index) ? index : null;
 
-        /// <summary>Focusable (HTML §6.6.3): links, buttons, form fields and anything with a tabindex, when they are rendered.</summary>
+        /// <summary>Focusable (HTML §6.6.3): links, buttons, form fields and anything with a tabindex, when they are rendered and not disabled.</summary>
         private bool IsFocusable(Element e)
-            => (IsLink(e) || e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select || TabIndex(e) != null)
-               && !IsDisabled(e) && IsRendered(e);
-
-        private bool IsDisabled(Element e) => e.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select && e.GetAttribute(_disabled) != null;
-
-        private readonly int _disabled = view.Document.Atoms.Intern("disabled");
+            => (e.IsLink || e.CanBeDisabled || TabIndex(e) != null) && !e.IsDisabled && IsRendered(e);
 
         private bool IsRendered(Element e)
         {
@@ -773,44 +765,47 @@ namespace BlazorNative
         /// The next (or previous) element in the sequential focus order after <paramref name="current"/> (from the start, or
         /// the end, without one): positive tabindex values first, in increasing order and then document order; then the
         /// rest in document order; a negative tabindex never. Past the last it wraps to none, then the first, as a document alone does.
+        /// From an element outside the order (a negative tabindex), the nearest in the order after it, or before it, in tree order.
         /// </summary>
         private Element NextInOrder(Element current, bool backwards)
         {
             view.EnsureLayout();                // elements made since the last frame have their boxes, so they count as rendered
-            var order = new System.Collections.Generic.List<(int Key, int Position, Element Element)>();
-            int position = 0;
+            var order = new List<(int Key, int Position, Element Element)>();
+            int position = 0, currentPosition = -1;
             Collect(view.Document.DocumentElement);
-            order.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Position.CompareTo(b.Position));
-            int at = current == null ? -1 : order.FindIndex(o => o.Element == current);
             if (order.Count == 0)
                 return null;
-            if (at < 0)
+            order.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Position.CompareTo(b.Position));
+            int at = current == null ? -1 : order.FindIndex(o => o.Element == current);
+            if (at >= 0)
+            {
+                int next = at + (backwards ? -1 : 1);
+                return next >= 0 && next < order.Count ? order[next].Element : null;
+            }
+            if (currentPosition < 0)
                 return order[backwards ? ^1 : 0].Element;
-            int next = at + (backwards ? -1 : 1);
-            return next >= 0 && next < order.Count ? order[next].Element : null;
+            Element nearest = null;
+            int nearestPosition = backwards ? -1 : int.MaxValue;
+            foreach ((_, int candidate, Element element) in order)
+            {
+                if (backwards ? candidate < currentPosition && candidate > nearestPosition : candidate > currentPosition && candidate < nearestPosition)
+                    (nearest, nearestPosition) = (element, candidate);
+            }
+            return nearest;
 
             void Collect(Element e)
             {
                 if (e == null)
                     return;
+                int here = position++;
+                if (e == current)
+                    currentPosition = here;
                 int? index = TabIndex(e);
                 if (IsFocusable(e) && (index ?? 0) >= 0)
-                    order.Add((index is > 0 ? index.Value : int.MaxValue, position++, e));
+                    order.Add((index is > 0 ? index.Value : int.MaxValue, here, e));
                 for (Element child = e.FirstElementChild; child != null; child = child.NextElementSibling)
                     Collect(child);
             }
-        }
-
-        private static Element FindById(Element element, int id)
-        {
-            if (element == null || element.Id == id)
-                return element;
-            for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-            {
-                if (FindById(child, id) is { } found)
-                    return found;
-            }
-            return null;
         }
 
         /// <summary>
@@ -931,8 +926,7 @@ namespace BlazorNative
                 Layout.LayoutRect outer = view.Layout.BoxOf(a);
                 int left = viewport ? 0 : (outer.X + scrollerBox.BorderLeft) / Layout.LayoutUnits.PerPixel;
                 int top = viewport ? 0 : (outer.Y + scrollerBox.BorderTop) / Layout.LayoutUnits.PerPixel;
-                int clientWidth = (viewport ? view.Layout.ViewportWidth : scrollerBox.Width - scrollerBox.BorderLeft - scrollerBox.BorderRight) / Layout.LayoutUnits.PerPixel;
-                int clientHeight = ClientHeight(a);
+                int clientWidth = ClientWidth(a), clientHeight = ClientHeight(a);
                 (int ox, int oy) = view.Scroll.Offset(a);
                 int nx = Align(x - left, width, ox, clientWidth), ny = Align(y - top, height, oy, clientHeight);
                 view.Scroll.ScrollTo(a, nx, ny);
@@ -1005,16 +999,18 @@ namespace BlazorNative
         /// </summary>
         public void PointerCancel()
         {
+            ForgetRemoved();
             _drag = null;
             _selecting = null;
             SetChain(ref _active, null, ElementState.Active);
             _pressed = null;
         }
 
-        /// <summary>The pointer left the screen (or the document lost it): nothing is hovered or pressed any more.</summary>
+        /// <summary>The pointer left the screen (or the document lost it): nothing is hovered or pressed any more; the hovered element gets pointerout, its chain pointerleave.</summary>
         public void PointerLeave()
         {
             ForgetRemoved();
+            Dispatch(UiEventType.PointerOut, _hovered);
             SetChain(ref _hovered, null, ElementState.Hover);
             SetChain(ref _active, null, ElementState.Active);
             _pressed = null;
@@ -1061,7 +1057,7 @@ namespace BlazorNative
             {
                 if (e.SetState(state, true))
                     Changed(e, state);
-                if (state == ElementState.Hover && view.Document.ListenerCount > 0)
+                if (state == ElementState.Hover)
                     _entered.Add(e);
             }
             current = next;

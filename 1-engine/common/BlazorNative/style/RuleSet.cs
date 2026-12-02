@@ -185,12 +185,12 @@ namespace BlazorNative.Style
     /// </summary>
     internal sealed class RuleSet
     {
-        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, AtomTable atoms)
+        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight)
         {
             var all = new List<RuleEntry>();
             var states = new List<StateTest>();
             var reaches = new List<Css.SiblingReach>();
-            Invalidation = new StyleInvalidation(atoms);
+            Invalidation = new StyleInvalidation();
             int order = 0;
             foreach (CssStyleSheet sheet in sheets)
             {

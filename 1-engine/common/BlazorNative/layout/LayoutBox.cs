@@ -12,9 +12,14 @@ namespace BlazorNative.Layout
     /// </summary>
     public static class LayoutUnits
     {
-        public const int PerPixel = 64;
+        private const int PixelShift = 6;
+
+        public const int PerPixel = 1 << PixelShift;
 
         public static int FromPixels(float pixels) => (int)(pixels * PerPixel);
+
+        /// <summary>Units to the nearest whole pixel, halves up, as Chromium snaps a box's edges (LayoutUnit::Round).</summary>
+        public static int Snap(int units) => (units + PerPixel / 2) >> PixelShift;
 
         public static float ToPixels(int units) => units / (float)PerPixel;
 

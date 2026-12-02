@@ -234,6 +234,48 @@ public class EditingTests
         Assert.Equal("world", field.SelectedText);
     }
 
+    /// <summary>Review-Plan Q3 (A2): a password field was an ordinary text field, painted in clear and copied.</summary>
+    [Fact]
+    public void APasswordFieldShowsABulletPerCharacterAndGivesNothingAway()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; }</style></head>
+            <body><input id="pw" type="password" value="ab😀c d"></body></html>
+            """);
+        var interaction = new Interaction(view, view.Style);
+        long now = 0;
+        interaction.Clock = () => now;
+        FormControl pw = Control(document, "pw");
+        Assert.Equal("••••••", view.Layout.BoxFor(pw.Element)!.Children[0].Text.Data);   // a code point each: the pair is one
+
+        (int x3, int y) = Boundary(view, pw, 3);
+        interaction.PointerDown(Interaction.PrimaryButton, x3 + 1, y);
+        interaction.PointerUp(Interaction.PrimaryButton, x3 + 1, y);
+        Assert.Equal(4, pw.Focus);                                       // past the third bullet: past the pair in the text
+
+        Interaction.Clipboard = "kept";
+        interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'a');
+        interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'c');
+        interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'x');
+        Assert.Equal("kept", Interaction.Clipboard);
+        Assert.Equal("ab😀c d", pw.Value);
+
+        pw.Select(1);
+        interaction.KeyDown(UiKey.ArrowRight, UiModifiers.Control);      // no word boundaries to feel for
+        Assert.Equal(pw.Value.Length, pw.Focus);
+        now += 1000;
+        (int x1, _) = Boundary(view, pw, 1);
+        for (int i = 0; i < 2; i++)
+        {
+            interaction.PointerDown(Interaction.PrimaryButton, x1, y);
+            interaction.PointerUp(Interaction.PrimaryButton, x1, y);
+        }
+        Assert.Equal((0, pw.Value.Length), (pw.SelectionStart, pw.SelectionEnd));   // a double click takes it all, not a word
+
+        view.Update(400, 300);
+        Assert.Contains(view.List.Commands, c => c.Kind == DisplayCommandKind.Rect && c.Color == 0xB4D5FEFFu);
+    }
+
     [Fact]
     public void APressInATextAreaFindsItsLine()
     {

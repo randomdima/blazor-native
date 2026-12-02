@@ -5,7 +5,7 @@ using BlazorNative.Dom;
 namespace BlazorNative.Parsing
 {
     /// <summary>
-    /// The strict markup parser (UI-Engine-Plan.md §4.3, UI-Plan.md §4.6): well-formed HTML only. It stops at the first
+    /// The strict markup parser (UI-Engine-Plan.md §4.3, Design.md §3.5): well-formed HTML only. It stops at the first
     /// error, which names its file, line and column; HTML5's error recovery is U6's parser's job.
     /// </summary>
     /// <remarks>
@@ -36,8 +36,7 @@ namespace BlazorNative.Parsing
         private int _position;
         private bool _failed;
 
-        // The last location computed, so locations asked for in order cost one pass over the text in all.
-        private int _locatedOffset, _locatedLine = 1, _locatedColumn = 1;
+        private LineMap _lines;                                            // made by the first diagnostic
 
         private MarkupParser(string text, string source, AtomTable atoms, Diagnostics diagnostics)
         {
@@ -234,7 +233,7 @@ namespace BlazorNative.Parsing
             if (!KnownAtoms.IsKnownElement(tag))
                 _diagnostics.Warn(Locate(start), $"<{_atoms.Name(tag)}> is not an element the engine knows; it is laid out as a plain element");
             else if (tag == KnownAtoms.Script)
-                _diagnostics.Warn(Locate(start), "<script> never runs: the OS UI runs no scripts, only .NET code (UI-Plan.md)");
+                _diagnostics.Warn(Locate(start), "<script> never runs: the engine runs no scripts, only .NET code");
             _current.AppendParsed(element);
             if (isVoid)
                 return;
@@ -518,24 +517,6 @@ namespace BlazorNative.Parsing
             _failed = true;
         }
 
-        /// <summary>The line and column of <paramref name="offset"/>, counting a CR LF as one line break.</summary>
-        private SourceLocation Locate(int offset)
-        {
-            if (offset < _locatedOffset)
-                (_locatedOffset, _locatedLine, _locatedColumn) = (0, 1, 1);
-            for (int i = _locatedOffset; i < offset && i < _text.Length; i++)
-            {
-                char c = _text[i];
-                if (c == '\n' || (c == '\r' && (i + 1 >= _text.Length || _text[i + 1] != '\n')))
-                {
-                    _locatedLine++;
-                    _locatedColumn = 1;
-                }
-                else if (c != '\r')
-                    _locatedColumn++;
-            }
-            _locatedOffset = Math.Max(_locatedOffset, Math.Min(offset, _text.Length));
-            return new SourceLocation(_source, _locatedLine, _locatedColumn);
-        }
+        private SourceLocation Locate(int offset) => (_lines ??= new LineMap(_source, _text)).Locate(Math.Min(offset, _text.Length));
     }
 }

@@ -97,7 +97,7 @@ namespace BlazorNative.Dom
             string classes = GetAttribute(KnownAtoms.Class);
             if (classes == null || !HasClass(name))
                 return;
-            SetAttribute(KnownAtoms.Class, string.Join(' ', Array.FindAll(classes.Split(' ', StringSplitOptions.RemoveEmptyEntries), c => c != name)));
+            SetAttribute(KnownAtoms.Class, string.Join(' ', Array.FindAll(classes.Split(Spaces, StringSplitOptions.RemoveEmptyEntries), c => c != name)));
         }
 
         /// <summary>Adds or removes <paramref name="name"/>; returns whether it is there now.</summary>

@@ -21,10 +21,11 @@ namespace BlazorNative
 
         // Attributes; the style attribute is the style element's atom, as one name is one atom.
         public const int Id = 60, Class = 61, Href = 62, Src = 63, Rel = 64, Type = 65, Name = 66, Alt = 67;
-        public const int Width = 68, Height = 69, Lang = 70, Content = 71, Charset = 72;
+        public const int Width = 68, Height = 69, Content = 70, Value = 71, Checked = 72, Selected = 73, Disabled = 74;
+        public const int Placeholder = 75, Tabindex = 76, For = 77, Start = 78, Rows = 79, Cols = 80, Size = 81;
 
         /// <summary>How many there are: <see cref="Css.CssKeywords"/> come next.</summary>
-        public const int Count = 73;
+        public const int Count = 82;
 
         public static readonly string[] Names =
         [
@@ -36,7 +37,8 @@ namespace BlazorNative
             "area", "col", "embed", "source", "track", "wbr", "blockquote", "figure", "figcaption",
             "select", "option", "optgroup",
             "id", "class", "href", "src", "rel", "type", "name", "alt",
-            "width", "height", "lang", "content", "charset",
+            "width", "height", "content", "value", "checked", "selected", "disabled",
+            "placeholder", "tabindex", "for", "start", "rows", "cols", "size",
         ];
 
         public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute;

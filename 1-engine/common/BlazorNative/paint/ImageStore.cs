@@ -62,7 +62,6 @@ namespace BlazorNative.Images
         {
             var pending = new List<(Element Element, string Source, Task<DecodedImage> Decoding)>();
             var sources = new Dictionary<string, Task<DecodedImage>>();
-            int src = document.Atoms.Intern("src");
             Collect(document.DocumentElement);
             foreach ((Element element, string source, Task<DecodedImage> decoding) in pending)
             {
@@ -88,7 +87,7 @@ namespace BlazorNative.Images
             {
                 for (; element != null; element = element.NextElementSibling)
                 {
-                    string source = element.Tag == KnownAtoms.Img ? element.GetAttribute(src) : null;
+                    string source = element.Tag == KnownAtoms.Img ? element.GetAttribute(KnownAtoms.Src) : null;
                     if (!string.IsNullOrEmpty(source))
                     {
                         if (!sources.TryGetValue(source, out Task<DecodedImage> decoding))

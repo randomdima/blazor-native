@@ -329,7 +329,7 @@ namespace BlazorNative.Css
             if (kind == null)
                 return Fail(_i, $"':{name}' is not a pseudo-class the engine knows");
             compound.Add(kind is SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled
-                ? new SimpleSelector(kind.Value, _atoms.Intern("disabled")) : new SimpleSelector(kind.Value));
+                ? new SimpleSelector(kind.Value, KnownAtoms.Disabled) : new SimpleSelector(kind.Value));
             _i++;
             return true;
         }

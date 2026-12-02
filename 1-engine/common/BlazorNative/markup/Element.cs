@@ -92,9 +92,25 @@ namespace BlazorNative.Dom
         public ElementState State { get; private set; }
 
         /// <summary>The element's form-control state when it is a control (made on first use); null for any other element.</summary>
-        public FormControl Control => ControlState ?? FormControl.Of(this);
+        public FormControl Control => FormControl.Of(this);
 
         internal FormControl ControlState;
+
+        /// <summary>
+        /// Disabled (HTML §4.10.18.5, without fieldsets): a <c>button</c>, <c>input</c>, <c>select</c> or <c>textarea</c>
+        /// with the <c>disabled</c> attribute. It takes no focus and no click, and matches <c>:disabled</c>.
+        /// </summary>
+        public bool IsDisabled => CanBeDisabled && GetAttribute(KnownAtoms.Disabled) != null;
+
+        /// <summary>One of the elements <see cref="IsDisabled"/> can be true of: <c>:enabled</c> matches them when it is not.</summary>
+        public bool CanBeDisabled => Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Select or KnownAtoms.Textarea;
+
+        /// <summary>A hyperlink (HTML §4.6.1): an <c>a</c> or <c>area</c> with an <c>href</c>, as <c>:any-link</c> matches.</summary>
+        public bool IsLink => Tag is KnownAtoms.A or KnownAtoms.Area && GetAttribute(KnownAtoms.Href) != null;
+
+        /// <summary>Labelable (HTML §4.10.2): what a <c>label</c> can name: a <c>button</c>, <c>select</c>, <c>textarea</c>, or an <c>input</c> not hidden.</summary>
+        public bool IsLabelable => Tag is KnownAtoms.Button or KnownAtoms.Select or KnownAtoms.Textarea
+                                   || Tag == KnownAtoms.Input && FormControl.KindOf(this) != ControlKind.Hidden;
 
         // The element's positions among its parent's element children, counted from 1 (Performance-Plan.md P10), valid
         // while the parent's children are as they were numbered: see Positions.
@@ -245,7 +261,7 @@ namespace BlazorNative.Dom
                 Classes = value == null ? NoClasses : SplitClasses(Document.Atoms, value);
             else if (name == KnownAtoms.Type && ControlState != null)
             {
-                ControlState = null;                                    // another kind of control: made anew on its next use
+                FormControl.Retype(this);
                 MarkDirty(NodeFlags.LayoutDirty);
             }
         }
@@ -281,6 +297,9 @@ namespace BlazorNative.Dom
             return count == tokens ? classes : classes[..count];
         }
 
+        /// <summary>ASCII white space (Infra §4.6), which separates class names and collapses in an option's label.</summary>
         internal static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\f' or '\r';
+
+        internal static readonly char[] Spaces = [' ', '\t', '\n', '\f', '\r'];
     }
 }

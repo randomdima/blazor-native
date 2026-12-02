@@ -306,18 +306,15 @@ namespace BlazorNative.Layout
                     widest = Math.Max(widest, engine.Inline.TextWidth(box.Style, FormControl.LabelOf(option), kerning: false));
                 return LayoutUnits.FromPixels((widest + LayoutUnits.PerPixel - 1) / LayoutUnits.PerPixel);
             }
-            int columns = Number(box.Element, box.Control == ControlKind.TextArea ? "cols" : "size", 20);
+            int columns = Number(box.Element, box.Control == ControlKind.TextArea ? KnownAtoms.Cols : KnownAtoms.Size, 20);
             return LayoutUnits.FromPixels(columns * engine.Inline.ZeroAdvance(box.Style));
         }
 
         /// <summary>A text area's content height: its <c>rows</c> (2 by default) lines; what it holds beyond them scrolls.</summary>
-        private int ControlRows(LayoutBox box) => Number(box.Element, "rows", 2) * engine.Inline.LineHeight(box.Style);
+        private int ControlRows(LayoutBox box) => Number(box.Element, KnownAtoms.Rows, 2) * engine.Inline.LineHeight(box.Style);
 
-        private static int Number(Element element, string name, int fallback)
-        {
-            int atom = element.Document.Atoms.Find(name);
-            return atom != AtomTable.None && int.TryParse(element.GetAttribute(atom), out int value) && value > 0 ? value : fallback;
-        }
+        private static int Number(Element element, int name, int fallback)
+            => int.TryParse(element.GetAttribute(name), out int value) && value > 0 ? value : fallback;
 
         private static int ReplacedWidth(LayoutBox box, int containingHeight)
         {

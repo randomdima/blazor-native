@@ -52,8 +52,8 @@ public sealed class UiPage
                 else
                     Console.WriteLine($"{name}: no stylesheet {href}");
             }
-            if (element.Tag == KnownAtoms.Meta && element.GetAttribute(atoms.Intern("name")) == "bn-viewport")
-                Viewport = ParseSize(element.GetAttribute(atoms.Intern("content")));
+            if (element.Tag == KnownAtoms.Meta && element.GetAttribute(KnownAtoms.Name) == "bn-viewport")
+                Viewport = ParseSize(element.GetAttribute(KnownAtoms.Content));
         }
         Glyphs = glyphs;
         Text = textPort;
@@ -280,18 +280,6 @@ public sealed class UiPage
         return element == null ? "nothing" : ElementName(element);
     }
 
-    private static Element FindById(Element element, int id)
-    {
-        if (element.Id == id)
-            return element;
-        for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-        {
-            if (FindById(child, id) is { } found)
-                return found;
-        }
-        return null;
-    }
-
     public string Name(Element element) => ElementName(element);
 
     private string ElementName(Element element)
@@ -314,7 +302,7 @@ public sealed class UiPage
     /// </summary>
     public void MeasureChanges(UiRenderer renderer, int width, int height, Func<double> frame, int changes, string targetId, string app)
     {
-        Element target = targetId != null ? FindById(_document.DocumentElement, _atoms.Intern(targetId))
+        Element target = targetId != null ? _document.GetElementById(targetId)
             : _view.List.HitTest(width / 2, height / 2).Element;
         target ??= _document.DocumentElement;
         // Changes are measured where they show: paint leaves out what the viewport cannot show (Performance-Plan.md P15).
@@ -324,7 +312,7 @@ public sealed class UiPage
             Interaction.ScrollIntoView(target, start: true);
             Render(renderer, width, height);
         }
-        int styleAttribute = _atoms.Intern("style");
+        const int styleAttribute = KnownAtoms.Style;
         string original = target.GetAttribute(styleAttribute);
         var text = target.FirstChild as TextNode;
         string originalText = text?.Data;
@@ -435,7 +423,7 @@ public sealed class UiPage
             Console.WriteLine($"{app}: click handler change: {ElementName(target)} is not what a click at {x},{y} reaches");
             return;
         }
-        int styleAttribute = _atoms.Intern("style");
+        const int styleAttribute = KnownAtoms.Style;
         bool on = false;
         void Toggle(UiEventArgs e)
         {
@@ -594,7 +582,7 @@ public sealed class UiInput : IUiInputSink
         return waited;
     }
 
-    private bool FocusedText => _interaction.Focused?.Control is { IsText: true, Disabled: false };
+    private bool FocusedText => _interaction.Focused is { IsDisabled: false, Control.IsText: true };
 
     /// <summary>
     /// After the page was laid out at a new size: the focused text control scrolled back into view if the size came with a

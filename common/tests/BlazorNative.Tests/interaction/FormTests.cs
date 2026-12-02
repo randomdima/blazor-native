@@ -151,6 +151,77 @@ public class FormTests
         }
     }
 
+    /// <summary>Review-Plan Q3 (A1): a disabled button's own check was the control's, which a button has not.</summary>
+    [Fact]
+    public void ADisabledButtonGetsNoClickFromItsContentOrItsLabel()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; } button { width: 100px; height: 30px; }</style></head>
+            <body><button id="off" disabled><span id="inside">no</span></button> <label for="off" id="label">label</label></body></html>
+            """);
+        var interaction = new Interaction(view, view.Style);
+        Element off = Id(document, "off");
+        int clicks = 0;
+        off.AddEventListener(UiEventType.Click, _ => clicks++);
+        ClickOn(view, interaction, Id(document, "inside"));
+        ClickOn(view, interaction, Id(document, "label"));
+        Assert.Equal(0, clicks);
+        off.RemoveAttribute("disabled");
+        view.Update(400, 300);
+        ClickOn(view, interaction, Id(document, "inside"));
+        ClickOn(view, interaction, Id(document, "label"));
+        Assert.Equal(2, clicks);
+    }
+
+    [Fact]
+    public void AHiddenInputIsNotLabelable()
+    {
+        (Document document, DocumentView view, Interaction interaction, List<UiEvent> events) = Setup();
+        Element label = document.CreateElement("label");
+        label.SetAttribute("for", "secret");
+        label.SetAttribute("id", "secretlabel");
+        label.TextContent = "secret";
+        Id(document, "box").Parent!.AppendChild(label);
+        view.Update(400, 300);
+        ClickOn(view, interaction, label);
+        Assert.DoesNotContain(events, e => e.Type == UiEventType.Click && e.Target == Id(document, "secret"));
+    }
+
+    [Fact]
+    public void ACheckboxMadeAfterTheFirstStyleMatchesChecked()
+    {
+        (Document document, DocumentView view, _, _) = Setup();
+        Element box = document.CreateElement("input"), span = document.CreateElement("span");
+        box.SetAttribute("type", "checkbox");
+        box.SetAttribute("checked", "");
+        span.TextContent = "late";
+        Element p = Id(document, "box").Parent as Element;
+        p!.AppendChild(box);
+        p.AppendChild(span);
+        view.Update(400, 300);
+        Assert.True(box.State.HasFlag(ElementState.Checked));
+        Assert.Equal(0x00AA00FFu, span.Style.Color.Rgba);                 // input:checked + span
+    }
+
+    [Fact]
+    public void ATypeChangeKeepsTheTypedValueAndCheckednessOnlyWhereTheyApply()
+    {
+        (Document document, DocumentView view, _, _) = Setup();
+        Element name = Id(document, "name");
+        name.Control.Value = "typed";
+        name.SetAttribute("type", "password");
+        Assert.Equal("typed", name.Control.Value);
+        name.SetAttribute("type", "search");
+        Assert.Equal("typed", name.Control.Value);
+
+        Element plain = Id(document, "plain");
+        plain.SetAttribute("type", "radio");
+        Assert.True(plain.Control.Checked);                                 // a checkbox and a radio button share checkedness
+        plain.SetAttribute("type", "text");
+        view.Update(400, 300);
+        Assert.False(plain.State.HasFlag(ElementState.Checked));            // a text field is never :checked
+    }
+
     [Fact]
     public void ATextFieldShowsItsFocusWhenPressedAndKeepsItsKeys()
     {

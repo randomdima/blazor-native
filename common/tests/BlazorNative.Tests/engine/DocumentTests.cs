@@ -88,4 +88,15 @@ public class DocumentTests
         Assert.Null(div.GetAttribute(KnownAtoms.Id));
         Assert.Equal(1, div.AttributeCount);
     }
+
+    [Fact]
+    public void RemoveClassSplitsOnAnyAsciiWhiteSpace()
+    {
+        var document = new Document(new AtomTable());
+        Element div = document.CreateElement(KnownAtoms.Div);
+        div.SetAttribute("class", "a\tb\nc");
+        div.RemoveClass("a");
+        Assert.False(div.HasClass("a"));
+        Assert.Equal("b c", div.GetAttribute("class"));
+    }
 }

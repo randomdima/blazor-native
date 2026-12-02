@@ -58,17 +58,6 @@ namespace BlazorNative.Style
         private NameReach[] _byClass = [], _byId = [], _byAttribute = [];
         private readonly List<SiblingReached[]> _targetsReached = new List<SiblingReached[]>();
         private bool _testsStyle;                   // a selector tests the style attribute: its change may change what matches
-        private readonly int _value, _start, _rows, _cols, _size, _placeholder;
-
-        public StyleInvalidation(AtomTable atoms)
-        {
-            _value = atoms.Intern("value");
-            _start = atoms.Intern("start");
-            _rows = atoms.Intern("rows");
-            _cols = atoms.Intern("cols");
-            _size = atoms.Intern("size");
-            _placeholder = atoms.Intern("placeholder");
-        }
 
         /// <summary>
         /// Restyles only what can change (<see cref="Invalidation.Self"/> where a change is tested on its subject); off, every
@@ -321,9 +310,9 @@ namespace BlazorNative.Style
             int tag = element.Tag;
             if (tag == KnownAtoms.Img && name is KnownAtoms.Width or KnownAtoms.Height)
                 return Invalidation.Self | Invalidation.Layout;                         // the ratio hint (style), the size hints (layout)
-            if ((tag == KnownAtoms.Li && name == _value) || (tag == KnownAtoms.Ol && name == _start)
-                || (tag == KnownAtoms.Textarea && (name == _rows || name == _cols || name == _placeholder))
-                || (tag == KnownAtoms.Input && (name == _size || name == _placeholder)) || (tag == KnownAtoms.Select && name == _size))
+            if ((tag == KnownAtoms.Li && name == KnownAtoms.Value) || (tag == KnownAtoms.Ol && name == KnownAtoms.Start)
+                || (tag == KnownAtoms.Textarea && name is KnownAtoms.Rows or KnownAtoms.Cols or KnownAtoms.Placeholder)
+                || (tag == KnownAtoms.Input && name is KnownAtoms.Size or KnownAtoms.Placeholder) || (tag == KnownAtoms.Select && name == KnownAtoms.Size))
                 return Invalidation.Layout;
             return shown;
         }

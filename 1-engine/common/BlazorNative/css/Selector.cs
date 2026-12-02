@@ -36,10 +36,10 @@ namespace BlazorNative.Css
         /// <summary>Matches nothing: <c>:visited</c>, valid so that selector lists naming it keep their other selectors.</summary>
         Never,
 
-        /// <summary><c>:disabled</c>: a <c>button</c>, <c>input</c> or <c>textarea</c> with the attribute whose atom is <see cref="SimpleSelector.Atom"/> (disabled).</summary>
+        /// <summary><c>:disabled</c>: <see cref="Element.IsDisabled"/>; <see cref="SimpleSelector.Atom"/> is the attribute whose change restyles it.</summary>
         Disabled,
 
-        /// <summary><c>:enabled</c>: one of those without it.</summary>
+        /// <summary><c>:enabled</c>: an element that <see cref="Element.CanBeDisabled"/>, not disabled.</summary>
         Enabled,
 
         /// <summary><c>:not(S)</c>: none of <see cref="SimpleSelector.Arguments"/> matches.</summary>
@@ -542,12 +542,13 @@ namespace BlazorNative.Css
                 case SimpleSelectorKind.State:
                     return ((int)element.State & simple.Atom) != 0;
                 case SimpleSelectorKind.AnyLink:
-                    return element.Tag is KnownAtoms.A or KnownAtoms.Area && element.GetAttribute(KnownAtoms.Href) != null;
+                    return element.IsLink;
                 case SimpleSelectorKind.Never:
                     return false;
-                case SimpleSelectorKind.Disabled or SimpleSelectorKind.Enabled:
-                    return element.Tag is KnownAtoms.Button or KnownAtoms.Input or KnownAtoms.Textarea or KnownAtoms.Select
-                           && (element.GetAttribute(simple.Atom) != null) == (simple.Kind == SimpleSelectorKind.Disabled);
+                case SimpleSelectorKind.Disabled:
+                    return element.IsDisabled;
+                case SimpleSelectorKind.Enabled:
+                    return element.CanBeDisabled && !element.IsDisabled;
                 case SimpleSelectorKind.Not:
                     return !AnyMatches(simple.Arguments, element);
                 case SimpleSelectorKind.Is or SimpleSelectorKind.Where:

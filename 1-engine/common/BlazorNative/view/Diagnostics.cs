@@ -14,7 +14,7 @@ namespace BlazorNative
         /// <summary>Outside the supported subset or ignored, as CSS ignores what it does not understand; the rest still renders.</summary>
         Warning,
 
-        /// <summary>The input is malformed; the strict parser stops (UI-Plan.md §4.6).</summary>
+        /// <summary>The input is malformed; the strict parser stops (Design.md §3.5).</summary>
         Error,
     }
 
