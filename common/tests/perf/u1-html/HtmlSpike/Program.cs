@@ -40,7 +40,7 @@ if (args.Length > 2 && args[2] == "parse")
 if (args.Length > 2 && args[2] == "text")
 {
     // The FontSpike's workload: 100 paragraphs of 100 characters, shaped cold (no cache), in Liberation Sans.
-    string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
+    string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../1-engine/text/fonts");
     var errors = new List<string>();
     BlazorNative.Text.FontSet set = BlazorNative.Text.FontSet.Load(fonts, errors);
     BlazorNative.Text.Font sans = set.Match(["sans-serif"], 400, false).Font;
@@ -90,7 +90,7 @@ if (args.Length > 2 && args[2] == "text")
 if (args.Length > 2 && args[2] == "layout")
 {
     // Layout and paint of the styled page at 1280x800 (UI-Engine-Plan.md U1.5-U1.7); fonts as in "text".
-    string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
+    string fonts = args.Length > 3 ? args[3] : Path.Combine(AppContext.BaseDirectory, "../../../../../1-engine/text/fonts");
     var layoutAtoms = new BlazorNative.AtomTable();
     var layoutDiagnostics = new BlazorNative.Diagnostics();
     BlazorNative.Dom.Document page = BlazorNative.Parsing.MarkupParser.Parse(corpus.Html, "corpus", layoutAtoms, layoutDiagnostics);

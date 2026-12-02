@@ -3,7 +3,7 @@ using BlazorNative.Text;
 
 namespace BlazorNative.Tests;
 
-/// <summary>UAX #14 against ICU's line breaking (tests/reference/text/breaks.json): the reference pages' texts, every pair of classes, probes.</summary>
+/// <summary>UAX #14 against ICU's line breaking (1-engine/text/tests/breaks.json): the reference pages' texts, every pair of classes, probes.</summary>
 public class LineBreakerTests
 {
     /// <summary>South East Asian text (class SA): ICU breaks it with dictionaries, which U1 does not have.</summary>
@@ -21,7 +21,7 @@ public class LineBreakerTests
     [Fact]
     public void BreaksAreIcusAsChromiumBreaksLines()
     {
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/text/breaks.json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/text/tests/breaks.json")));
         var breaks = new List<BreakOpportunity>();
         var mismatches = new List<string>();
         int compared = 0;

@@ -50,7 +50,7 @@ namespace BlazorNative.Text
 
     /// <summary>
     /// Line-break opportunities by Unicode's line breaking algorithm, UAX #14 (UI-Engine-Plan.md §4.6), its rules LB1 to
-    /// LB31 in order, with the data of line-break.txt (tools/snapshot-unicode.cs). Checked against ICU, which Chromium breaks lines with.
+    /// LB31 in order, with the data of line-break.txt (1-engine/text/tools/snapshot-unicode.cs). Checked against ICU, which Chromium breaks lines with.
     /// </summary>
     /// <remarks>
     /// Without tailoring, and without dictionaries: South East Asian scripts (class SA) break only where the rules allow,

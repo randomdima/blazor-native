@@ -12,8 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../engine/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
     <!-- PrivateAssets none: the App package's buildTransitive targets (the fonts) reach apps through this one. -->
-    <ProjectReference Include="../BlazorNative.App/BlazorNative.App.csproj" PrivateAssets="none" />
+    <ProjectReference Include="../../common/BlazorNative.App/BlazorNative.App.csproj" PrivateAssets="none" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,11 @@
+# 3-framework — the UI host and Razor
+
+What an app references. Depends on 1-engine and 2-platforms (layers: [Structure-Plan.md](../common/Structure-Plan.md)).
+
+| Slice | Holds |
+| --- | --- |
+| [common/](common/) | `BlazorNative.App`: the UI host (`UiHost`, `UiStartup`), which finds the platform, opens the window and runs the frame loop; the fonts, copied beside the app |
+| [components/](components/) | `BlazorNative.Components`: stock Blazor's `Renderer` on the engine's DOM; what a Razor app references |
+| [sdk/](sdk/) | The zip SDK for app developers without a package feed ([README](sdk/README.md)); made by the `Sdk` target |
+
+Plan: [Components-Plan.md](Components-Plan.md) (U4).

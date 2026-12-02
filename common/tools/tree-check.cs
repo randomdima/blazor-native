@@ -1,13 +1,16 @@
 #!/usr/bin/env -S dotnet run --file
-// The repository's own rules, over the files git tracks or would track:
-//   links:  every relative link in a Markdown file names a file or folder that exists;
-//   host:   code that runs on the development machine is apart from the code that ships (Tooling-Plan.md §4.4): no
-//           Python or shell script anywhere; a file-based C# program only under tools/ or tests/; and no runtime project
-//           (engine/, framework/, platforms/, apps/) referencing a host project (tools/, tests/) but as an analyzer, its
-//           assembly not referenced. Host code is what Directory.Build.props marks BlazorNativeHost, by the same paths.
+// The repository's own rules (common/Structure-Plan.md §2), over the files git tracks or would track:
+//   links:   every relative link in a Markdown file names a file or folder that exists;
+//   host:    code that runs on the development machine is apart from the code that ships (Tooling-Plan.md §4.4): no
+//            Python or shell script anywhere; a file-based C# program only under a tools/ or tests/ folder; and no shipped
+//            project referencing a host project (one under tools/ or tests/) but as an analyzer, its assembly not
+//            referenced. Host code is what Directory.Build.props marks BlazorNativeHost, by the same paths;
+//   folders: at most 6 subfolders per folder, and a folder with subfolders holds only index files and its own docs;
+//   layers:  a project in layer N (N-name/) references layers up to N only, never the root common/, and within its
+//            layer only its own slice or the layer's common/; the layer's root projects compose its slices.
 //
-//   tools/tree-check.cs            fail on a violation (the Test target)
-//   tools/tree-check.cs --report   list them, exit 0
+//   common/tools/tree-check.cs            fail on a violation (the Test target)
+//   common/tools/tree-check.cs --report   list them, exit 0
 
 using System;
 using System.Collections.Generic;
@@ -24,17 +27,20 @@ string[] files = Git(root, "ls-files", "--cached", "--others", "--exclude-standa
     .Where(f => File.Exists(Path.Combine(root, f)))
     .ToArray();
 
-var dangling = Links.Dangling(root, files);
-foreach (string line in dangling)
-    Console.WriteLine(line);
-Console.WriteLine($"check-links: {dangling.Count} dangling link(s)");
+int failures = 0;
+Check("check-links", "dangling link(s)", Links.Dangling(root, files));
+Check("check-host", "violation(s)", Host.Violations(root, files));
+Check("check-folders", "violation(s)", Folders.Violations(files));
+Check("check-layers", "violation(s)", Layers.Violations(root, files));
+return report || failures == 0 ? 0 : 1;
 
-var misplaced = Host.Violations(root, files);
-foreach (string line in misplaced)
-    Console.WriteLine(line);
-Console.WriteLine($"check-host: {misplaced.Count} violation(s)");
-
-return report || (dangling.Count == 0 && misplaced.Count == 0) ? 0 : 1;
+void Check(string name, string noun, List<string> found)
+{
+    foreach (string line in found)
+        Console.WriteLine(line);
+    Console.WriteLine($"{name}: {found.Count} {noun}");
+    failures += found.Count;
+}
 
 static string Git(string directory, params string[] arguments)
 {
@@ -90,12 +96,8 @@ static class Links
 
 static class Host
 {
-    static readonly string[] HostFolders = ["tools/", "tests/"];
-    static readonly string[] RuntimeFolders = ["engine/", "framework/", "platforms/", "apps/"];
-
-    static bool IsHost(string path) => HostFolders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
-
-    static bool IsRuntime(string path) => RuntimeFolders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
+    /// <summary>Host code: anything under a tools/ or tests/ folder, at any depth.</summary>
+    public static bool IsHost(string path) => ("/" + path).Contains("/tools/", StringComparison.Ordinal) || ("/" + path).Contains("/tests/", StringComparison.Ordinal);
 
     public static List<string> Violations(string root, IEnumerable<string> files)
     {
@@ -103,28 +105,13 @@ static class Host
         foreach (string file in files)
         {
             if (Path.GetExtension(file) is ".py" or ".sh")
-                found.Add($"{file}: a Python or shell script (tools/ holds the project's programs, in C#)");
+                found.Add($"{file}: a Python or shell script (the project's programs are C#, under tools/)");
             else if (!IsHost(file) && IsFileProgram(Path.Combine(root, file)))
                 found.Add($"{file}: a file-based program outside tools/ and tests/");
         }
-        foreach (string build in files.Where(f => IsRuntime(f) && Path.GetExtension(f) is ".csproj" or ".props" or ".targets"))
-        {
-            string full = Path.Combine(root, build);
-            foreach (XElement item in XDocument.Load(full).Descendants().Where(e => e.Attribute("Include") is not null))
-            {
-                if (IsAnalyzerOnly(item))
-                    continue;
-                foreach (string include in item.Attribute("Include").Value.Split(';'))
-                {
-                    string reference = include.Trim().Replace('\\', '/');
-                    if (reference.Contains("$(", StringComparison.Ordinal) || !reference.EndsWith(".csproj", StringComparison.Ordinal))
-                        continue;
-                    string target = Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(full), reference))).Replace('\\', '/');
-                    if (IsHost(target))
-                        found.Add($"{build}: runtime project references host project {target} ({item.Name.LocalName})");
-                }
-            }
-        }
+        foreach (var (build, target, item) in References.All(root, files))
+            if (Layers.Of(build) > 0 && !IsHost(build) && IsHost(target) && !IsAnalyzerOnly(item))
+                found.Add($"{build}: shipped project references host project {target} ({item.Name.LocalName})");
         return found;
     }
 
@@ -149,5 +136,97 @@ static class Host
                 return false;
         }
         return false;
+    }
+}
+
+/// <summary>Every project a build file names by an Include (ProjectReference, and items such as the samples' SampleApp),
+/// resolved from the repository's root; an Include built from a property is left out.</summary>
+static class References
+{
+    public static IEnumerable<(string Build, string Target, XElement Item)> All(string root, IEnumerable<string> files)
+    {
+        foreach (string build in files.Where(f => Path.GetExtension(f) is ".csproj" or ".proj" or ".props" or ".targets"))
+        {
+            string full = Path.Combine(root, build);
+            foreach (XElement item in XDocument.Load(full).Descendants().Where(e => e.Attribute("Include") is not null))
+                foreach (string include in item.Attribute("Include").Value.Split(';'))
+                {
+                    string reference = include.Trim().Replace('\\', '/');
+                    if (reference.Contains("$(", StringComparison.Ordinal) || !reference.EndsWith(".csproj", StringComparison.Ordinal))
+                        continue;
+                    string target = Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(full), reference))).Replace('\\', '/');
+                    yield return (build, target, item);
+                }
+        }
+    }
+}
+
+static class Folders
+{
+    const int MaxSubfolders = 6;
+    static readonly string[] RootOnly = ["LICENSE", "global.json"];
+
+    /// <summary>A file a folder with subfolders may hold: its README and docs, the build manifests that compose its
+    /// subfolders, and dot-files.</summary>
+    static bool IsIndex(string name) =>
+        name.StartsWith('.') || Path.GetExtension(name) is ".md" or ".csproj" or ".proj" or ".props" or ".targets" or ".slnx";
+
+    public static List<string> Violations(IEnumerable<string> files)
+    {
+        var subfolders = new Dictionary<string, SortedSet<string>>();
+        var own = new Dictionary<string, List<string>>();
+        foreach (string file in files)
+        {
+            string[] parts = file.Split('/');
+            if (parts.Take(parts.Length - 1).Any(p => p.StartsWith('.')))
+                continue;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string folder = string.Join('/', parts.Take(i));
+                if (i == parts.Length - 1)
+                    (own.TryGetValue(folder, out var list) ? list : own[folder] = []).Add(parts[i]);
+                else
+                    (subfolders.TryGetValue(folder, out var set) ? set : subfolders[folder] = new(StringComparer.Ordinal)).Add(parts[i]);
+            }
+        }
+        var found = new List<string>();
+        foreach (var (folder, set) in subfolders.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            string name = folder.Length == 0 ? "the root" : folder + "/";
+            if (set.Count > MaxSubfolders)
+                found.Add($"{name}: {set.Count} subfolders, more than {MaxSubfolders} ({string.Join(", ", set)})");
+            foreach (string file in own.GetValueOrDefault(folder, []))
+                if (!IsIndex(file) && !(folder.Length == 0 && RootOnly.Contains(file)))
+                    found.Add($"{name}: {file} beside subfolders (code and data go into a subfolder)");
+        }
+        return found;
+    }
+}
+
+static class Layers
+{
+    static readonly Regex Layer = new(@"^(\d+)-[^/]+/");
+
+    /// <summary>The layer a path is in, by its first folder's number; 0 outside the layers (the root, common/).</summary>
+    public static int Of(string path) => Layer.Match(path) is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
+
+    static string Slice(string path) => path.Split('/') is { Length: > 2 } parts ? parts[1] : null;
+
+    public static List<string> Violations(string root, IEnumerable<string> files)
+    {
+        var found = new List<string>();
+        foreach (var (build, target, item) in References.All(root, files))
+        {
+            int from = Of(build), to = Of(target);
+            if (from == 0)
+                continue;
+            if (to == 0)
+                found.Add($"{build}: layer {from} references {target}, outside the layers ({item.Name.LocalName})");
+            else if (to > from)
+                found.Add($"{build}: layer {from} references layer {to}, above it: {target} ({item.Name.LocalName})");
+            else if (to == from && Slice(build) is string slice && Slice(target) is string other && other != slice && other != "common")
+                found.Add($"{build}: slice {slice}/ references its sibling {other}/: {target} ({item.Name.LocalName})");
+        }
+        return found;
     }
 }

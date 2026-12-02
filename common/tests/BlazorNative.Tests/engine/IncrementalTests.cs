@@ -20,10 +20,10 @@ public class IncrementalTests
     internal static (DocumentView View, float Width, float Height) View(string page, bool memoise = true, float ratio = 1)
     {
         (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page, ratio: ratio);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        images.LoadAsync(document, Repository.Path("1-engine/common/tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
         (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
         Assert.Equal(ViewChange.LaidOut, view.Update(width, height));
@@ -79,10 +79,10 @@ public class IncrementalTests
     {
         (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page);
         mutate(document);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path("tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        images.LoadAsync(document, Repository.Path("1-engine/common/tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
         view.Update(viewport[0].GetSingle(), viewport[1].GetSingle());
         return (view, viewport[0].GetSingle(), viewport[1].GetSingle());

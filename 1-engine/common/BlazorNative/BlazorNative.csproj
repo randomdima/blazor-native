@@ -12,7 +12,7 @@
   </ItemGroup>
   <!-- Its tables: CSS properties (with KnownAtoms), named character references and named colours. -->
   <ItemGroup>
-    <ProjectReference Include="../../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <AdditionalFiles Include="css/properties.txt;markup/entities.txt;css/named-colors.txt" />
   </ItemGroup>
 </Project>

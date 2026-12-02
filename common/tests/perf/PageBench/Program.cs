@@ -1,7 +1,7 @@
 using BlazorNative;
 using HtmlView;
 
-// pagebench PATH [--changes N [--target ID]] [--whole], with htmlview's options (apps/HtmlView/Program.cs):
+// pagebench PATH [--changes N [--target ID]] [--whole], with htmlview's options (4-apps/htmlview/HtmlView/Program.cs):
 // --changes N measures a paint-only and a layout change N times each, and a text change when the element's first child is
 // text, with each stage's cost and the GPU's, on the element with id --target ID (default: the one under the viewport's
 // middle), scrolled into view first; it turns the engine's diagnostics on (PerformanceDiagnostics) unless they are set

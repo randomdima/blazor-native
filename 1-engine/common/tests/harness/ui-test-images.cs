@@ -1,9 +1,9 @@
 #!/usr/bin/env -S dotnet run --file
-// Writes the UI engine's test images (tests/reference/pages): small PNGs in the colour types, bit depths and interlacing
+// Writes the UI engine's test images (1-engine/common/tests/reference/pages): small PNGs in the colour types, bit depths and interlacing
 // the decoder handles, made here so their bytes are known. Run once; the files are committed. Their compressed bytes are
 // zlib's at its highest level, so another zlib may write the same pixels in other bytes.
 //
-//   tools/ui-test-images.cs
+//   1-engine/common/tests/harness/ui-test-images.cs
 
 using System;
 using System.Buffers.Binary;
@@ -12,7 +12,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 
-string output = Path.Combine(RepositoryRoot(), "tests/reference/pages");
+string output = Path.Combine(RepositoryRoot(), "1-engine/common/tests/reference/pages");
 Directory.CreateDirectory(output);
 
 // A 64x32 RGB gradient.

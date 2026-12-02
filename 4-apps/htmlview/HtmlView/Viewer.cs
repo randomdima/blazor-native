@@ -148,7 +148,7 @@ public static class Viewer
     }
 }
 
-/// <summary>What a measuring host (tests/perf/PageBench) adds to <see cref="Viewer"/>.</summary>
+/// <summary>What a measuring host (common/tests/perf/PageBench) adds to <see cref="Viewer"/>.</summary>
 public sealed class ViewerHooks
 {
     /// <summary>The host's options, for the usage line.</summary>

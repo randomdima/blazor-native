@@ -10,8 +10,8 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../engine/BlazorNative/BlazorNative.csproj" />
-    <ProjectReference Include="../../../engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
     <InternalsVisibleTo Include="BlazorNative.App" />
     <InternalsVisibleTo Include="BlazorNative.Tests" />
   </ItemGroup>

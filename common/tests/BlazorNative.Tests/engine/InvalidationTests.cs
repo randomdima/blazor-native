@@ -85,9 +85,9 @@ public class InvalidationTests
 
     private static (Document Document, StyleEngine Engine, List<CssStyleSheet> Sheets) LoadPage(string page)
     {
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        return Load(File.ReadAllText(Repository.Path("tests/reference/pages", page + ".html")), page + ".html", viewport[0].GetSingle(), viewport[1].GetSingle());
+        return Load(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html")), page + ".html", viewport[0].GetSingle(), viewport[1].GetSingle());
     }
 
     /// <summary>The names the sheets' selectors test, arguments included: the classes, ids and attributes worth changing.</summary>

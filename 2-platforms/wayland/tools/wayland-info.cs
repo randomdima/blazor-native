@@ -3,7 +3,7 @@
 // scale and name: what a window here can bind and the display rates it may be paced at. No wayland-info is installed
 // on this machine; this reaches libwayland-client through function pointers.
 //
-//   tools/wayland-info.cs
+//   2-platforms/wayland/tools/wayland-info.cs
 
 using System;
 using System.Collections.Generic;

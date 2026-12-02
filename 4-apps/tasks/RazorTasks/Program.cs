@@ -1,7 +1,7 @@
 using BlazorNative.Components;
 using RazorTasks;
 
-// razortasks [SECONDS]: apps/tasks/TaskList's task list as a Razor component, rendered into the engine's DOM by DomRenderer
+// razortasks [SECONDS]: 4-apps/tasks/TaskList's task list as a Razor component, rendered into the engine's DOM by DomRenderer
 // (Components-Plan.md U4.3, U4.4). RazorHost reports what the first render cost, and at the end what the last event cost
 // (with BLAZOR_NATIVE_DIAGNOSTICS=1).
 const string App = "razortasks";

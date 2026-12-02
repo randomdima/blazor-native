@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <!-- The UI engine's tests on stock .NET (UI-Engine-Plan.md §9): every layer, against the vendored fonts and the
-       Chromium references in tests/reference/expected; the renderer's frames on lavapipe. Run by the `Test` target. -->
+       Chromium references in 1-engine/common/tests/reference/expected; the renderer's frames on lavapipe. Run by the `Test` target. -->
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>BlazorNative.Tests</RootNamespace>
@@ -10,13 +10,13 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../engine/BlazorNative/BlazorNative.csproj" />
-    <ProjectReference Include="../../engine/BlazorNative.Text/BlazorNative.Text.csproj" />
-    <ProjectReference Include="../../engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
-    <ProjectReference Include="../../framework/BlazorNative.Components/BlazorNative.Components.csproj" />
-    <ProjectReference Include="../../apps/tasks/RazorTasks/RazorTasks.csproj" />
-    <ProjectReference Include="../../apps/settings/RazorSettings/RazorSettings.csproj" />
-    <ProjectReference Include="../../apps/UiDemo/UiDemo.csproj" />
+    <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
+    <ProjectReference Include="../../../1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+    <ProjectReference Include="../../../4-apps/tasks/RazorTasks/RazorTasks.csproj" />
+    <ProjectReference Include="../../../4-apps/settings/RazorSettings/RazorSettings.csproj" />
+    <ProjectReference Include="../../../4-apps/uidemo/UiDemo/UiDemo.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The engine's diagnostics, for the tests that assert its figures; PerformanceDiagnosticsTests checks them off. -->
@@ -24,7 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The U1 spike's page, for the layout-allocation bound (Performance-Plan.md P4). -->
-    <Compile Include="../spikes/u1-html/HtmlSpike/Corpus.cs" Link="support/Corpus.cs" />
+    <Compile Include="../perf/u1-html/HtmlSpike/Corpus.cs" Link="support/Corpus.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

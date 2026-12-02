@@ -1,9 +1,9 @@
 #!/usr/bin/env -S dotnet run --file
 // Snapshots the CSS named colours (CSS Color 4 §6.1) for the UI engine: the names are the spec's list, their values what
 // headless Chromium computes for them, so the table and the references agree by construction. Writes
-// engine/BlazorNative/css/named-colors.txt, from which tools/BlazorNative.Generators makes NamedColors.
+// 1-engine/common/BlazorNative/css/named-colors.txt, from which 1-engine/common/tools/BlazorNative.Generators makes NamedColors.
 //
-//   tools/snapshot-css-colors.cs   (needs Chromium; the data file is checked in)
+//   1-engine/common/tools/snapshots/snapshot-css-colors.cs   (needs Chromium; the data file is checked in)
 
 using System;
 using System.Collections.Generic;
@@ -56,7 +56,7 @@ using JsonDocument colors = JsonDocument.Parse(Regex.Match(dump, "<pre id=\"out\
 
 var lines = new List<string>
 {
-    $"# CSS Color 4 §6.1's named colours as Chromium {version} computes them, written by tools/snapshot-css-colors.cs: do not edit.",
+    $"# CSS Color 4 §6.1's named colours as Chromium {version} computes them, written by 1-engine/common/tools/snapshots/snapshot-css-colors.cs: do not edit.",
     "# One colour a line: its name, then its value as RRGGBB (all are opaque).",
     "",
 };
@@ -65,7 +65,7 @@ foreach (string name in names)
     Match rgb = Regex.Match(colors.RootElement.GetProperty(name).GetString(), @"^rgb\((\d+), (\d+), (\d+)\)$");
     lines.Add($"{name} {int.Parse(rgb.Groups[1].Value):X2}{int.Parse(rgb.Groups[2].Value):X2}{int.Parse(rgb.Groups[3].Value):X2}");
 }
-File.WriteAllText(Path.Combine(RepositoryRoot(), "engine/BlazorNative/css/named-colors.txt"), string.Join("\n", lines) + "\n");
+File.WriteAllText(Path.Combine(RepositoryRoot(), "1-engine/common/BlazorNative/css/named-colors.txt"), string.Join("\n", lines) + "\n");
 Console.WriteLine($"snapshot-css-colors: {names.Length} colours");
 return 0;
 

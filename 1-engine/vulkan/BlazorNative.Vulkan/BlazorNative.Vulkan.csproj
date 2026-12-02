@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The UI engine's renderer (UI-Engine-Plan.md §3.1, §4.9): consumes the core's display list with Vulkan through
        Vortice: pipelines, the glyph atlas, instance buffers, off-screen targets and the screen. The only assembly of the
-       engine that knows Vulkan. Its device and swapchain glue (Glue/) stays internal. -->
+       engine that knows Vulkan. Its device and swapchain glue (glue/) stays internal. -->
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>The engine's renderer: the display list drawn with Vulkan through Vortice.Vulkan.</Description>
@@ -13,11 +13,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Vortice.Vulkan" Version="3.4.0" />
-    <ProjectReference Include="../BlazorNative/BlazorNative.csproj" />
-    <ProjectReference Include="../../tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../common/tools/BlazorNative.Generators/BlazorNative.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <InternalsVisibleTo Include="BlazorNative.Tests" />
-    <Shader Include="quad.vert;quad.frag;glyph.vert;glyph.frag;image.vert;image.frag" />
-    <ShaderInclude Include="ui.glsl" />
+    <Shader Include="shaders/quad.vert;shaders/quad.frag;shaders/glyph.vert;shaders/glyph.frag;shaders/image.vert;shaders/image.frag" />
+    <ShaderInclude Include="shaders/ui.glsl" />
   </ItemGroup>
-  <Import Project="../../tools/build/Shaders.targets" />
+  <Import Project="../tools/Shaders.targets" />
 </Project>

@@ -30,7 +30,7 @@ int moves = args.Length > 0 && int.TryParse(args[0], out int m) && m > 0 ? m : 1
 string fonts = Array.IndexOf(args, "--fonts") is var f and >= 0 && f + 1 < args.Length ? args[f + 1] : null;
 float ratio = Array.IndexOf(args, "--ratio") is var r and >= 0 && r + 1 < args.Length && float.TryParse(args[r + 1], CultureInfo.InvariantCulture, out float given) && given > 0 ? given : 1;
 (int Width, int Height) = UiPage.DeviceSize((1280, 800), ratio);
-fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../engine/fonts");
+fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Combine(AppContext.BaseDirectory, "../../../../../1-engine/text/fonts");
 
 (var text, var glyphs) = UiHost.LoadText(fonts);
 long startup = Stopwatch.GetTimestamp();

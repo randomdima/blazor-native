@@ -1,6 +1,6 @@
 #!/usr/bin/env -S dotnet run --file
 // The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, by the benches in
-// tests/perf, built in Release beforehand (`dotnet build BlazorNative.proj -t:Perf` builds them and runs this): the U1
+// common/tests/perf, built in Release beforehand (`dotnet build BlazorNative.proj -t:Perf` builds them and runs this): the U1
 // spike's page (2,852 elements) with pagebench's steady frames and its changes on body and on a leaf (section#p4), then
 // rowsbench's 1,000-row bench, one row's text changed in its list at 10,000 rows with the frame (P13), and UiDemo's
 // pointer scenario at 10,000 and 100,000 arrows by pure CSS and by inline styles, each move split by stage (P17); each
@@ -10,7 +10,7 @@
 // Times move ±15% between runs (Engineering-Notes.md); bytes are exact. BLAZOR_NATIVE_DIAGNOSTICS is set for every run
 // (PerformanceDiagnostics): 1 by default, --diagnostics 0 for the same runs without them.
 //
-//   tools/perf.cs --htmlview DLL --rid RID [--diagnostics 0|1]   DLL: htmlview published ReadyToRun for RID
+//   common/tools/perf.cs --htmlview DLL --rid RID [--diagnostics 0|1]   DLL: htmlview published ReadyToRun for RID
 
 using System;
 using System.Diagnostics;
@@ -52,8 +52,8 @@ const string Page = Dir + "/spike-page.html";
 const string Rows = Dir + "/rows-10000.html";
 string[] offscreen = ["--offscreen", "--size", "1280x800", "--device", "llvmpipe"];
 Directory.CreateDirectory(Dir);
-if (Run(null, Bench("tests/spikes/u1-html/HtmlSpike", "4", "1", "page", Page)) != 0
-    || Run(null, Bench("tests/perf/RowsBench", "--page", "10000", Rows)) != 0)
+if (Run(null, Bench("common/tests/perf/u1-html/HtmlSpike", "4", "1", "page", Page)) != 0
+    || Run(null, Bench("common/tests/perf/RowsBench", "--page", "10000", Rows)) != 0)
     return 1;
 
 string report = $"{Dir}/{DateTime.Now:yyyyMMdd-HHmmss}-{Git("describe", "--always", "--dirty")}.txt";
@@ -61,11 +61,11 @@ using (var output = new StreamWriter(report))
 {
     string[][] runs =
     [
-        Bench("tests/perf/PageBench", [Page, .. offscreen, "--frames", "200", "--changes", "50"]),
-        Bench("tests/perf/PageBench", [Page, .. offscreen, "--changes", "50", "--target", "p4"]),
-        Bench("tests/perf/RowsBench", "200"),
-        Bench("tests/perf/PageBench", [Rows, .. offscreen, "--changes", "50", "--target", "row"]),
-        Bench("tests/perf/PointerBench", "10"),
+        Bench("common/tests/perf/PageBench", [Page, .. offscreen, "--frames", "200", "--changes", "50"]),
+        Bench("common/tests/perf/PageBench", [Page, .. offscreen, "--changes", "50", "--target", "p4"]),
+        Bench("common/tests/perf/RowsBench", "200"),
+        Bench("common/tests/perf/PageBench", [Rows, .. offscreen, "--changes", "50", "--target", "row"]),
+        Bench("common/tests/perf/PointerBench", "10"),
         null,
         [htmlView, Page, .. offscreen],
     ];

@@ -2,10 +2,10 @@
 // Snapshots the UI engine's Unicode data for line breaking (UI-Engine-Plan.md §4.6, UAX #14) from the Unicode Character
 // Database as the host's ICU carries it (loaded at run time; ICU is not linked into os.net): every code point's Line_Break
 // class, and the other properties UAX #14's rules test: East_Asian_Width F/W/H, General_Category Pi, Pf, Mn and Mc, and
-// Extended_Pictographic among unassigned code points. Writes engine/BlazorNative.Text/line-break.txt, from which
-// tools/BlazorNative.Generators makes LineBreakData.
+// Extended_Pictographic among unassigned code points. Writes 1-engine/text/BlazorNative.Text/line-break.txt, from which
+// 1-engine/common/tools/BlazorNative.Generators makes LineBreakData.
 //
-//   tools/snapshot-unicode.cs   (needs ICU, libicuuc; the data file is checked in)
+//   1-engine/text/tools/snapshot-unicode.cs   (needs ICU, libicuuc; the data file is checked in)
 
 using System;
 using System.Collections.Generic;
@@ -36,7 +36,7 @@ if (classes.Count >= 64)
 
 var lines = new List<string>
 {
-    "# UAX #14's line-break data: the Unicode Character Database as ICU carries it, written by tools/snapshot-unicode.cs: do not edit.",
+    "# UAX #14's line-break data: the Unicode Character Database as ICU carries it, written by 1-engine/text/tools/snapshot-unicode.cs: do not edit.",
     "# \"classes\" are the Line_Break classes, numbered as ICU numbers them. Then the runs of code points with the same data, one a",
     "# line: where it starts, its class, and its flags: east-asian (East_Asian_Width F, W or H), initial-quote and final-quote",
     "# (General_Category Pi and Pf), pictographic-unassigned (Extended_Pictographic and unassigned), mark (Mn or Mc).",
@@ -47,7 +47,7 @@ var lines = new List<string>
 };
 foreach ((int start, int lineBreak, int flags) in runs)
     lines.Add(string.Join(" ", new[] { $"U+{start:X4}", classes[lineBreak] }.Concat(Flags.Names.Where((_, i) => (flags & 1 << i) != 0))));
-File.WriteAllText(Path.Combine(RepositoryRoot(), "engine/BlazorNative.Text/line-break.txt"), string.Join("\n", lines) + "\n");
+File.WriteAllText(Path.Combine(RepositoryRoot(), "1-engine/text/BlazorNative.Text/line-break.txt"), string.Join("\n", lines) + "\n");
 Console.WriteLine($"snapshot-unicode: {runs.Count} runs, {classes.Count} classes, Unicode {unicodeVersion}");
 return 0;
 

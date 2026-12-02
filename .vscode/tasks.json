@@ -8,7 +8,7 @@
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/apps/UiDemo/UiDemo.csproj",
+        "${workspaceFolder}/4-apps/uidemo/UiDemo/UiDemo.csproj",
         "-c", "Debug",
         "-p:DebugType=portable",
         "-p:Optimize=false",
@@ -25,7 +25,7 @@
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/apps/UiDemo/UiDemo.csproj",
+        "${workspaceFolder}/4-apps/uidemo/UiDemo/UiDemo.csproj",
         "-c", "Release",
         "-p:DebugType=portable",
         "--nologo",

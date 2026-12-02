@@ -18,24 +18,24 @@ In Blazor every render batch and every event crosses a boundary into JavaScript:
 
 Here a click is one synchronous chain of C# calls on the UI thread:
 
-`Interaction` → the listener `DomRenderer` attached → `Renderer.DispatchEventAsync` → the handler → Razor's diff → `DomRenderer.Apply` → `BlazorNative.Dom` (`framework/BlazorNative.Components/DomRenderer.cs`).
+`Interaction` → the listener `DomRenderer` attached → `Renderer.DispatchEventAsync` → the handler → Razor's diff → `DomRenderer.Apply` → `BlazorNative.Dom` (`3-framework/components/BlazorNative.Components/DomRenderer.cs`).
 
 There is no serialization and no second process or runtime. Measured in the guest (os.net's System-UI-Plan U5.6, uidemo): input to presented has a median of about 6 ms, and the first render takes 27 ms.
 
 ### 1.2 The engine is already portable
 
 - `BlazorNative` (DOM, CSS, style, layout, paint), `BlazorNative.Text` (own fonts, shaping and line breaking) and `BlazorNative.Components` have no os.net dependency.
-- UiTests run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`tests/BlazorNative.Tests/engine/RenderTests.cs`).
+- UiTests run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`common/tests/BlazorNative.Tests/engine/RenderTests.cs`).
 - The renderer is Vortice.Vulkan over the system loader, and its shaders are SPIR-V. Both are the same on every OS.
 
 ### 1.3 The edges are os.net's
 
 Three things tie a running app to the guest:
 
-- **Presentation:** `UiScreen` → `ScreenPresenter.TryCreate` (`engine/BlazorNative.Vulkan/Glue/Presentation.cs`) makes a `VK_KHR_display` plane surface. On a desktop the compositor or window manager owns the display.
+- **Presentation:** `UiScreen` → `ScreenPresenter.TryCreate` (`1-engine/vulkan/BlazorNative.Vulkan/glue/Presentation.cs`) makes a `VK_KHR_display` plane surface. On a desktop the compositor or window manager owns the display.
   - Only surface creation, and who chooses the swapchain's extent, are display-specific.
   - The swapchain, frames in flight and the present logic are generic.
-- **Input:** `UiInput` (`framework/BlazorNative.App/Hosting.cs`) reads `OsNet.Devices.IInput`. Off os.net it opens nothing (the `FileNotFoundException` path), so a window would ignore input.
+- **Input:** `UiInput` (`3-framework/common/BlazorNative.App/Hosting.cs`) reads `OsNet.Devices.IInput`. Off os.net it opens nothing (the `FileNotFoundException` path), so a window would ignore input.
 - **Stop:** `UiStop` reads `OsNet.Runtime.App.Current.Stopping`, and gets none off os.net.
 
 ### 1.4 What Blazor apps use JS interop for has no reachable replacement
@@ -51,9 +51,9 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 ### 1.5 Smaller gaps
 
-- **Fonts:** `UiHost.DefaultFonts` is `fonts/` beside the app (on os.net too, since the split: `/disk/apps/fonts`). The repo vendors Liberation in `engine/fonts`.
+- **Fonts:** `UiHost.DefaultFonts` is `fonts/` beside the app (on os.net too, since the split: `/disk/apps/fonts`). The repo vendors Liberation in `1-engine/text/fonts`.
 - **Clipboard:** `Interaction.Clipboard` is a process-wide string (Interaction-Plan §4.7).
-- **HiDPI:** the engine had no device pixel ratio: one CSS px was one device pixel. Since 2026-12-01 it draws at one ([HiDPI-Plan.md](HiDPI-Plan.md), Design.md §3.6), Wayland and the display path report theirs, and Windows, X11 and Android still report 1 (§9, Tech-Debt W4).
+- **HiDPI:** the engine had no device pixel ratio: one CSS px was one device pixel. Since 2026-12-01 it draws at one ([HiDPI-Plan.md](../common/HiDPI-Plan.md), Design.md §3.6), Wayland and the display path report theirs, and Windows, X11 and Android still report 1 (§9, Tech-Debt W4).
 
 ### 1.6 The machines
 
@@ -67,7 +67,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 ## 2. Goal and success criteria
 
-- **One app, three platforms.** `apps/UiDemo`, unchanged, runs on:
+- **One app, three platforms.** `4-apps/uidemo/UiDemo`, unchanged, runs on:
   - os.net, full screen as today;
   - Linux, in a Wayland window;
   - Windows, in a Win32 window.
@@ -164,7 +164,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
   - frames are still drawn only on change;
   - presenting must never block the UI thread while a window is hidden, minimised or zero-sized;
   - the mechanism per platform (FIFO, MAILBOX, frame callbacks) is chosen by measurement.
-- **Fonts** come from beside the app first (copied from `engine/fonts` at build), so every platform renders the same. System fonts are an open decision.
+- **Fonts** come from beside the app first (copied from `1-engine/text/fonts` at build), so every platform renders the same. System fonts are an open decision.
 - **Platform gotchas to handle:**
   - **Wayland:**
     - requests through `wl_proxy_marshal_array_flags` (the per-request helpers are `static inline`, not exported);
@@ -219,7 +219,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **No Windows machine.** X2 cannot be proven here. Mitigation:
   - the key and text translation is unit-tested on Linux;
   - the run itself needs a Windows machine or VM, or Wine, whose Vulkan forwards to the host's (§7).
-- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text. Planned on its own in [HiDPI-Plan.md](HiDPI-Plan.md), and done there for Wayland and the display path (2026-12-01): the ratio is zoom at style, so layout runs in device px rather than CSS px as X4's row first had it.
+- **HiDPI is engine work** (a device pixel ratio through layout, paint and glyph rasterization), the largest item here. Until X4, scaled displays show soft text. Planned on its own in [HiDPI-Plan.md](../common/HiDPI-Plan.md), and done there for Wayland and the display path (2026-12-01): the ratio is zoom at style, so layout runs in device px rather than CSS px as X4's row first had it.
 - **GNOME has no server-side decorations,** so its window is bare until X4.
 - **Interactive resize cost.** Whole layout per frame (S51) may stutter on large pages. Measured in X1 and X2.
 - **Keyboard edge cases:**
@@ -277,7 +277,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: X0, X1 and X2 built.**
 
-- **The seam:** `platforms/common/BlazorNative.Platform`, with the platforms in `BlazorNative.Platform.OsNet`, `.Wayland` and `.Win32`.
+- **The seam:** `2-platforms/common/BlazorNative.Platform`, with the platforms in `BlazorNative.Platform.OsNet`, `.Wayland` and `.Win32`.
   - `UiHost.OpenPlatform` chooses among them. os.net is recognised by the AppContext data `OsNet.System`, which its kernel sets, because its framework is linux-x64's.
   - os.net's platform is constructed directly: os.net's reflection cannot construct a type it found by name (Tech-Debt L9). The desktop platforms are loaded by name, so os.net's disk carries neither.
   - Since the split into Blazor Native (2026-11-29), os.net fixed L9 and every platform is found by name; os.net's platform ships with os.net (`BlazorNative.Platform.OsNet`).
@@ -352,7 +352,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 **2026-11-29: Android, minimal.**
 
-- **One APK per app:** `make android APP=UiDemo` packs the app's project into `build/release/<app>-<date>-<commit>.apk` (`net.blazornative.<app>`), through `platforms/android/AndroidHost`: an activity that shows the app full screen and runs its entry point on a thread of its own. The app's project is unchanged; on Android it is a library on the Razor packages, since Android has no Microsoft.AspNetCore.App.
+- **One APK per app:** `make android APP=UiDemo` packs the app's project into `build/release/<app>-<date>-<commit>.apk` (`net.blazornative.<app>`), through `4-apps/android/AndroidHost`: an activity that shows the app full screen and runs its entry point on a thread of its own. The app's project is unchanged; on Android it is a library on the Razor packages, since Android has no Microsoft.AspNetCore.App.
   - **Size: 3.6 MB** (arm64), NativeAOT since 2026-11-29: one 6.7 MB library (2.9 MB compressed) of only the code the app uses, with no runtime, JIT or IL beside it, and nothing compiled while the app runs. The fonts are the other 0.6 MB.
     - **Fonts per app:** the app's project names the faces it uses in `BlazorNativeFonts` (uidemo: no italics, −0.43 MB); without it, all are packed. A missing italic falls back to the upright face.
     - **Release switches,** overridable per build: `InvariantGlobalization` (−0.09 MB; formats are the invariant culture's, whatever the phone's language) and `StackTraceSupport` off (−0.25 MB; a crash in the log shows addresses, not method names). `OptimizationPreference=Size` was measured at −0.03 MB for slower code, and is not used.
@@ -409,7 +409,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **Measured** (uidemo, linux-x64, this machine's Wayland session, RADV): the executable 6.6 MB, fonts 1.2 MB; no trim or AOT warnings but the silenced Components summary. First frame 61–70 ms after the process started (three runs), against 266–275 ms for the same project under the JIT (3,247 methods compiled in about 195 ms). The binary holds no path of the build machine.
 - **Proven in a window:** the NativeAOT uidemo opens on Wayland, renders and presents with `BLAZOR_NATIVE_METRICS`. A probe (uidemo's project with a `Program.cs` that clicks through the page's `Interaction`, NativeAOT) opened the Tests tab, every scenario, appended to and highlighted the large list, and switched tabs, with no diagnostics; the window was covered, so Mutter suspended it after about 3 s and the later steps were laid out without frames. Not tried: input by hand, X11 and Windows.
 
-**2026-12-01: X4's HiDPI, for Wayland and the display path** ([HiDPI-Plan.md](HiDPI-Plan.md), H1–H5).
+**2026-12-01: X4's HiDPI, for Wayland and the display path** ([HiDPI-Plan.md](../common/HiDPI-Plan.md), H1–H5).
 
 - **Built:** a device pixel ratio as zoom at style (Design.md §3.6): layout, paint, glyphs and the renderer in device px, the page in CSS px. Wayland draws at its output's scale through `wp_fractional_scale_v1` and `wp_viewporter`, else an integer scale; a ratio change at run time restyles and lays out in one pass; the window opens at its CSS size in logical px, within `configure_bounds`. The display path (os.net's) takes the display's native mode and a ratio from its physical size. `BLAZOR_NATIVE_RATIO` forces a ratio.
 - **Proven:** references rendered by Chromium at 2 and 1.5 match the engine's geometry exactly; what the page sees is the same in CSS px at 1, 1.5 and 2; on this machine's TV at scale 2 the read-back window equals the offscreen render at its ratio, floating and maximised, and at 1.5 and 1.25 forced; os.net's guest runs every UI app at the display's ratio (1 there). H5 measured the cost (HiDPI-Plan.md §9): the app thread's work is the same at 2, the GPU's grows with the pixels, the swapchain is four times larger.

@@ -94,7 +94,7 @@ The code cache was warm for these runs. The figures with it cold (the first boot
 
 - Stock .NET:
   ```
-  dotnet build tests/spikes/u1-html/HtmlSpike -c Release
+  dotnet build common/tests/perf/u1-html/HtmlSpike -c Release
   DOTNET_TieredCompilation=0 dotnet build/host/HtmlSpike/Release/net11.0/htmlspike.dll [SCALE] [ITERATIONS]
   ```
 - `htmlspike SCALE ITERATIONS parse` (`MODE=parse` for the guest script) runs only the prototype's parser against the engine's (UI-Engine-Plan.md U1.1).

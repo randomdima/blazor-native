@@ -4,12 +4,12 @@ using System.Text.Json;
 namespace BlazorNative.Tests;
 
 /// <summary>
-/// The Chromium references (tools/ui-reference.cs) are complete and as the manifest says: every page has its screenshot
+/// The Chromium references (1-engine/common/tests/harness/ui-reference.cs) are complete and as the manifest says: every page has its screenshot
 /// and geometry, every value is on Chromium's 1/64 px grid, and they were made with the vendored fonts as they are now.
 /// </summary>
 public class ReferenceSetTests
 {
-    private static readonly string References = Repository.Path("tests/reference/expected");
+    private static readonly string References = Repository.Path("1-engine/common/tests/reference/expected");
 
     private static JsonElement Manifest() => JsonDocument.Parse(File.ReadAllText(Path.Combine(References, "references.json"))).RootElement;
 
@@ -17,7 +17,7 @@ public class ReferenceSetTests
     public void EveryPageHasItsReferences()
     {
         JsonElement pages = Manifest().GetProperty("pages");
-        string[] names = Directory.GetFiles(Repository.Path("tests/reference/pages"), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
+        string[] names = Directory.GetFiles(Repository.Path("1-engine/common/tests/reference/pages"), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
         Assert.NotEmpty(names);
         Assert.Equal(names, pages.EnumerateObject().Select(p => p.Name).Where(n => !n.Contains('@')).Order().ToArray());
         string[] atRatios = pages.EnumerateObject().Select(p => p.Name).Where(n => n.Contains('@')).ToArray();
@@ -56,7 +56,7 @@ public class ReferenceSetTests
     {
         foreach (JsonProperty font in Manifest().GetProperty("fonts").EnumerateObject())
         {
-            byte[] data = File.ReadAllBytes(Repository.Path("engine/fonts", font.Name));
+            byte[] data = File.ReadAllBytes(Repository.Path("1-engine/text/fonts", font.Name));
             Assert.Equal(font.Value.GetString(), Convert.ToHexStringLower(SHA256.HashData(data)));
         }
     }

@@ -3,15 +3,15 @@ using BlazorNative.Text;
 
 namespace BlazorNative.Tests;
 
-/// <summary>U1's shaper against HarfBuzz's shaping of the reference pages' texts and kerning probes (tests/reference/text/shaping.json).</summary>
+/// <summary>U1's shaper against HarfBuzz's shaping of the reference pages' texts and kerning probes (1-engine/text/tests/shaping.json).</summary>
 public class ShaperTests
 {
     [Theory]
     [MemberData(nameof(FontFileTests.Fonts), MemberType = typeof(FontFileTests))]
     public void ShapingAgreesWithHarfBuzz(string file)
     {
-        Font font = Font.Load(File.ReadAllBytes(Repository.Path("engine/fonts", file)), out _)!;
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/text/shaping.json")));
+        Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", file)), out _)!;
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/text/tests/shaping.json")));
         string[] texts = reference.RootElement.GetProperty("texts").EnumerateArray().Select(t => t.GetString()!).ToArray();
         JsonElement[] runs = reference.RootElement.GetProperty("fonts").GetProperty(file).EnumerateArray().ToArray();
         var glyphs = new List<ShapedGlyph>();

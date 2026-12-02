@@ -166,7 +166,7 @@ public class CssValueTests
             $"{f.Kind}({string.Join(",", f.Arguments.Select(a => a.Kind == CssValueKind.Calc ? "calc" : Math.Round(a.Number, 4).ToString(System.Globalization.CultureInfo.InvariantCulture)))})"));
     }
 
-    // Values from Chromium 158's getComputedStyle (tests/reference/pages/26-trig.html and a probe of the cases below).
+    // Values from Chromium 158's getComputedStyle (1-engine/common/tests/reference/pages/26-trig.html and a probe of the cases below).
     [Theory]
     [InlineData("rotate(atan2(1, 1))", "Rotate(45)")]
     [InlineData("rotate(atan2(-3px, -4px))", "Rotate(-143.1301)")]
@@ -288,7 +288,7 @@ public class CssValueTests
     public void ReferencePageStyleSheetsAreInTheSubset(string page)
     {
         var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(File.ReadAllText(Repository.Path("tests/reference/pages", page + ".html")), page + ".html", _atoms, diagnostics)!;
+        Document document = MarkupParser.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html")), page + ".html", _atoms, diagnostics)!;
         Element head = document.DocumentElement!.FirstElementChild!;
         for (Element element = head.FirstElementChild; element != null; element = element.NextElementSibling)
         {

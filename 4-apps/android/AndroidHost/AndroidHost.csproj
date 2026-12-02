@@ -7,7 +7,7 @@
   <PropertyGroup>
     <BlazorNativeApp Condition="'$(BlazorNativeApp)' == ''">UiDemo</BlazorNativeApp>
     <!-- The Android target passes the app's project; UiDemo's is the default. -->
-    <BlazorNativeAppProject Condition="'$(BlazorNativeAppProject)' == ''">$(MSBuildThisFileDirectory)../../apps/UiDemo/UiDemo.csproj</BlazorNativeAppProject>
+    <BlazorNativeAppProject Condition="'$(BlazorNativeAppProject)' == ''">$(MSBuildThisFileDirectory)../../uidemo/UiDemo/UiDemo.csproj</BlazorNativeAppProject>
     <TargetFramework>net11.0-android</TargetFramework>
     <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
@@ -37,7 +37,7 @@
   <ItemGroup>
     <!-- The app builds as on the desktop (portable, no RID): the SDK would otherwise pass an Exe reference the APK's RID. -->
     <ProjectReference Include="$(BlazorNativeAppProject)" GlobalPropertiesToRemove="BlazorNativeApp" UndefineProperties="RuntimeIdentifier;SelfContained" />
-    <ProjectReference Include="../BlazorNative.Platform.Android/BlazorNative.Platform.Android.csproj" GlobalPropertiesToRemove="BlazorNativeApp" />
+    <ProjectReference Include="../../../2-platforms/android/BlazorNative.Platform.Android/BlazorNative.Platform.Android.csproj" GlobalPropertiesToRemove="BlazorNativeApp" />
     <!-- What Microsoft.AspNetCore.App gives a desktop Razor app, at the same versions. -->
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
@@ -55,10 +55,10 @@
     </XmlPeek>
     <ItemGroup>
       <_BlazorNativeFont Include="$([MSBuild]::Unescape($(_BlazorNativeFonts)))" />
-      <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'../../../engine/fonts/%(Identity).ttf')" />
-      <_BlazorNativeFontFile Include="../../../engine/fonts/*.ttf" Condition="'$(_BlazorNativeFonts)' == ''" />
+      <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'../../../1-engine/text/fonts/%(Identity).ttf')" />
+      <_BlazorNativeFontFile Include="../../../1-engine/text/fonts/*.ttf" Condition="'$(_BlazorNativeFonts)' == ''" />
       <AndroidAsset Include="@(_BlazorNativeFontFile)" Link="Assets/fonts/%(_BlazorNativeFontFile.Filename)%(_BlazorNativeFontFile.Extension)" />
-      <AndroidAsset Include="../../../engine/fonts/LICENSE" Link="Assets/fonts/LICENSE" />
+      <AndroidAsset Include="../../../1-engine/text/fonts/LICENSE" Link="Assets/fonts/LICENSE" />
     </ItemGroup>
     <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="$(BlazorNativeApp) names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
   </Target>

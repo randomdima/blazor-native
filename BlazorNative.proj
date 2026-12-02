@@ -1,5 +1,5 @@
 <Project DefaultTargets="Build">
-  <!-- The build's root (docs/Tooling-Plan.md §4.3): `dotnet build BlazorNative.proj` builds everything but Android, as
+  <!-- The build's root (common/Tooling-Plan.md §4.3): `dotnet build BlazorNative.proj` builds everything but Android, as
        BlazorNative.slnx lists it; the rest are targets (`dotnet build BlazorNative.proj -t:Test`). A plain project, not the
        Traversal SDK: the solution stays the one list of projects, for the IDE (C# Dev Kit) and for this build, so Restore,
        Build, Rebuild and Clean pass to it. With both files at the root a bare `dotnet build` fails with MSB1011: name one.
@@ -40,6 +40,6 @@
     <RemoveDir Directories="$(BuildDir)" />
   </Target>
 
-  <Import Project="tools/build/Release.targets" />
-  <Import Project="tools/build/Tests.targets" />
+  <Import Project="common/build/Release.targets" />
+  <Import Project="common/build/Tests.targets" />
 </Project>

@@ -14,11 +14,11 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class DeviceScaleTests(ITestOutputHelper output)
 {
-    /// <summary>The pages with references at a ratio, from the files tools/ui-reference.cs wrote.</summary>
+    /// <summary>The pages with references at a ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
     public static TheoryData<string, float> Ratios()
     {
         var data = new TheoryData<string, float>();
-        foreach (string file in Directory.GetFiles(Repository.Path("tests/reference/expected"), "*@*.png").Order())
+        foreach (string file in Directory.GetFiles(Repository.Path("1-engine/common/tests/reference/expected"), "*@*.png").Order())
         {
             string name = Path.GetFileNameWithoutExtension(file);
             int at = name.IndexOf('@');

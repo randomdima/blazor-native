@@ -178,7 +178,7 @@ public class RazorTests(ITestOutputHelper output)
             interaction.KeyDown(key, modifiers, text);
             interaction.KeyUp(key, modifiers);
         }
-        // apps/settings/Settings's guest step (os.net's system test, common/tests/system, `DriveSettings`): the theme, the larger text, the name, Save.
+        // 4-apps/settings/Settings's guest step (os.net's system test, common/tests/system, `DriveSettings`): the theme, the larger text, the name, Save.
         Press(UiKey.Tab);
         Press(UiKey.Space);
         Press(UiKey.Tab);

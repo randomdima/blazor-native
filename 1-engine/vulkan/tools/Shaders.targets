@@ -1,6 +1,6 @@
 <Project>
   <!-- Compiles the project's Shader items (GLSL: the stage from the extension; ShaderInclude items are files they include)
-       to SPIR-V with glslc, one file of words each, which tools/BlazorNative.Generators (ShadersGenerator) compiles in as
+       to SPIR-V with glslc, one file of words each, which 1-engine/common/tools/BlazorNative.Generators (ShadersGenerator) compiles in as
        uint arrays of ShadersClass: the app's IL carries its shaders, the image no GLSL. The project references the
        generator. -->
   <PropertyGroup>

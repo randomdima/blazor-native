@@ -23,7 +23,7 @@ public class PageBoundaryTests(ITestOutputHelper output)
     public static TheoryData<float> Ratios => new() { 2f, 1.5f };
 
     /// <summary>A document from markup, as if it were the file <paramref name="path"/> (its images load beside it), at a ratio, laid out at a CSS size.</summary>
-    private static DocumentView View(string markup, float ratio, int cssWidth, int cssHeight, string path = "tests/reference/pages/test.html")
+    private static DocumentView View(string markup, float ratio, int cssWidth, int cssHeight, string path = "1-engine/common/tests/reference/pages/test.html")
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
@@ -92,7 +92,7 @@ public class PageBoundaryTests(ITestOutputHelper output)
     public void ClientRectsAreChromiumsInCssPixels(string page, float ratio)
     {
         (DocumentView view, _, _) = IncrementalTests.View(page, ratio: ratio);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", LayoutTests.ReferenceName(page, ratio) + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", LayoutTests.ReferenceName(page, ratio) + ".json")));
         var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
             .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => v.GetDouble() / ratio).ToArray());
         var differences = new List<string>();

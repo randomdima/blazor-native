@@ -7,7 +7,7 @@ using BlazorNative.Vulkan;
 namespace BlazorNative.Tests;
 
 /// <summary>
-/// apps/UiDemo's tab panel and its examples, driven by pointer and keyboard as a person would. Some run at device pixel
+/// 4-apps/uidemo/UiDemo's tab panel and its examples, driven by pointer and keyboard as a person would. Some run at device pixel
 /// ratios 2 and 1.5 too (HiDPI-Plan.md H2): the pointer in device px, what the page sees and does in CSS px.
 /// </summary>
 [Collection(TextPorts.Collection)]

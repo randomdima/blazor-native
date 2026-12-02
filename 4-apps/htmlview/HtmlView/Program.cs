@@ -9,6 +9,6 @@
 // page painted and presented N more times, with what each costs the app thread and allocates, and the GPU's time per
 // frame, whole and by kind of command; it turns the engine's diagnostics on (PerformanceDiagnostics) unless they are set
 // either way. os.net's image and GPU harness runs --offscreen with --dump and --frames. The Performance plan's change
-// measurements are tests/perf/PageBench's, over this viewer.
+// measurements are common/tests/perf/PageBench's, over this viewer.
 // On the screen it reports each click with the element under it (Input-Plan.md I5).
 return HtmlView.Viewer.Run("htmlview", args);

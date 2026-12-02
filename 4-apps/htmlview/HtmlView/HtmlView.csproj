@@ -10,9 +10,9 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../engine/BlazorNative/BlazorNative.csproj" />
-    <ProjectReference Include="../../engine/BlazorNative.Text/BlazorNative.Text.csproj" />
-    <ProjectReference Include="../../engine/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
-    <ProjectReference Include="../../framework/BlazorNative.App/BlazorNative.App.csproj" />
+    <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
+    <ProjectReference Include="../../../1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <ProjectReference Include="../../../3-framework/common/BlazorNative.App/BlazorNative.App.csproj" />
   </ItemGroup>
 </Project>

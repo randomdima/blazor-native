@@ -3,20 +3,20 @@ using BlazorNative.Text;
 
 namespace BlazorNative.Tests;
 
-/// <summary>Glyph masks against FreeType's unhinted smooth rasteriser (tests/reference/text/masks.json): boxes exactly, coverage within a level or two.</summary>
+/// <summary>Glyph masks against FreeType's unhinted smooth rasteriser (1-engine/text/tests/masks.json): boxes exactly, coverage within a level or two.</summary>
 public class RasterizerTests
 {
     [Fact]
     public void MasksAgreeWithFreeType()
     {
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/text/masks.json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/text/tests/masks.json")));
         var rasterizer = new GlyphRasterizer();
         var mismatches = new List<string>();
         int pixels = 0, maxDifference = 0, over4 = 0;
         long totalDifference = 0;
         foreach (JsonProperty file in reference.RootElement.GetProperty("fonts").EnumerateObject())
         {
-            Font font = Font.Load(File.ReadAllBytes(Repository.Path("engine/fonts", file.Name)), out _)!;
+            Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", file.Name)), out _)!;
             foreach (JsonElement entry in file.Value.EnumerateArray())
             {
                 int size = entry.GetProperty("size").GetInt32(), glyph = entry.GetProperty("glyph").GetInt32();
@@ -58,7 +58,7 @@ public class RasterizerTests
     [Fact]
     public void MasksUnderAMatrixAreTheOutlineTransformed()
     {
-        Font font = Font.Load(File.ReadAllBytes(Repository.Path("engine/fonts", "LiberationSans-Regular.ttf")), out _)!;
+        Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", "LiberationSans-Regular.ttf")), out _)!;
         int glyph = font.GlyphFor('F');
         var rasterizer = new GlyphRasterizer();
         GlyphMask upright = rasterizer.Rasterize(font, glyph, 20, 0.25f);

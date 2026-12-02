@@ -23,7 +23,7 @@ public class StyleTests
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
-        string path = Repository.Path("tests/reference/pages", page + ".html");
+        string path = Repository.Path("1-engine/common/tests/reference/pages", page + ".html");
         Document document = MarkupParser.Parse(File.ReadAllText(path), page + ".html", atoms, diagnostics)!;
         var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
         for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
@@ -31,7 +31,7 @@ public class StyleTests
             if (element.Tag == KnownAtoms.Style)
                 sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, page + ".html", CssOrigin.Author, atoms, diagnostics));
         }
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio, diagnostics)
         {
@@ -63,7 +63,7 @@ public class StyleTests
     {
         (Document document, _, AtomTable atoms, Diagnostics diagnostics) = Style(page);
         Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("tests/reference/expected", page + ".style.json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".style.json")));
         var chromium = reference.RootElement.GetProperty("elements").EnumerateArray()
             .ToDictionary(e => e.GetProperty("path").GetString()!, e => e.GetProperty("style"));
         var mismatches = new List<string>();

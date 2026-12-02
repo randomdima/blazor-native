@@ -10,6 +10,6 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../apps/HtmlView/HtmlView.csproj" />
+    <ProjectReference Include="../../../../4-apps/htmlview/HtmlView/HtmlView.csproj" />
   </ItemGroup>
 </Project>

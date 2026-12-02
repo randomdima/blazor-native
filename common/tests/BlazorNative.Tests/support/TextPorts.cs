@@ -8,5 +8,5 @@ internal static class TextPorts
     public const string Collection = "vendored text port";
 
     /// <summary>The text library over the vendored fonts, shared: loading the fonts once is enough for every test.</summary>
-    public static readonly ITextPort Vendored = BlazorNative.Text.TextPort.Load(Repository.Path("engine/fonts"));
+    public static readonly ITextPort Vendored = BlazorNative.Text.TextPort.Load(Repository.Path("1-engine/text/fonts"));
 }

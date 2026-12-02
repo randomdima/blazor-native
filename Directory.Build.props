@@ -11,10 +11,11 @@
     <BlazorNativeOutputName>$(MSBuildProjectName)</BlazorNativeOutputName>
     <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != '' and '$(MSBuildProjectName)' == 'AndroidHost'">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
     <!-- Host code runs on the development machine and never ships (Tooling-Plan.md §4.4): a project or file-based program
-         under tools/ or tests/ (generators, tools, tests, benchmarks, spikes). It builds into build/host/ and is never
-         packed (Directory.Build.targets); tools/tree-check.cs keeps runtime projects from referencing it. -->
-    <_BlazorNativeProjectPath>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))/</_BlazorNativeProjectPath>
-    <BlazorNativeHost Condition="'$(BlazorNativeHost)' == '' and ($(_BlazorNativeProjectPath.StartsWith('tools/')) or $(_BlazorNativeProjectPath.StartsWith('tests/')))">true</BlazorNativeHost>
+         under a tools/ or tests/ folder at any depth (generators, tools, tests, benchmarks, spikes). It builds into
+         build/host/ and is never packed (Directory.Build.targets); common/tools/tree-check.cs keeps shipped projects from
+         referencing it. -->
+    <_BlazorNativeProjectPath>/$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))/</_BlazorNativeProjectPath>
+    <BlazorNativeHost Condition="'$(BlazorNativeHost)' == '' and ($(_BlazorNativeProjectPath.Contains('/tools/')) or $(_BlazorNativeProjectPath.Contains('/tests/')))">true</BlazorNativeHost>
     <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseOutputPath Condition="'$(BlazorNativeHost)' == 'true'">$(MSBuildThisFileDirectory)build/host/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(BlazorNativeOutputName)/</BaseIntermediateOutputPath>

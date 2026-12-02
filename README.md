@@ -12,35 +12,35 @@ It runs on any .NET 11 runtime with a Vulkan driver:
 | Android | `BlazorNative.Platform.Android` | Built as an APK; never run on a device (W22). |
 | os.net | `BlazorNative.Platform.OsNet`, in os.net | Full screen, os.net's input service. |
 
-Pages are drawn at the display's native resolution, a CSS px as large as the desktop's scale makes it: on Wayland at the output's scale, fractional ones included, and on a display without a compositor at a ratio from its physical size; `BLAZOR_NATIVE_RATIO` forces one ([HiDPI-Plan.md](docs/HiDPI-Plan.md)). Windows, X11 and Android draw at ratio 1 (Tech-Debt W4).
+Pages are drawn at the display's native resolution, a CSS px as large as the desktop's scale makes it: on Wayland at the output's scale, fractional ones included, and on a display without a compositor at a ratio from its physical size; `BLAZOR_NATIVE_RATIO` forces one ([HiDPI-Plan.md](common/HiDPI-Plan.md)). Windows, X11 and Android draw at ratio 1 (Tech-Debt W4).
 
 The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.net where its kernel sets the AppContext data `OsNet.System`, else Windows, Android, Wayland (`WAYLAND_DISPLAY`) or X11 (`DISPLAY`); `BLAZOR_NATIVE_PLATFORM` names one instead. A platform is an assembly beside the app; a runtime brings its own the same way os.net does.
 
-The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([docs/Design.md](docs/Design.md)). os.net consumes it as packages.
+The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([common/Design.md](common/Design.md)). os.net consumes it as packages.
 
 ## Layout
 
+Four layers, each depending only on the ones below it, split into feature slices, and a root `common/` for what spans them; the rules are in [Structure-Plan.md](common/Structure-Plan.md), and `Test` checks them.
+
 | Folder | Holds | Docs |
 |---|---|---|
-| `engine/` | `BlazorNative` (DOM, markup, CSS, style, layout, paint, view), `BlazorNative.Text` (fonts, shaping, line breaking, glyphs), `BlazorNative.Vulkan` (the renderer and its device glue); `fonts/` (Liberation, vendored); the generators' data files beside the code they become | [UI-Engine-Plan.md](docs/UI-Engine-Plan.md), [Interaction-Plan.md](docs/Interaction-Plan.md) |
-| `framework/` | `BlazorNative.App` (the UI host), `BlazorNative.Components` (Razor on the engine's DOM); `sdk/` (the zip SDK) | [Components-Plan.md](docs/Components-Plan.md) |
-| `platforms/` | `common/BlazorNative.Platform` (the seam), Wayland, Win32, X11; `android/` (the platform and the APK host) | [Cross-Platform-Plan.md](docs/Cross-Platform-Plan.md) |
-| `apps/` | Samples: `UiDemo`, `HtmlView` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `BlazorNative.Samples` (them as a package) | |
-| `tests/` | Host code: `BlazorNative.Tests`; `reference/` (pages and Chromium's renderings of them), `motion/`, `perf/` (the benchmarks the `Perf` target runs), `spikes/` | |
-| `tools/` | Host code: `BlazorNative.Generators` (the engine's tables as source generators); file-based C# programs: `tree-check.cs` (the docs' links, host code apart), the snapshot tools for Chromium's colours and ICU's Unicode data, the Chromium and text reference harnesses, the test-image writer, `wayland-info`, `perf.cs` (the measurements); `build/` (the build's targets: shaders, releases, packages, tests) | [Tooling-Plan.md](docs/Tooling-Plan.md) |
+| [1-engine/](1-engine/README.md) | `common/`: `BlazorNative` (DOM, markup, CSS, style, layout, paint, view), the reference pages and Chromium's renderings of them, the source generators; `text/`: `BlazorNative.Text` (fonts, shaping, line breaking, glyphs), the fonts (Liberation, vendored), the text references; `vulkan/`: `BlazorNative.Vulkan` (the renderer and its device glue) | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md), [Mirror-Plan.md](1-engine/Mirror-Plan.md) |
+| [2-platforms/](2-platforms/README.md) | `common/`: `BlazorNative.Platform` (the seam); `wayland/`, `win32/`, `x11/`, `android/`: the platforms | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
+| [3-framework/](3-framework/README.md) | `common/`: `BlazorNative.App` (the UI host); `components/`: `BlazorNative.Components` (Razor on the engine's DOM); `sdk/` (the zip SDK) | [Components-Plan.md](3-framework/Components-Plan.md) |
+| [4-apps/](4-apps/README.md) | Samples: `uidemo/`, `htmlview/` (the viewer), `settings/`, `tasks/` (each in the C# DOM API and in Razor); `android/` (the APK host); `BlazorNative.Samples.csproj` (the samples as a package) | |
+| [common/](common/README.md) | The project-wide docs; `build/` (the build's targets); `tools/` (`tree-check.cs`, `perf.cs`); `tests/` (`BlazorNative.Tests`, the benchmarks) | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
 
-Host code runs on the development machine and never ships: everything under `tools/` and `tests/` builds into `build/host/`, is never packed, and is referenced by `engine/`, `framework/`, `platforms/` and `apps/` only as a source generator; the rest builds into `build/bin/`. The repository holds no Python or shell scripts.
-| `docs/` | [Design.md](docs/Design.md) (the foundations: options, rules, licences), the plans, [Performance-Plan.md](docs/Performance-Plan.md) (the engine held to its performance rules), [Mirror-Plan.md](docs/Mirror-Plan.md) (a document mirrored as data, for os.net's panels), [Tooling-Plan.md](docs/Tooling-Plan.md) (the project's tools, scripts and build on .NET), [Tech-Debt.md](docs/Tech-Debt.md), [Engineering-Notes.md](docs/Engineering-Notes.md) (gotchas, oracles, tools) | |
+Host code runs on the development machine and never ships: everything in a `tools/` or `tests/` folder, at any depth, builds into `build/host/`, is never packed, and is referenced by shipped projects only as a source generator; the rest builds into `build/bin/`. The repository holds no Python or shell scripts.
 
 ## Building
 
-Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Mesa's software Vulkan). The Chromium references need Chromium; the text references and the Unicode snapshot the host's ICU, HarfBuzz and FreeType. The build's root is `BlazorNative.proj`; its targets are in `tools/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
+Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Mesa's software Vulkan). The Chromium references need Chromium; the text references and the Unicode snapshot the host's ICU, HarfBuzz and FreeType. The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
 
 | Command | Does |
 |---|---|
 | `dotnet build BlazorNative.proj` | Builds everything but Android, in Release (`-c Debug` for Debug). |
 | `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart) and `BlazorNative.Tests`. |
-| `dotnet run --project apps/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
+| `dotnet run --project 4-apps/uidemo/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
 | `dotnet build BlazorNative.proj -t:Release -p:App=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `Rid` (linux-x64; `-p:Rid=any`: IL for Linux and Windows). |
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |
 | `dotnet build BlazorNative.proj -t:Android -p:App=UiDemo` | An APK of one app (needs the android workload and SDK). |

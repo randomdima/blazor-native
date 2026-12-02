@@ -2,13 +2,13 @@
 // The UI engine's text references (UI-Engine-Plan.md §9, U1.4), made on the host with the libraries it has: HarfBuzz for
 // font metrics, glyph outlines and shaping. Called through function pointers; nothing of them is linked into the engine.
 //
-//   tools/text-reference.cs fonts     write tests/reference/text/FONT.json for each vendored font: metrics, and for the
+//   1-engine/text/tests/text-reference.cs fonts     write 1-engine/text/tests/FONT.json for each vendored font: metrics, and for the
 //                                     characters below their glyph, advance, extents and outline (font units)
-//   tools/text-reference.cs shaping   write tests/reference/text/shaping.json: HarfBuzz's shaping (default features, Latin,
+//   1-engine/text/tests/text-reference.cs shaping   write 1-engine/text/tests/shaping.json: HarfBuzz's shaping (default features, Latin,
 //                                     left to right) of every text of the reference pages and of kerning probes, in each font
-//   tools/text-reference.cs masks     write tests/reference/text/masks.json: FreeType's unhinted grayscale masks (its
+//   1-engine/text/tests/text-reference.cs masks     write 1-engine/text/tests/masks.json: FreeType's unhinted grayscale masks (its
 //                                     smooth rasteriser, as Skia uses it) of some glyphs at a few sizes, at whole-pixel origins
-//   tools/text-reference.cs breaks    write tests/reference/text/breaks.json: ICU's line-break opportunities (UAX #14, as
+//   1-engine/text/tests/text-reference.cs breaks    write 1-engine/text/tests/breaks.json: ICU's line-break opportunities (UAX #14, as
 //                                     Chromium breaks lines) in the reference pages' texts, every pair of classes, and probes
 
 using System;
@@ -26,7 +26,7 @@ using System.Text.RegularExpressions;
 string[] commands = ["fonts", "shaping", "breaks", "masks"];
 if (args.Length != 1 || !commands.Contains(args[0]))
 {
-    Console.WriteLine("usage: tools/text-reference.cs fonts|shaping|breaks|masks");
+    Console.WriteLine("usage: 1-engine/text/tests/text-reference.cs fonts|shaping|breaks|masks");
     return 2;
 }
 switch (args[0])
@@ -49,8 +49,8 @@ return 0;
 static unsafe class TextReference
 {
     private static readonly string Root = RepositoryRoot();
-    private static readonly string FontsFolder = Path.Combine(Root, "engine/fonts");
-    private static readonly string Out = Path.Combine(Root, "tests/reference/text");
+    private static readonly string FontsFolder = Path.Combine(Root, "1-engine/text/fonts");
+    private static readonly string Out = Path.Combine(Root, "1-engine/text/tests");
 
     // ASCII, Latin-1 (accented letters are composite glyphs in these fonts), and the punctuation UI text uses.
     private static readonly int[] Characters =
@@ -190,7 +190,7 @@ static unsafe class TextReference
     private static List<string> PageTexts()
     {
         var texts = new List<string>();
-        string reference = Path.Combine(Root, "tests/reference/expected");
+        string reference = Path.Combine(Root, "1-engine/common/tests/reference/expected");
         foreach (string name in Directory.GetFiles(reference).Select(Path.GetFileName).Order(StringComparer.Ordinal))
         {
             if (!name.EndsWith(".json", StringComparison.Ordinal) || name.EndsWith(".style.json", StringComparison.Ordinal) || name == "references.json")

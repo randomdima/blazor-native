@@ -163,7 +163,7 @@ public class CullingTests(ITestOutputHelper output)
     {
         (DocumentView view, float width, float height) = IncrementalTests.View(page);
         AssertSameFrames(Whole(view), view.Layout.Images, view.List, view.Layout.Images, page);
-        string html = File.ReadAllText(Repository.Path("tests/reference/pages", page + ".html"));
+        string html = File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html"));
         foreach (System.Text.RegularExpressions.Match state in System.Text.RegularExpressions.Regex.Matches(html, "<meta\\s+name=\"bn-state\"\\s+content=\"[^ ]+ scroll ([^ ]+) (\\d+) (\\d+)\""))
         {
             string target = state.Groups[1].Value;

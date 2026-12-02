@@ -1,11 +1,11 @@
 #!/usr/bin/env -S dotnet run --file
 // The UI engine's reference harness on the host (UI-Engine-Plan.md §9, U1.0): headless Chromium renders each page of
-// tests/reference/pages with the vendored fonts only, and writes a screenshot, the geometry of every element and
+// 1-engine/common/tests/reference/pages with the vendored fonts only, and writes a screenshot, the geometry of every element and
 // text line, and every element's computed style, which the engine's tests compare against (geometry exactly, in
 // Chromium's 1/64 px units).
 //
-//   tools/ui-reference.cs references [NAMES] [--ratio R]...   render the references into tests/reference/expected (review before committing)
-//   tools/ui-reference.cs check [NAMES] [--ratio R]...        render again into build/ui-reference and report what differs
+//   1-engine/common/tests/harness/ui-reference.cs references [NAMES] [--ratio R]...   render the references into 1-engine/common/tests/reference/expected (review before committing)
+//   1-engine/common/tests/harness/ui-reference.cs check [NAMES] [--ratio R]...        render again into build/ui-reference and report what differs
 //
 // Pages in Ratios are rendered at those device pixel ratios as well (HiDPI-Plan.md H1), as NAME@R.png and NAME@R.json:
 // the screenshot in device px, the geometry multiplied into device px (the engine's layout units at that ratio). They
@@ -88,10 +88,10 @@ static int UsageError(string message)
 static class UiReference
 {
     private static readonly string Root = RepositoryRoot();
-    private static readonly string Pages = Path.Combine(Root, "tests/reference/pages");
-    private static readonly string ReferencesFolder = Path.Combine(Root, "tests/reference/expected");
+    private static readonly string Pages = Path.Combine(Root, "1-engine/common/tests/reference/pages");
+    private static readonly string ReferencesFolder = Path.Combine(Root, "1-engine/common/tests/reference/expected");
     private static readonly string Work = Path.Combine(Root, "build/ui-reference");
-    private static readonly string Fonts = Path.Combine(Root, "engine/fonts");
+    private static readonly string Fonts = Path.Combine(Root, "1-engine/text/fonts");
     private static readonly (int Width, int Height) DefaultViewport = (640, 400);
     private const string GeometryId = "__bn_geometry";
 
@@ -196,7 +196,7 @@ static class UiReference
     private static List<string> Longhands()
     {
         var names = new List<string>();
-        foreach (string raw in File.ReadLines(Path.Combine(Root, "engine/BlazorNative/css/properties.txt")))
+        foreach (string raw in File.ReadLines(Path.Combine(Root, "1-engine/common/BlazorNative/css/properties.txt")))
         {
             string line = raw.Trim();
             if (line.Length > 0 && !line.StartsWith('#') && !line.StartsWith("keywords:", StringComparison.Ordinal) && line.Contains('|')

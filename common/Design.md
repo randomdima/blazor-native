@@ -37,7 +37,7 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 
 **Rough size of our own parts:** a strict markup parser and the DOM are small. CSS parsing, selector matching and the cascade are medium. Layout (block, inline, flex, then grid, incremental) is large. The display list and the Vulkan renderer are medium.
 
-**Measured by the spike** ([tests/spikes/u1-html](../tests/spikes/u1-html/README.md), in os.net's guest under KVM):
+**Measured by the spike** ([common/tests/perf/u1-html](tests/perf/u1-html/README.md), in os.net's guest under KVM):
 
 - A prototype written to §3.2's rules styles a page of 2,852 elements in 1.08 ms, within 1.1–1.3 times stock .NET.
 - AngleSharp.Css takes 52.7 ms through its best API and 1.05 s through `GetComputedStyle`, at 2.6 times stock.
@@ -48,7 +48,7 @@ The split above stands, with text moved to our own code.
 ### 2.3 Text
 
 - **Shaping, Unicode algorithms and glyph rasterising are ours.** Each glyph is rasterised once on the CPU, by size and subpixel position (and under a transform at rest, by the transform's linear part: §3.3), into a coverage atlas that the GPU samples. That is preparation of data, not rendering of frames, and a compute shader may take it over later.
-- **Fonts:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `engine/fonts/` with notices. That is the minimum: more families and scripts are added later as files.
+- **Fonts:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `1-engine/text/fonts/` with notices. That is the minimum: more families and scripts are added later as files.
 - **Our own shaper** covers Latin first (kerning, ligatures). Complex-script shaping is HarfBuzz-sized: it comes later, ported from HarfBuzz or HarfRust (MIT), not written from scratch.
 - **Unicode data** (line-break, bidi and script classes) is generated at build time from the Unicode Character Database (Unicode License v3), since a runtime in invariant globalization mode (os.net's) brings none.
 
@@ -115,7 +115,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - **Text under a transform is rasterised under it, unless the transform moves** (Tech-Debt S77, 2026-12-01). At rest, each glyph is rasterised under the matrix's linear part (its masks keyed by the matrix, in steps of 1/4096) and placed untransformed where the matrix takes its laid-out origin, as Skia draws it. A transform whose matrix changes in two consecutive builds moves: its text is its upright mask sampled through the matrix, so an animation rasterises nothing per frame, the atlas does not grow with it, and a change of transforms alone stays a rewrite of the table (Performance-Plan.md P18). Once the moving transforms have stood still for 100 ms the host asks for one more frame (`UiRenderer.SettleMilliseconds`, `Settle`), which rasterises that text under its final matrix, as Chromium rasterises again a layer it composited while it animated. A build places at most about an atlas page of such text (in em squares), and a build after the atlas started again samples it all, so transformed text alone never makes one frame's masks overflow the atlas. Upright text can: a build after the atlas started again grows it, to four times its pages, rather than start it again, and past that leaves the glyphs that do not fit out of the frame (Tech-Debt S79).
 - **Damage.** Redraw only the damaged rectangles over a persistent target, and pass the damage on to the display where the platform supports it. (Not yet: Tech-Debt S50.)
 - **Layers are cached** in images where it pays (scrolled content, animated transforms and opacity), so motion recomposites instead of redrawing. (Not yet: S50.)
-- **The device glue** (`engine/BlazorNative.Vulkan/Glue/`: device, presentation, pipelines; `tools/build/Shaders.targets`) began as a copy of os.net's Vulkan sample glue at the split and is the renderer's own. os.net's samples are driver tests and keep theirs (os.net's OS-Plan D65), so the two may diverge; a fix found in one is checked against the other.
+- **The device glue** (`1-engine/vulkan/BlazorNative.Vulkan/glue/`: device, presentation, pipelines; `1-engine/vulkan/tools/Shaders.targets`) began as a copy of os.net's Vulkan sample glue at the split and is the renderer's own. os.net's samples are driver tests and keep theirs (os.net's OS-Plan D65), so the two may diverge; a fix found in one is checked against the other.
 - **Device loss.** The scene is rebuilt from the display list on a new device. When no device can be opened, the app reports it (os.net returns the screen to its text console).
 
 ### 3.4 Supported CSS is an explicit subset
