@@ -11,7 +11,7 @@ layout(location = 0) out vec4 colour;
 
 void main()
 {
-    int t = int(picture.paint.y);
+    uint t = picture.paint.y;
     vec2 p = LIST_COORD;
     float clipDistance = Unclipped;
     if (Transformed)
@@ -25,7 +25,7 @@ void main()
     }
     else if (clipped(picture.clip, p))
         discard;
-    float opacity = picture.paint.x * clipCover(clipDistance, uint(picture.paint.z), LIST_COORD);
+    float opacity = uintBitsToFloat(picture.paint.x) * clipCover(clipDistance, picture.paint.z, LIST_COORD);
     if (opacity == 0.0)
         discard;
     vec4 texel = texture(image, (p - picture.dest.xy) / picture.dest.zw);

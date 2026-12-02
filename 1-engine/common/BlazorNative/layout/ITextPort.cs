@@ -14,6 +14,9 @@ namespace BlazorNative.Layout
     /// <summary>A shaped glyph as layout sees it: the glyph, the UTF-16 index it came from, and its advance in px.</summary>
     public readonly record struct TextGlyph(int Glyph, int Cluster, float Advance);
 
+    /// <summary>A place a line may end: before the UTF-16 index <see cref="Position"/>; mandatory after a line break character.</summary>
+    public readonly record struct BreakOpportunity(int Position, bool Mandatory);
+
     /// <summary>
     /// The text port (UI-Engine-Plan.md §4.6): what layout and paint need of fonts and text, implemented by the text
     /// library. Called per run, never per glyph.
@@ -32,6 +35,6 @@ namespace BlazorNative.Layout
         void Shape(int font, float size, ReadOnlySpan<char> text, List<TextGlyph> glyphs);
 
         /// <summary>The positions in <paramref name="text"/> before which a line may break (cleared first); mandatory ones are flagged.</summary>
-        void FindBreaks(ReadOnlySpan<char> text, List<(int Position, bool Mandatory)> breaks);
+        void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks);
     }
 }

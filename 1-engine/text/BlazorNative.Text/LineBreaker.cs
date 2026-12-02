@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
+using BlazorNative.Layout;
 using static BlazorNative.Text.LineBreakClass;
 
 namespace BlazorNative.Text
 {
-    /// <summary>A place a line may end: before the UTF-16 index <see cref="Position"/>; mandatory after a line break character.</summary>
-    public readonly record struct BreakOpportunity(int Position, bool Mandatory);
-
     /// <summary>The line-break data of one code point (generated: LineBreakData.g.cs).</summary>
     internal static partial class LineBreakData
     {

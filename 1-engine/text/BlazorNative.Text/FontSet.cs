@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 
@@ -18,16 +17,11 @@ namespace BlazorNative.Text
 
     /// <summary>
     /// The fonts the engine knows, and the choice of one for a style (UI-Engine-Plan.md §4.6): CSS Fonts §5.2's matching,
-    /// the family list in order, generic families mapped to the vendored faces, then style, then weight. Also caches
-    /// shaped runs, which repeat (labels, buttons), bounded.
+    /// the family list in order, generic families mapped to the vendored faces, then style, then weight.
     /// </summary>
     public sealed class FontSet
     {
-        private const int ShapingCacheCapacity = 4096;
-
         private readonly List<FontFace> _faces = new List<FontFace>();
-        private readonly Dictionary<(Font, string), ShapedGlyph[]> _shaped = new Dictionary<(Font, string), ShapedGlyph[]>();
-        private readonly List<ShapedGlyph> _scratch = new List<ShapedGlyph>();
 
         /// <summary>The families the generic ones stand for: the vendored faces (UI-Engine-Plan.md §4.6).</summary>
         public string SansSerif { get; set; } = "Liberation Sans";
@@ -124,19 +118,6 @@ namespace BlazorNative.Text
             if (desired < 400)
                 return available < desired ? 1000 + desired - available : 2000 + available - desired;
             return available > desired ? 1000 + available - desired : 2000 + desired - available;
-        }
-
-        /// <summary>The shaped glyphs of <paramref name="text"/> in <paramref name="font"/>, from the cache when shaped before.</summary>
-        public ShapedGlyph[] Shape(Font font, string text)
-        {
-            if (_shaped.TryGetValue((font, text), out ShapedGlyph[] glyphs))
-                return glyphs;
-            Shaper.Shape(font, text, _scratch);
-            glyphs = _scratch.ToArray();
-            if (_shaped.Count >= ShapingCacheCapacity)
-                _shaped.Clear();
-            _shaped[(font, text)] = glyphs;
-            return glyphs;
         }
     }
 }

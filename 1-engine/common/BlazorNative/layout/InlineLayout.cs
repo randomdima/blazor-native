@@ -68,8 +68,8 @@ namespace BlazorNative.Layout
         private char[] _text = new char[256];
         private int _textLength;
         private readonly List<int> _sourceOffsets = new List<int>();
-        private List<(int Position, bool Mandatory)> _breaks = new List<(int, bool)>();
-        private List<(int Position, bool Mandatory)> _merged = new List<(int, bool)>();
+        private List<BreakOpportunity> _breaks = new List<BreakOpportunity>();
+        private List<BreakOpportunity> _merged = new List<BreakOpportunity>();
 
         /// <summary>
         /// Lays out <paramref name="box"/>'s inline content <paramref name="width"/> wide, in a content box
@@ -375,7 +375,7 @@ namespace BlazorNative.Layout
         /// </summary>
         private void BreakEverywhere(ReadOnlySpan<char> text)
         {
-            List<(int Position, bool Mandatory)> merged = _merged;
+            List<BreakOpportunity> merged = _merged;
             merged.Clear();
             int next = 0;
             for (int position = 1; position <= text.Length; position++)
@@ -385,7 +385,7 @@ namespace BlazorNative.Layout
                 if (next < _breaks.Count && _breaks[next].Position == position)
                     merged.Add(_breaks[next++]);
                 else if (position < text.Length && !char.IsLowSurrogate(text[position]) && text[position - 1] is not ('\n' or '\uFFFC') && text[position] is not ('\n' or '\uFFFC'))
-                    merged.Add((position, false));
+                    merged.Add(new BreakOpportunity(position, false));
             }
             while (next < _breaks.Count)
                 merged.Add(_breaks[next++]);
@@ -675,12 +675,12 @@ namespace BlazorNative.Layout
         }
 
         // Break opportunities by container text, as the runs' glyphs: only the root's is used.
-        private readonly TextCache<(int Position, bool Mandatory)[]> _breakCache = new TextCache<(int, bool)[]>();
+        private readonly TextCache<BreakOpportunity[]> _breakCache = new TextCache<BreakOpportunity[]>();
 
         private void FindBreaks(ReadOnlySpan<char> text)
         {
-            TextCache<(int Position, bool Mandatory)[]> cache = engine.Inline._breakCache;
-            if (!cache.TryGet(text, engine.Pass, out (int Position, bool Mandatory)[] found))
+            TextCache<BreakOpportunity[]> cache = engine.Inline._breakCache;
+            if (!cache.TryGet(text, engine.Pass, out BreakOpportunity[] found))
             {
                 engine.Text.FindBreaks(text, _breaks);
                 cache.Add(text, engine.Pass, _breaks.ToArray());
@@ -736,7 +736,7 @@ namespace BlazorNative.Layout
                 // The opportunities after the start, then the text's end; without wrapping only forced breaks and the end count.
                 for (int b = breakIndex; b <= _breaks.Count; b++)
                 {
-                    (int position, bool mandatory) = b < _breaks.Count ? _breaks[b] : (text.Length, true);
+                    (int position, bool mandatory) = b < _breaks.Count ? _breaks[b] : new BreakOpportunity(text.Length, true);
                     if (position <= start && b < _breaks.Count)
                         continue;
                     if (!wrap && !mandatory)

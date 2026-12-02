@@ -22,30 +22,19 @@ namespace BlazorNative.Text
         }
 
         public bool TryGet(int font, int glyph, float size, int subpixel, out GlyphSprite sprite)
-        {
-            return Sprite(atlas.Get(text.Font(font), glyph, size, (float)subpixel / PlacedGlyph.SubpixelSteps), out sprite);
-        }
+            => Found(atlas.Get(text.Font(font), glyph, size, subpixel), out sprite);
 
         public bool TryGet(int font, int glyph, float size, Affine matrix, int subpixelX, int subpixelY, out GlyphSprite sprite)
-            => Sprite(atlas.Get(text.Font(font), glyph, size, matrix.A, matrix.B, matrix.C, matrix.D, subpixelX, subpixelY), out sprite);
+            => Found(atlas.Get(text.Font(font), glyph, size, matrix.A, matrix.B, matrix.C, matrix.D, subpixelX, subpixelY), out sprite);
 
-        private static bool Sprite(AtlasEntry? entry, out GlyphSprite sprite)
+        private static bool Found(GlyphSprite? entry, out GlyphSprite sprite)
         {
-            if (entry is not AtlasEntry e)
-            {
-                sprite = default;
-                return false;
-            }
-            sprite = new GlyphSprite(e.Page, e.X, e.Y, e.Width, e.Height, e.Left, e.Top);
-            return true;
+            sprite = entry.GetValueOrDefault();
+            return entry.HasValue;
         }
 
         public ReadOnlySpan<byte> Page(int page) => atlas.Page(page);
 
-        public Paint.PixelRect TakeDirty(int page)
-        {
-            Text.PixelRect dirty = atlas.TakeDirty(page);
-            return new Paint.PixelRect(dirty.X, dirty.Y, dirty.Width, dirty.Height);
-        }
+        public PixelRect TakeDirty(int page) => atlas.TakeDirty(page);
     }
 }

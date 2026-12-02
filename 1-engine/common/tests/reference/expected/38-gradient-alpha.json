@@ -1,0 +1,21 @@
+{
+  "page": "38-gradient-alpha",
+  "viewport": [640,300],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,264]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,232]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[16,16,608,100]},
+    {"path":"html:0>body:0>div:0>div:0","tag":"div","box":[16,16,140,100]},
+    {"path":"html:0>body:0>div:0>div:1","tag":"div","box":[172,16,140,100]},
+    {"path":"html:0>body:0>div:0>div:2","tag":"div","box":[328,16,140,100]},
+    {"path":"html:0>body:0>div:0>div:3","tag":"div","box":[484,16,140,100]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[16,132,608,116]},
+    {"path":"html:0>body:0>div:1>div:0","tag":"div","box":[16,132,156,116]},
+    {"path":"html:0>body:0>div:1>div:0>div:0","tag":"div","box":[24,140,124,84]},
+    {"path":"html:0>body:0>div:1>div:1","tag":"div","box":[188,132,300,100]}
+  ]
+}

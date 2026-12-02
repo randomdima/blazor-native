@@ -96,17 +96,16 @@ public class FrameCostTests
         Assert.True(renderer.MeasureGpu(), "lavapipe's queue has timestamps");
         using var target = new Vulkan.Glue.OffscreenTarget(device.Gpu, new Vortice.Vulkan.VkExtent2D(200, 100), UiDevice.Format);
         using var recorder = device.Gpu.CreateRecorder();
-        var scene = new RendererScene(renderer);
         for (int i = 0; i < 4; i++)                             // past the renderer's three slots
         {
             recorder.Begin();
-            target.Record(recorder.Buffer, scene, readBack: false);
+            target.Record(recorder.Buffer, renderer, readBack: false);
             recorder.End();
             recorder.SubmitAndWait();
         }
         Assert.Equal(0, renderer.GpuTimesRead);
-        scene.ReadFinished();
-        scene.ReadFinished();
+        renderer.ReadGpuTime();
+        renderer.ReadGpuTime();
         Assert.Equal(1, renderer.GpuTimesRead);
         Assert.True(renderer.LastGpuTime.Draws > 0 && renderer.LastGpuTime.Clear >= 0, renderer.LastGpuTime.ToString());
     }

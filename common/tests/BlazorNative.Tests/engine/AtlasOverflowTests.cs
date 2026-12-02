@@ -71,4 +71,22 @@ public class AtlasOverflowTests(ITestOutputHelper output)
         using var target = new UiOffscreen(device, Width, Height);
         target.Render(renderer);
     }
+
+    /// <summary>Text whose masks are larger than an atlas page is left out of the frame and counted, and the frame still draws.</summary>
+    [Fact]
+    public void GlyphsLargerThanAPageAreLeftOut()
+    {
+        if (RenderDevice.Get(output) is not { } device)
+            return;
+        (_, DocumentView view) = MarkupPage.Load("<!DOCTYPE html><html><body style=\"margin: 0; font-family: sans-serif\"><p style=\"font-size: 12px\">small</p><p style=\"font-size: 150px\">W</p></body></html>");
+        view.Update(Width, Height);
+        var atlas = new GlyphAtlas(pageSize: 64, maxPages: 1);
+        using var renderer = new UiRenderer(device, new GlyphCache((TextPort)TextPorts.Vendored, atlas));
+        Assert.True(Built(renderer, view), "the build does not end");
+        Assert.Equal(1, renderer.GlyphsLeftOut);
+        Assert.Equal(5, renderer.GlyphCount);
+        using var target = new UiOffscreen(device, Width, Height);
+        target.Render(renderer);
+    }
 }
+

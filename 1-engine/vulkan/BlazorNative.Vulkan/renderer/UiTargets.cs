@@ -7,11 +7,11 @@ namespace BlazorNative.Vulkan
     /// <summary>The renderer's Vulkan device: an instance and a graphics queue (with the screen's extensions when it presents).</summary>
     public sealed class UiDevice : IDisposable
     {
-        /// <summary>What the renderer draws into: the samples' and the screen's format, blended in its own (sRGB) space.</summary>
+        /// <summary>What the renderer draws into: the off-screen targets' and the screen's format, blended in its own (sRGB) space.</summary>
         /// <remarks>Android's swapchains need not offer B8G8R8A8; its compatibility definition requires R8G8B8A8.</remarks>
         public static VkFormat Format => OperatingSystem.IsAndroid() ? VkFormat.R8G8B8A8Unorm : VkFormat.B8G8R8A8Unorm;
 
-        private UiDevice(Gpu gpu, UiSurface surface)
+        internal UiDevice(Gpu gpu, UiSurface surface)
         {
             Gpu = gpu;
             Surface = surface;
@@ -42,7 +42,7 @@ namespace BlazorNative.Vulkan
         {
             try
             {
-                return new UiDevice(new Gpu(application, graphics: true, surface?.InstanceExtensions, surface != null ? ScreenPresenter.DeviceExtensions : null, preferredDevice, vulkan13), surface);
+                return new UiDevice(new Gpu(application, surface?.InstanceExtensions, surface != null ? ScreenPresenter.DeviceExtensions : null, preferredDevice, vulkan13), surface);
             }
             catch (VulkanFailure e)
             {
@@ -64,36 +64,11 @@ namespace BlazorNative.Vulkan
         public bool DeviceLost => result == VkResult.ErrorDeviceLost;
     }
 
-    /// <summary>The renderer as the samples' presenters draw a scene.</summary>
-    internal sealed class RendererScene(UiRenderer renderer) : IScene
-    {
-        public UiRenderer Renderer => renderer;
-        public ImageWrite Written => ImageWrite.ColourAttachment;
-        public VkRenderPass RenderPass => renderer.RenderPass;
-        public string Checked => "";
-
-        public void Advance(long frame, double seconds)
-        {
-        }
-
-        public void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent)
-            => renderer.Record(commands, image, view, framebuffer, extent);
-
-        public void ReadFinished() => renderer.ReadGpuTime();
-
-        public int Check(ReadOnlySpan<uint> pixels, int width, int height) => 0;
-
-        public void Dispose()
-        {
-        }
-    }
-
     /// <summary>Frames rendered into an image off the screen and read back: references, tests, the harness.</summary>
     public sealed class UiOffscreen : IDisposable
     {
         private readonly OffscreenTarget _target;
         private readonly CommandRecorder _recorder;
-        private RendererScene _scene;
 
         public UiOffscreen(UiDevice device, int width, int height)
         {
@@ -104,16 +79,14 @@ namespace BlazorNative.Vulkan
         public int Width => (int)_target.Extent.width;
         public int Height => (int)_target.Extent.height;
 
-        /// <summary>Renders the renderer's display list and waits; the frame as B8G8R8A8 words, <see cref="Width"/> per row.</summary>
+        /// <summary>Renders the renderer's display list and waits; the frame as words of <see cref="UiDevice.Format"/>'s bytes, <see cref="Width"/> per row.</summary>
         public ReadOnlySpan<uint> Render(UiRenderer renderer)
         {
             try
             {
-                if (_scene?.Renderer != renderer)
-                    _scene = new RendererScene(renderer);
-                _scene.ReadFinished();
+                renderer.ReadGpuTime();
                 _recorder.Begin();
-                _target.Record(_recorder.Buffer, _scene, readBack: true);
+                _target.Record(_recorder.Buffer, renderer, readBack: true);
                 _recorder.End();
                 _recorder.SubmitAndWait();
             }
@@ -139,19 +112,15 @@ namespace BlazorNative.Vulkan
     {
         private readonly Gpu _gpu;
         private readonly ScreenPresenter _presenter;
-        private readonly RendererScene _scene;
+        private readonly UiRenderer _renderer;
         private GpuBuffer _readBack;
 
         private UiScreen(Gpu gpu, ScreenPresenter presenter, UiRenderer renderer)
         {
             _gpu = gpu;
             _presenter = presenter;
-            _scene = new RendererScene(renderer);
+            _renderer = renderer;
         }
-
-        /// <summary>The display for <paramref name="renderer"/>, or null with the reason (no display, or another app has it).</summary>
-        public static UiScreen TryCreate(UiDevice device, UiRenderer renderer, bool mailbox, out string reason)
-            => TryCreate(device, renderer, UiSurface.Screen, mailbox, 0, 0, out reason);
 
         /// <summary>
         /// The screen on <paramref name="surface"/> for <paramref name="renderer"/>, or null with the reason. A window's
@@ -194,10 +163,10 @@ namespace BlazorNative.Vulkan
         /// <summary>Whether the last present reached the surface: not when the swapchain had to be made anew instead.</summary>
         public bool LastShown { get; private set; }
 
-        /// <summary>Whether the last present read its frame back.</summary>
+        /// <summary>Whether the last present read its frame back: not where the swapchain's images cannot be copied from.</summary>
         public bool FrameRead { get; private set; }
 
-        /// <summary>The frame the last present read back, as B8G8R8A8 words, <see cref="Width"/> per row.</summary>
+        /// <summary>The frame the last present read back, as words of <see cref="UiDevice.Format"/>'s bytes, <see cref="Width"/> per row.</summary>
         public ReadOnlySpan<uint> Frame => FrameRead ? _readBack.As<uint>()[..(Width * Height)] : default;
 
         /// <summary>The screen wants another size: the swapchain was made anew, and the page should be laid out again at it.</summary>
@@ -223,8 +192,8 @@ namespace BlazorNative.Vulkan
                     _readBack?.Dispose();
                     _readBack = _gpu.CreateBuffer(bytes, hostVisible: true);
                 }
-                ScreenPresenter.FrameTimes times = _presenter.Present(_scene, readBack ? _readBack : null);
-                FrameRead = readBack && times.Drawn;
+                ScreenPresenter.FrameTimes times = _presenter.Present(_renderer, readBack ? _readBack : null);
+                FrameRead = readBack && times.Drawn && _presenter.CanReadBack;
                 LastShown = times.Shown;
                 Resized = times.Recreated;
                 _recreatedInPresent |= times.Recreated;
@@ -284,8 +253,18 @@ namespace BlazorNative.Vulkan
 
         public void Dispose()
         {
-            _presenter.Dispose();
-            _readBack?.Dispose();
+            try
+            {
+                _presenter.Dispose();
+            }
+            catch (VulkanFailure e)
+            {
+                throw new VulkanException(e.Message, e.Result);
+            }
+            finally
+            {
+                _readBack?.Dispose();
+            }
         }
     }
 }

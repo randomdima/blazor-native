@@ -7,6 +7,8 @@ namespace BlazorNative.Text
     public readonly record struct FontTable(uint Tag, int Offset, int Length)
     {
         public static uint TagOf(string tag) => (uint)tag[0] << 24 | (uint)tag[1] << 16 | (uint)tag[2] << 8 | tag[3];
+
+        public static string NameOf(uint tag) => new string([(char)(tag >> 24), (char)(tag >> 16 & 0xFF), (char)(tag >> 8 & 0xFF), (char)(tag & 0xFF)]);
     }
 
     /// <summary>
@@ -64,18 +66,18 @@ namespace BlazorNative.Text
                 uint offset = BinaryPrimitives.ReadUInt32BigEndian(record[8..]), length = BinaryPrimitives.ReadUInt32BigEndian(record[12..]);
                 if ((ulong)offset + length > (ulong)file.Length)
                 {
-                    error = $"table '{Name(tag)}' lies outside the file";
+                    error = $"table '{FontTable.NameOf(tag)}' lies outside the file";
                     return null;
                 }
                 if (i > 0 && tag <= tables[i - 1].Tag)
                 {
-                    error = $"table '{Name(tag)}' is out of order or repeated";
+                    error = $"table '{FontTable.NameOf(tag)}' is out of order or repeated";
                     return null;
                 }
                 var table = new FontTable(tag, (int)offset, (int)length);
                 if (Checksum(file.Slice(table.Offset, table.Length), tag == FontTable.TagOf("head")) != checksum)
                 {
-                    error = $"table '{Name(tag)}' does not match its checksum";
+                    error = $"table '{FontTable.NameOf(tag)}' does not match its checksum";
                     return null;
                 }
                 tables[i] = table;
@@ -122,7 +124,5 @@ namespace BlazorNative.Text
                 tail |= (uint)table[i] << (24 - 8 * (i - whole));
             return sum + tail;
         }
-
-        private static string Name(uint tag) => new string(new[] { (char)(tag >> 24), (char)(tag >> 16 & 0xFF), (char)(tag >> 8 & 0xFF), (char)(tag & 0xFF) });
     }
 }

@@ -153,6 +153,13 @@ vec2 sideSlope(uint side, vec4 w)
     return side == 0u ? vec2(0.0, 1.0 / w.x) : side == 1u ? vec2(-1.0 / w.y, 0.0) : side == 2u ? vec2(0.0, -1.0 / w.z) : vec2(1.0 / w.w, 0.0);
 }
 
+vec4 premultiplied(vec4 c)
+{
+    return vec4(c.rgb * c.a, c.a);
+}
+
+/// The gradient's colour at p, interpolated premultiplied (CSS Images 3 §3.5.1), so a stop toward transparent fades
+/// without darkening; returned straight.
 vec4 gradient(Quad quad, vec2 p)
 {
     vec2 axis = quad.line.zw - quad.line.xy;
@@ -165,7 +172,13 @@ vec4 gradient(Quad quad, vec2 p)
         if (t <= from)
             break;
         vec4 a = unpackColour(stops[first + i - 1u].y), b = unpackColour(stops[first + i].y);
-        result = t >= to ? b : mix(a, b, (t - from) / max(to - from, 1e-6));
+        if (t >= to)
+            result = b;
+        else
+        {
+            vec4 mixed = mix(premultiplied(a), premultiplied(b), (t - from) / max(to - from, 1e-6));
+            result = mixed.a > 0.0 ? vec4(mixed.rgb / mixed.a, mixed.a) : vec4(0.0);
+        }
     }
     return result;
 }

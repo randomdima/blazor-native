@@ -57,9 +57,9 @@ namespace BlazorNative.Paint
     /// </summary>
     public readonly record struct PlacedGlyph(int Glyph, float PenX, float PenY)
     {
-        public const int SubpixelSteps = 4;
+        public const int SubpixelShift = 2, SubpixelSteps = 1 << SubpixelShift;
 
-        public int X => Quarters >> 2;
+        public int X => Quarters >> SubpixelShift;
         public int Y => (int)MathF.Floor(PenY + 0.5f);
         public int Subpixel => Quarters & (SubpixelSteps - 1);
 

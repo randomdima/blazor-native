@@ -41,7 +41,7 @@ struct Picture
 {
     vec4 dest;      // x, y, width, height
     ivec4 clip;
-    vec4 paint;     // opacity, transform, rounded clip
+    uvec4 paint;    // opacity (float bits), transform, rounded clip
 };
 
 

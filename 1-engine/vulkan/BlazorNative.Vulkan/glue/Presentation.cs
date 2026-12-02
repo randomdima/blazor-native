@@ -5,44 +5,11 @@ using static Vortice.Vulkan.Vulkan;
 
 namespace BlazorNative.Vulkan.Glue;
 
-/// <summary>How a scene leaves the image it drew: its layout, and the stage and access of the last write.</summary>
+/// <summary>How a frame leaves the image it drew: its layout, and the stage and access of the last write.</summary>
 internal readonly record struct ImageWrite(VkImageLayout Layout, VkPipelineStageFlags2 Stage, VkAccessFlags2 Access)
 {
+    /// <summary>As <see cref="UiRenderer.Record"/> leaves it.</summary>
     public static readonly ImageWrite ColourAttachment = new(VkImageLayout.ColorAttachmentOptimal, VkPipelineStageFlags2.ColorAttachmentOutput, VkAccessFlags2.ColorAttachmentWrite);
-    public static readonly ImageWrite Transfer = new(VkImageLayout.TransferDstOptimal, VkPipelineStageFlags2.Transfer, VkAccessFlags2.TransferWrite);
-}
-
-/// <summary>
-/// What a sample shows: each frame recorded into a B8G8R8A8 image of any size (a swapchain's or an off-screen one), and
-/// a check of a frame read back. Advancing, recording and checking run on the app's thread; the first two allocate nothing.
-/// </summary>
-internal interface IScene : IDisposable
-{
-    /// <summary>Sets the scene to frame <paramref name="frame"/>, <paramref name="seconds"/> into the run.</summary>
-    void Advance(long frame, double seconds);
-
-    /// <summary>
-    /// Records the frame into <paramref name="image"/>, from UNDEFINED, leaving it as <see cref="Written"/> says;
-    /// <paramref name="framebuffer"/> is the target's on <paramref name="view"/> for <see cref="RenderPass"/> (null without one).
-    /// </summary>
-    void Record(VkCommandBuffer commands, VkImage image, VkImageView view, VkFramebuffer framebuffer, VkExtent2D extent);
-
-    /// <summary>
-    /// Reads what finished frames left on the GPU (their timestamps) without waiting. Called after the frame's fence wait and
-    /// before its timed sections, as such a read may be a round trip to the host (os.net's Venus); a frame may not follow.
-    /// </summary>
-    void ReadFinished();
-
-    ImageWrite Written { get; }
-
-    /// <summary>The render pass the scene draws in (Vulkan 1.1), for which a target keeps a framebuffer per image view; null for none.</summary>
-    VkRenderPass RenderPass { get; }
-
-    /// <summary>Checks the frame last recorded, read back (one word per pixel, <paramref name="width"/> per row); returns the failures, each described on the console.</summary>
-    int Check(ReadOnlySpan<uint> pixels, int width, int height);
-
-    /// <summary>What a passed check showed, for the console.</summary>
-    string Checked { get; }
 }
 
 /// <summary>
@@ -137,7 +104,7 @@ internal static unsafe class Barriers
     }
 
     /// <summary>
-    /// Moves an image a scene wrote (<paramref name="written"/>) to TRANSFER_SRC_OPTIMAL and copies it into
+    /// Moves an image a frame wrote (<paramref name="written"/>) to TRANSFER_SRC_OPTIMAL and copies it into
     /// <paramref name="buffer"/>, made visible to the host.
     /// </summary>
     public static void ReadBack(Gpu gpu, VkCommandBuffer commands, VkImage image, ImageWrite written, VkExtent2D extent, GpuBuffer buffer)
@@ -154,7 +121,7 @@ internal static unsafe class Barriers
 }
 
 /// <summary>
-/// A scene's framebuffers on a target's image views (Vulkan 1.1's render pass path), made on first use and kept as long as
+/// A render pass's framebuffers on a target's image views (Vulkan 1.1's render pass path), made on first use and kept as long as
 /// the views: a target drops them when it destroys its views (a swapchain made anew). Holds none with dynamic rendering.
 /// </summary>
 internal sealed unsafe class Framebuffers(Gpu gpu)
@@ -163,7 +130,7 @@ internal sealed unsafe class Framebuffers(Gpu gpu)
     private VkRenderPass _pass;
 
     /// <summary>The framebuffer on view <paramref name="index"/> of <paramref name="count"/> for <paramref name="pass"/>; null for a null pass.</summary>
-    /// <remarks>A different pass (another scene) drops the others, waiting for the device first.</remarks>
+    /// <remarks>A different pass (another renderer's) drops the others, waiting for the device first.</remarks>
     public VkFramebuffer For(VkRenderPass pass, int index, int count, VkImageView view, VkExtent2D extent)
     {
         if (pass == VkRenderPass.Null)
@@ -200,7 +167,7 @@ internal sealed unsafe class Framebuffers(Gpu gpu)
     }
 }
 
-/// <summary>An image a scene is drawn into off the screen, and a host-visible buffer it is read back into.</summary>
+/// <summary>An image a renderer draws into off the screen, and a host-visible buffer it is read back into.</summary>
 internal sealed class OffscreenTarget : IDisposable
 {
     private readonly Gpu _gpu;
@@ -221,11 +188,11 @@ internal sealed class OffscreenTarget : IDisposable
     /// <summary>Records a frame; with <paramref name="readBack"/>, copies it into <see cref="Pixels"/> too.</summary>
     /// <remarks>The copy into host-cached memory costs the GPU about 12 ms per 1280×800 frame (RX 9070 XT, also without
     /// Venus), so only a frame that is looked at is read back.</remarks>
-    public void Record(VkCommandBuffer commands, IScene scene, bool readBack)
+    public void Record(VkCommandBuffer commands, UiRenderer renderer, bool readBack)
     {
-        scene.Record(commands, _image.Image, _image.View, _framebuffers.For(scene.RenderPass, 0, 1, _image.View, Extent), Extent);
+        renderer.Record(commands, _image.Image, _image.View, _framebuffers.For(renderer.RenderPass, 0, 1, _image.View, Extent), Extent);
         if (readBack)
-            Barriers.ReadBack(_gpu, commands, _image.Image, scene.Written, Extent, Pixels);
+            Barriers.ReadBack(_gpu, commands, _image.Image, ImageWrite.ColourAttachment, Extent, Pixels);
     }
 
     public void Dispose()
@@ -237,8 +204,8 @@ internal sealed class OffscreenTarget : IDisposable
 }
 
 /// <summary>
-/// A scene on a surface: VK_KHR_display's one display (a plane surface on its mode) or a window's, and a FIFO (or MAILBOX)
-/// swapchain, as plain Vulkan through Vortice.Vulkan. Two frames in flight, each with its command buffer, fence and acquire
+/// A renderer's frames on a surface: VK_KHR_display's one display (a plane surface on its mode) or a window's, and a FIFO
+/// (or MAILBOX) swapchain, as plain Vulkan through Vortice.Vulkan. Two frames in flight, each with its command buffer, fence and acquire
 /// semaphore; a render-done semaphore per image. Recreates the swapchain when it is suboptimal or out of date (the window
 /// was resized). A window's surface leaves the extent to the swapchain: then it is <see cref="RequestedExtent"/>.
 /// </summary>
@@ -307,20 +274,15 @@ internal sealed unsafe class ScreenPresenter : IDisposable
 
     public VkExtent2D Extent { get; private set; }
     public VkFormat Format { get; }
-    public int ImageCount => _images.Length;
 
     /// <summary>The extent for a surface that leaves it to the swapchain (a window's size); a display's surface has its own.</summary>
     public VkExtent2D RequestedExtent { get; set; }
 
+    /// <summary>The swapchain's images can be copied from (TRANSFER_SRC, where the surface supports it): a present reads its frame back only then.</summary>
+    public bool CanReadBack { get; private set; }
+
     /// <summary>The compositor blends the frames' alpha (premultiplied) with what is behind the window: asked for, and the surface supports it.</summary>
     public bool Translucent { get; private set; }
-
-    /// <summary>The first display's surface and a swapchain on it; null, with the reason, when there is no screen to present to.</summary>
-    public static ScreenPresenter TryCreate(Gpu gpu, VkFormat format, bool mailbox, out string reason)
-    {
-        VkSurfaceKHR surface = CreateDisplaySurface(gpu, out reason, out _);
-        return surface == VkSurfaceKHR.Null ? null : TryCreate(gpu, surface, format, mailbox, default, out reason);
-    }
 
     /// <summary>
     /// A swapchain on <paramref name="surface"/>, which the presenter then owns; null, with the reason, when the surface is
@@ -487,6 +449,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         }
         // maxImageCount 0 is no limit.
         uint imageCount = Math.Max(capabilities.minImageCount, capabilities.maxImageCount == 0 ? 3 : Math.Min(3, capabilities.maxImageCount));
+        CanReadBack = (capabilities.supportedUsageFlags & VkImageUsageFlags.TransferSrc) != 0;
         var info = new VkSwapchainCreateInfoKHR
         {
             surface = _surface,
@@ -495,7 +458,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             imageColorSpace = VkColorSpaceKHR.SrgbNonLinear,
             imageExtent = extent,
             imageArrayLayers = 1,
-            imageUsage = VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferSrc | VkImageUsageFlags.TransferDst,
+            imageUsage = VkImageUsageFlags.ColorAttachment | (CanReadBack ? VkImageUsageFlags.TransferSrc : 0),
             imageSharingMode = VkSharingMode.Exclusive,
             preTransform = VkSurfaceTransformFlagsKHR.Identity,
             compositeAlpha = Translucent ? VkCompositeAlphaFlagsKHR.PreMultiplied : OpaqueAlpha(capabilities.supportedCompositeAlpha),
@@ -565,11 +528,14 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         return capabilities;
     }
 
-    private void DestroySwapchain(VkSwapchainKHR swapchain)
+    /// <param name="disposing">The device's state is not checked: a lost device still has its objects destroyed.</param>
+    private void DestroySwapchain(VkSwapchainKHR swapchain, bool disposing = false)
     {
         if (swapchain == VkSwapchainKHR.Null)
             return;
-        Gpu.Check(_gpu.Api.vkDeviceWaitIdle(), "vkDeviceWaitIdle");
+        VkResult idle = _gpu.Api.vkDeviceWaitIdle();
+        if (!disposing)
+            Gpu.Check(idle, "vkDeviceWaitIdle");
         _framebuffers.Drop();
         foreach (VkImageView view in _views)
             _gpu.Api.vkDestroyImageView(view, null);
@@ -586,12 +552,15 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     public readonly record struct FrameTimes(long AcquiredAt, double Acquire, double Record, double Submit, double Present, bool Recreated, bool Drawn = true, bool Shown = true);
 
     /// <summary>
-    /// Draws one frame of <paramref name="scene"/> and presents it; with <paramref name="readBack"/>, also copies the
-    /// image into it and waits for that. Recreates the swapchain when the screen asks for another size, which waits for
-    /// the device first, so a scene may replace what its frames use when it sees a new extent.
+    /// Draws one frame of <paramref name="renderer"/> and presents it; with <paramref name="readBack"/>, where
+    /// <see cref="CanReadBack"/>, also copies the image into it and waits for that. Recreates the swapchain when the screen
+    /// asks for another size, which waits for the device first, so a renderer may replace what its frames use when it sees
+    /// a new extent.
     /// </summary>
-    public FrameTimes Present(IScene scene, GpuBuffer readBack = null)
+    public FrameTimes Present(UiRenderer renderer, GpuBuffer readBack = null)
     {
+        if (!CanReadBack)
+            readBack = null;
         if (_swapchain == VkSwapchainKHR.Null)
         {
             CreateSwapchain(VkSwapchainKHR.Null);
@@ -600,7 +569,7 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         int slot = _frame++ % FramesInFlight;
         VkFence inFlight = _inFlight[slot];
         Gpu.Check(_gpu.Api.vkWaitForFences(1, &inFlight, true, ulong.MaxValue), "vkWaitForFences");
-        scene.ReadFinished();
+        renderer.ReadGpuTime();
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         uint index;
         VkResult acquired = _gpu.Api.vkAcquireNextImageKHR(_swapchain, ulong.MaxValue, _acquired[slot], VkFence.Null, &index);
@@ -612,15 +581,14 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         }
         if (acquired != VkResult.SuboptimalKHR)
             Gpu.Check(acquired, "vkAcquireNextImageKHR");
-        Gpu.Check(_gpu.Api.vkResetFences(1, &inFlight), "vkResetFences");
 
         VkCommandBuffer commands = _commands[slot];
         Gpu.Check(_gpu.Api.vkResetCommandBuffer(commands, 0), "vkResetCommandBuffer");
         var begin = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         Gpu.Check(_gpu.Api.vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
         VkImage image = _images[index];
-        scene.Record(commands, image, _views[index], _framebuffers.For(scene.RenderPass, (int)index, _views.Length, _views[index], Extent), Extent);
-        ImageWrite written = scene.Written;
+        renderer.Record(commands, image, _views[index], _framebuffers.For(renderer.RenderPass, (int)index, _views.Length, _views[index], Extent), Extent);
+        ImageWrite written = ImageWrite.ColourAttachment;
         if (readBack != null)
         {
             Barriers.ReadBack(_gpu, commands, image, written, Extent, readBack);
@@ -631,7 +599,6 @@ internal sealed unsafe class ScreenPresenter : IDisposable
         long recorded = System.Diagnostics.Stopwatch.GetTimestamp();
 
         VkSemaphore wait = _acquired[slot], signal = _rendered[index];
-        // Scenes write the image by drawing or by a copy: their first access waits for the image either way.
         VkPipelineStageFlags stage = VkPipelineStageFlags.AllCommands;
         var submit = new VkSubmitInfo
         {
@@ -643,6 +610,8 @@ internal sealed unsafe class ScreenPresenter : IDisposable
             signalSemaphoreCount = 1,
             pSignalSemaphores = &signal,
         };
+        // Reset only now: an exception while recording leaves the fence signalled, so the slot's next wait returns.
+        Gpu.Check(_gpu.Api.vkResetFences(1, &inFlight), "vkResetFences");
         Gpu.Check(_gpu.Api.vkQueueSubmit(_gpu.Queue, 1, &submit, inFlight), "vkQueueSubmit");
         long submitted = System.Diagnostics.Stopwatch.GetTimestamp();
         VkSwapchainKHR swapchain = _swapchain;
@@ -708,12 +677,12 @@ internal sealed unsafe class ScreenPresenter : IDisposable
     /// <summary>Moves the times from present to shown measured since the last call into <paramref name="into"/>, in milliseconds.</summary>
     public void TakeShown(System.Collections.Generic.List<double> into) => _meter?.Take(into);
 
+    /// <summary>Destroys everything it made, the device lost or not.</summary>
     public void Dispose()
     {
         _meter?.Dispose();
+        DestroySwapchain(_swapchain, disposing: true);
         _gpu.Api.vkDeviceWaitIdle();
-        DestroySwapchain(_swapchain);
-        _framebuffers.Drop();
         for (int i = 0; i < FramesInFlight; i++)
         {
             _gpu.Api.vkDestroyFence(_inFlight[i], null);

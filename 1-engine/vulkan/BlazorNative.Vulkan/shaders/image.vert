@@ -8,8 +8,8 @@ layout(location = 0) flat out Picture instance;
 void main()
 {
     Picture picture = pictures[gl_InstanceIndex];
-    int t = int(picture.paint.y);
-    gl_Position = t == 0 ? toClip(picture.dest.xy + Corners[gl_VertexIndex] * picture.dest.zw)
+    uint t = picture.paint.y;
+    gl_Position = t == 0u ? toClip(picture.dest.xy + Corners[gl_VertexIndex] * picture.dest.zw)
                          : transformedCorner(transforms[t], picture.dest, Corners[gl_VertexIndex]);
     instance = picture;
 }

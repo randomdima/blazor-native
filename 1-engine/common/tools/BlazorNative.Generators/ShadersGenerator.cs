@@ -7,9 +7,9 @@ using Microsoft.CodeAnalysis;
 namespace BlazorNative.Generators
 {
     /// <summary>
-    /// A project's shaders as uint arrays of one class (GPU-Plan.md V3), so an app carries its SPIR-V in its own IL: no resource
-    /// files, no GLSL. 1-engine/vulkan/tools/Shaders.targets compiles each with glslc into a file of SPIR-V words, an AdditionalFile whose
-    /// BlazorNativeShader metadata names the shader; the class is the ShadersClass property. quad.vert is QuadVert, a .comp only its name.
+    /// A project's shaders as uint arrays of one class, so an app carries its SPIR-V in its own IL: no resource files, no
+    /// GLSL. 1-engine/vulkan/tools/Shaders.targets compiles each with glslc into a file of SPIR-V words, an AdditionalFile whose
+    /// BlazorNativeShader metadata names the shader; the class is the ShadersClass property. quad.vert is QuadVert.
     /// </summary>
     [Generator(LanguageNames.CSharp)]
     public sealed class ShadersGenerator : IIncrementalGenerator
@@ -50,10 +50,8 @@ namespace BlazorNative.Generators
             foreach ((string name, string text) in shaders)
             {
                 string[] words = Regex.Split(text, @"[\s,]+").Where(w => w.Length > 0).ToArray();
-                string extension = Path.GetExtension(name);
-                string field = string.Concat(Regex.Split(Path.GetFileNameWithoutExtension(name), @"[_\-]").Select(Capitalized));
-                if (extension != ".comp")
-                    field += Capitalized(extension.Substring(1));
+                string field = string.Concat(Regex.Split(Path.GetFileNameWithoutExtension(name), @"[_\-]").Select(Capitalized))
+                    + Capitalized(Path.GetExtension(name).Substring(1));
                 lines.Add($"        /// <summary>{name}, compiled by glslc.</summary>");
                 lines.Add($"        public static readonly uint[] {field} =");
                 lines.Add("        {");

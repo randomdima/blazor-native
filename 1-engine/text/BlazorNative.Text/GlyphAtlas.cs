@@ -1,27 +1,14 @@
 using System;
 using System.Collections.Generic;
+using BlazorNative.Paint;
 
 namespace BlazorNative.Text
 {
-    /// <summary>Where a glyph's mask lies in the atlas: its page, its rectangle, and its placement from the pen.</summary>
-    public readonly record struct AtlasEntry(int Page, int X, int Y, int Width, int Height, int Left, int Top);
-
-    /// <summary>A rectangle in pixels.</summary>
-    public readonly record struct PixelRect(int X, int Y, int Width, int Height)
-    {
-        public bool IsEmpty => Width <= 0 || Height <= 0;
-
-        public PixelRect Union(PixelRect other) => IsEmpty ? other : other.IsEmpty ? this
-            : FromEdges(Math.Min(X, other.X), Math.Min(Y, other.Y), Math.Max(X + Width, other.X + other.Width), Math.Max(Y + Height, other.Y + other.Height));
-
-        private static PixelRect FromEdges(int left, int top, int right, int bottom) => new PixelRect(left, top, right - left, bottom - top);
-    }
-
     /// <summary>
     /// Glyph masks packed into square 8-bit pages (UI-Engine-Plan.md §4.6, §4.9): shelves of similar heights, filled left
-    /// to right, a pixel of space around each mask so linear sampling never reaches a neighbour. The renderer uploads each
-    /// page's dirty rectangle and clears it. Masks are keyed by font, glyph, size and subpixel position, and a transformed
-    /// glyph's also by the linear map it is rasterised under.
+    /// to right, masks side by side (the shaders read a mask's texels only: glyph.frag bounds its bilinear taps). The
+    /// renderer uploads each page's dirty rectangle and clears it. Masks are keyed by font, glyph, size and subpixel
+    /// position, and a transformed glyph's also by the linear map it is rasterised under.
     /// </summary>
     /// <remarks>
     /// When every page is full the atlas starts again empty (<see cref="Generation"/> changes), and the renderer asks for
@@ -29,19 +16,20 @@ namespace BlazorNative.Text
     /// evicting per glyph. While <see cref="Grows"/>, a full atlas adds pages instead, up to <see cref="GrowthFactor"/>
     /// times <see cref="MaxPages"/>, and past that gives a glyph no entry and counts it (<see cref="LeftOut"/>): one frame
     /// that needs more masks than the pages hold would otherwise start it again forever (Tech-Debt S79). The extra pages
-    /// go when it next starts again.
+    /// go when it next starts again. A mask larger than a page is never placed, and counted each time it is asked for.
     /// </remarks>
     public sealed class GlyphAtlas
     {
-        private const int Padding = 1;
-
         /// <summary>Heights round up to multiples of this, so a shelf serves glyphs of nearly its height.</summary>
         private const int ShelfStep = 4;
+
+        /// <summary>The entry of a mask larger than a page: rasterised once, then left out.</summary>
+        private static readonly GlyphSprite TooLarge = new GlyphSprite(-1, 0, 0, 0, 0, 0, 0);
 
         private readonly List<byte[]> _pages = new List<byte[]>();
         private readonly List<PixelRect> _dirty = new List<PixelRect>();
         private readonly List<Shelf> _shelves = new List<Shelf>();
-        private readonly Dictionary<GlyphKey, AtlasEntry> _entries = new Dictionary<GlyphKey, AtlasEntry>();
+        private readonly Dictionary<GlyphKey, GlyphSprite> _entries = new Dictionary<GlyphKey, GlyphSprite>();
         private readonly GlyphRasterizer _rasterizer = new GlyphRasterizer();
         private int _nextShelfY;
 
@@ -64,11 +52,8 @@ namespace BlazorNative.Text
 
         public const int GrowthFactor = 4;
 
-        /// <summary>Glyphs given no entry, ever, as a growing atlas had no room for them.</summary>
+        /// <summary>Glyphs given no entry, ever: a growing atlas had no room for them, or their mask is larger than a page.</summary>
         public int LeftOut { get; private set; }
-
-        /// <summary>Subpixel positions: a glyph is rasterised at one of this many offsets within a pixel.</summary>
-        public const int SubpixelSteps = 4;
 
         private sealed class Shelf(int page, int y, int height)
         {
@@ -84,6 +69,8 @@ namespace BlazorNative.Text
         /// <summary>Steps per unit of a linear map's terms in a mask's key: on a 100 px glyph, a step moves an outline 0.025 px at most.</summary>
         public const int MatrixStep = 4096;
 
+        private const int Steps = PlacedGlyph.SubpixelSteps;
+
         public ReadOnlySpan<byte> Page(int page) => _pages[page];
 
         /// <summary>The page's area written since the renderer last took it, and now clean.</summary>
@@ -95,48 +82,57 @@ namespace BlazorNative.Text
         }
 
         /// <summary>
-        /// The glyph's entry, rasterised and packed on first use; null for a glyph with no ink (a space). The pen's
-        /// fractional x picks one of <see cref="SubpixelSteps"/> rasterisations.
+        /// The glyph's entry, rasterised and packed on first use, its pen <paramref name="subpixel"/> steps of
+        /// <see cref="PlacedGlyph.SubpixelSteps"/> right of a whole pixel; null for a glyph with no ink (a space) or left out.
         /// </summary>
-        public AtlasEntry? Get(Font font, int glyph, float pixelsPerEm, float subpixelX)
+        public GlyphSprite? Get(Font font, int glyph, float pixelsPerEm, int subpixel)
         {
-            int subpixel = (int)MathF.Floor((subpixelX - MathF.Floor(subpixelX)) * SubpixelSteps) % SubpixelSteps;
             var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixel);
-            if (_entries.TryGetValue(key, out AtlasEntry entry))
-                return entry.Width == 0 ? null : entry;
-            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixel / SubpixelSteps));
+            if (_entries.TryGetValue(key, out GlyphSprite entry))
+                return Known(entry);
+            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixel / Steps));
         }
 
         /// <summary>
         /// The glyph's entry under the linear map (<paramref name="a"/>, <paramref name="b"/>, <paramref name="c"/>,
         /// <paramref name="d"/>), its terms rounded to <see cref="MatrixStep"/>ths, its pen <paramref name="subpixelX"/> and
-        /// <paramref name="subpixelY"/> steps of <see cref="SubpixelSteps"/> right of and below a whole pixel; null for a
-        /// glyph with no ink.
+        /// <paramref name="subpixelY"/> steps of <see cref="PlacedGlyph.SubpixelSteps"/> right of and below a whole pixel;
+        /// null for a glyph with no ink or left out.
         /// </summary>
-        public AtlasEntry? Get(Font font, int glyph, float pixelsPerEm, float a, float b, float c, float d, int subpixelX, int subpixelY)
+        public GlyphSprite? Get(Font font, int glyph, float pixelsPerEm, float a, float b, float c, float d, int subpixelX, int subpixelY)
         {
-            var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixelX + subpixelY * SubpixelSteps,
+            var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixelX + subpixelY * Steps,
                 Step(a), Step(b), Step(c), Step(d));
-            if (_entries.TryGetValue(key, out AtlasEntry entry))
-                return entry.Width == 0 ? null : entry;
+            if (_entries.TryGetValue(key, out GlyphSprite entry))
+                return Known(entry);
             const float Unit = 1f / MatrixStep;
-            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixelX / SubpixelSteps, (float)subpixelY / SubpixelSteps,
+            return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixelX / Steps, (float)subpixelY / Steps,
                 (key.A * Unit, key.B * Unit, key.C * Unit, key.D * Unit)));
 
             static int Step(float term) => (int)MathF.Round(term * MatrixStep);
         }
 
-        private AtlasEntry? Add(GlyphKey key, GlyphMask mask)
+        private GlyphSprite? Known(GlyphSprite entry)
         {
-            AtlasEntry entry;
+            if (entry.Page < 0)
+                LeftOut++;
+            return entry.Width == 0 ? null : entry;
+        }
+
+        private GlyphSprite? Add(GlyphKey key, GlyphMask mask)
+        {
             if (mask == null)
             {
                 _entries[key] = default;
                 return null;
             }
-            if (mask.Width + 2 * Padding > PageSize || mask.Height + 2 * Padding > PageSize)
-                throw new ArgumentOutOfRangeException(nameof(key), "a glyph larger than an atlas page");
-            if (!TryPlace(mask.Width + 2 * Padding, mask.Height + 2 * Padding, out int page, out int x, out int y))
+            if (mask.Width > PageSize || ShelfHeight(mask.Height) > PageSize)
+            {
+                _entries[key] = TooLarge;
+                LeftOut++;
+                return null;
+            }
+            if (!TryPlace(mask.Width, mask.Height, out int page, out int x, out int y))
             {
                 if (Grows)
                 {
@@ -144,23 +140,35 @@ namespace BlazorNative.Text
                     return null;
                 }
                 Reset();
-                TryPlace(mask.Width + 2 * Padding, mask.Height + 2 * Padding, out page, out x, out y);
+                if (!TryPlace(mask.Width, mask.Height, out page, out x, out y))
+                {
+                    LeftOut++;                              // no page at all (MaxPages 0)
+                    return null;
+                }
             }
-            x += Padding;
-            y += Padding;
             byte[] pixels = _pages[page];
             for (int row = 0; row < mask.Height; row++)
                 mask.Coverage.AsSpan(row * mask.Width, mask.Width).CopyTo(pixels.AsSpan((y + row) * PageSize + x));
-            _dirty[page] = _dirty[page].Union(new PixelRect(x, y, mask.Width, mask.Height));
-            entry = new AtlasEntry(page, x, y, mask.Width, mask.Height, mask.Left, mask.Top);
+            _dirty[page] = Union(_dirty[page], new PixelRect(x, y, mask.Width, mask.Height));
+            var entry = new GlyphSprite(page, x, y, mask.Width, mask.Height, mask.Left, mask.Top);
             _entries[key] = entry;
             return entry;
+        }
+
+        private static int ShelfHeight(int height) => (height + ShelfStep - 1) / ShelfStep * ShelfStep;
+
+        private static PixelRect Union(PixelRect a, PixelRect b)
+        {
+            if (a.Width <= 0 || a.Height <= 0)
+                return b;
+            int left = Math.Min(a.X, b.X), top = Math.Min(a.Y, b.Y);
+            return new PixelRect(left, top, Math.Max(a.Right, b.Right) - left, Math.Max(a.Bottom, b.Bottom) - top);
         }
 
         /// <summary>The first shelf of the rounded height with room, else a new shelf on the current page, else a new page.</summary>
         private bool TryPlace(int width, int height, out int page, out int x, out int y)
         {
-            int shelfHeight = (height + ShelfStep - 1) / ShelfStep * ShelfStep;
+            int shelfHeight = ShelfHeight(height);
             foreach (Shelf shelf in _shelves)
             {
                 if (shelf.Height == shelfHeight && shelf.NextX + width <= PageSize)
@@ -193,16 +201,15 @@ namespace BlazorNative.Text
             _entries.Clear();
             _shelves.Clear();
             _nextShelfY = 0;
-            for (int page = 0; page < _pages.Count; page++)
-            {
-                Array.Clear(_pages[page]);
-                _dirty[page] = new PixelRect(0, 0, PageSize, PageSize);
-            }
-            _nextShelfY = 0;
             while (_pages.Count > 1)
             {
                 _pages.RemoveAt(_pages.Count - 1);
                 _dirty.RemoveAt(_dirty.Count - 1);
+            }
+            for (int page = 0; page < _pages.Count; page++)
+            {
+                Array.Clear(_pages[page]);
+                _dirty[page] = new PixelRect(0, 0, PageSize, PageSize);
             }
             Generation++;
         }

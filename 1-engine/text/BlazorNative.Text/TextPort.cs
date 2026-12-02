@@ -96,6 +96,10 @@ namespace BlazorNative.Text
         }
 
         /// <summary>Shapes through a cache per font keyed by the text (a layout shapes the same runs every pass); a hit allocates nothing.</summary>
+        /// <remarks>
+        /// A shaped glyph's offset is dropped: layout places glyphs by their advances alone. Only a font whose kerning moves
+        /// glyphs off their pens has offsets (<see cref="Kerning.Places"/>), and the vendored ones have none (Tech-Debt S93).
+        /// </remarks>
         public void Shape(int font, float size, ReadOnlySpan<char> text, List<TextGlyph> glyphs)
         {
             Font f = _byId[font];
@@ -123,15 +127,13 @@ namespace BlazorNative.Text
         private readonly List<Dictionary<string, ShapedGlyph[]>> _shapeCaches = new List<Dictionary<string, ShapedGlyph[]>>();
 
         /// <summary>Breaks through a cache keyed by the text, as <see cref="Shape"/>: they depend on nothing else.</summary>
-        public void FindBreaks(ReadOnlySpan<char> text, List<(int Position, bool Mandatory)> breaks)
+        public void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks)
         {
-            Dictionary<string, (int, bool)[]>.AlternateLookup<ReadOnlySpan<char>> lookup = _breakCache.GetAlternateLookup<ReadOnlySpan<char>>();
-            if (!lookup.TryGetValue(text, out (int Position, bool Mandatory)[] found))
+            Dictionary<string, BreakOpportunity[]>.AlternateLookup<ReadOnlySpan<char>> lookup = _breakCache.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (!lookup.TryGetValue(text, out BreakOpportunity[] found))
             {
                 LineBreaker.FindBreaks(text, _breaks);
-                found = new (int, bool)[_breaks.Count];
-                for (int i = 0; i < found.Length; i++)
-                    found[i] = (_breaks[i].Position, _breaks[i].Mandatory);
+                found = _breaks.ToArray();
                 if (_breakCache.Count >= MaxCachedRuns)
                     _breakCache.Clear();
                 lookup[text] = found;
@@ -140,6 +142,6 @@ namespace BlazorNative.Text
             breaks.AddRange(found);
         }
 
-        private readonly Dictionary<string, (int, bool)[]> _breakCache = new Dictionary<string, (int, bool)[]>();
+        private readonly Dictionary<string, BreakOpportunity[]> _breakCache = new Dictionary<string, BreakOpportunity[]>();
     }
 }

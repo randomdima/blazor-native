@@ -1,0 +1,10 @@
+size 640x300
+rect 0,0 640x300 #ffffffff
+gradient 16,16 140x100 line 16,66 to 156,66 stops #ff0000ff 0, #00000000 1
+gradient 172,16 140x100 line 242,16 to 242,116 stops #0000ff33 0, #16a34aff 1
+gradient 328,16 140x100 line 328,66 to 468,66 stops #00000000 0, #000000ff 0.5, #ffff0080 1
+gradient 484,16 140x100 line 494,6 to 614,126 stops #ff0000cc 0, #0000ff1a 1 radii 12
+rect 16,132 156x116 #1e3a8aff
+gradient 24,140 124x84 line 24,182 to 148,182 stops #ffffffff 0, #00000000 1
+gradient 188,132 300x100 line 188,182 to 488,182 stops #ff0000ff 0, #00000000 1
+partition 0 html [0,8)

@@ -1,8 +1,9 @@
+using BlazorNative.Paint;
 using BlazorNative.Text;
 
 namespace BlazorNative.Tests;
 
-/// <summary>Font matching (CSS Fonts §5.2) over the vendored faces, the shaping cache, and atlas packing.</summary>
+/// <summary>Font matching (CSS Fonts §5.2) over the vendored faces, and atlas packing.</summary>
 public class FontSetTests
 {
     private static FontSet Load()
@@ -34,51 +35,41 @@ public class FontSetTests
         => Assert.Equal(expected, Load().Match(families, weight, italic).ToString());
 
     [Fact]
-    public void ShapedRunsAreCached()
-    {
-        FontSet set = Load();
-        Font font = set.Match(["sans-serif"], 400, false).Font;
-        ShapedGlyph[] first = set.Shape(font, "Display");
-        Assert.Same(first, set.Shape(font, "Display"));
-        Assert.Equal(7, first.Length);
-    }
-
-    [Fact]
     public void TheAtlasPacksGlyphsWithoutOverlapAndReusesThem()
     {
         FontSet set = Load();
         var atlas = new GlyphAtlas(pageSize: 128, maxPages: 3);
-        var placed = new List<AtlasEntry>();
+        var placed = new List<GlyphSprite>();
         foreach (FontFace face in set.Faces)
         {
             foreach (char c in "The quick brown fox jumps over the lazy dog 0123456789")
             {
-                AtlasEntry? entry = atlas.Get(face.Font, face.Font.GlyphFor(c), 16, 0.3f);
+                GlyphSprite? entry = atlas.Get(face.Font, face.Font.GlyphFor(c), 16, 1);
                 if (c == ' ')
                 {
                     Assert.Null(entry);
                     continue;
                 }
                 Assert.NotNull(entry);
-                Assert.Equal(entry, atlas.Get(face.Font, face.Font.GlyphFor(c), 16, 0.4f));       // the same subpixel step: cached
+                Assert.Equal(entry, atlas.Get(face.Font, face.Font.GlyphFor(c), 16, 1));         // cached
                 if (!placed.Contains(entry.Value))
                     placed.Add(entry.Value);
             }
         }
         Assert.Equal(0, atlas.Generation);
-        foreach (AtlasEntry a in placed)
+        foreach (GlyphSprite a in placed)
         {
-            Assert.True(a.X >= 1 && a.Y >= 1 && a.X + a.Width < 128 && a.Y + a.Height < 128);
-            foreach (AtlasEntry b in placed)
+            Assert.True(a.X >= 0 && a.Y >= 0 && a.X + a.Width <= 128 && a.Y + a.Height <= 128);
+            foreach (GlyphSprite b in placed)
             {
                 if (a.Equals(b) || a.Page != b.Page)
                     continue;
-                bool apart = a.X + a.Width + 1 <= b.X || b.X + b.Width + 1 <= a.X || a.Y + a.Height + 1 <= b.Y || b.Y + b.Height + 1 <= a.Y;
+                bool apart = a.X + a.Width <= b.X || b.X + b.Width <= a.X || a.Y + a.Height <= b.Y || b.Y + b.Height <= a.Y;
                 Assert.True(apart, $"{a} overlaps {b}");
             }
         }
-        Assert.False(atlas.TakeDirty(0).IsEmpty);
-        Assert.True(atlas.TakeDirty(0).IsEmpty);
+        Assert.True(atlas.TakeDirty(0).Width > 0);
+        Assert.Equal(0, atlas.TakeDirty(0).Width);
     }
 
     /// <summary>
@@ -106,5 +97,20 @@ public class FontSetTests
         Assert.NotNull(atlas.Get(font, font.GlyphFor('W'), 60, 0));
         Assert.Equal(1, atlas.Generation);
         Assert.Equal(1, atlas.PageCount);
+    }
+
+    /// <summary>A mask larger than a page is left out and counted, each time it is asked for, and the atlas is not started again.</summary>
+    [Fact]
+    public void AMaskLargerThanAPageIsLeftOutAndCounted()
+    {
+        Font font = Load().Match(["sans-serif"], 400, false).Font;
+        var atlas = new GlyphAtlas(pageSize: 64, maxPages: 1);
+        Assert.NotNull(atlas.Get(font, font.GlyphFor('a'), 16, 0));
+        Assert.Null(atlas.Get(font, font.GlyphFor('W'), 120, 0));
+        Assert.Equal(1, atlas.LeftOut);
+        Assert.Null(atlas.Get(font, font.GlyphFor('W'), 120, 0));
+        Assert.Equal(2, atlas.LeftOut);
+        Assert.Equal(0, atlas.Generation);
+        Assert.NotNull(atlas.Get(font, font.GlyphFor('a'), 16, 0));
     }
 }

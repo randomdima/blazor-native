@@ -76,7 +76,7 @@ public class PresentWaitTests(ITestOutputHelper output)
                 Gpu gpu;
                 try
                 {
-                    gpu = new Gpu("ui-tests", graphics: true, ["VK_KHR_surface"], ScreenPresenter.DeviceExtensions, preferred, vulkan13);
+                    gpu = new Gpu("ui-tests", ["VK_KHR_surface"], ScreenPresenter.DeviceExtensions, preferred, vulkan13);
                 }
                 catch (Exception e) when (e is VulkanFailure or DllNotFoundException or InvalidOperationException)
                 {

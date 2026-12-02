@@ -66,7 +66,7 @@ if (args.Length > 2 && args[2] == "text")
         }
         return sum;
     });
-    var breaks = new List<BlazorNative.Text.BreakOpportunity>(64);
+    var breaks = new List<BlazorNative.Layout.BreakOpportunity>(64);
     Bench.Run(P, "ui.break_10k_chars", iterations, () =>
     {
         long sum = 0;

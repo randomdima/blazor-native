@@ -45,6 +45,7 @@ public class LayoutTests
     [InlineData("35-value-forms")]
     [InlineData("36-layout-fixes")]
     [InlineData("37-canvas-gradient")]
+    [InlineData("38-gradient-alpha")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

@@ -112,17 +112,34 @@ namespace BlazorNative.Text
             {
                 if (!file.Has(tag))
                 {
-                    error = $"no '{(char)(tag >> 24)}{(char)(tag >> 16 & 0xFF)}{(char)(tag >> 8 & 0xFF)}{(char)(tag & 0xFF)}' table";
+                    error = $"no '{FontTable.NameOf(tag)}' table";
                     return null;
                 }
             }
+            ReadOnlySpan<byte> head = file.Table(Head), hhea = file.Table(Hhea), maxp = file.Table(Maxp);
+            error = head.Length < 54 ? "'head' is shorter than 54 bytes"
+                : hhea.Length < 36 ? "'hhea' is shorter than 36 bytes"
+                : maxp.Length < 6 ? "'maxp' is shorter than 6 bytes"
+                : U16(hhea, 34) == 0 || file.Table(Hmtx).Length < U16(hhea, 34) * 4 ? "'hmtx' is shorter than its long metrics"
+                : file.Table(Loca).Length < (U16(maxp, 4) + 1) * (I16(head, 50) != 0 ? 4 : 2) ? "'loca' is shorter than its glyphs' offsets"
+                : null;
+            if (error != null)
+                return null;
             (int offset, _) = ChooseCmap(file.Table(Cmap));
             if (offset < 0)
             {
-                error = "no Unicode character map of format 4 or 12";
+                error = "no Unicode character map of format 4 or 12 that fits its table";
                 return null;
             }
-            return new Font(file);
+            try
+            {
+                return new Font(file);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                error = "a table's offsets point past its end";       // the name records, or GPOS's lists
+                return null;
+            }
         }
 
         private static ushort U16(ReadOnlySpan<byte> data, int at) => BinaryPrimitives.ReadUInt16BigEndian(data[at..]);
@@ -138,24 +155,30 @@ namespace BlazorNative.Text
             return (I16(hhea, 4), I16(hhea, 6), I16(hhea, 8));
         }
 
-        /// <summary>A Unicode subtable: (3, 10) or (0, 4+) of format 12 first, then (3, 1) or (0, 3) of format 4.</summary>
+        /// <summary>
+        /// A Unicode subtable: (3, 10) or (0, 4+) of format 12 first, then (3, 1) or (0, 3) of format 4; only one whose
+        /// groups or segments lie inside the table.
+        /// </summary>
         private static (int Offset, ushort Format) ChooseCmap(ReadOnlySpan<byte> cmap)
         {
-            int count = U16(cmap, 2), best = -1;
+            if (cmap.Length < 4)
+                return (-1, 0);
+            int count = Math.Min(U16(cmap, 2), (cmap.Length - 4) / 8), best = -1;
             ushort bestFormat = 0;
             for (int i = 0; i < count; i++)
             {
                 int record = 4 + i * 8;
                 ushort platform = U16(cmap, record), encoding = U16(cmap, record + 2);
-                int offset = (int)U32(cmap, record + 4);
-                if (offset + 2 > cmap.Length)
+                long offset = U32(cmap, record + 4);
+                if (offset + 16 > cmap.Length)
                     continue;
-                ushort format = U16(cmap, offset);
+                ReadOnlySpan<byte> subtable = cmap[(int)offset..];
+                ushort format = U16(subtable, 0);
                 bool unicode = platform == 0 || (platform == 3 && encoding is 1 or 10);
-                if (unicode && format == 12)
-                    return (offset, format);
-                if (unicode && format == 4 && best < 0)
-                    (best, bestFormat) = (offset, format);
+                if (unicode && format == 12 && 16 + 12L * U32(subtable, 12) <= subtable.Length)
+                    return ((int)offset, format);
+                if (unicode && format == 4 && best < 0 && 16 + 4L * U16(subtable, 6) <= subtable.Length)
+                    (best, bestFormat) = ((int)offset, format);
             }
             return (best, bestFormat);
         }
@@ -222,6 +245,8 @@ namespace BlazorNative.Text
                 if (rangeOffset == 0)
                     return (codePoint + delta) & 0xFFFF;
                 int at = ranges + middle * 2 + rangeOffset + (codePoint - start) * 2;
+                if (at + 2 > table.Length)
+                    return 0;
                 ushort glyph = U16(table, at);
                 return glyph == 0 ? 0 : (glyph + delta) & 0xFFFF;
             }
@@ -245,7 +270,7 @@ namespace BlazorNative.Text
             ReadOnlySpan<byte> loca = _loca.Span;
             int start = _longLoca ? (int)U32(loca, glyph * 4) : U16(loca, glyph * 2) * 2;
             int end = _longLoca ? (int)U32(loca, glyph * 4 + 4) : U16(loca, glyph * 2 + 2) * 2;
-            return end > start ? _glyf.Span[start..end] : ReadOnlySpan<byte>.Empty;
+            return end > start && end <= _glyf.Length ? _glyf.Span[start..end] : ReadOnlySpan<byte>.Empty;
         }
 
         /// <summary>The ink box from the glyph's header; zero for a glyph without outline.</summary>

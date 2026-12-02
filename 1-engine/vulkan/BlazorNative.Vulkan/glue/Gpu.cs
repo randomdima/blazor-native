@@ -6,9 +6,8 @@ using static Vortice.Vulkan.Vulkan;
 namespace BlazorNative.Vulkan.Glue;
 
 /// <summary>
-/// Plain Vulkan through an unmodified binding (Vortice.Vulkan): an instance, the first physical device with a compute
-/// (or graphics) queue, a device with one queue, and the few helpers the samples share. Nothing here knows it runs on
-/// os.net.
+/// Plain Vulkan through an unmodified binding (Vortice.Vulkan): an instance, the first physical device with a graphics
+/// queue, a device with one queue, and the helpers the renderer and the screen share. Nothing here knows it runs on os.net.
 /// </summary>
 internal sealed unsafe class Gpu : IDisposable
 {
@@ -42,13 +41,11 @@ internal sealed unsafe class Gpu : IDisposable
     public readonly float TimestampPeriod;
     private readonly VkPhysicalDeviceMemoryProperties _memory;
 
-    /// <param name="graphics">A queue that draws too, and on Vulkan 1.3, a device with dynamic rendering and synchronization2 enabled.</param>
     /// <param name="instanceExtensions">Instance extensions to enable (a surface's).</param>
     /// <param name="deviceExtensions">Device extensions to enable (VK_KHR_swapchain).</param>
     /// <param name="preferredDevice">Part of the name of the device to use when there is one (llvmpipe: lavapipe, for reproducible frames).</param>
     /// <param name="vulkan13">False keeps to Vulkan 1.1 on a newer device: tests of that path.</param>
-    public Gpu(string application, bool graphics = false, string[] instanceExtensions = null, string[] deviceExtensions = null, string preferredDevice = null,
-        bool vulkan13 = true)
+    public Gpu(string application, string[] instanceExtensions = null, string[] deviceExtensions = null, string preferredDevice = null, bool vulkan13 = true)
     {
         Check(vkInitialize(), "vkInitialize");
         using (var extensions = new VkStringArray(instanceExtensions ?? []))
@@ -60,46 +57,54 @@ internal sealed unsafe class Gpu : IDisposable
         }
         InstanceApi = GetApi(Instance);
 
-        uint count = 0;
-        Check(InstanceApi.vkEnumeratePhysicalDevices(&count, null), "vkEnumeratePhysicalDevices");
-        if (count == 0)
-            throw new InvalidOperationException("no Vulkan physical device");
-        VkPhysicalDevice* devices = stackalloc VkPhysicalDevice[(int)count];
-        Check(InstanceApi.vkEnumeratePhysicalDevices(&count, devices), "vkEnumeratePhysicalDevices");
-        PhysicalDevice = Pick(devices, count, graphics ? VkQueueFlags.Graphics | VkQueueFlags.Compute : VkQueueFlags.Compute, preferredDevice, out QueueFamily);
-
-        VkPhysicalDeviceProperties properties;
-        InstanceApi.vkGetPhysicalDeviceProperties(PhysicalDevice, &properties);
-        Name = Marshal.PtrToStringUTF8((nint)properties.deviceName) ?? "?";
-        Vulkan13 = vulkan13 && properties.apiVersion >= VkVersion.Version_1_3;     // both features are required in 1.3
-        TimestampPeriod = properties.limits.timestampPeriod;
-        VkQueueFamilyProperties* families = stackalloc VkQueueFamilyProperties[16];
-        uint familyCount = 16;
-        InstanceApi.vkGetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &familyCount, families);
-        TimestampValidBits = QueueFamily < familyCount ? families[QueueFamily].timestampValidBits : 0;
-        VkPhysicalDeviceMemoryProperties memory;
-        InstanceApi.vkGetPhysicalDeviceMemoryProperties(PhysicalDevice, &memory);
-        _memory = memory;
-
-        float priority = 1;
-        var queue = new VkDeviceQueueCreateInfo { queueFamilyIndex = QueueFamily, queueCount = 1, pQueuePriorities = &priority };
-        deviceExtensions ??= [];
-        PresentWait = Array.IndexOf(deviceExtensions, "VK_KHR_swapchain") >= 0 && OffersPresentWait();
-        var presentWait = new VkPhysicalDevicePresentWaitFeaturesKHR { presentWait = true };
-        var presentId = new VkPhysicalDevicePresentIdFeaturesKHR { pNext = &presentWait, presentId = true };
-        var features13 = new VkPhysicalDeviceVulkan13Features { pNext = PresentWait ? &presentId : null, dynamicRendering = true, synchronization2 = true };
-        using var enabled = new VkStringArray(PresentWait ? [.. deviceExtensions, .. PresentWaitExtensions] : deviceExtensions);
-        var deviceInfo = new VkDeviceCreateInfo
+        try
         {
-            pNext = graphics && Vulkan13 ? &features13 : PresentWait ? &presentId : null,
-            queueCreateInfoCount = 1,
-            pQueueCreateInfos = &queue,
-            enabledExtensionCount = enabled.Length,
-            ppEnabledExtensionNames = enabled,
-        };
-        VkDevice device;
-        Check(InstanceApi.vkCreateDevice(PhysicalDevice, &deviceInfo, null, &device), "vkCreateDevice");
-        Device = device;
+            uint count = 0;
+            Check(InstanceApi.vkEnumeratePhysicalDevices(&count, null), "vkEnumeratePhysicalDevices");
+            if (count == 0)
+                throw new InvalidOperationException("no Vulkan physical device");
+            VkPhysicalDevice* devices = stackalloc VkPhysicalDevice[(int)count];
+            Check(InstanceApi.vkEnumeratePhysicalDevices(&count, devices), "vkEnumeratePhysicalDevices");
+            PhysicalDevice = Pick(devices, count, VkQueueFlags.Graphics, preferredDevice, out QueueFamily);
+
+            VkPhysicalDeviceProperties properties;
+            InstanceApi.vkGetPhysicalDeviceProperties(PhysicalDevice, &properties);
+            Name = Marshal.PtrToStringUTF8((nint)properties.deviceName) ?? "?";
+            Vulkan13 = vulkan13 && properties.apiVersion >= VkVersion.Version_1_3;     // both features are required in 1.3
+            TimestampPeriod = properties.limits.timestampPeriod;
+            VkQueueFamilyProperties* families = stackalloc VkQueueFamilyProperties[16];
+            uint familyCount = 16;
+            InstanceApi.vkGetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &familyCount, families);
+            TimestampValidBits = QueueFamily < familyCount ? families[QueueFamily].timestampValidBits : 0;
+            VkPhysicalDeviceMemoryProperties memory;
+            InstanceApi.vkGetPhysicalDeviceMemoryProperties(PhysicalDevice, &memory);
+            _memory = memory;
+
+            float priority = 1;
+            var queue = new VkDeviceQueueCreateInfo { queueFamilyIndex = QueueFamily, queueCount = 1, pQueuePriorities = &priority };
+            deviceExtensions ??= [];
+            PresentWait = Array.IndexOf(deviceExtensions, "VK_KHR_swapchain") >= 0 && OffersPresentWait();
+            var presentWait = new VkPhysicalDevicePresentWaitFeaturesKHR { presentWait = true };
+            var presentId = new VkPhysicalDevicePresentIdFeaturesKHR { pNext = &presentWait, presentId = true };
+            var features13 = new VkPhysicalDeviceVulkan13Features { pNext = PresentWait ? &presentId : null, dynamicRendering = true, synchronization2 = true };
+            using var enabled = new VkStringArray(PresentWait ? [.. deviceExtensions, .. PresentWaitExtensions] : deviceExtensions);
+            var deviceInfo = new VkDeviceCreateInfo
+            {
+                pNext = Vulkan13 ? &features13 : PresentWait ? &presentId : null,
+                queueCreateInfoCount = 1,
+                pQueueCreateInfos = &queue,
+                enabledExtensionCount = enabled.Length,
+                ppEnabledExtensionNames = enabled,
+            };
+            VkDevice device;
+            Check(InstanceApi.vkCreateDevice(PhysicalDevice, &deviceInfo, null, &device), "vkCreateDevice");
+            Device = device;
+        }
+        catch
+        {
+            InstanceApi.vkDestroyInstance();
+            throw;
+        }
         Api = GetApi(Instance, Device);
         VkQueue handle;
         Api.vkGetDeviceQueue(QueueFamily, 0, &handle);
@@ -209,12 +214,6 @@ internal sealed unsafe class Gpu : IDisposable
         return new GpuBuffer(this, buffer, memory, size, (byte*)mapped);
     }
 
-    /// <summary>A compute pipeline from SPIR-V with <paramref name="bindings"/> storage buffers in set 0 and push constants.</summary>
-    public Kernel CreateKernel(uint[] spirv, int bindings, uint pushConstantBytes, int sets = 1) => new Kernel(this, spirv, bindings, pushConstantBytes, sets);
-
-    /// <summary>A compute pipeline whose push constants are a <typeparamref name="TPush"/>.</summary>
-    public Kernel CreateKernel<TPush>(uint[] spirv, int bindings) where TPush : unmanaged => new Kernel(this, spirv, bindings, (uint)sizeof(TPush), 1);
-
     public CommandRecorder CreateRecorder() => new CommandRecorder(this);
 
     public void Dispose()
@@ -305,105 +304,6 @@ internal sealed unsafe class GpuImage : IDisposable
     }
 }
 
-/// <summary>A compute pipeline and descriptor sets of storage buffers for it.</summary>
-internal sealed unsafe class Kernel : IDisposable
-{
-    private readonly Gpu _gpu;
-    private readonly VkDescriptorSet[] _sets;
-    private readonly int _bindings;
-
-    public Kernel(Gpu gpu, uint[] spirv, int bindings, uint pushConstantBytes, int sets)
-    {
-        _gpu = gpu;
-        _bindings = bindings;
-        VkDescriptorSetLayoutBinding* layoutBindings = stackalloc VkDescriptorSetLayoutBinding[bindings];
-        for (int i = 0; i < bindings; i++)
-            layoutBindings[i] = new VkDescriptorSetLayoutBinding { binding = (uint)i, descriptorType = VkDescriptorType.StorageBuffer, descriptorCount = 1, stageFlags = VkShaderStageFlags.Compute };
-        var layoutInfo = new VkDescriptorSetLayoutCreateInfo { bindingCount = (uint)bindings, pBindings = layoutBindings };
-        VkDescriptorSetLayout setLayout;
-        Gpu.Check(gpu.Api.vkCreateDescriptorSetLayout(&layoutInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
-        SetLayout = setLayout;
-
-        var range = new VkPushConstantRange { stageFlags = VkShaderStageFlags.Compute, offset = 0, size = pushConstantBytes };
-        var pipelineLayoutInfo = new VkPipelineLayoutCreateInfo { setLayoutCount = 1, pSetLayouts = &setLayout, pushConstantRangeCount = pushConstantBytes != 0 ? 1u : 0u, pPushConstantRanges = &range };
-        VkPipelineLayout pipelineLayout;
-        Gpu.Check(gpu.Api.vkCreatePipelineLayout(&pipelineLayoutInfo, null, &pipelineLayout), "vkCreatePipelineLayout");
-        Layout = pipelineLayout;
-
-        VkShaderModule module;
-        fixed (uint* code = spirv)
-        {
-            var moduleInfo = new VkShaderModuleCreateInfo { codeSize = (nuint)(spirv.Length * 4), pCode = code };
-            Gpu.Check(gpu.Api.vkCreateShaderModule(&moduleInfo, null, &module), "vkCreateShaderModule");
-        }
-        VkPipeline pipeline;
-        fixed (byte* main = "main\0"u8)
-        {
-            var pipelineInfo = new VkComputePipelineCreateInfo
-            {
-                stage = new VkPipelineShaderStageCreateInfo { stage = VkShaderStageFlags.Compute, module = module, pName = main },
-                layout = pipelineLayout,
-                basePipelineIndex = -1,
-            };
-            Gpu.Check(gpu.Api.vkCreateComputePipelines(VkPipelineCache.Null, 1, &pipelineInfo, null, &pipeline), "vkCreateComputePipelines");
-        }
-        Pipeline = pipeline;
-        gpu.Api.vkDestroyShaderModule(module, null);
-
-        var poolSize = new VkDescriptorPoolSize { type = VkDescriptorType.StorageBuffer, descriptorCount = (uint)(bindings * sets) };
-        var poolInfo = new VkDescriptorPoolCreateInfo { maxSets = (uint)sets, poolSizeCount = 1, pPoolSizes = &poolSize };
-        VkDescriptorPool pool;
-        Gpu.Check(gpu.Api.vkCreateDescriptorPool(&poolInfo, null, &pool), "vkCreateDescriptorPool");
-        Pool = pool;
-        _sets = new VkDescriptorSet[sets];
-        VkDescriptorSetLayout* layouts = stackalloc VkDescriptorSetLayout[sets];
-        for (int i = 0; i < sets; i++)
-            layouts[i] = setLayout;
-        var allocate = new VkDescriptorSetAllocateInfo { descriptorPool = pool, descriptorSetCount = (uint)sets, pSetLayouts = layouts };
-        fixed (VkDescriptorSet* output = _sets)
-            Gpu.Check(gpu.Api.vkAllocateDescriptorSets(&allocate, output), "vkAllocateDescriptorSets");
-    }
-
-    public VkDescriptorSetLayout SetLayout { get; }
-    public VkPipelineLayout Layout { get; }
-    public VkPipeline Pipeline { get; }
-    public VkDescriptorPool Pool { get; }
-
-    public VkDescriptorSet Set(int index) => _sets[index];
-
-    /// <summary>Binds the pipeline with set <paramref name="set"/> and dispatches into <paramref name="commands"/>, without a barrier.</summary>
-    public void Record(VkCommandBuffer commands, int set, void* pushConstants, uint pushBytes, uint x, uint y = 1, uint z = 1)
-    {
-        _gpu.Api.vkCmdBindPipeline(commands, VkPipelineBindPoint.Compute, Pipeline);
-        VkDescriptorSet descriptorSet = _sets[set];
-        _gpu.Api.vkCmdBindDescriptorSets(commands, VkPipelineBindPoint.Compute, Layout, 0, 1, &descriptorSet, 0, null);
-        if (pushBytes != 0)
-            _gpu.Api.vkCmdPushConstants(commands, Layout, VkShaderStageFlags.Compute, 0, pushBytes, pushConstants);
-        _gpu.Api.vkCmdDispatch(commands, x, y, z);
-    }
-
-    /// <summary>Points set <paramref name="set"/>'s bindings at <paramref name="buffers"/>, in order.</summary>
-    public void Bind(int set, params GpuBuffer[] buffers)
-    {
-        VkDescriptorBufferInfo* infos = stackalloc VkDescriptorBufferInfo[_bindings];
-        VkWriteDescriptorSet* writes = stackalloc VkWriteDescriptorSet[_bindings];
-        for (int i = 0; i < _bindings; i++)
-        {
-            infos[i] = new VkDescriptorBufferInfo { buffer = buffers[i].Buffer, offset = 0, range = VK_WHOLE_SIZE };
-            writes[i] = new VkWriteDescriptorSet { dstSet = _sets[set], dstBinding = (uint)i, descriptorCount = 1, descriptorType = VkDescriptorType.StorageBuffer, pBufferInfo = &infos[i] };
-        }
-        _gpu.Api.vkUpdateDescriptorSets((uint)_bindings, writes, 0, null);
-    }
-
-    public void Dispose()
-    {
-        _gpu.Api.vkDestroyDescriptorPool(Pool, null);
-        _gpu.Api.vkDestroyPipeline(Pipeline, null);
-        _gpu.Api.vkDestroyPipelineLayout(Layout, null);
-        _gpu.Api.vkDestroyDescriptorSetLayout(SetLayout, null);
-    }
-}
-
 /// <summary>One command buffer and a fence: record, submit, wait; reusable without allocating.</summary>
 internal sealed unsafe class CommandRecorder : IDisposable
 {
@@ -434,32 +334,6 @@ internal sealed unsafe class CommandRecorder : IDisposable
     {
         var info = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         Gpu.Check(_gpu.Api.vkBeginCommandBuffer(Buffer, &info), "vkBeginCommandBuffer");
-    }
-
-    /// <summary>Binds <paramref name="kernel"/> with its set <paramref name="set"/> and dispatches; then a barrier makes its writes visible.</summary>
-    public void Dispatch(Kernel kernel, int set, void* pushConstants, uint pushBytes, uint x, uint y = 1, uint z = 1)
-    {
-        kernel.Record(Buffer, set, pushConstants, pushBytes, x, y, z);
-        var barrier = new VkMemoryBarrier { srcAccessMask = VkAccessFlags.ShaderWrite, dstAccessMask = VkAccessFlags.ShaderRead | VkAccessFlags.HostRead | VkAccessFlags.TransferRead };
-        _gpu.Api.vkCmdPipelineBarrier(Buffer, VkPipelineStageFlags.ComputeShader, VkPipelineStageFlags.ComputeShader | VkPipelineStageFlags.Host | VkPipelineStageFlags.Transfer,
-            0, 1, &barrier, 0, null, 0, null);
-    }
-
-    /// <summary><see cref="Dispatch(Kernel, int, void*, uint, uint, uint, uint)"/> with <paramref name="pushConstants"/> as the push constants.</summary>
-    public void Dispatch<T>(Kernel kernel, int set, in T pushConstants, uint x, uint y = 1, uint z = 1) where T : unmanaged
-    {
-        fixed (T* push = &pushConstants)
-            Dispatch(kernel, set, push, (uint)sizeof(T), x, y, z);
-    }
-
-    /// <summary>Copies the first <paramref name="bytes"/> of <paramref name="from"/> into <paramref name="to"/>; then a barrier makes them visible.</summary>
-    public void Copy(GpuBuffer from, GpuBuffer to, ulong bytes)
-    {
-        var region = new VkBufferCopy { size = bytes };
-        _gpu.Api.vkCmdCopyBuffer(Buffer, from.Buffer, to.Buffer, 1, &region);
-        var barrier = new VkMemoryBarrier { srcAccessMask = VkAccessFlags.TransferWrite, dstAccessMask = VkAccessFlags.HostRead | VkAccessFlags.TransferRead | VkAccessFlags.ShaderRead };
-        _gpu.Api.vkCmdPipelineBarrier(Buffer, VkPipelineStageFlags.Transfer, VkPipelineStageFlags.Host | VkPipelineStageFlags.Transfer | VkPipelineStageFlags.ComputeShader,
-            0, 1, &barrier, 0, null, 0, null);
     }
 
     public void End() => Gpu.Check(_gpu.Api.vkEndCommandBuffer(Buffer), "vkEndCommandBuffer");

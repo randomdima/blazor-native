@@ -43,13 +43,14 @@ namespace BlazorNative.Vulkan
         public int ClipX0, ClipY0, ClipX1, ClipY1;
     }
 
-    /// <summary>image.frag's instance (ui.glsl's Picture): three vec4s.</summary>
+    /// <summary>image.frag's instance (ui.glsl's Picture): a vec4, then two ivec4s.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct ImageInstance
     {
         public float X, Y, Width, Height;
         public int ClipX0, ClipY0, ClipX1, ClipY1;
-        public float Opacity, Transform, RoundedClip, Unused2;
+        public float Opacity;
+        public int Transform, RoundedClip, Unused;
     }
 
     /// <summary>
@@ -873,7 +874,7 @@ namespace BlazorNative.Vulkan
                     continue;
                 _glyphInstances.Add(new GlyphInstance
                 {
-                    X = (qx >> 2) + sprite.Left, Y = (qy >> 2) - sprite.Top, Width = sprite.Width, Height = sprite.Height,
+                    X = (qx >> PlacedGlyph.SubpixelShift) + sprite.Left, Y = (qy >> PlacedGlyph.SubpixelShift) - sprite.Top, Width = sprite.Width, Height = sprite.Height,
                     SourceX = sprite.X, SourceY = sprite.Y, Page = sprite.Page, Transform = clipTransform, Placed = clipTransform != 0 ? 1u : 0u,
                     Colour = run.Color, Opacity = opacity, RoundedClip = clip.Rounded,
                     ClipX0 = x0, ClipY0 = y0, ClipX1 = x1, ClipY1 = y1,
@@ -1332,6 +1333,7 @@ namespace BlazorNative.Vulkan
             _texturePools.Clear();
             _texturePoolFree = 0;
             _images = images;
+            _frameChanged = true;                                   // the batches name the old images' textures
         }
 
         public void Dispose()
@@ -1344,14 +1346,13 @@ namespace BlazorNative.Vulkan
                 slot?.Stops?.Dispose();
                 slot?.Glyphs?.Dispose();
                 slot?.Pictures?.Dispose();
+                slot?.Transforms?.Dispose();
                 slot?.RoundedClips?.Dispose();
                 slot?.Staging?.Dispose();
             }
             _atlas?.Dispose();
             foreach ((GpuImage image, VkDescriptorSet _) in _textures.Values)
                 image.Dispose();
-            foreach (Slot slot in _slots)
-                slot?.Transforms?.Dispose();
             // Only on the render pass's path: os.net's front end has no such functions (a null entry point), even for null handles.
             if (_renderPass != VkRenderPass.Null)
                 _gpu.Api.vkDestroyRenderPass(_renderPass, null);
