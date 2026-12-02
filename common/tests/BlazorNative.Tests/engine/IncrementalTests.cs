@@ -493,7 +493,7 @@ public class IncrementalTests
     [InlineData("", "", false)]
     [InlineData("#box { width: 50vw; }", "", true)]
     [InlineData(":root { --half: 50vh; } #box { height: var(--half); }", "", true)]
-    [InlineData("@keyframes grow { to { width: 10vmax } }", "", true)]
+    [InlineData("@keyframes grow { to { width: 10vh } }", "", true)]
     [InlineData("", "width: 25vw", true)]
     public void AResizeRestylesOnlyWhatViewportUnitsOrMediaCanChange(string css, string attribute, bool restyles)
     {

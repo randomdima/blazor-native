@@ -187,7 +187,7 @@ namespace BlazorNative.Style
     {
         public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight)
         {
-            var all = new List<RuleEntry>();
+            int entries = 0;
             var states = new List<StateTest>();
             var reaches = new List<Css.SiblingReach>();
             Invalidation = new StyleInvalidation();
@@ -203,8 +203,7 @@ namespace BlazorNative.Style
                     }
                     foreach (Selector selector in rule.Selectors)
                     {
-                        var entry = new RuleEntry(selector, rule, sheet.Origin, order, all.Count);
-                        all.Add(entry);
+                        var entry = new RuleEntry(selector, rule, sheet.Origin, order, entries++);
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
                         StructuralSelectors |= selector.IsStructural;
@@ -217,12 +216,9 @@ namespace BlazorNative.Style
             Before.Complete();
             After.Complete();
             Invalidation.Complete();
-            Entries = all.ToArray();
             StateTests = new StateTestBuckets(states);
             SiblingReaches = new SiblingReaches(reaches);
         }
-
-        public RuleEntry[] Entries { get; }
 
         /// <summary>The rules for elements, and those for their <c>::before</c> and <c>::after</c>, matched against the originating element.</summary>
         public RuleBuckets Elements { get; } = new RuleBuckets();

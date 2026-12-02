@@ -6,24 +6,24 @@ namespace BlazorNative.Animation
     /// <summary>Timing functions (CSS Easing 1): the keywords, cubic-bezier() and steps(), from input progress to output progress.</summary>
     internal static class Easing
     {
-        public static float Apply(CssValue timing, float t, bool beforeFlag = false)
+        public static float Apply(CssValue timing, float t)
         {
             if (timing.Kind == CssValueKind.Timing && timing.Data is TimingFunction f)
-                return f.Steps ? Steps(t, f.Count, f.Position, beforeFlag) : Bezier(t, f.X1, f.Y1, f.X2, f.Y2);
+                return f.Steps ? Steps(t, f.Count, f.Position) : Bezier(t, f.X1, f.Y1, f.X2, f.Y2);
             return timing.Keyword switch
             {
                 CssKeywords.Linear => t,
                 CssKeywords.EaseIn => Bezier(t, 0.42f, 0, 1, 1),
                 CssKeywords.EaseOut => Bezier(t, 0, 0, 0.58f, 1),
                 CssKeywords.EaseInOut => Bezier(t, 0.42f, 0, 0.58f, 1),
-                CssKeywords.StepStart => Steps(t, 1, CssKeywords.Start, beforeFlag),
-                CssKeywords.StepEnd => Steps(t, 1, CssKeywords.End, beforeFlag),
+                CssKeywords.StepStart => Steps(t, 1, CssKeywords.Start),
+                CssKeywords.StepEnd => Steps(t, 1, CssKeywords.End),
                 _ => Bezier(t, 0.25f, 0.1f, 0.25f, 1),          // ease
             };
         }
 
         /// <summary>steps(n, position) (CSS Easing 1 §3.3.1), without the before flag's special case at t = 0.</summary>
-        private static float Steps(float t, int count, int position, bool beforeFlag)
+        private static float Steps(float t, int count, int position)
         {
             int jumps = position switch
             {
@@ -34,8 +34,6 @@ namespace BlazorNative.Animation
             int step = (int)MathF.Floor(t * count);
             if (position is CssKeywords.JumpStart or CssKeywords.Start or CssKeywords.JumpBoth)
                 step++;
-            if (beforeFlag && t * count == MathF.Floor(t * count))
-                step--;
             if (t >= 0 && step < 0)
                 step = 0;
             if (t <= 1 && step > jumps)

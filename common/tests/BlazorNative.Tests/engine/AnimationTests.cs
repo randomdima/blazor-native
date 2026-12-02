@@ -405,4 +405,87 @@ public class AnimationTests
         float angle = ((TransformList)Id(document, "spin").Style![CssProperty.Transform].Data!).Functions[0].Arguments[0].Number;
         Assert.Equal(360f * (220 * 16 % 2000) / 2000, angle, 2);
     }
+
+    private static (Document Document, DocumentView View, Func<long, long> Advance) Load(string style, string body)
+    {
+        long now = 0;
+        (Document document, DocumentView view) = MarkupPage.Load(
+            $"<!DOCTYPE html><html><head><style>{style}</style></head><body>{body}</body></html>", v => v.Animations.Clock = () => now);
+        return (document, view, ms => now += ms);
+    }
+
+    /// <summary>
+    /// An animation of no duration ends at once, infinite or not (Review-Plan Q4: 0 s × infinite was NaN, and the animation
+    /// ran for ever at its first keyframe), at the end Chromium 158 shows: its last keyframe, the first when reversed.
+    /// </summary>
+    [Fact]
+    public void AnInfiniteAnimationOfNoDurationEndsAtOnce()
+    {
+        (Document document, DocumentView view, _) = Load(
+            "@keyframes k { from { opacity: 0.2 } to { opacity: 0.8 } } #a { animation: k infinite; } #b { animation: k 0s infinite forwards; }"
+            + " #c { animation: k 0s infinite forwards alternate; } #d { animation: k 0s infinite forwards alternate-reverse; } #e { animation: k 0s infinite forwards reverse; }",
+            "<div id=\"a\"></div><div id=\"b\"></div><div id=\"c\"></div><div id=\"d\"></div><div id=\"e\"></div>");
+        Assert.Equal([1f, 0.8f, 0.8f, 0.2f, 0.2f], new[] { "a", "b", "c", "d", "e" }.Select(id => Id(document, id).Style!.Opacity.Number));
+        Assert.False(view.NeedsFrames);
+    }
+
+    /// <summary>A negative delay starts a transition or an animation part way through (Review-Plan Q4: it was dropped as invalid).</summary>
+    [Fact]
+    public void ANegativeDelayStartsPartWay()
+    {
+        (Document document, DocumentView view, Func<long, long> advance) = Load(
+            "@keyframes k { from { opacity: 0.2 } to { opacity: 0.8 } } #a { animation: k 10s linear -5s; }"
+            + " #b { width: 100px; transition: width 2s linear -1s; } #b.on { width: 300px; }",
+            "<div id=\"a\"></div><div id=\"b\"></div>");
+        Assert.Equal(0.5f, Id(document, "a").Style!.Opacity.Number, 3);
+        Element b = Id(document, "b");
+        b.SetAttribute(document.Atoms.Intern("class"), "on");
+        view.Update(400, 300);
+        Assert.Equal(200, b.Style!.Width.Number, 3);
+        advance(500);
+        view.Update(400, 300);
+        Assert.Equal(250, b.Style!.Width.Number, 3);
+    }
+
+    /// <summary>
+    /// A keyframe's value is computed as the cascade computes it (Review-Plan Q4): a percentage font size against the
+    /// parent's (Chromium 158: 15px), a var() substituted from the element's custom properties (it was 0 halfway).
+    /// </summary>
+    [Fact]
+    public void KeyframeValuesComputeAsTheCascadeDoes()
+    {
+        (Document document, _, _) = Load(
+            "@keyframes k { from, to { font-size: 150%; opacity: var(--o); } } #p { font-size: 10px; } #c { --o: 0.4; animation: k 10s linear; }",
+            "<div id=\"p\"><div id=\"c\"></div></div>");
+        Element c = Id(document, "c");
+        Assert.Equal((15f, 0.4f), (c.Style!.FontSize, c.Style.Opacity.Number));
+    }
+
+    /// <summary>
+    /// Values interpolate by their property's type (Review-Plan Q4): integers round, halfway up (z-index, order), and a
+    /// text-decoration-line, a set of lines, flips halfway in an animation and does not transition, as in Chromium 158.
+    /// </summary>
+    [Fact]
+    public void IntegersRoundAndDecorationLinesAreDiscrete()
+    {
+        (Document document, DocumentView view, Func<long, long> advance) = Load(
+            "@keyframes k { from { z-index: 1; order: 0; text-decoration-line: underline } to { z-index: 2; order: 1; text-decoration-line: line-through } }"
+            + " #a { position: relative; animation: k 100s linear -49s; }"
+            + " #b { position: relative; z-index: 0; transition: z-index 1s linear, text-decoration-line 1s linear; } #b.on { z-index: 10; text-decoration-line: underline; }",
+            "<div id=\"a\"></div><div id=\"b\"></div>");
+        Element a = Id(document, "a"), b = Id(document, "b");
+        float Of(Element e, CssProperty property) => e.Style![property].Number;
+        Assert.Equal((1f, 0f, CssValueParser.Underline), (Of(a, CssProperty.ZIndex), Of(a, CssProperty.Order), (int)Of(a, CssProperty.TextDecorationLine)));
+        b.SetAttribute(document.Atoms.Intern("class"), "on");
+        advance(2000);
+        view.Update(400, 300);
+        Assert.Equal((2f, 1f, CssValueParser.LineThrough), (Of(a, CssProperty.ZIndex), Of(a, CssProperty.Order), (int)Of(a, CssProperty.TextDecorationLine)));
+        Assert.Equal((0f, CssValueParser.Underline), (Of(b, CssProperty.ZIndex), (int)Of(b, CssProperty.TextDecorationLine)));
+        advance(440);
+        view.Update(400, 300);
+        Assert.Equal(4f, Of(b, CssProperty.ZIndex));
+        advance(20);
+        view.Update(400, 300);
+        Assert.Equal(5f, Of(b, CssProperty.ZIndex));
+    }
 }

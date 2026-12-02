@@ -13,8 +13,8 @@ namespace BlazorNative.Animation
     /// are its own, so frames allocate nothing. Transitions apply over animations, as the cascade orders them.
     /// </summary>
     /// <remarks>
-    /// Colours interpolate in premultiplied sRGB, lengths, numbers and percentages linearly; anything else flips halfway
-    /// (animations) or does not transition. A transition interrupted midway starts again from where it is, with its full
+    /// Colours interpolate in premultiplied sRGB, lengths, numbers and percentages linearly, integers (z-index, order)
+    /// rounded; anything else, text-decoration-line's set of lines included, flips halfway (animations) or does not transition. A transition interrupted midway starts again from where it is, with its full
     /// duration (CSS's reversing shortening is not done). Inherited animated values reach the descendants through a restyle.
     /// </remarks>
     public sealed class Animations
@@ -175,7 +175,7 @@ namespace BlazorNative.Animation
                 if (duration + delay <= 0)
                     continue;
                 CssValue from = Resolve(before, property), to = Resolve(after, property);
-                if (from.Equals(to) || !Interpolable(from, to))
+                if (from.Equals(to) || !Interpolable(property, from, to))
                     continue;
                 Transition running = animated != null ? Find(animated.Transitions, property) : null;
                 if (running != null && running.To.Equals(to))
@@ -212,8 +212,12 @@ namespace BlazorNative.Animation
                 for (int r = animated.Animations.Count - 1; r >= 0; r--)
                 {
                     Running running = animated.Animations[r];
-                    if (running.Index >= names.Items.Length || names.Items[running.Index].Keyword != running.Name)
+                    Keyframes keyframes = null;
+                    if (running.Index >= names.Items.Length || names.Items[running.Index].Keyword != running.Name
+                        || (keyframes = _style.FindKeyframes(running.Name)) == null)
                         animated.Animations.RemoveAt(r);
+                    else if (keyframes != running.Keyframes)
+                        running.Keyframes = keyframes;  // an @media around them started or stopped matching
                 }
             }
             for (int i = 0; i < names.Items.Length; i++)
@@ -387,7 +391,7 @@ namespace BlazorNative.Animation
             int direction = Item(style, CssProperty.AnimationDirection, i).Keyword, fill = Item(style, CssProperty.AnimationFillMode, i).Keyword;
             CssValue timing = Item(style, CssProperty.AnimationTimingFunction, i);
             float elapsed = (now - running.Start) / 1000f - delay;
-            float active = duration * count;
+            float active = duration == 0 || count == 0 ? 0 : duration * count;       // 0 × infinite is NaN, which never ends
             float iterationProgress;
             int iteration;
             if (elapsed < 0)
@@ -408,9 +412,11 @@ namespace BlazorNative.Animation
                     Reset(animated, running, ref layout, ref paint, ref inherited);
                     return false;
                 }
-                // The end: the last iteration's progress, 1 for a whole number of iterations.
+                // The end: the last iteration's progress, 1 for a whole number of iterations. Infinitely many of no
+                // duration end as the first would, which is where Chromium 158 shows them, alternating ones included.
                 float whole = MathF.Floor(count);
-                (iteration, iterationProgress) = count == whole && count > 0 ? ((int)count - 1, 1) : ((int)whole, count - whole);
+                (iteration, iterationProgress) = float.IsPositiveInfinity(count) ? (0, 1)
+                    : count == whole && count > 0 ? ((int)count - 1, 1) : ((int)whole, count - whole);
             }
             else
             {
@@ -498,7 +504,7 @@ namespace BlazorNative.Animation
         private static bool WriteInterpolated(Animated animated, CssProperty property, CssValue a, CssValue b, float t)
         {
             if (!Transforms(a, b, out TransformFunction[] from, out TransformFunction[] to))
-                return animated.Shown.Write(property, Interpolate(a, b, t));
+                return animated.Shown.Write(property, Interpolate(property, a, b, t));
             if (!animated.Scratch.TryGetValue(property, out TransformList scratch) || !SameShape(scratch.Functions, from))
             {
                 scratch = new TransformList(Array.ConvertAll(from, f => f with { Arguments = (CssValue[])f.Arguments.Clone() }));
@@ -519,7 +525,7 @@ namespace BlazorNative.Animation
                     CssValue[] arguments = scratch.Functions[i].Arguments;
                     for (int j = 0; j < arguments.Length; j++)
                     {
-                        CssValue value = Interpolate(from[i].Arguments[j], to[i].Arguments[j], t);
+                        CssValue value = Between(from[i].Arguments[j], to[i].Arguments[j], t);
                         changed |= !value.Equals(arguments[j]);
                         arguments[j] = value;
                     }
@@ -626,8 +632,26 @@ namespace BlazorNative.Animation
             },
         };
 
-        /// <summary>The value <paramref name="t"/> of the way from <paramref name="a"/> to <paramref name="b"/> (t may overshoot with a Bézier); discrete values flip at half.</summary>
-        internal static CssValue Interpolate(CssValue a, CssValue b, float t)
+        /// <summary>
+        /// The value <paramref name="t"/> of the way from <paramref name="a"/> to <paramref name="b"/> (t may overshoot with
+        /// a Bézier) as <paramref name="property"/> interpolates (CSS Values 4 §3.1): an integer rounded, halfway up;
+        /// discrete values flipping at half.
+        /// </summary>
+        internal static CssValue Interpolate(CssProperty property, CssValue a, CssValue b, float t)
+        {
+            if (!Interpolable(property, a, b))
+                return t < 0.5f ? a : b;
+            CssValue value = Between(a, b, t);
+            return value.Kind == CssValueKind.Number && CssProperties.Grammar(property) is CssGrammar.Integer or CssGrammar.IntegerOrAuto
+                ? CssValue.FromNumber(MathF.Floor(value.Number + 0.5f)) : value;
+        }
+
+        /// <summary>Whether <paramref name="property"/>'s values <paramref name="a"/> and <paramref name="b"/> interpolate; a text-decoration-line, a set of lines, does not.</summary>
+        private static bool Interpolable(CssProperty property, CssValue a, CssValue b)
+            => CssProperties.Grammar(property) != CssGrammar.DecorationLine && Interpolable(a, b);
+
+        /// <summary>Two interpolable values mixed, number by number.</summary>
+        private static CssValue Between(CssValue a, CssValue b, float t)
         {
             if (!Interpolable(a, b))
                 return t < 0.5f ? a : b;
@@ -638,7 +662,7 @@ namespace BlazorNative.Animation
                 {
                     var arguments = new CssValue[from[i].Arguments.Length];
                     for (int j = 0; j < arguments.Length; j++)
-                        arguments[j] = Interpolate(from[i].Arguments[j], to[i].Arguments[j], t);
+                        arguments[j] = Between(from[i].Arguments[j], to[i].Arguments[j], t);
                     functions[i] = from[i] with { Arguments = arguments };
                 }
                 return CssValue.Transform(new TransformList(functions));

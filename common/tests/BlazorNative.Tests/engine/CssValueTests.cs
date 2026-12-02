@@ -33,6 +33,9 @@ public class CssValueTests
         CssValueKind.Content => string.Join("+", ((ContentList)value.Data!).Parts.Select(p => p.Attribute != AtomTable.None ? $"attr({_atoms.Name(p.Attribute)})" : $"'{p.Text}'")),
         CssValueKind.Shadow => string.Join(",", ((ShadowList)value.Data!).Shadows.Select(s =>
             $"{(s.Inset ? "inset " : "")}{Show(s.OffsetX)} {Show(s.OffsetY)} {Show(s.Blur)} {Show(s.Spread)} {Show(s.Color)}")),
+        CssValueKind.List => string.Join(" ", ((ValueList)value.Data!).Items.Select(Show)),
+        CssValueKind.Time => $"{value.Number}s",
+        CssValueKind.Timing => "timing",
         _ => value.ToString(),
     };
 
@@ -84,6 +87,14 @@ public class CssValueTests
     [InlineData("content: none", "content=none")]
     [InlineData("box-shadow: red 0 -2px 4px, inset 1em 0 0 3px rgba(0, 0, 0, 0.5)", "box-shadow=0px -2px 4px 0px #ff0000ff,inset 1em 0px 0px 3px #00000080")]
     [InlineData("box-shadow: 1px 2px 3px blue inset", "box-shadow=inset 1px 2px 3px 0px #0000ffff")]
+    // Review-Plan Q4, each against Chromium 158's computed values: a centre before the keyword naming its axis, math in a
+    // shadow's lengths, a name as a string, negative delays.
+    [InlineData("transform-origin: center left; object-position: center right", "transform-origin=0% 50% object-position=100% 50%")]
+    [InlineData("transform-origin: center top; object-position: bottom left", "transform-origin=50% 0% object-position=0% 100%")]
+    [InlineData("transform-origin: 10px top; object-position: right", "transform-origin=10px 0% object-position=100% 50%")]
+    [InlineData("box-shadow: calc(1px + 2px) min(4px, 5px) calc(1em) red", "box-shadow=3px 4px calc 0px #ff0000ff")]
+    [InlineData("animation-name: \"spin\", x", "animation-name=spin x")]
+    [InlineData("transition-delay: -1s; animation-delay: -2s, 1s", "transition-delay=-1s animation-delay=-2s 1s")]
     public void LonghandsParseIntoTypedValues(string css, string expected) => Assert.Equal(expected, Values(css));
 
     [Theory]
@@ -97,6 +108,10 @@ public class CssValueTests
     [InlineData("flex: 2 3 10%", "flex-grow=2 flex-shrink=3 flex-basis=10%")]
     [InlineData("flex: none", "flex-grow=0 flex-shrink=0 flex-basis=auto")]
     [InlineData("flex: 30px", "flex-grow=1 flex-shrink=1 flex-basis=30px")]
+    [InlineData("flex: 100px 2", "flex-grow=2 flex-shrink=1 flex-basis=100px")]
+    [InlineData("flex: 10% 2 3", "flex-grow=2 flex-shrink=3 flex-basis=10%")]
+    [InlineData("animation: \"spin\" 1s -0.5s",
+                "animation-name=spin animation-duration=1s animation-timing-function=ease animation-delay=-0.5s animation-iteration-count=1 animation-direction=normal animation-fill-mode=none")]
     [InlineData("flex-flow: wrap column", "flex-direction=column flex-wrap=wrap")]
     [InlineData("background: linear-gradient(red, blue) #fff", "background-color=#ffffffff background-image=lg(180deg|#ff0000ff|#0000ffff)")]
     [InlineData("text-decoration: underline red", "text-decoration-line=1 text-decoration-color=#ff0000ff")]
@@ -144,7 +159,13 @@ public class CssValueTests
     [InlineData("width: min(50%, 100px)", "style:1:8: warning: invalid value for 'width': min(), max() and clamp() of percentages are not supported; ignored")]
     [InlineData("width: calc(1 + 2)", "style:1:8: warning: invalid value for 'width': the math function must come to a length or percentage here; ignored")]
     [InlineData("border-top-width: calc(10%)", "style:1:19: warning: invalid value for 'border-top-width': the math function must come to a length here; ignored")]
-    [InlineData("text-shadow: none", "style:1:1: warning: 'text-shadow' is not a property the engine supports (UI-Plan.md §4.5); ignored")]
+    [InlineData("text-shadow: none", "style:1:1: warning: 'text-shadow' is not a property the engine supports (Design.md §3.4); ignored")]
+    [InlineData("flex: 1 100px 2", "style:1:15: warning: invalid value for 'flex': flex is none, auto, or a grow factor, a shrink factor and a basis; ignored")]
+    [InlineData("animation-timing-function: steps(1, jump-none)", "style:1:28: warning: invalid value for 'animation-timing-function': steps() with jump-none takes at least two steps; ignored")]
+    [InlineData("transform-origin: left right", "style:1:24: warning: invalid value for 'transform-origin': two positions are x then y, or keywords of both axes in either order; ignored")]
+    [InlineData("transform-origin: top 10px", "style:1:23: warning: invalid value for 'transform-origin': two positions are x then y, or keywords of both axes in either order; ignored")]
+    [InlineData("animation-duration: -1s", "style:1:21: warning: invalid value for 'animation-duration': a negative time is not allowed here; ignored")]
+    [InlineData("transition: color -1s", "style:1:19: warning: invalid value for 'transition': a negative time is not allowed here; ignored")]
     [InlineData("color: #12345", "style:1:8: warning: invalid value for 'color': a hex colour has 3, 4, 6 or 8 digits; ignored")]
     [InlineData("margin: 1px 2px 3px 4px 5px", "style:1:25: warning: invalid value for 'margin': one to four values; ignored")]
     [InlineData("border: 1px 2px", "style:1:13: warning: invalid value for 'border': '2px' fits none of the shorthand's properties, or one given twice; ignored")]
@@ -250,6 +271,55 @@ public class CssValueTests
         Assert.Equal(0, allocated);
         Assert.Equal(CalcType.Angle, result!.Value.Type);
         Assert.Equal(45 + Math.Atan2(6, 1) * 180 / Math.PI, result.Value.Value, 3);      // 1em = 10px, 1vh = 6px
+    }
+
+    /// <summary>
+    /// A gradient's stops in relative units resolve when computed, calc() among them (left to the painter as NaN before
+    /// Review-Plan Q4; Chromium 158 computes 20px), and a gradient with nothing to resolve is the declared object.
+    /// </summary>
+    [Fact]
+    public void GradientStopsResolveWhenComputedAndAPlainGradientIsKept()
+    {
+        var diagnostics = new Diagnostics();
+        Document document = MarkupParser.Parse("""
+            <html><head><style>
+            div { font-size: 10px; }
+            #a { background-image: linear-gradient(red calc(1em + 10px), blue 2em, green calc(50% + 1rem)); }
+            #b { background-image: linear-gradient(red 10%, blue 20px); }
+            </style></head><body><div id="a"></div><div id="b"></div></body></html>
+            """, "gradient.html", _atoms, diagnostics)!;
+        Element head = document.DocumentElement!.FirstElementChild!;
+        CssStyleSheet author = CssStyleSheet.Parse(((TextNode)head.FirstElementChild!.FirstChild!).Data, "gradient.html", CssOrigin.Author, _atoms, diagnostics);
+        new Style.StyleEngine(_atoms, [UserAgentStyleSheet.Parse(_atoms, diagnostics), author], 400, 300, diagnostics).Style(document);
+        Assert.True(diagnostics.Count == 0, string.Join("\n", diagnostics));
+        var a = (LinearGradient)document.GetElementById("a")!.Style![CssProperty.BackgroundImage].Data!;
+        Assert.Equal(["20px", "20px", "16px+50%"], a.Stops.Select(s => Show(s.Position)));
+        Assert.Same(author.Rules[2].Declarations[0].Value.Data, document.GetElementById("b")!.Style![CssProperty.BackgroundImage].Data);
+    }
+
+    /// <summary>
+    /// <c>@keyframes</c> as the sheet's syntax consumed it (Review-Plan Q4; it was parsed again from a substring): diagnostics
+    /// at their places in the sheet, a keyframe with an invalid selector dropped with a warning, and an !important
+    /// declaration ignored, as CSS Animations 1 §4 says and Chromium 158 does.
+    /// </summary>
+    [Fact]
+    public void KeyframesAreReadFromTheSheetsSyntaxAndReportedWhereTheyStand()
+    {
+        var diagnostics = new Diagnostics();
+        CssStyleSheet sheet = CssStyleSheet.Parse(
+            "a { }\n@keyframes k {\n  from { opacity: 0; width: 2pt }\n  150%, to { opacity: 1 }\n  foo { height: 1px }\n  to { color: red; opacity: 1 !important }\n  @media all { }\n}",
+            "page.css", CssOrigin.Author, _atoms, diagnostics);
+        Keyframes k = Assert.Single(sheet.Keyframes);
+        Assert.Equal([0f, 1f], k.Frames.Select(f => f.Offset));
+        Assert.Equal([CssProperty.Opacity], k.Frames[0].Declarations.Select(d => d.Property));
+        Assert.Equal([CssProperty.Color], k.Frames[1].Declarations.Select(d => d.Property));
+        Assert.Equal(
+            ["page.css:3:29: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh); ignored",
+             "page.css:4:3: warning: '150%' is not a keyframe selector (from, to or a percentage from 0% to 100%); the keyframe is dropped",
+             "page.css:5:3: warning: 'foo' is not a keyframe selector (from, to or a percentage from 0% to 100%); the keyframe is dropped",
+             "page.css:6:20: warning: !important in a keyframe: 'opacity' ignored",
+             "page.css:7:3: warning: @media inside @keyframes; ignored"],
+            Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));
     }
 
     [Fact]

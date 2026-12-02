@@ -114,6 +114,7 @@ internal static class ChromiumFormat
         CssValueKind.Keyword => atoms.Name(value.Keyword),
         CssValueKind.Length => Px(value.Number),
         CssValueKind.Percentage => Number(value.Number) + "%",
+        CssValueKind.Sum => $"calc({Number(value.Percent)}% {(value.Number < 0 ? "-" : "+")} {Px(Math.Abs(value.Number))})",
         CssValueKind.Number => Number(value.Number),
         CssValueKind.Color => Color(value.Rgba),
         CssValueKind.FontFamilies => string.Join(", ", ((FontFamily[])value.Data!).Select(f => f.IsGeneric || !f.Name.Contains(' ') ? f.Name : "\"" + f.Name + "\"")),

@@ -2,7 +2,7 @@ namespace BlazorNative.Css
 {
     /// <summary>
     /// The user-agent stylesheet (UI-Engine-Plan.md §4.4): the WHATWG HTML rendering section's rules (§15.3) for the
-    /// elements U1 knows, in U1's subset. Lists render as blocks without markers (no list-item yet); form controls are U3's.
+    /// elements the engine knows, in its subset: list items with their markers, and form controls (U3's).
     /// </summary>
     public static class UserAgentStyleSheet
     {

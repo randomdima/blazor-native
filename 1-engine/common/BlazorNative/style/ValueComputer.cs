@@ -91,11 +91,11 @@ namespace BlazorNative.Style
             _ => parentFontSize,
         };
 
-        /// <remarks>currentcolor stays a keyword (CSS Color 4 §6.4: it computes to itself), resolved against color where it is used.</remarks>
         /// <summary>A math function's value, its relative lengths resolved against <paramref name="emBase"/> and the context.</summary>
         private static CalcResult? Evaluate(CssValue value, ValueContext context, float emBase)
             => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight, context.Zoom));
 
+        /// <remarks>currentcolor stays a keyword (CSS Color 4 §6.4: it computes to itself), resolved against color where it is used.</remarks>
         public static CssValue Compute(CssProperty property, CssValue value, ValueContext context, ComputedStyle parent)
         {
             bool evaluated = value.Kind == CssValueKind.Calc;
@@ -110,7 +110,6 @@ namespace BlazorNative.Style
                     value = CssValue.Sum(value.Number * context.Zoom, value.Percent);
                     break;
                 case CssValueKind.LinearGradient:
-                    return CssValue.Gradient(Gradient((LinearGradient)value.Data, context));
                 case CssValueKind.Transform:
                 case CssValueKind.List when property is CssProperty.TransformOrigin or CssProperty.ObjectPosition:
                 case CssValueKind.Shadow:
@@ -133,7 +132,7 @@ namespace BlazorNative.Style
         }
 
         /// <summary>
-        /// A transform's, an origin's or a shadow's lengths in px: the value itself when it has none to resolve, so a restyle
+        /// A transform's, an origin's, a shadow's or a gradient's lengths in px: the value itself when it has none to resolve, so a restyle
         /// shares the declared or substituted object (Tech-Debt S63, Performance-Plan.md P19); at a ratio, the one zoomed
         /// object kept for it when only the zoom changes it (<see cref="ZoomedValues"/>). Computed values are never written into.
         /// </summary>
@@ -171,6 +170,17 @@ namespace BlazorNative.Style
                 }
                 return zoomed;
             }
+            if (value.Kind == CssValueKind.LinearGradient)
+            {
+                bool zoomed = false;
+                foreach (ColorStop stop in ((LinearGradient)value.Data).Stops)
+                {
+                    if (IsRelative(stop.Position, 1))
+                        return false;
+                    zoomed |= IsRelative(stop.Position, zoom);
+                }
+                return zoomed;
+            }
             CssValue[] items = ((ValueList)value.Data).Items;
             return !AnyRelative(items, 1) && AnyRelative(items, zoom);
         }
@@ -205,6 +215,20 @@ namespace BlazorNative.Style
                     resolved[s] = shadow with { OffsetX = Length(shadow.OffsetX, context), OffsetY = Length(shadow.OffsetY, context), Blur = Length(shadow.Blur, context), Spread = Length(shadow.Spread, context) };
                 }
                 return resolved == null ? value : CssValue.Shadows(new ShadowList(resolved));
+            }
+            if (value.Kind == CssValueKind.LinearGradient)
+            {
+                var gradient = (LinearGradient)value.Data;
+                ColorStop[] resolved = null;
+                for (int s = 0; s < gradient.Stops.Length; s++)
+                {
+                    ColorStop stop = gradient.Stops[s];
+                    if (!IsRelative(stop.Position, context.Zoom))
+                        continue;
+                    resolved ??= (ColorStop[])gradient.Stops.Clone();
+                    resolved[s] = stop with { Position = Length(stop.Position, context) };
+                }
+                return resolved == null ? value : CssValue.Gradient(gradient with { Stops = resolved });
             }
             CssValue[] items = ((ValueList)value.Data).Items;
             return AnyRelative(items, context.Zoom) ? CssValue.List(new ValueList(Lengths(items, context))) : value;
@@ -274,22 +298,6 @@ namespace BlazorNative.Style
             return width <= 0 ? 0 : width < 1 ? 1 : MathF.Floor(width);
         }
 
-        private static LinearGradient Gradient(LinearGradient gradient, ValueContext context)
-        {
-            var stops = new ColorStop[gradient.Stops.Length];
-            for (int i = 0; i < stops.Length; i++)
-            {
-                ColorStop stop = gradient.Stops[i];
-                CssValue position = stop.Position.Kind switch
-                {
-                    CssValueKind.Length => CssValue.Length(Pixels(stop.Position, context, context.FontSize), CssUnit.Px),
-                    CssValueKind.Sum when context.Zoom != 1 => CssValue.Sum(stop.Position.Number * context.Zoom, stop.Position.Percent),
-                    _ => stop.Position,
-                };
-                stops[i] = new ColorStop(stop.Color, position);
-            }
-            return gradient with { Stops = stops };
-        }
 
         /// <summary>The adjustments that look at several properties at once, in the groups <paramref name="groups"/> says were computed.</summary>
         public static void Adjust(CssValue[] computed, ComputedStyle parent, bool isRoot, int groups)
@@ -315,8 +323,7 @@ namespace BlazorNative.Style
 
             // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, and flex items.
             int position = computed[(int)CssProperty.Position].Keyword;
-            int parentDisplay = parent?[CssProperty.Display].Keyword ?? AtomTable.None;
-            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || parentDisplay is CssKeywords.Flex or CssKeywords.InlineFlex)
+            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || parent is { IsFlexContainer: true })
             {
                 int display = computed[(int)CssProperty.Display].Keyword;
                 int blockified = display switch

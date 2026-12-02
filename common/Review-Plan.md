@@ -2,7 +2,7 @@
 
 A whole-project review on 2026-12-02 (seven readers, one per area: CSS and style, markup and view, layout and paint, text and Vulkan, platforms and host, build and tests, docs) found about 110 defects, inconsistencies, duplications and stale docs, none of them in [Tech-Debt.md](Tech-Debt.md). This plan fixes them in eight stages, Q1–Q8, one area each.
 
-**Status (2026-12-02):** Q1–Q3 done (§9); Q4–Q8 open.
+**Status (2026-12-02):** Q1–Q4 done (§9); Q5–Q8 open.
 
 ## 1. Problem
 
@@ -361,3 +361,32 @@ Every finding of the stage held, each shown by a test that failed before its fix
   - `Test`: the five checks clean; 1,579 passed, 0 skipped, in Release (Q2's 1,564 and the 15 new tests).
   - `UiReferenceCheck`: 56 of 56 pages match (atoms renumbered, snapping moved, the list's paint changed).
   - UiDemo in a Wayland window (RADV, ratio 2) for 20 s: it opened, drew its first frame 260 ms after start and ran idle with no error. No input can be sent from this sandbox, so its Form tab's select, fields and buttons were not tried by hand; they are exercised by `UiDemoTests` through the same `Interaction` calls.
+
+### Q4 (2026-12-02)
+
+Every finding of the stage held, each shown first by a test that failed before its fix, or for the parser's value forms by Chromium 158's computed values; none was dropped. What Chromium does was read from `getComputedStyle` on probe pages before each fix (Engineering-Notes, "Motion and keyframes"), and a new reference page, `35-value-forms.html`, holds the visible ones.
+
+- **Animations** (§1.1):
+  - *A4, zero-duration infinite:* `animation: k infinite` held its first keyframe and asked for frames for ever (0 × ∞ = NaN). The active duration is 0 when either factor is, so it ends at once; filling forwards it holds its last keyframe, reversed or `alternate-reverse` its first, as Chromium shows.
+  - *A5, negative delays:* dropped as invalid. `transition-delay` and `animation-delay` have a grammar of their own (`delay-list` in `properties.txt`), which takes negative times; in the shorthands the second time, the delay, may be negative, the first may not, and a bad time in a shorthand now reports its own reason. A transition or an animation starts part way through.
+  - *A6, keyframe values:* `font-size: 150%` in a keyframe gave 150 px and `opacity: var(--o)` 0. `StyleEngine.ComputeValue` substitutes var() from the element's custom properties and computes a font size against the parent's.
+- **Interpolation by property type.** `z-index` and `order` (the integer grammars) round halfway up; `text-decoration-line`, a set of lines, flips halfway in an animation and does not transition, where it had passed through overline on its way from underline to line-through.
+- **Gradients.** A stop in `calc()` of em, rem, vw or vh reached the painter unresolved (NaN). Gradients now go through the path transforms, origins and shadows take (`ValueComputer.Absolute`): stops resolved to px, and the declared object itself when nothing needs resolving, or one zoomed object per declared one at a ratio, where every restyle made a new gradient.
+- **Syntax.**
+  - *An at-rule with a block inside a style rule* ran on to the next `;`, swallowing the declaration after its block. It ends with its block now (CSS Syntax 3 §5.4.2), as does a nested rule that starts with anything but an identifier (`&:hover { … }`), with a diagnostic of its own. A nested rule that starts with a type selector still runs to the next `;`, as before; CSS nesting is registered in E3.
+  - *`@keyframes`* was parsed a second time from a substring, its syntax warnings thrown away and its value warnings placed by the substring's lines. `CssSyntax` consumes its block as rules, as it does `@media`'s, and the sheet reads the keyframes from them: warnings at their places, a keyframe with an invalid selector dropped with a warning (it was silent), an `!important` declaration ignored with a warning (it was kept), an at-rule inside reported.
+  - *`@keyframes` in `@media`* was used whatever the viewport. A `Keyframes` keeps its `@media` and counts only while it matches. When the rules are made anew for a new size, every element naming an animation goes to the animator, its style changed or not, which takes the keyframes the size now gives (`MediaTests.KeyframesInAMediaRuleCountWhileItMatches`).
+- **Value forms** (each also in `35-value-forms.html`): `center left` and the other keyword pairs in either order in `transform-origin` and `object-position`, and `top 10px` refused as Chromium does; a basis before the factors in `flex` (`flex: 100px 1`), `flex: 1 100px 2` still refused; math functions in a shadow's lengths, a negative blur from one clamped where it is painted; strings as animation names, in the shorthand too; `steps(1, jump-none)` refused.
+- **Allocation** (§1.3): `CssMedia.Matches` made a closure per query per call, which every resize step pays per `@media`. It loops now; `MediaTests.MatchingAllocatesNothing` counts 0 B over 1,000 calls.
+- **One of each** (§1.4):
+  - the length units and the angles' degrees are spelled once, in `CssUnits` (`css/CssValue.cs`), for the parser, `CssMedia`, `CssSyntax.HasViewportUnits` and `VarTemplate`; `HasViewportUnits` counted `vmin` and `vmax`, which are outside the subset and dropped wherever they stand (`IncrementalTests`' keyframe case now uses `vh`);
+  - the two `Angle` parsers are one, the one returning a `CssValue` built on the other;
+  - the matched-properties cache's key takes the parent's groups that inherit from `InheritingGroups`, not a list of three written out, and `ComputedStyle.IsFlexContainer` replaces the four copies of the test in the style engine and `ValueComputer`.
+- **Dead code:** `RuleSet.Entries` (no reader) and `Easing`'s `beforeFlag` (no caller passed it; its doc said the special case was left out) are gone.
+- **Docs in the code:** `properties.txt`, `CssValue.cs`, `SelectorParser.cs` and the stylesheet's diagnostic for an unknown property cite Design.md §3.4 instead of os.net's UI-Plan.md §4.5 (`SelectorTests`' summary too); `UserAgentStyleSheet` no longer says lists have no markers; `ValueComputer`'s remark on currentcolor sits on `Compute`, not above `Evaluate`'s summary; `Animations` says how values interpolate.
+- **In passing:** `MarkupPage.Load` threw a `NullReferenceException` on markup the strict parser refuses (unquoted attributes); it fails with the parser's diagnostics. The style oracle's formatter writes a computed `calc()` sum as Chromium does, which the new page's gradient needed.
+- **Registered:** E3 gains CSS nesting; E12 (new) holds what transitions and animations still lack: a keyframe's own timing function, play state, composition, events, the reversing shortening.
+- **Gate:**
+  - `Test`: the five checks clean; 1,623 passed, 0 skipped, in Release (Q3's 1,579, 25 new tests, and the new page's 19 cases in the reference theories).
+  - `UiReference` for `35-value-forms` alone, its picture looked at; `UiReferenceCheck`: 57 of 57 pages match.
+- **For the later stages:** Q5: `ComputedStyle.IsFlexContainer` is there for layout's and paint's copies of the test (`BoxTreeBuilder.IsFlexContainer`, `BlockLayout`, `Painter.IsFlexItem`); `Painter.Shadows` clamps a negative blur. Q8: E12 sits after E10, in the order Q8 sorts.

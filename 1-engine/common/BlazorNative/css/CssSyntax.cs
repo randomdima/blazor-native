@@ -24,7 +24,7 @@ namespace BlazorNative.Css
 
         public CssDeclarationSyntax[] Declarations { get; init; } = [];
 
-        /// <summary>For an at-rule whose block holds rules (<c>@media</c>), those rules.</summary>
+        /// <summary>For an at-rule whose block holds rules (<c>@media</c>, <c>@keyframes</c>), those rules.</summary>
         public CssRuleSyntax[] Rules { get; init; } = [];
 
         public bool IsAtRule => AtKeyword >= 0;
@@ -75,18 +75,14 @@ namespace BlazorNative.Css
         public ReadOnlySpan<char> Value(int token) => Tokens[token].Value(Text);
 
         /// <summary>
-        /// Whether any token is a dimension in a viewport unit (vw, vh, vmin, vmax), wherever it stands: in a value, a
-        /// custom property's text or a keyframe. Styles from text without one do not depend on the viewport's size.
+        /// Whether any token is a dimension in a viewport unit, wherever it stands: in a value, a custom property's text or
+        /// a keyframe. Styles from text without one do not depend on the viewport's size.
         /// </summary>
         public bool HasViewportUnits()
         {
             for (int i = 0; i < Tokens.Length; i++)
             {
-                if (Tokens[i].Kind != CssTokenKind.Dimension)
-                    continue;
-                ReadOnlySpan<char> unit = Value(i);
-                if (unit.Equals("vw", StringComparison.OrdinalIgnoreCase) || unit.Equals("vh", StringComparison.OrdinalIgnoreCase)
-                    || unit.Equals("vmin", StringComparison.OrdinalIgnoreCase) || unit.Equals("vmax", StringComparison.OrdinalIgnoreCase))
+                if (Tokens[i].Kind == CssTokenKind.Dimension && CssUnits.Length(Value(i)) is CssUnit.Vw or CssUnit.Vh)
                     return true;
             }
             return false;
@@ -165,7 +161,7 @@ namespace BlazorNative.Css
                         PreludeEnd = i,
                         BlockStart = i + 1,
                         BlockEnd = contentEnd,
-                        Rules = Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "media") ? ConsumeRules(i + 1, contentEnd, topLevel: false).ToArray() : [],
+                        Rules = HoldsRules(keyword) ? ConsumeRules(i + 1, contentEnd, topLevel: false).ToArray() : [],
                     };
                     i = after;
                     return rule;
@@ -174,6 +170,10 @@ namespace BlazorNative.Css
             }
             return new CssRuleSyntax { AtKeyword = keyword, PreludeStart = preludeStart, PreludeEnd = i };
         }
+
+        /// <summary>An at-rule whose block holds rules: <c>@media</c>'s style rules, <c>@keyframes</c>' keyframes.</summary>
+        private bool HoldsRules(int keyword)
+            => Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "media") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "keyframes");
 
         private CssRuleSyntax ConsumeQualifiedRule(ref int i, int end)
         {
@@ -213,13 +213,22 @@ namespace BlazorNative.Css
                     continue;
                 }
                 int start = i;
+                if (kind != CssTokenKind.Ident)
+                {
+                    // An at-rule, or a nested rule ('&', '.', ':', …), ends at its ';' or with its block (§5.4.2, §5.4.3), not
+                    // at the next declaration's ';'.
+                    while (i < end && Tokens[i].Kind is not (CssTokenKind.Semicolon or CssTokenKind.LeftBrace))
+                        i = SkipComponentValue(i, end);
+                    bool block = i < end && Tokens[i].Kind == CssTokenKind.LeftBrace;
+                    i = i < end ? SkipComponentValue(i, end) : end;
+                    Warn(start, kind == CssTokenKind.AtKeyword ? $"@{Value(start)} inside a block: dropped"
+                        : block ? "a rule inside a block (CSS nesting) is not supported: dropped"
+                        : "a declaration must start with a property name: dropped up to the next ';'");
+                    continue;
+                }
                 while (i < end && Tokens[i].Kind != CssTokenKind.Semicolon)
                     i = SkipComponentValue(i, end);
-                if (kind == CssTokenKind.AtKeyword)
-                    Warn(start, $"@{Value(start)} inside a block: dropped");
-                else if (kind != CssTokenKind.Ident)
-                    Warn(start, "a declaration must start with a property name: dropped up to the next ';'");
-                else if (Declaration(start, i) is CssDeclarationSyntax declaration)
+                if (Declaration(start, i) is CssDeclarationSyntax declaration)
                     declarations.Add(declaration);
             }
             return declarations.ToArray();

@@ -1,7 +1,7 @@
 # The UI engine's CSS properties (UI-Engine-Plan.md §4.4): the one place a property is defined. A source generator
 # (CssPropertiesGenerator, 1-engine/common/tools) turns it into Properties.g.cs (ids, names, inheritance, groups,
 # grammars, initial values, keyword atoms, shorthands) and ComputedStyle.g.cs at each build, so nothing can drift apart.
-# U1's subset is UI-Plan.md §4.5's.
+# The subset is Design.md §3.4's.
 #
 # Longhands:   NAMES | inherited or not | GROUP | GRAMMAR | INITIAL [| paint]
 #   NAMES may be several properties that share everything else. "paint" marks a property whose change needs only a
@@ -110,10 +110,13 @@ transform-origin | not | transform | origin | 50% 50% | paint
 
 # ---- motion (Interaction-Plan.md §4.8, U3.6): comma-separated lists, one item per transition or animation
 transition-property | not | motion | property-list | all | paint
-transition-duration transition-delay | not | motion | time-list | 0s | paint
+transition-duration | not | motion | time-list | 0s | paint
+# A delay may be negative: the transition or animation starts part way through (CSS Transitions 1 §2.4).
+transition-delay | not | motion | delay-list | 0s | paint
 transition-timing-function | not | motion | timing-list | ease | paint
 animation-name | not | motion | name-list | none | paint
-animation-duration animation-delay | not | motion | time-list | 0s | paint
+animation-duration | not | motion | time-list | 0s | paint
+animation-delay | not | motion | delay-list | 0s | paint
 animation-timing-function | not | motion | timing-list | ease | paint
 animation-iteration-count | not | motion | count-list | 1 | paint
 animation-direction | not | motion | direction-list | normal | paint

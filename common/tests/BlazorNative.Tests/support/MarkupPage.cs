@@ -15,7 +15,8 @@ internal static class MarkupPage
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(markup, "test.html", atoms, diagnostics)!;
+        Document document = MarkupParser.Parse(markup, "test.html", atoms, diagnostics);
+        Assert.True(document != null, string.Join("\n", diagnostics));     // strict markup (Design.md §3.5): an unquoted attribute is refused
         var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
         for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
         {

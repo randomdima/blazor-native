@@ -56,11 +56,22 @@ namespace BlazorNative.Css
                 return true;                                    // an empty list is "all"
             foreach (Query query in _queries)
             {
-                bool holds = !query.Never && Array.TrueForAll(query.Tests, t => Holds(t, width, height));
-                if (holds != query.Not)
+                if (Holds(query, width, height) != query.Not)
                     return true;
             }
             return false;
+        }
+
+        private static bool Holds(Query query, float width, float height)
+        {
+            if (query.Never)
+                return false;
+            foreach (Test test in query.Tests)
+            {
+                if (!Holds(test, width, height))
+                    return false;
+            }
+            return true;
         }
 
         private static bool Holds(Test test, float width, float height)
@@ -222,12 +233,12 @@ namespace BlazorNative.Css
                 return 0;
             if (t.Kind != CssTokenKind.Dimension)
                 return null;
-            ReadOnlySpan<char> unit = syntax.Value(token);
-            if (unit.Equals("px", StringComparison.OrdinalIgnoreCase))
-                return (float)t.Number;
-            if (unit.Equals("em", StringComparison.OrdinalIgnoreCase) || unit.Equals("rem", StringComparison.OrdinalIgnoreCase))
-                return (float)t.Number * InitialFontSize;
-            return null;
+            return CssUnits.Length(syntax.Value(token)) switch
+            {
+                CssUnit.Px => (float)t.Number,
+                CssUnit.Em or CssUnit.Rem => (float)t.Number * InitialFontSize,
+                _ => null,
+            };
         }
 
         private static bool IsIdent(CssSyntax syntax, int token, string value) => syntax.Tokens[token].Is(CssTokenKind.Ident, syntax.Text, value);

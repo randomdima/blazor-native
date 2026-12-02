@@ -34,15 +34,19 @@ namespace BlazorNative.Css
     /// <summary>One keyframe of an <c>@keyframes</c> rule: its offset in 0..1 and its declarations.</summary>
     public readonly record struct Keyframe(float Offset, CssDeclaration[] Declarations);
 
-    /// <summary>An <c>@keyframes</c> rule (CSS Animations 1 §4): its name's atom and its keyframes by offset.</summary>
-    public sealed class Keyframes(int name, Keyframe[] frames)
+    /// <summary>
+    /// An <c>@keyframes</c> rule (CSS Animations 1 §4): its name's atom, its keyframes by offset, and the <c>@media</c> it
+    /// is in, which it counts only while the viewport matches (null: always).
+    /// </summary>
+    public sealed class Keyframes(int name, Keyframe[] frames, CssMedia media = null)
     {
         public int Name { get; } = name;
         public Keyframe[] Frames { get; } = frames;
+        public CssMedia Media { get; } = media;
     }
 
     /// <summary>
-    /// A stylesheet of U1's subset (UI-Engine-Plan.md §4.4): its style rules with selectors compiled and values typed.
+    /// A stylesheet of the subset (UI-Engine-Plan.md §4.4, Design.md §3.4): its style rules with selectors compiled and values typed.
     /// What is outside the subset is reported with its location and otherwise ignored, as CSS ignores what it does not
     /// understand: an unknown property or invalid value drops its declaration, an invalid selector its rule.
     /// </summary>
@@ -72,13 +76,8 @@ namespace BlazorNative.Css
         public Keyframes[] Keyframes { get; }
 
         public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics)
-            => Parse(text, source, origin, atoms, diagnostics, keyframesBlock: false);
-
-        private static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics, bool keyframesBlock)
         {
             CssSyntax syntax = CssSyntax.ParseStyleSheet(text, source, diagnostics);
-            if (keyframesBlock)
-                return new CssStyleSheet(source, origin, [], [], []) { _syntax = syntax, _frameRules = new List<CssRuleSyntax>(syntax.Rules) };
             var values = new CssValueParser(syntax, atoms);
             var rules = new List<CssStyleRule>();
             var keyframes = new List<Keyframes>();
@@ -92,7 +91,7 @@ namespace BlazorNative.Css
                         ReadOnlySpan<char> name = syntax.Value(rule.AtKeyword);
                         if (name.Equals("keyframes", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (ParseKeyframes(syntax, rule, source, atoms, diagnostics) is { } parsed)
+                            if (ParseKeyframes(syntax, values, rule, within, atoms, diagnostics) is { } parsed)
                                 keyframes.Add(parsed);
                         }
                         else if (name.Equals("media", StringComparison.OrdinalIgnoreCase) && rule.BlockStart >= 0)
@@ -117,10 +116,11 @@ namespace BlazorNative.Css
         }
 
         /// <summary>
-        /// <c>@keyframes NAME { from {...} 50% {...} to {...} }</c>: its block parsed as rules whose preludes are offsets.
-        /// An invalid offset drops its keyframe; animation properties inside are ignored, as CSS says.
+        /// <c>@keyframes NAME { from {...} 50% {...} to {...} }</c>, its keyframes the rules of its block, whose preludes are
+        /// offsets. A keyframe with an invalid offset is dropped; animation properties and !important declarations inside
+        /// are ignored, as CSS Animations 1 §4 says.
         /// </summary>
-        private static Keyframes ParseKeyframes(CssSyntax syntax, CssRuleSyntax rule, string source, AtomTable atoms, Diagnostics diagnostics)
+        private static Keyframes ParseKeyframes(CssSyntax syntax, CssValueParser values, CssRuleSyntax rule, CssMedia within, AtomTable atoms, Diagnostics diagnostics)
         {
             int nameToken = rule.PreludeStart;
             while (nameToken < rule.PreludeEnd && syntax.Tokens[nameToken].Kind == CssTokenKind.Whitespace)
@@ -132,25 +132,43 @@ namespace BlazorNative.Css
             }
             int name = atoms.Intern(syntax.Value(nameToken));
             var frames = new List<Keyframe>();
-            if (rule.BlockEnd > rule.BlockStart)
+            var offsets = new List<float>();
+            var kept = new List<CssDeclarationSyntax>();
+            foreach (CssRuleSyntax frame in rule.Rules)
             {
-                CssStyleSheet inner = Parse(Text(syntax, rule.BlockStart, rule.BlockEnd), source, CssOrigin.Author, atoms, new Diagnostics(), keyframesBlock: true);
-                foreach (CssRuleSyntax frame in inner._frameRules)
+                if (frame.IsAtRule)
                 {
-                    CssDeclaration[] declarations = Declarations(inner._syntax, new CssValueParser(inner._syntax, atoms), frame.Declarations, atoms, diagnostics);
-                    declarations = Array.FindAll(declarations, d => d.IsCustom || !CssProperties.Name(d.Property).StartsWith("animation", StringComparison.Ordinal));
-                    foreach (float offset in Offsets(inner._syntax, frame))
-                        frames.Add(new Keyframe(offset, declarations));
+                    diagnostics.Warn(syntax.Locate(frame.AtKeyword), $"@{syntax.Value(frame.AtKeyword)} inside @keyframes; ignored");
+                    continue;
                 }
+                if (!Offsets(syntax, frame, offsets, out int invalid))
+                {
+                    diagnostics.Warn(syntax.Locate(invalid),
+                        $"'{Text(syntax, invalid, invalid + 1)}' is not a keyframe selector (from, to or a percentage from 0% to 100%); the keyframe is dropped");
+                    continue;
+                }
+                kept.Clear();
+                foreach (CssDeclarationSyntax declaration in frame.Declarations)
+                {
+                    if (declaration.Important)
+                        diagnostics.Warn(syntax.Locate(declaration.Name), $"!important in a keyframe: '{syntax.Value(declaration.Name)}' ignored");
+                    else
+                        kept.Add(declaration);
+                }
+                CssDeclaration[] declarations = Declarations(syntax, values, kept.ToArray(), atoms, diagnostics);
+                declarations = Array.FindAll(declarations, d => d.IsCustom || !CssProperties.Name(d.Property).StartsWith("animation", StringComparison.Ordinal));
+                foreach (float offset in offsets)
+                    frames.Add(new Keyframe(offset, declarations));
             }
             frames.Sort((a, b) => a.Offset.CompareTo(b.Offset));
-            return new Keyframes(name, frames.ToArray());
+            return new Keyframes(name, frames.ToArray(), within);
         }
 
-        /// <summary>A keyframe's selectors: from, to and percentages, comma-separated; none when one is invalid.</summary>
-        private static List<float> Offsets(CssSyntax syntax, CssRuleSyntax frame)
+        /// <summary>A keyframe's selectors, comma-separated: from, to and percentages; false at the first invalid one.</summary>
+        private static bool Offsets(CssSyntax syntax, CssRuleSyntax frame, List<float> offsets, out int invalid)
         {
-            var offsets = new List<float>();
+            offsets.Clear();
+            invalid = frame.PreludeEnd;                 // no selector at all: its '{'
             for (int i = frame.PreludeStart; i < frame.PreludeEnd; i++)
             {
                 CssToken t = syntax.Tokens[i];
@@ -163,14 +181,13 @@ namespace BlazorNative.Css
                 else if (t.Kind == CssTokenKind.Ident && syntax.Value(i).Equals("to", StringComparison.OrdinalIgnoreCase))
                     offsets.Add(1);
                 else
-                    return [];
+                {
+                    invalid = i;
+                    return false;
+                }
             }
-            return offsets;
+            return offsets.Count > 0;
         }
-
-        // A keyframes block parsed as a sheet keeps its syntax and its rules for ParseKeyframes.
-        private CssSyntax _syntax;
-        private List<CssRuleSyntax> _frameRules;
 
         /// <summary>A style attribute's declarations (its location is the element's, given as <paramref name="source"/>).</summary>
         public static CssDeclaration[] ParseStyleAttribute(string text, string source, AtomTable atoms, Diagnostics diagnostics)
@@ -229,7 +246,7 @@ namespace BlazorNative.Css
                         diagnostics.Warn(syntax.Locate(values.ErrorToken), $"invalid value for '{folded}': {values.Error}; ignored");
                     continue;
                 }
-                diagnostics.Warn(syntax.Locate(declaration.Name), $"'{folded}' is not a property the engine supports (UI-Plan.md §4.5); ignored");
+                diagnostics.Warn(syntax.Locate(declaration.Name), $"'{folded}' is not a property the engine supports (Design.md §3.4); ignored");
             }
             return result.ToArray();
         }

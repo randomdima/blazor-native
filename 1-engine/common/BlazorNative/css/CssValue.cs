@@ -136,7 +136,7 @@ namespace BlazorNative.Css
         public override int GetHashCode() => Items.Length;
     }
 
-    /// <summary>The length units of U1's subset (UI-Plan.md §4.5); percentages are their own kind.</summary>
+    /// <summary>The length units of the subset (Design.md §3.4); percentages are their own kind.</summary>
     public enum CssUnit : byte
     {
         Px,
@@ -144,6 +144,27 @@ namespace BlazorNative.Css
         Rem,
         Vw,
         Vh,
+    }
+
+    /// <summary>The units' names: the one place a unit is spelled.</summary>
+    internal static class CssUnits
+    {
+        /// <summary>The length unit named <paramref name="name"/>, in any ASCII case; null for any other.</summary>
+        public static CssUnit? Length(ReadOnlySpan<char> name)
+            => name.Equals("px", StringComparison.OrdinalIgnoreCase) ? CssUnit.Px
+                : name.Equals("em", StringComparison.OrdinalIgnoreCase) ? CssUnit.Em
+                : name.Equals("rem", StringComparison.OrdinalIgnoreCase) ? CssUnit.Rem
+                : name.Equals("vw", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vw
+                : name.Equals("vh", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vh
+                : null;
+
+        /// <summary>Degrees in one <paramref name="name"/> of angle; NaN for a unit that is not one.</summary>
+        public static double DegreesPer(ReadOnlySpan<char> name)
+            => name.Equals("deg", StringComparison.OrdinalIgnoreCase) ? 1
+                : name.Equals("rad", StringComparison.OrdinalIgnoreCase) ? 180 / Math.PI
+                : name.Equals("grad", StringComparison.OrdinalIgnoreCase) ? 0.9
+                : name.Equals("turn", StringComparison.OrdinalIgnoreCase) ? 360
+                : double.NaN;
     }
 
     /// <summary>

@@ -48,6 +48,48 @@ public class MediaTests
         Assert.False(media.Matches(400, 800));
     }
 
+    /// <summary>A resize step asks every <c>@media</c> whether it still matches (Review-Plan Q4: a closure per query and call).</summary>
+    [Fact]
+    public void MatchingAllocatesNothing()
+    {
+        (CssMedia media, _) = Parse("screen and (min-width: 500px) and (max-width: 1300px), (orientation: portrait)");
+        int matched = 0;
+        for (int i = 0; i < 100; i++)
+            matched += media.Matches(400 + i * 10, 800) ? 1 : 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            matched += media.Matches(400 + i, 600) ? 1 : 0;
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(91 + 901, matched);                    // widths up to 1300, or portrait
+    }
+
+    /// <summary>
+    /// <c>@keyframes</c> in an <c>@media</c> counts only while it matches, a running animation taking the keyframes the new
+    /// size gives it (Review-Plan Q4; Chromium 158 keeps the outer keyframes at a size the query does not match).
+    /// </summary>
+    [Fact]
+    public void KeyframesInAMediaRuleCountWhileItMatches()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            @keyframes fade { from, to { opacity: 0.25 } }
+            @media (max-width: 600px) { @keyframes fade { from, to { opacity: 0.75 } } }
+            @media (max-width: 600px) { @keyframes only { from, to { opacity: 0.5 } } }
+            #a { animation: fade 100s; }
+            #b { animation: only 100s; }
+            </style></head>
+            <body><div id="a"></div><div id="b"></div></body></html>
+            """, view => view.Animations.Clock = () => 0);
+        Element a = Tree.ById(document, "a"), b = Tree.ById(document, "b");
+        view.Update(800, 600);
+        Assert.Equal((0.25f, 1f), (a.Style!.Opacity.Number, b.Style!.Opacity.Number));
+        view.Update(500, 900);
+        Assert.Equal((0.75f, 0.5f), (a.Style!.Opacity.Number, b.Style!.Opacity.Number));
+        view.Update(800, 600);
+        Assert.Equal((0.25f, 1f), (a.Style!.Opacity.Number, b.Style!.Opacity.Number));
+    }
+
     [Fact]
     public void RulesFollowTheViewportAndKeepTheirPlaceInTheCascade()
     {

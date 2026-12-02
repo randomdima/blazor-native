@@ -451,7 +451,7 @@ namespace BlazorNative.Paint
                 foreach (BoxShadow shadow in shadows.Shadows)
                 {
                     if (!shadow.Inset)
-                        reach = Math.Max(reach, Math.Max(Math.Abs(shadow.OffsetX.Number), Math.Abs(shadow.OffsetY.Number)) + Math.Max(0, shadow.Spread.Number) + 1.5f * shadow.Blur.Number + 2);
+                        reach = Math.Max(reach, Math.Max(Math.Abs(shadow.OffsetX.Number), Math.Abs(shadow.OffsetY.Number)) + Math.Max(0, shadow.Spread.Number) + 1.5f * Math.Max(0, shadow.Blur.Number) + 2);
                 }
             }
             if (style.OutlineStyle.Keyword != CssKeywords.None)
@@ -1255,7 +1255,7 @@ namespace BlazorNative.Paint
                 uint color = ColorOf(style, shadow.Color);
                 if (Alpha(color) == 0)
                     continue;
-                float spread = inset ? -shadow.Spread.Number : shadow.Spread.Number, sigma = shadow.Blur.Number / 2;
+                float spread = inset ? -shadow.Spread.Number : shadow.Spread.Number, sigma = Math.Max(0, shadow.Blur.Number) / 2;
                 float sx = cut.X + shadow.OffsetX.Number - spread, sy = cut.Y + shadow.OffsetY.Number - spread;
                 float sw = cut.Width + 2 * spread, sh = cut.Height + 2 * spread;
                 if (!inset && (sw <= 0 || sh <= 0))

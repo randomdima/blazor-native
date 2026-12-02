@@ -224,7 +224,7 @@ namespace BlazorNative.Css
                 return Ratio(components, out value);
             if (grammar == CssGrammar.Origin)
                 return Origin(components, out value);
-            if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.TimingList or CssGrammar.NameList
+            if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.DelayList or CssGrammar.TimingList or CssGrammar.NameList
                 or CssGrammar.CountList or CssGrammar.DirectionList or CssGrammar.FillList)
                 return ListOf(grammar, components, out value);
             if (components.Count != 1)
@@ -336,7 +336,10 @@ namespace BlazorNative.Css
             return true;
         }
 
-        /// <summary>One shadow: <c>inset</c>, two to four lengths together (x, y, blur, spread; the blur not negative) and a colour, in any order.</summary>
+        /// <summary>
+        /// One shadow: <c>inset</c>, two to four lengths together (x, y, blur, spread; the blur not negative, unless a math
+        /// function's, which the painter clamps) and a colour, in any order.
+        /// </summary>
         private bool OneShadow(List<(int Start, int End)> components, int from, int to, out BoxShadow shadow)
         {
             shadow = null;
@@ -352,7 +355,7 @@ namespace BlazorNative.Css
                     inset = true;
                     continue;
                 }
-                if (_tokens[start].Kind == CssTokenKind.Dimension || (_tokens[start].Kind == CssTokenKind.Number && _tokens[start].Number == 0))
+                if (_tokens[start].Kind == CssTokenKind.Dimension || (_tokens[start].Kind == CssTokenKind.Number && _tokens[start].Number == 0) || IsMathFunction(start))
                 {
                     if (lengths.Count > 0 && lengthsEnd != c)
                         return Fail(start, "a shadow's lengths are written together");
@@ -456,29 +459,15 @@ namespace BlazorNative.Css
             value = default;
             if (IsMathFunction(token))
                 return MathFunction(token, MathType.Angle, out value, holes: true);
-            CssToken t = _tokens[token];
-            if (t.Kind == CssTokenKind.Number && t.Number == 0)
+            if (!Angle(token, out float degrees))
             {
-                value = CssValue.FromNumber(0);
-                return true;
+                return _tokens[token].Kind == CssTokenKind.Dimension
+                    ? Fail(token, $"the unit '{_syntax.Value(token)}' is not an angle (deg, rad, grad, turn)")
+                    : Fail(token, "an angle was expected (deg, rad, grad, turn)");
             }
-            if (t.Kind != CssTokenKind.Dimension)
-                return Fail(token, "an angle was expected (deg, rad, grad, turn)");
-            ReadOnlySpan<char> unit = t.Value(_syntax.Text);
-            double degrees = t.Number * DegreesPer(unit);
-            if (double.IsNaN(degrees))
-                return Fail(token, $"the unit '{unit}' is not an angle (deg, rad, grad, turn)");
-            value = CssValue.FromNumber((float)degrees);
+            value = CssValue.FromNumber(degrees);
             return true;
         }
-
-        /// <summary>Degrees in one <paramref name="unit"/> of angle; NaN for a unit that is not one.</summary>
-        internal static double DegreesPer(ReadOnlySpan<char> unit)
-            => unit.Equals("deg", StringComparison.OrdinalIgnoreCase) ? 1
-                : unit.Equals("rad", StringComparison.OrdinalIgnoreCase) ? 180 / Math.PI
-                : unit.Equals("grad", StringComparison.OrdinalIgnoreCase) ? 0.9
-                : unit.Equals("turn", StringComparison.OrdinalIgnoreCase) ? 360
-                : double.NaN;
 
         private bool Number(int token, out CssValue value)
         {
@@ -491,43 +480,61 @@ namespace BlazorNative.Css
             return true;
         }
 
-        /// <summary>transform-origin: one or two positions (left, center, right, top, bottom, a length or a percentage) as [x, y].</summary>
+        /// <summary>Which axis a position names: a keyword its own, center either, a length or percentage the place it stands in.</summary>
+        private enum PositionAxis : byte
+        {
+            X,
+            Y,
+            Either,
+            Place,
+        }
+
+        /// <summary>
+        /// transform-origin and object-position: one or two positions as [x, y] (CSS Transforms 1 §6, CSS Backgrounds 3 §3.5's
+        /// 2D forms). A keyword names its axis and center either, so two keywords come in either order (<c>center left</c>);
+        /// beside a length or percentage, x comes first.
+        /// </summary>
         private bool Origin(List<(int Start, int End)> components, out CssValue value)
         {
             value = default;
             if (components.Count is < 1 or > 2)
                 return Fail(components.Count > 0 ? components[^1].Start : 0, "transform-origin takes one or two positions here (2D)");
-            CssValue x = CssValue.Percentage(50), y = CssValue.Percentage(50);
-            bool haveX = false, haveY = false;
-            for (int i = 0; i < components.Count; i++)
+            if (!Position(components[0].Start, out CssValue first, out PositionAxis firstAxis))
+                return false;
+            if (components.Count == 1)
             {
-                int token = components[i].Start;
-                int keyword = Keyword(token);
-                if (keyword is CssKeywords.Left or CssKeywords.Right && !haveX)
-                    (x, haveX) = (CssValue.Percentage(keyword == CssKeywords.Left ? 0 : 100), true);
-                else if (keyword is CssKeywords.Top or CssKeywords.Bottom && !haveY)
-                    (y, haveY) = (CssValue.Percentage(keyword == CssKeywords.Top ? 0 : 100), true);
-                else if (keyword == CssKeywords.Center)
-                {
-                    if (i == 0 && !haveX)
-                        haveX = true;
-                    else
-                        haveY = true;
-                }
-                else if (_tokens[token].Kind != CssTokenKind.Ident && LengthPercentage(token, negative: true, out CssValue length))
-                {
-                    if (i == 0 && !haveX)
-                        (x, haveX) = (length, true);
-                    else if (!haveY)
-                        (y, haveY) = (length, true);
-                    else
-                        return Fail(token, "a position is given twice");
-                }
-                else
-                    return Fail(token, "a position was expected (left, center, right, top, bottom, a length or a percentage)");
+                value = CssValue.List(new ValueList(firstAxis == PositionAxis.Y ? [CssValue.Percentage(50), first] : [first, CssValue.Percentage(50)]));
+                return true;
             }
-            value = CssValue.List(new ValueList([x, y]));
+            int token = components[1].Start;
+            if (!Position(token, out CssValue second, out PositionAxis secondAxis))
+                return false;
+            bool swapped = firstAxis == PositionAxis.Y || secondAxis == PositionAxis.X;
+            bool valid = swapped ? (firstAxis is PositionAxis.Y or PositionAxis.Either) && (secondAxis is PositionAxis.X or PositionAxis.Either)
+                                 : firstAxis != PositionAxis.Y && secondAxis != PositionAxis.X;
+            if (!valid)
+                return Fail(token, "two positions are x then y, or keywords of both axes in either order");
+            value = CssValue.List(new ValueList(swapped ? [second, first] : [first, second]));
             return true;
+        }
+
+        private bool Position(int token, out CssValue value, out PositionAxis axis)
+        {
+            int keyword = Keyword(token);
+            (value, axis) = keyword switch
+            {
+                CssKeywords.Left => (CssValue.Percentage(0), PositionAxis.X),
+                CssKeywords.Right => (CssValue.Percentage(100), PositionAxis.X),
+                CssKeywords.Top => (CssValue.Percentage(0), PositionAxis.Y),
+                CssKeywords.Bottom => (CssValue.Percentage(100), PositionAxis.Y),
+                CssKeywords.Center => (CssValue.Percentage(50), PositionAxis.Either),
+                _ => (default, PositionAxis.Place),
+            };
+            if (value.Kind != CssValueKind.None)
+                return true;
+            if (_tokens[token].Kind != CssTokenKind.Ident && LengthPercentage(token, negative: true, out value))
+                return true;
+            return Fail(token, "a position was expected (left, center, right, top, bottom, a length or a percentage)");
         }
 
         // ---- motion: lists of times, timing functions, names and keywords (Interaction-Plan.md U3.6) ----
@@ -576,7 +583,8 @@ namespace BlazorNative.Css
             CssValue item = default;
             bool ok = grammar switch
             {
-                CssGrammar.TimeList => Time(start, out item),
+                CssGrammar.TimeList => Time(start, negative: false, out item),
+                CssGrammar.DelayList => Time(start, negative: true, out item),
                 CssGrammar.TimingList => Timing(start, end, out item),
                 CssGrammar.CountList => KeywordOr(start, CssKeywords.Infinite, out item) || NonNegativeNumber(start, out item),
                 CssGrammar.DirectionList => KeywordOf(start, DirectionKeywords, out item),
@@ -589,8 +597,8 @@ namespace BlazorNative.Css
             return ok;
         }
 
-        /// <summary>A time: seconds or milliseconds, never negative (CSS Values 4 §7.2), as seconds.</summary>
-        private bool Time(int token, out CssValue value)
+        /// <summary>A time: seconds or milliseconds (CSS Values 4 §7.2), as seconds; negative only for a delay.</summary>
+        private bool Time(int token, bool negative, out CssValue value)
         {
             value = default;
             CssToken t = _tokens[token];
@@ -601,7 +609,7 @@ namespace BlazorNative.Css
                 : unit.Equals("ms", StringComparison.OrdinalIgnoreCase) ? t.Number / 1000 : double.NaN;
             if (double.IsNaN(seconds))
                 return Fail(token, $"the unit '{unit}' is not a time (s, ms)");
-            if (seconds < 0)
+            if (seconds < 0 && !negative)
                 return Fail(token, "a negative time is not allowed here");
             value = CssValue.Seconds((float)seconds);
             return true;
@@ -645,15 +653,18 @@ namespace BlazorNative.Css
                     return false;
                 position = keyword.Keyword;
             }
-            value = CssValue.Timing(new TimingFunction(true, 0, 0, 0, 0, (int)_tokens[arguments[0]].Number, position));
+            int count = (int)_tokens[arguments[0]].Number;
+            if (position == CssKeywords.JumpNone && count < 2)
+                return Fail(start, "steps() with jump-none takes at least two steps");
+            value = CssValue.Timing(new TimingFunction(true, 0, 0, 0, 0, count, position));
             return true;
         }
 
-        /// <summary>An animation's name: an identifier, case-sensitive, as written.</summary>
+        /// <summary>An animation's name: an identifier or a string (CSS Animations 1 §3.2), case-sensitive, as written.</summary>
         private bool Name(int token, out CssValue value)
         {
             value = default;
-            if (_tokens[token].Kind != CssTokenKind.Ident)
+            if (_tokens[token].Kind is not (CssTokenKind.Ident or CssTokenKind.String))
                 return Fail(token, "a name was expected");
             value = CssValue.FromKeyword(_atoms.Intern(_syntax.Value(token)));
             return true;
@@ -717,10 +728,12 @@ namespace BlazorNative.Css
                 {
                     (int start, int end) = components[c];
                     const int duration = 1, timing = 2, delay = 3;          // the same places in both shorthands' longhand lists
-                    if (_tokens[start].Kind == CssTokenKind.Dimension && Time(start, out CssValue time))
+                    if (_tokens[start].Kind == CssTokenKind.Dimension)
                     {
                         if (times == 2)
                             return Fail(start, "an item has at most two times");
+                        if (!Time(start, negative: times == 1, out CssValue time))
+                            return false;
                         item[times++ == 0 ? duration : delay] = time;
                         continue;
                     }
@@ -828,15 +841,9 @@ namespace BlazorNative.Css
                     return true;
                 case CssTokenKind.Dimension:
                     ReadOnlySpan<char> unit = t.Value(_syntax.Text);
-                    CssUnit? known = unit.Equals("px", StringComparison.OrdinalIgnoreCase) ? CssUnit.Px
-                        : unit.Equals("em", StringComparison.OrdinalIgnoreCase) ? CssUnit.Em
-                        : unit.Equals("rem", StringComparison.OrdinalIgnoreCase) ? CssUnit.Rem
-                        : unit.Equals("vw", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vw
-                        : unit.Equals("vh", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vh
-                        : null;
-                    if (known == null)
+                    if (CssUnits.Length(unit) is not { } known)
                         return Fail(token, $"the unit '{unit}' is not supported (px, em, rem, vw, vh)");
-                    value = CssValue.Length((float)t.Number, known.Value);
+                    value = CssValue.Length((float)t.Number, known);
                     return true;
                 default:
                     return Fail(token, percentage ? "a length or percentage was expected" : "a length was expected");
@@ -1114,7 +1121,7 @@ namespace BlazorNative.Css
                 case CssTokenKind.Percentage:
                     i++;
                     return new CalcNode(CalcOp.Value, CssValue.Percentage((float)t.Number), null);
-                case CssTokenKind.Dimension when DegreesPer(t.Value(_syntax.Text)) is var degrees && !double.IsNaN(degrees):
+                case CssTokenKind.Dimension when CssUnits.DegreesPer(t.Value(_syntax.Text)) is var degrees && !double.IsNaN(degrees):
                     i++;
                     return new CalcNode(CalcOp.Angle, CssValue.FromNumber((float)(t.Number * degrees)), null);
                 case CssTokenKind.Dimension:
@@ -1446,6 +1453,7 @@ namespace BlazorNative.Css
             return Fail(token, "a hue is a number or an angle");
         }
 
+        /// <summary>An angle token (deg, rad, grad, turn; or 0) as degrees, without a diagnostic: false for any other token.</summary>
         private bool Angle(int token, out float degrees)
         {
             degrees = 0;
@@ -1454,7 +1462,7 @@ namespace BlazorNative.Css
                 return true;
             if (t.Kind != CssTokenKind.Dimension)
                 return false;
-            double factor = DegreesPer(t.Value(_syntax.Text));
+            double factor = CssUnits.DegreesPer(t.Value(_syntax.Text));
             degrees = (float)(t.Number * factor);
             return !double.IsNaN(factor);
         }
@@ -1629,7 +1637,10 @@ namespace BlazorNative.Css
             return true;
         }
 
-        /// <summary>flex: none, auto, or grow [shrink] [basis] in their CSS Flexbox §7.2 forms; a lone number sets basis 0.</summary>
+        /// <summary>
+        /// flex: none, auto, or grow and shrink, together, and a basis before or after them, in their CSS Flexbox §7.2 forms;
+        /// a lone number sets basis 0.
+        /// </summary>
         private bool Flex(List<(int Start, int End)> components, CssValue[] values)
         {
             if (components.Count == 1)
@@ -1646,11 +1657,14 @@ namespace BlazorNative.Css
             }
             var numbers = new List<float>();
             CssValue basis = default;
-            foreach ((int start, _) in components)
+            int lastNumber = -2;
+            for (int c = 0; c < components.Count; c++)
             {
+                int start = components[c].Start;
                 CssToken t = _tokens[start];
-                if (t.Kind == CssTokenKind.Number && basis.Kind == CssValueKind.None && numbers.Count < 2)
+                if (t.Kind == CssTokenKind.Number && (numbers.Count == 0 || (numbers.Count == 1 && lastNumber == c - 1)))
                 {
+                    lastNumber = c;
                     if (t.Number < 0)
                         return Fail(start, "flex factors cannot be negative");
                     numbers.Add((float)t.Number);

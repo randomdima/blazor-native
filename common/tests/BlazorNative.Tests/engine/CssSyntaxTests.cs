@@ -114,6 +114,32 @@ public class CssSyntaxTests
             Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));
     }
 
+    /// <summary>
+    /// An at-rule in a declaration list ends at its ';' or its block (CSS Syntax 3 §5.4.5), so the declaration after a
+    /// block is kept (Review-Plan Q4; Chromium 158 keeps it after an unknown at-rule with a block).
+    /// </summary>
+    [Fact]
+    public void AnAtRuleInsideABlockEndsAtItsOwnBlock()
+    {
+        (CssSyntax syntax, Diagnostics diagnostics) = Parse("p { color: red; @media (x) { a: b } width: 1px; @foo bar; height: 2px; &:hover { c: d } top: 0 }");
+        Assert.Equal(["color", "width", "height", "top"], syntax.Rules[0].Declarations.Select(d => syntax.Value(d.Name).ToString()));
+        Assert.Equal(
+            ["test.css:1:17: warning: @media inside a block: dropped", "test.css:1:49: warning: @foo inside a block: dropped",
+             "test.css:1:72: warning: a rule inside a block (CSS nesting) is not supported: dropped"],
+            Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));
+    }
+
+    [Fact]
+    public void KeyframesHoldTheirKeyframesAsRules()
+    {
+        (CssSyntax syntax, Diagnostics diagnostics) = Parse("@keyframes k { from { a: b } 50% { c: d } }");
+        Assert.Equal(0, diagnostics.Count);
+        CssRuleSyntax keyframes = Assert.Single(syntax.Rules);
+        Assert.Equal(2, keyframes.Rules.Length);
+        Assert.Equal("pct(50) _", Range(syntax, keyframes.Rules[1].PreludeStart, keyframes.Rules[1].PreludeEnd));
+        Assert.Equal("c", syntax.Value(keyframes.Rules[1].Declarations[0].Name).ToString());
+    }
+
     [Fact]
     public void AnUnclosedBlockEndsWithTheInput()
     {

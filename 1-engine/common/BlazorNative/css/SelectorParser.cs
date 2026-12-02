@@ -5,7 +5,7 @@ using BlazorNative.Dom;
 namespace BlazorNative.Css
 {
     /// <summary>
-    /// Selectors Level 4's grammar as far as the engine's subset goes (UI-Plan.md §4.5): type, universal, id, class and
+    /// Selectors Level 4's grammar as far as the engine's subset goes (Design.md §3.4): type, universal, id, class and
     /// attribute selectors, the structural pseudo-classes with <c>:nth-*()</c>, the state pseudo-classes (:hover, :active,
     /// :focus, :focus-visible, :focus-within; Interaction-Plan.md U3.1), <c>:not()</c>, <c>:is()</c> and <c>:where()</c>, and
     /// the four combinators. Anything else makes the whole list invalid, as CSS requires, with a warning saying what and

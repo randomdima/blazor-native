@@ -4,7 +4,7 @@ using BlazorNative.Parsing;
 
 namespace BlazorNative.Tests;
 
-/// <summary>U1's selectors (UI-Plan.md §4.5): parsing, specificity, the ancestor atoms, and matching on a parsed document.</summary>
+/// <summary>U1's selectors (Design.md §3.4): parsing, specificity, the ancestor atoms, and matching on a parsed document.</summary>
 public class SelectorTests
 {
     private const string Page = """

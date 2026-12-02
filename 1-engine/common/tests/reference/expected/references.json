@@ -444,6 +444,13 @@
       "png_sha256": "7013305e573490563f027c7e91cc730cfa108e5175a4d85e26e991d0a0b6e13c",
       "ratio": 2,
       "viewport": [640,300]
+    },
+    "35-value-forms": {
+      "geometry_sha256": "a5c0533fed51c8dd6c3dadae8b808515bd6fb294a7b2a6688613d606d765c2b4",
+      "nodes": 22,
+      "png_sha256": "4f5f6b9bc0a97e19e388a001df961f7395bfcefedba55d8f4e0add77b38e4b49",
+      "style_sha256": "cff092deec8e36180a9ec0d554799614099b500d1f86e6c0b1fd703d6f463517",
+      "viewport": [640,400]
     }
   },
   "preferences": {

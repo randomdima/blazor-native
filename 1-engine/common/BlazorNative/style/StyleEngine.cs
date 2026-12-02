@@ -164,6 +164,7 @@ namespace BlazorNative.Style
             ComputeInitials();
             _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
             _mediaMatched = MediaMatched();
+            _keyframesFlipped = KeyframesInMedia();
             Attach(document);
             ClearCache();
             document.DocumentElement?.MarkDirty(NodeFlags.StyleDirty);
@@ -296,6 +297,7 @@ namespace BlazorNative.Style
             {
                 _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
                 _mediaMatched = MediaMatched();
+                _keyframesFlipped = KeyframesInMedia();
                 Attach(document);
             }
             if (!flipped && !UsesViewportUnits())
@@ -344,6 +346,36 @@ namespace BlazorNative.Style
             _cache.Clear();
             _keyArenaUsed = 0;
             _hitsSinceClear = 0;
+        }
+
+        /// <summary>
+        /// The rules were made anew and some <c>@keyframes</c> sit in an <c>@media</c>: until the next pass ends, every element
+        /// naming an animation goes to <see cref="Restyled"/>, its style changed or not, so the animator finds the keyframes
+        /// the viewport now gives it.
+        /// </summary>
+        private bool _keyframesFlipped;
+
+        private bool KeyframesInMedia()
+        {
+            foreach (CssStyleSheet sheet in _sheets)
+            {
+                foreach (Keyframes keyframes in sheet.Keyframes)
+                {
+                    if (keyframes.Media != null)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool NamesAnimation(ComputedStyle style)
+        {
+            foreach (CssValue name in ((ValueList)style[CssProperty.AnimationName].Data).Items)
+            {
+                if (!name.IsKeyword(CssKeywords.None))
+                    return true;
+            }
+            return false;
         }
 
         private bool[] MediaMatched()
@@ -395,7 +427,10 @@ namespace BlazorNative.Style
         /// </summary>
         public Action<Element, ComputedStyle, ComputedStyle> Restyled { get; set; }
 
-        /// <summary>The <c>@keyframes</c> named <paramref name="name"/> (an atom) in the sheets; the last one wins; null when none.</summary>
+        /// <summary>
+        /// The <c>@keyframes</c> named <paramref name="name"/> (an atom) in the sheets, outside an <c>@media</c> or in one that
+        /// matches the viewport; the last one wins; null when none.
+        /// </summary>
         public Keyframes FindKeyframes(int name)
         {
             Keyframes found = null;
@@ -403,24 +438,31 @@ namespace BlazorNative.Style
             {
                 foreach (Keyframes keyframes in sheet.Keyframes)
                 {
-                    if (keyframes.Name == name)
+                    if (keyframes.Name == name && (keyframes.Media == null || keyframes.Media.Matches(CssViewportWidth, CssViewportHeight)))
                         found = keyframes;
                 }
             }
             return found;
         }
 
-        /// <summary>A declared value (a keyframe's) computed for <paramref name="element"/>, as the cascade would compute it there.</summary>
+        /// <summary>
+        /// A declared value (a keyframe's) computed for <paramref name="element"/>, as the cascade would compute it there:
+        /// var() substituted from the element's custom properties, a font size against the parent's.
+        /// </summary>
         public CssValue ComputeValue(Element element, CssProperty property, CssValue value)
         {
             ComputedStyle style = element.Style;
             ComputedStyle parent = (element.Parent as Element)?.Style;
-            float fontSize = style?.FontSize ?? _mediumFontSize;
-            var context = new ValueContext(fontSize, element.Parent is Document ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
+            if (value.Kind == CssValueKind.Unresolved)
+                value = Substitute(property, (UnresolvedValue)value.Data, element.CustomProperties ?? CustomProperties.Empty, previous: null);
             if (value.Kind is CssValueKind.Initial or CssValueKind.Unset && !CssProperties.IsInherited(property))
                 return _initialComputed[(int)property];
             if (value.Kind is CssValueKind.Inherit or CssValueKind.Unset)
                 return parent?[property] ?? _initialComputed[(int)property];
+            if (property == CssProperty.FontSize)
+                return CssValue.Length(ComputeFontSize(value, parent, parent?.FontSize ?? _mediumFontSize), CssUnit.Px);
+            var context = new ValueContext(style?.FontSize ?? _mediumFontSize, element.Parent is Document ? _mediumFontSize : _rootFontSize,
+                ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
             return ValueComputer.Compute(property, value, context, parent);
         }
 
@@ -450,6 +492,7 @@ namespace BlazorNative.Style
             finally
             {
                 document.SiblingScans.End();
+                _keyframesFlipped = false;
             }
             document.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty);
         }
@@ -519,7 +562,7 @@ namespace BlazorNative.Style
                     generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
                     change = generated;
-                if (change != StyleChange.None && Restyled != null)
+                if (Restyled != null && (change != StyleChange.None || (_keyframesFlipped && NamesAnimation(element.Style))))
                 {
                     if (PerformanceDiagnostics.Enabled)
                         MeasureRestyled(element, before);
@@ -567,7 +610,7 @@ namespace BlazorNative.Style
             }
             if (ReferenceEquals(before, after))
                 return ChildRestyle.None;
-            if (before == null || IsFlexContainer(before) != IsFlexContainer(after))
+            if (before == null || before.IsFlexContainer != after.IsFlexContainer)
                 return ChildRestyle.All;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -576,8 +619,6 @@ namespace BlazorNative.Style
             }
             return ChildRestyle.TakingNonInherited;
         }
-
-        private static bool IsFlexContainer(ComputedStyle style) => style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
 
         // ---- pseudo-elements (CSS Pseudo-Elements 4 §3): ::before and ::after ----
 
@@ -618,7 +659,7 @@ namespace BlazorNative.Style
         /// </summary>
         private static bool GeneratedMayBeKept(ComputedStyle was, ComputedStyle now)
         {
-            if (IsFlexContainer(was) != IsFlexContainer(now))
+            if (was.IsFlexContainer != now.IsFlexContainer)
                 return false;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -838,7 +879,28 @@ namespace BlazorNative.Style
         /// a style computed from an earlier frame's values (S52, Performance-Plan.md P2).
         /// </summary>
         private static bool KeyedGroupIsPrivate(ComputedStyle parent)
-            => parent.Group(CssGroup.Text).IsPrivate || parent.Group(CssGroup.Font).IsPrivate || parent.Group(CssGroup.Visual).IsPrivate;
+        {
+            foreach (int g in InheritingGroupIndices)
+            {
+                if (parent.Groups[g].IsPrivate)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary><see cref="InheritingGroups"/>' groups, in order: what the cache's key takes from the parent.</summary>
+        private static readonly int[] InheritingGroupIndices = Indices(InheritingGroups);
+
+        private static int[] Indices(int groups)
+        {
+            var indices = new List<int>();
+            for (int g = 0; g < CssProperties.GroupCount; g++)
+            {
+                if ((groups & 1 << g) != 0)
+                    indices.Add(g);
+            }
+            return indices.ToArray();
+        }
 
         /// <summary>The key with its rule indices copied into the arena, to insert.</summary>
         private CacheKey Own(CacheKey key)
@@ -1116,7 +1178,7 @@ namespace BlazorNative.Style
             // Groups the cascade left alone are taken whole: an inherited group from the parent, a non-inherited one as
             // initial. Values are worked out only for the rest: groups with declarations, every group at the root, the
             // box group where blockification may change display, and a mixed group whose parent's inherited part differs.
-            bool parentFlex = parent != null && parent.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
+            bool parentFlex = parent is { IsFlexContainer: true };
             int compute = parent == null ? AllGroups : _declaredGroups;
             if (parentFlex)
                 compute |= 1 << (int)CssGroup.Box;
@@ -1492,16 +1554,20 @@ namespace BlazorNative.Style
 
         /// <summary>
         /// The matched rules (by identity), the style attribute's shared declarations (by identity, none when empty), and what
-        /// a style takes from its parent once inherit on a non-inherited property is excluded: the inherited groups (text,
-        /// font, visual), the custom properties, and whether the parent is a flex container (which blockifies its children).
-        /// Equal groups are one object, so they compare by reference.
+        /// a style takes from its parent once inherit on a non-inherited property is excluded: the groups that inherit
+        /// (<see cref="InheritingGroups"/>), the custom properties, and whether the parent is a flex container (which
+        /// blockifies its children). Equal groups are one object, so they compare by reference.
         /// </summary>
+        /// <remarks>
+        /// The parent's groups are held as its style's array, which a style never changes: an animated style's own groups,
+        /// rewritten in place, are kept out of the cache (<see cref="KeyedGroupIsPrivate"/>).
+        /// </remarks>
         private readonly struct CacheKey : IEquatable<CacheKey>
         {
             private readonly int[] _entries;
             private readonly int _offset, _count;
             private readonly CssDeclaration[] _inline;
-            private readonly StyleGroup _text, _font, _visual;
+            private readonly StyleGroup[] _parentGroups;
             private readonly CustomProperties _custom;
             private readonly bool _flexParent;
             private readonly int _hash;
@@ -1519,14 +1585,11 @@ namespace BlazorNative.Style
                 }
                 _inline = inline.Length == 0 ? null : inline;       // an empty attribute's parse is an array of its own
                 hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_inline));
-                _text = parent.Group(CssGroup.Text);
-                _font = parent.Group(CssGroup.Font);
-                _visual = parent.Group(CssGroup.Visual);
+                _parentGroups = parent.Groups;
+                foreach (int g in InheritingGroupIndices)
+                    hash.Add(_parentGroups[g]);
                 _custom = parentCustom;
-                _flexParent = parent.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
-                hash.Add(_text);
-                hash.Add(_font);
-                hash.Add(_visual);
+                _flexParent = parent.IsFlexContainer;
                 hash.Add(_custom);
                 hash.Add(_flexParent);
                 _hash = hash.ToHashCode();
@@ -1550,10 +1613,19 @@ namespace BlazorNative.Style
 
             private ReadOnlySpan<int> Entries => _entries.AsSpan(_offset, _count);
 
-            public bool Equals(CacheKey other) => _hash == other._hash && ReferenceEquals(_text, other._text) && ReferenceEquals(_font, other._font)
-                                                  && ReferenceEquals(_visual, other._visual) && ReferenceEquals(_custom, other._custom)
+            public bool Equals(CacheKey other) => _hash == other._hash && SameInheritingGroups(other._parentGroups) && ReferenceEquals(_custom, other._custom)
                                                   && _flexParent == other._flexParent && ReferenceEquals(_inline, other._inline)
                                                   && Entries.SequenceEqual(other.Entries);
+
+            private bool SameInheritingGroups(StyleGroup[] others)
+            {
+                foreach (int g in InheritingGroupIndices)
+                {
+                    if (!ReferenceEquals(_parentGroups[g], others[g]))
+                        return false;
+                }
+                return true;
+            }
 
             public override bool Equals(object obj) => obj is CacheKey other && Equals(other);
 

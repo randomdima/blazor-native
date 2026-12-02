@@ -186,9 +186,9 @@ namespace BlazorNative.Css
             ReadOnlySpan<char> unit = text[i..];
             if (unit.IsEmpty)
                 value = new CalcResult(CalcType.Number, (float)number, 0);
-            else if (unit.Equals("px", StringComparison.OrdinalIgnoreCase))
+            else if (CssUnits.Length(unit) == CssUnit.Px)
                 value = new CalcResult(CalcType.Length, (float)number, 0);
-            else if (CssValueParser.DegreesPer(unit) is var degrees && !double.IsNaN(degrees))
+            else if (CssUnits.DegreesPer(unit) is var degrees && !double.IsNaN(degrees))
                 value = new CalcResult(CalcType.Angle, (float)(number * degrees), 0);
             else
                 return false;

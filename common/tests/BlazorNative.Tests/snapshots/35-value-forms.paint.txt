@@ -1,0 +1,37 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+gradient 16,276 600x24 line 16,288 to 616,288 stops #1f4e79ff 0.033, #00a3adff 0.5, #fde68aff 1
+rect 16,104 96x48 #fde68aff
+clip 16,104 96x48
+  image 16,112 64x32 #0
+end clip
+rect 152,104 96x48 #fde68aff
+clip 152,104 96x48
+  image 168,120 64x32 #0
+end clip
+rect 288,104 96x48 #fde68aff
+clip 288,104 96x48
+  image 368,120 16x16 #1
+end clip
+rect 16,176 190x20 #bbf7d0ff
+rect 206,176 230x20 #fecacaff
+rect 436,176 180x20 #ddd6feff
+shadow 9,206 144x64 shape 19,216 124x44 sigma 3 #6b7280ff cut 16,212 120x40
+rect 16,212 120x40 #ffffffff
+transform matrix(0.94, 0.342, -0.342, 0.94, 16.014, -2.819)
+  rect 16,24 80x40 #bfdbfeff
+end transform
+transform matrix(0.94, 0.342, -0.342, 0.94, 28.075, -71.223)
+  rect 136,24 80x40 #bfdbfeff
+end transform
+transform matrix(0.94, 0.342, -0.342, 0.94, 39.74, -97.378)
+  rect 256,24 80x40 #bfdbfeff
+end transform
+transform matrix(0.94, 0.342, -0.342, 0.94, 33.296, -140.833)
+  rect 376,24 80x40 #bfdbfeff
+end transform
+partition 0 html [0,31)
+partition 1 div [19,22) in 0
+partition 2 div [22,25) in 0
+partition 3 div [25,28) in 0
+partition 4 div [28,31) in 0
