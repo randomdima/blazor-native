@@ -1,0 +1,19 @@
+<Project>
+  <!-- The fonts an app packs, for the BlazorNative.App package, the SDK's lib/ and the APK: those its project names in
+       BlazorNativeFonts (file names without .ttf), else all in BlazorNativeFontsDirectory, with their licence. They are
+       copied beside the app, where UiHost.DefaultFonts looks; with BlazorNativeFontsAsAssets, packed as Android assets. -->
+  <Target Name="BlazorNativeFonts" BeforeTargets="BeforeBuild;AssignTargetPaths" DependsOnTargets="$(BlazorNativeFontsDependsOn)">
+    <ItemGroup>
+      <_BlazorNativeFont Include="$(BlazorNativeFonts)" />
+      <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'$(BlazorNativeFontsDirectory)%(Identity).ttf')" />
+      <_BlazorNativeFontFile Include="$(BlazorNativeFontsDirectory)*.ttf" Condition="'$(BlazorNativeFonts)' == ''" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="BlazorNativeFonts names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
+    <ItemGroup>
+      <_BlazorNativeFontFile Include="$(BlazorNativeFontsDirectory)LICENSE" />
+      <None Include="@(_BlazorNativeFontFile)" Link="fonts/%(_BlazorNativeFontFile.Filename)%(_BlazorNativeFontFile.Extension)" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" Visible="false" Condition="'$(BlazorNativeFontsAsAssets)' != 'true'" />
+      <AndroidAsset Include="@(_BlazorNativeFontFile)" Link="Assets/fonts/%(_BlazorNativeFontFile.Filename)%(_BlazorNativeFontFile.Extension)" Condition="'$(BlazorNativeFontsAsAssets)' == 'true'" />
+    </ItemGroup>
+  </Target>
+</Project>

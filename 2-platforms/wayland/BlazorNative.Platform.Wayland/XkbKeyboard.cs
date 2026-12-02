@@ -81,7 +81,7 @@ internal sealed unsafe class XkbKeyboard : IDisposable
     {
         uint keysym = Xkb.StateKeyGetOneSym(_state, keycode);
         UiKey key = Keysyms.KeyOf(keysym);
-        int text = Keysyms.TextOf(Xkb.KeysymToUtf32(keysym));
+        int text = Keysyms.TextOfKeysym(keysym);
         if (down && _compose != null && Xkb.ComposeStateFeed(_compose, keysym) != Xkb.ComposeFeedIgnored)
         {
             switch (Xkb.ComposeStateGetStatus(_compose))
@@ -112,7 +112,7 @@ internal sealed unsafe class XkbKeyboard : IDisposable
             string text = Encoding.UTF8.GetString(buffer, Math.Min(length, 63));
             return Keysyms.TextOf((uint)char.ConvertToUtf32(text, 0));
         }
-        return Keysyms.TextOf(Xkb.KeysymToUtf32(Xkb.ComposeStateGetOneSym(_compose)));
+        return Keysyms.TextOfKeysym(Xkb.ComposeStateGetOneSym(_compose));
     }
 
     /// <summary>The locale compose tables are looked up by: LC_ALL, else LC_CTYPE, else LANG, else C (as xkbcommon's own lookup does).</summary>

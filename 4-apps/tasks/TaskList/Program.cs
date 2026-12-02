@@ -31,11 +31,7 @@ const string Markup = """
     </div></body></html>
     """;
 
-UiSystemCheck.Begin();
-(var text, var glyphs) = UiHost.LoadText();
-var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "tasklist.html"), Markup, text, glyphs);
-foreach (Diagnostic diagnostic in page.Diagnostics)
-    Console.WriteLine($"{App}: {diagnostic}");
+UiPage page = UiHost.LoadAppPage(App, Markup);
 Document document = page.Document;
 Element list = document.GetElementById("list"), count = document.GetElementById("count");
 Element newTask = document.GetElementById("new"), filter = document.GetElementById("filter");

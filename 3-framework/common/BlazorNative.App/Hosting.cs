@@ -20,6 +20,7 @@ public sealed class UiPage
     private readonly LayoutEngine _layout;
     private readonly DocumentView _view;
     private readonly AtomTable _atoms;
+    private UiRenderer _renderer;                           // the one last brought up to date: another gets the display list whatever changed
 
     /// <summary>Loads the document at <paramref name="path"/>; the text port and glyph cache are shared by every page a viewer shows.</summary>
     public UiPage(string path, TextPort textPort, GlyphCache glyphs) : this(path, File.ReadAllText(path), textPort, glyphs)
@@ -143,14 +144,16 @@ public sealed class UiPage
         => ((int)MathF.Floor(css.Width * ratio + 0.5f), (int)MathF.Floor(css.Height * ratio + 0.5f));
 
     /// <summary>
-    /// Brings the renderer up to date with the page at this size in device px; false when nothing changed. <paramref name="app"/>: print
-    /// what each stage cost, with its bytes and counters when <see cref="PerformanceDiagnostics"/> are on.
+    /// Brings the renderer up to date with the page at this size in device px; false when nothing changed. A renderer the
+    /// page did not last render to (a new one after a device loss) gets the display list though the page did not change.
+    /// <paramref name="app"/>: print what each stage cost, with its bytes and counters when <see cref="PerformanceDiagnostics"/> are on.
     /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)
     {
         ViewChange change = _view.Update(width, height);
-        if (change == ViewChange.None)
+        if (change == ViewChange.None && renderer == _renderer)
             return false;
+        _renderer = renderer;
         bool measured = PerformanceDiagnostics.Enabled;
         long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
         renderer.SetDisplayList(_view.List);
@@ -174,8 +177,8 @@ public sealed class UiPage
     public DocumentView View => _view;
 
     /// <summary>
-    /// A frame after the first was presented (System-UI-Plan.md U5.6): its stages' times, and its whole time on the app
-    /// thread from the update to the present, in milliseconds. Raised on the UI thread.
+    /// A frame after the first was presented: its stages' times, and its whole time on the app thread from the update to
+    /// the present, in milliseconds. Raised on the UI thread.
     /// </summary>
     public event Action<FrameCosts> Presented;
 
@@ -273,13 +276,7 @@ public sealed class UiPage
         Console.WriteLine($"{app}:   GPU per frame by what it draws (medians over {frames} frames): {string.Join(", ", parts)} ms");
     }
 
-    /// <summary>The element under a screen pixel, as a selector would name it (<c>div#id.class</c>); "nothing" when none is.</summary>
-    public string ElementAt(int x, int y)
-    {
-        Element element = _view.List.HitTest(x, y).Element;
-        return element == null ? "nothing" : ElementName(element);
-    }
-
+    /// <summary>The element as a selector would name it (<c>div#id.class</c>).</summary>
     public string Name(Element element) => ElementName(element);
 
     private string ElementName(Element element)
@@ -485,9 +482,9 @@ public sealed class UiPage
 
 
 /// <summary>
-/// The page's input (Input-Plan.md I5; Interaction-Plan.md U3.1), as the platform delivers it: pointer events go to the
-/// page's <see cref="Interaction"/>, moves coalesced to the last of a batch, so hover and active styles follow them; clicks
-/// are reported with the element they went to; the cursor's image follows the CSS <c>cursor</c> under the pointer.
+/// The page's input (Interaction-Plan.md U3.1), as the platform delivers it: pointer events go to the page's
+/// <see cref="Interaction"/>, moves coalesced to the last of a batch, so hover and active styles follow them; clicks are
+/// reported with the element they went to; the cursor's image follows the CSS <c>cursor</c> under the pointer.
 /// </summary>
 public sealed class UiInput : IUiInputSink
 {
@@ -498,6 +495,7 @@ public sealed class UiInput : IUiInputSink
     private UiCursor? _cursor;
     private (string Href, int Steps)? _navigation;
     private (int X, int Y)? _move;
+    private UiKey? _historyKeyUp;                           // an Alt+arrow taken for the history: its key-up is the viewer's too
     private string _pendingFragment;
     private bool _textInput, _textTapped, _revealFocus;
 
@@ -543,6 +541,12 @@ public sealed class UiInput : IUiInputSink
         _interaction.SetTarget(_pendingFragment);
         _pendingFragment = null;
     }
+
+    /// <summary>
+    /// The documents behind and ahead, which Alt+Left and Alt+Right step through; null for none. Without a step that way
+    /// the keys go to the page.
+    /// </summary>
+    public UiSession History { get; set; }
 
     /// <summary>A link followed (an href) or a step through the history (Alt+Left: -1, Alt+Right: +1) since the last call.</summary>
     public (string Href, int Steps)? TakeNavigation()
@@ -658,13 +662,18 @@ public sealed class UiInput : IUiInputSink
         FlushMove();
         if (!down)
         {
-            _interaction.KeyUp(key, modifiers);
+            if (key == _historyKeyUp)
+                _historyKeyUp = null;
+            else
+                _interaction.KeyUp(key, modifiers);
             return;
         }
-        // The viewer's own keys (Interaction-Plan.md §4.5): back and forward through the history, not the page's.
-        if (modifiers == UiModifiers.Alt && key is UiKey.ArrowLeft or UiKey.ArrowRight)
+        // The viewer's own keys (Interaction-Plan.md §4.5): back and forward through the history, where there is a step that way.
+        int steps = key == UiKey.ArrowLeft ? -1 : 1;
+        if (modifiers == UiModifiers.Alt && key is UiKey.ArrowLeft or UiKey.ArrowRight && History?.CanGo(steps) == true)
         {
-            _navigation = (null, key == UiKey.ArrowLeft ? -1 : 1);
+            _navigation = (null, steps);
+            _historyKeyUp = key;
             return;
         }
         _interaction.KeyDown(key, modifiers, text);
@@ -732,6 +741,9 @@ public sealed class UiSession(UiPage first, string app)
         _forward.Clear();
         return Show(next, url);
     }
+
+    /// <summary>Whether there is a document <paramref name="steps"/> away: back (-1) or forward (+1).</summary>
+    public bool CanGo(int steps) => (steps < 0 ? _back : _forward).Count > 0;
 
     /// <summary>Back (-1) or forward (+1) through the history; null at its end.</summary>
     public UiPage Go(int steps)

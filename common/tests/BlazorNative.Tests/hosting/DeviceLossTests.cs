@@ -134,6 +134,32 @@ public unsafe class DeviceLossTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The host's device lost while a page is shown (Review-Plan A8): its second device's renderer draws the page from its
+    /// display list. The page had not changed, so its update gave the new renderer nothing, and the window stayed blank until
+    /// input came.
+    /// </summary>
+    [Fact]
+    public void AfterALostDeviceTheNextRendererDrawsThePage()
+    {
+        if (RenderDevice.Get(output) is null)
+            return;
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new App.UiPage("lost.html", "<!DOCTYPE html><html><body style=\"margin: 0; background: #336699\"></body></html>", text, new GlyphCache(text));
+        var frames = new List<uint>();
+        int code = App.UiHost.WithDevice("device-loss", null, page, "llvmpipe", (device, renderer) =>
+        {
+            page.Render(renderer, Width, Height);
+            using var target = new UiOffscreen(device, Width, Height);
+            frames.Add(target.Render(renderer)[0] & 0xFFFFFF);
+            if (frames.Count == 1)
+                throw new VulkanException("the device was lost (simulated)", VkResult.ErrorDeviceLost);
+            return 0;
+        });
+        Assert.Equal(0, code);
+        Assert.Equal([0x336699u, 0x336699u], frames);
+    }
+
     /// <summary>Whether <paramref name="frames"/> ends within 20 s: a frame waiting on a fence nothing signals never does.</summary>
     private static bool Finishes(Action frames) => Task.Run(frames).Wait(TimeSpan.FromSeconds(20));
 

@@ -10,5 +10,5 @@
 // frame, whole and by kind of command; it turns the engine's diagnostics on (PerformanceDiagnostics) unless they are set
 // either way. os.net's image and GPU harness runs --offscreen with --dump and --frames. The Performance plan's change
 // measurements are common/tests/perf/PageBench's, over this viewer.
-// On the screen it reports each click with the element under it (Input-Plan.md I5).
+// On the screen it reports each click with the element it went to.
 return HtmlView.Viewer.Run("htmlview", args);

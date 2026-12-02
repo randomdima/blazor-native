@@ -45,20 +45,30 @@ public sealed class DomRenderer : Renderer
     private const int MarkupKept = 256;
     private readonly UiDispatcher _dispatcher = new UiDispatcher();
     private readonly Document _document;
+    private readonly ServiceProvider _ownServices;                                  // made here when none were given: disposed with the renderer
+
+    /// <summary>Element calls made during a render batch (<see cref="AfterBatch"/>), run once it ends.</summary>
+    private readonly List<Action> _afterBatch = new List<Action>();
+    private int _batchDepth;
 
     /// <param name="document">What the components render into.</param>
     /// <param name="services">What components inject; its <see cref="UiWindow"/>, if any, becomes this renderer's.</param>
     public DomRenderer(Document document, IServiceProvider services = null)
-        : this(document, services ?? new ServiceCollection().AddUiComponents().BuildServiceProvider(), 0)
+        : base(Services(services, out ServiceProvider own), NullLoggerFactory.Instance)
     {
-    }
-
-    private DomRenderer(Document document, IServiceProvider services, int resolved) : base(services, NullLoggerFactory.Instance)
-    {
+        _ownServices = own;
+        services ??= own;
         _document = document;
         ElementReferenceContext = new UiElementContext(this);
         Window = services.GetService<UiWindow>() ?? new UiWindow();
         Window.Attach(this);
+        UnhandledSynchronizationException += (_, e) => HandleException((Exception)e.ExceptionObject);
+    }
+
+    private static IServiceProvider Services(IServiceProvider given, out ServiceProvider own)
+    {
+        own = given == null ? new ServiceCollection().AddUiComponents().BuildServiceProvider() : null;
+        return given ?? own;
     }
 
     /// <summary>The window the components see (<c>@inject UiWindow</c>): the service container's, else one of its own.</summary>
@@ -85,8 +95,10 @@ public sealed class DomRenderer : Renderer
     }
 
     /// <summary>What an element's event attribute asks: its current handler (0 for none) and the event's flags.</summary>
-    private sealed class EventBinding(DomRenderer renderer, Element element, Logical node)
+    /// <param name="name">The DOM event's type, as the attribute names it ("click", "mousedown", "pointerdown").</param>
+    private sealed class EventBinding(DomRenderer renderer, Element element, Logical node, string name)
     {
+        public readonly string Name = name;
         public ulong Handler;
         public bool PreventDefault, StopPropagation;
 
@@ -157,6 +169,56 @@ public sealed class DomRenderer : Renderer
     }
 
     protected override void HandleException(Exception exception) => Console.WriteLine($"razor: {exception}");
+
+    /// <remarks>Counts the batches in progress, for <see cref="AfterBatch"/>, and runs what waits for them to end.</remarks>
+    protected override void ProcessPendingRender()
+    {
+        _batchDepth++;
+        try
+        {
+            base.ProcessPendingRender();
+        }
+        finally
+        {
+            _batchDepth--;
+        }
+        if (_batchDepth == 0)
+            RunAfterBatch();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="call"/> now, or, during a render batch (a component's <c>OnAfterRender</c>), once the batch
+    /// ends; whether it ran now. A call that raises events (focus) inside the batch would dispatch them, and render, inside
+    /// Razor's batch.
+    /// </summary>
+    internal bool AfterBatch(Action call)
+    {
+        if (_batchDepth == 0)
+        {
+            call();
+            return true;
+        }
+        _afterBatch.Add(call);
+        return false;
+    }
+
+    private void RunAfterBatch()
+    {
+        // In order; a call may render, and its batch's components queue more.
+        while (_afterBatch.Count > 0)
+        {
+            Action call = _afterBatch[0];
+            _afterBatch.RemoveAt(0);
+            call();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+            _ownServices?.Dispose();
+    }
 
     protected override Task UpdateDisplayAsync(in RenderBatch batch)
     {
@@ -616,7 +678,7 @@ public sealed class DomRenderer : Renderer
         if (node.Events.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name.AsSpan(start), out EventBinding binding))
             return binding;
         string key = start == 0 ? name : name.Substring(start);
-        binding = new EventBinding(this, element, node);
+        binding = new EventBinding(this, element, node, key.StartsWith("on", StringComparison.Ordinal) ? key.Substring(2) : key);
         node.Events[key] = binding;
         if (EventTypeOf(key) is { } type)
             element.AddEventListener(type, binding.Raise);
@@ -653,7 +715,7 @@ public sealed class DomRenderer : Renderer
             e.StopPropagation();
         if (binding.Handler == 0)
             return;
-        (EventArgs args, EventFieldInfo field) = Arguments(e, element, node);
+        (EventArgs args, EventFieldInfo field) = Arguments(e, element, node, binding.Name);
         bool measured = PerformanceDiagnostics.Enabled;
         long start = measured ? Stopwatch.GetTimestamp() : 0, allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
         int rendered = _componentsRendered, edited = _edits;
@@ -682,9 +744,11 @@ public sealed class DomRenderer : Renderer
             HandleException(handled.Exception);
     }
 
-    private static (EventArgs, EventFieldInfo) Arguments(UiEventArgs e, Element element, Logical node)
+    /// <param name="type">The DOM event's type the handler was bound by (<see cref="EventBinding.Name"/>).</param>
+    private static (EventArgs, EventFieldInfo) Arguments(UiEventArgs e, Element element, Logical node, string type)
     {
-        bool shift = (e.Modifiers & UiModifiers.Shift) != 0, ctrl = (e.Modifiers & UiModifiers.Control) != 0, alt = (e.Modifiers & UiModifiers.Alt) != 0;
+        bool shift = (e.Modifiers & UiModifiers.Shift) != 0, ctrl = (e.Modifiers & UiModifiers.Control) != 0, alt = (e.Modifiers & UiModifiers.Alt) != 0,
+            meta = (e.Modifiers & UiModifiers.Meta) != 0;
         switch (e.Type)
         {
             case UiEventType.Input or UiEventType.Change:
@@ -693,17 +757,18 @@ public sealed class DomRenderer : Renderer
                 return (new ChangeEventArgs { Value = value }, new EventFieldInfo { ComponentId = node.Component, FieldValue = value });
             }
             case UiEventType.KeyDown or UiEventType.KeyUp:
-                return (new KeyboardEventArgs { Type = e.Type == UiEventType.KeyDown ? "keydown" : "keyup", Key = KeyName(e), ShiftKey = shift, CtrlKey = ctrl, AltKey = alt }, null);
+                return (new KeyboardEventArgs { Type = type, Key = KeyName(e), ShiftKey = shift, CtrlKey = ctrl, AltKey = alt, MetaKey = meta }, null);
             case UiEventType.Focus or UiEventType.Blur:
-                return (new FocusEventArgs { Type = e.Type == UiEventType.Focus ? "focus" : "blur" }, null);
+                return (new FocusEventArgs { Type = type }, null);
             case UiEventType.Wheel:
                 // DOM_DELTA_LINE, three lines a notch, as Firefox reports a wheel.
-                return (new WheelEventArgs { Type = "wheel", ClientX = e.X, ClientY = e.Y, DeltaX = 3 * e.DeltaX, DeltaY = 3 * e.DeltaY, DeltaMode = 1, ShiftKey = shift, CtrlKey = ctrl, AltKey = alt }, null);
+                return (new WheelEventArgs { Type = type, ClientX = e.X, ClientY = e.Y, DeltaX = 3 * e.DeltaX, DeltaY = 3 * e.DeltaY, DeltaMode = 1, ShiftKey = shift, CtrlKey = ctrl, AltKey = alt, MetaKey = meta }, null);
             case UiEventType.Click:
-                return (new MouseEventArgs { ClientX = e.X, ClientY = e.Y, Button = Math.Max(e.Button, 0), Detail = 1, ShiftKey = shift, CtrlKey = ctrl, AltKey = alt }, null);
+                return (new MouseEventArgs { Type = type, ClientX = e.X, ClientY = e.Y, Button = Math.Max(e.Button, 0), Detail = 1, ShiftKey = shift, CtrlKey = ctrl, AltKey = alt, MetaKey = meta }, null);
             default:
                 // PointerEventArgs for both: @onpointer* handlers take it, @onmouse* ones its base, MouseEventArgs.
-                return (new PointerEventArgs { PointerType = e.Touch ? "touch" : "mouse", PointerId = 1, IsPrimary = true, ClientX = e.X, ClientY = e.Y, Button = Math.Max(e.Button, 0), ShiftKey = shift, CtrlKey = ctrl, AltKey = alt }, null);
+                return (new PointerEventArgs { Type = type, PointerType = e.Touch ? "touch" : "mouse", PointerId = 1, IsPrimary = true, ClientX = e.X, ClientY = e.Y, Button = Math.Max(e.Button, 0),
+                    ShiftKey = shift, CtrlKey = ctrl, AltKey = alt, MetaKey = meta }, null);
         }
     }
 

@@ -113,20 +113,28 @@ public interface IUiInputSink
     void Pan(int pixelsX, int pixelsY, int x, int y);
 
     /// <summary>A key went down (or repeats) or up; <paramref name="text"/> is the UTF-32 character it types without Control's mapping, 0 for none.</summary>
+    /// <remarks>
+    /// Every key the system gives the app is delivered, down and up: one that has no name and types nothing (Shift, F1) as
+    /// <see cref="UiKey.Other"/> with text 0. Keys the system keeps (Android's Back and volume) are not delivered.
+    /// </remarks>
     void Key(UiKey key, UiModifiers modifiers, int text, bool down);
 }
 
 /// <summary>
 /// The platform an app's UI is shown on (Cross-Platform-Plan.md §4): the surface it presents to, the window's size, a
 /// timed wait that delivers input, the cursor and the stop request. One per process, used on the UI thread only. The UI
-/// host chooses it at startup, by name: os.net, else Windows, else Wayland. Each lives in an assembly of its own, so an
-/// image carries only its own; os.net's (BlazorNative.Platform.OsNet) ships with os.net, the only one that knows os.net.
+/// host chooses it at startup, by name: os.net, else Windows, else Android, else a Wayland session, else an X server.
+/// Each lives in an assembly of its own, so an image carries only its own; os.net's (BlazorNative.Platform.OsNet) ships
+/// with os.net, the only one that knows os.net.
 /// </summary>
 /// <remarks>Sizes, points and rectangles crossing the seam are device px; only <see cref="Open"/>'s size is CSS px.</remarks>
 public abstract class UiPlatform : IDisposable
 {
     /// <summary>The AppContext data os.net sets for every app (its kernel's AppContext): present only there.</summary>
     public const string OsNetSystemData = "OsNet.System";
+
+    /// <summary>Whether this process runs on os.net (<see cref="OsNetSystemData"/>).</summary>
+    public static bool OnOsNet => AppContext.GetData(OsNetSystemData) != null;
 
     private readonly CancellationTokenSource _stop = new CancellationTokenSource();
     private PosixSignalRegistration[] _signals = [];

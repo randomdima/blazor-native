@@ -103,29 +103,3 @@ internal static unsafe partial class Xcb
     public static partial uint CreateCursor(void* connection, uint cursor, uint source, uint mask, ushort foreRed, ushort foreGreen, ushort foreBlue,
         ushort backRed, ushort backGreen, ushort backBlue, ushort x, ushort y);
 }
-
-/// <summary>libxkbcommon's keysym to character: the one call X11 needs from it.</summary>
-internal static partial class Xkb
-{
-    [LibraryImport("libxkbcommon.so.0", EntryPoint = "xkb_keysym_to_utf32")]
-    public static partial uint KeysymToUtf32(uint keysym);
-}
-
-internal static unsafe partial class Libc
-{
-    public const short PollIn = 1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PollFd
-    {
-        public int Fd;
-        public short Events;
-        public short Revents;
-    }
-
-    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
-    public static partial int Poll(PollFd* fds, nuint count, int timeoutMilliseconds);
-
-    [LibraryImport("libc", EntryPoint = "free")]
-    public static partial void Free(void* pointer);
-}

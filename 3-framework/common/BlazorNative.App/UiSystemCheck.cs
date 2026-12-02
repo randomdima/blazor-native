@@ -24,14 +24,14 @@ public static class UiSystemCheck
     /// </summary>
     public static void Begin(bool display = true)
     {
-        if (s_begun == null && AppContext.GetData(UiPlatform.OsNetSystemData) == null)
+        if (s_begun == null && !UiPlatform.OnOsNet)
             s_begun = (display, Task.Run(() => Find(display)));
     }
 
     /// <summary>The check, begun here unless <see cref="Begin"/> began it; prints what is missing, as <paramref name="app"/>.</summary>
     public static Result Run(string app, bool display = true)
     {
-        if (AppContext.GetData(UiPlatform.OsNetSystemData) != null)
+        if (UiPlatform.OnOsNet)
             return new Result(true, true);
         // A begun probe is waited for whatever it checked: two probes at once would initialise Vortice's loader together.
         var begun = s_begun;
@@ -72,7 +72,7 @@ public static class UiSystemCheck
         => new("a screen", UiRequirementState.Missing, reason, FamilyHere is { } family ? Driver(OperatingSystem.IsWindows(), family) : null);
 
     /// <summary>This machine's Linux family for a fix; null on os.net, which brings its own Vulkan and names no fixes.</summary>
-    private static LinuxPackages.Family? FamilyHere => AppContext.GetData(UiPlatform.OsNetSystemData) != null ? null : LinuxPackages.Current;
+    private static LinuxPackages.Family? FamilyHere => UiPlatform.OnOsNet ? null : LinuxPackages.Current;
 
     private static string Driver(bool windows, LinuxPackages.Family family) => windows
         ? "install the current graphics driver from your GPU's maker (AMD, NVIDIA or Intel); it brings Vulkan"

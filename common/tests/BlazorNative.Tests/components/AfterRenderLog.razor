@@ -1,0 +1,10 @@
+@* Records each OnAfterRender it is given. *@
+<span>logged</span>
+
+@code {
+    [Parameter] public List<string> Log { get; set; }
+
+    [Parameter] public string Name { get; set; }
+
+    protected override void OnAfterRender(bool firstRender) => Log?.Add($"{Name} {(firstRender ? "first" : "again")}");
+}

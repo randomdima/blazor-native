@@ -8,8 +8,7 @@ namespace BlazorNative.Platform.Win32;
 /// A Win32 window (Cross-Platform-Plan.md X2) whose <c>HWND</c> Vulkan presents to. The wait is
 /// <c>MsgWaitForMultipleObjectsEx</c> then the queued messages, dispatched to the window procedure on the UI thread; the
 /// procedure reaches the one platform of the process through a static. The process is per-monitor DPI aware, so one
-/// pixel is a device pixel. Keys that type nothing are delivered on <c>WM_KEYDOWN</c>; the rest with their
-/// <c>WM_CHAR</c>, so a key arrives with its text, as the engine takes it.
+/// pixel is a device pixel. Keys come as <see cref="Win32KeyInput"/> makes them of the key and character messages.
 /// </summary>
 public sealed unsafe partial class Win32Platform : UiPlatform
 {
@@ -22,9 +21,8 @@ public sealed unsafe partial class Win32Platform : UiPlatform
     private UiSurface _surface;
     private (int Width, int Height) _size;
     private UiCursor _cursor;
-    private bool _tracking, _skipCharacter;
-    private char _highSurrogate;
-    private UiKey _pendingKey;
+    private bool _tracking;
+    private readonly Win32KeyInput _keys = new Win32KeyInput();
     private int _wheelX, _wheelY;
     private IUiInputSink _sink;
 
@@ -183,38 +181,17 @@ public sealed unsafe partial class Win32Platform : UiPlatform
                 uint vk = (uint)wParam;
                 if (message == 0x0104 && vk == 0x73)        // Alt+F4 closes, as Windows does it
                     break;
-                UiKey key = Win32Keys.KeyOf(vk);
-                UiModifiers modifiers = Modifiers();
-                _skipCharacter = false;
-                if (Win32Keys.IsNamed(key))
-                {
-                    _sink?.Taken(Stopwatch.GetTimestamp());
-                    _sink?.Key(key, modifiers, 0, down: true);
-                }
-                else if ((modifiers & UiModifiers.Control) != 0 && (modifiers & UiModifiers.Alt) == 0 && Win32Keys.ControlText(vk, (modifiers & UiModifiers.Shift) != 0) is var text && text != 0)
-                {
-                    _skipCharacter = true;                  // its WM_CHAR is a control character
-                    _sink?.Taken(Stopwatch.GetTimestamp());
-                    _sink?.Key(UiKey.Other, modifiers, text, down: true);
-                }
-                else
-                    _pendingKey = key;                      // delivered with its WM_CHAR
+                Message next;
+                uint character = message == 0x0104 ? 0x0106u : 0x0102u;                              // WM_SYSCHAR after Alt, else WM_CHAR
+                bool characterFollows = PeekMessageW(&next, window, character, character, 0) != 0;   // PM_NOREMOVE
+                _keys.KeyDown(vk, Modifiers(), characterFollows, _sink, Stopwatch.GetTimestamp());
                 return 0;
             }
-            case 0x0102:                                    // WM_CHAR: UTF-16
-            {
-                int character = Win32Keys.Character((char)wParam, ref _highSurrogate);
-                if (character == 0 || _skipCharacter || character < 0x20 || character == 0x7F)
-                    return 0;                               // control characters came as named keys
-                _sink?.Taken(Stopwatch.GetTimestamp());
-                _sink?.Key(character == ' ' ? UiKey.Space : _pendingKey, Win32Keys.TextModifiers(Modifiers()), character, down: true);
-                return 0;
-            }
-            case 0x0106:                                    // WM_SYSCHAR: Alt+letter has no menu to open
+            case 0x0102 or 0x0106:                          // WM_CHAR, WM_SYSCHAR (Alt+letter, which has no menu to open): UTF-16
+                _keys.Character((char)wParam, Modifiers(), _sink, Stopwatch.GetTimestamp());
                 return 0;
             case 0x0101 or 0x0105:                          // WM_KEYUP, WM_SYSKEYUP
-                _sink?.Taken(Stopwatch.GetTimestamp());
-                _sink?.Key(Win32Keys.KeyOf((uint)wParam), Modifiers(), 0, down: false);
+                Win32KeyInput.KeyUp((uint)wParam, Modifiers(), _sink, Stopwatch.GetTimestamp());
                 return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);

@@ -134,14 +134,35 @@ public class PlatformTests
         Assert.Equal(["show again", "show again", "hide"], platform.TextInput);
     }
 
+    /// <summary>
+    /// Alt+Left and Alt+Right step through the history where there is a step that way, and their key-ups go with them;
+    /// otherwise the page has them (Review-Plan Q7: they were taken in apps without a history, and the key-ups reached the page).
+    /// </summary>
     [Fact]
-    public void AltWithArrowsNavigatesTheHistory()
+    public void AltWithArrowsNavigatesTheHistoryWhereThereIsOne()
     {
         UiPage page = Page();
-        using var platform = new ScriptedPlatform(input => input.Key(UiKey.ArrowLeft, UiModifiers.Alt, 0, down: true));
-        var input = new UiInput(page, "test", platform);
+        var keys = new List<string>();
+        page.Document.DocumentElement.AddEventListener(UiEventType.KeyDown, e => keys.Add($"down {e.Key}"));
+        page.Document.DocumentElement.AddEventListener(UiEventType.KeyUp, e => keys.Add($"up {e.Key}"));
+        using var platform = new ScriptedPlatform(input =>
+        {
+            foreach (UiKey key in (UiKey[])[UiKey.ArrowLeft, UiKey.ArrowRight])
+            {
+                input.Key(key, UiModifiers.Alt, 0, down: true);
+                input.Key(key, UiModifiers.Alt, 0, down: false);
+            }
+        });
+        var input = new UiInput(page, "test", platform) { History = new UiSession(page, "test") };
         input.Process(0);
-        Assert.Equal((null, -1), input.TakeNavigation());
+        Assert.Null(input.TakeNavigation());
+        Assert.Equal(["down ArrowLeft", "up ArrowLeft", "down ArrowRight", "up ArrowRight"], keys);
+
+        keys.Clear();
+        Assert.NotNull(input.History.Follow(Repository.ReferencePages("01-boxes.html")));
+        input.Process(0);
+        Assert.Equal((null, -1), input.TakeNavigation());                   // back; nothing ahead, so Alt+Right is the page's
+        Assert.Equal(["down ArrowRight", "up ArrowRight"], keys);
     }
 
     [Fact]
@@ -487,6 +508,117 @@ public class PlatformTests
         Assert.Equal('\0', high);
         Assert.Equal(0, Win32Keys.Character('\uDE00', ref high));       // a lone low surrogate
         Assert.Equal('x', Win32Keys.Character('x', ref high));
+    }
+
+    /// <summary>Keys as a sink records them: "down Other Shift 0".</summary>
+    private sealed class KeyRecorder : IUiInputSink
+    {
+        public readonly List<string> Keys = [];
+
+        public void Key(UiKey key, UiModifiers modifiers, int text, bool down) => Keys.Add($"{(down ? "down" : "up")} {key} {modifiers} {(text == 0 ? "0" : char.ConvertFromUtf32(text))}");
+
+        public void Taken(long timestamp)
+        {
+        }
+
+        public void PointerMove(int x, int y)
+        {
+        }
+
+        public void PointerButton(int button, bool down, int x, int y, bool click = true)
+        {
+        }
+
+        public void PointerTouch(bool touch)
+        {
+        }
+
+        public bool TouchPans(int x, int y, bool horizontally) => false;
+
+        public void PointerLeave()
+        {
+        }
+
+        public void PointerCancel()
+        {
+        }
+
+        public void Wheel(int notchesX, int notchesY, int x, int y)
+        {
+        }
+
+        public void Pan(int pixelsX, int pixelsY, int x, int y)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Windows' keys follow the seam's rule (<see cref="IUiInputSink.Key"/>): a key no character follows (Shift, F1) is
+    /// delivered down and up, as Wayland and X11 deliver it; a typing key comes with its character (Alt+A with its
+    /// <c>WM_SYSCHAR</c>), a control character's key (Ctrl+[) with none. Only the up of Shift, F1 and Alt+A reached the
+    /// page, their downs waiting for a <c>WM_CHAR</c> that never came. Never run on Windows (Tech-Debt W1).
+    /// </summary>
+    [Fact]
+    public void Win32DeliversKeysThatTypeNothingDownAndUp()
+    {
+        var sink = new KeyRecorder();
+        var keys = new Win32KeyInput();
+        keys.KeyDown(0x10, UiModifiers.Shift, characterFollows: false, sink, 0);         // VK_SHIFT
+        keys.KeyDown(0x41, UiModifiers.Shift, characterFollows: true, sink, 0);          // 'A', its WM_CHAR next
+        keys.Character('A', UiModifiers.Shift, sink, 0);
+        Win32KeyInput.KeyUp(0x41, UiModifiers.Shift, sink, 0);
+        Win32KeyInput.KeyUp(0x10, UiModifiers.None, sink, 0);
+        keys.KeyDown(0x70, UiModifiers.None, characterFollows: false, sink, 0);          // F1
+        Win32KeyInput.KeyUp(0x70, UiModifiers.None, sink, 0);
+        keys.KeyDown(0xDB, UiModifiers.Control, characterFollows: true, sink, 0);        // Ctrl+[: WM_CHAR 0x1B
+        keys.Character('\x1B', UiModifiers.Control, sink, 0);
+        keys.KeyDown(0x43, UiModifiers.Control, characterFollows: true, sink, 0);        // Ctrl+C: its letter at once, its WM_CHAR skipped
+        keys.Character('\x03', UiModifiers.Control, sink, 0);
+        keys.KeyDown(0x0D, UiModifiers.None, characterFollows: true, sink, 0);           // Enter: named, its WM_CHAR '\r' skipped
+        keys.Character('\r', UiModifiers.None, sink, 0);
+        keys.KeyDown(0x41, UiModifiers.Alt, characterFollows: true, sink, 0);            // Alt+A: with its WM_SYSCHAR
+        keys.Character('a', UiModifiers.Alt, sink, 0);
+        Assert.Equal([
+            "down Other Shift 0", "down Other Shift A", "up Other Shift 0", "up Other None 0",
+            "down Other None 0", "up Other None 0",
+            "down Other Control 0",
+            "down Other Control c",
+            "down Enter None 0",
+            "down Other Alt a",
+        ], sink.Keys);
+    }
+
+    /// <summary>
+    /// Wayland's repeat (<c>wl_keyboard.repeat_info</c>): a rate of 0 while a key repeats stops it, where the next repeat
+    /// divided by it; a rate above 1000 repeats every millisecond, not every 0 ms.
+    /// </summary>
+    [Fact]
+    public void WaylandRepeatStopsAtRateZeroAndNeverSpins()
+    {
+        var repeat = new KeyRepeat();
+        repeat.Configure(25, 600);
+        repeat.Pressed(38, repeats: true, now: 1000);
+        Assert.Equal(250, repeat.Wait(250, now: 1000));
+        Assert.Equal(100, repeat.Wait(250, now: 1500));
+        Assert.False(repeat.Due(1599));
+        Assert.True(repeat.Due(1600));
+        Assert.False(repeat.Due(1639));
+        Assert.True(repeat.Due(1640));                                      // 25 a second: 40 ms apart
+        repeat.Configure(0, 600);
+        Assert.False(repeat.Due(2000));
+        Assert.Equal(0u, repeat.Key);
+        repeat.Pressed(38, repeats: true, now: 2000);
+        Assert.Equal(0u, repeat.Key);                                       // off: nothing repeats
+
+        repeat.Configure(2000, 0);
+        repeat.Pressed(38, repeats: true, now: 3000);
+        Assert.True(repeat.Due(3000));
+        Assert.False(repeat.Due(3000));
+        Assert.True(repeat.Due(3001));
+        Assert.Equal(1, KeyRepeat.IntervalMilliseconds(2000));
+        Assert.Equal(-1, KeyRepeat.IntervalMilliseconds(-5));
+        repeat.Released(38);
+        Assert.Equal(0u, repeat.Key);
     }
 
     [Fact]

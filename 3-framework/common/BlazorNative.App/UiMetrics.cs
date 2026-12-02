@@ -39,8 +39,7 @@ internal sealed class UiMetrics
     {
         if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 })
             return;
-        TimeSpan sinceStart = DateTime.Now - Process.GetCurrentProcess().StartTime;
-        Console.WriteLine($"{app}: metrics: first frame {sinceStart.TotalMilliseconds:F0} ms after the process started; " +
+        Console.WriteLine($"{app}: metrics: first frame {UiStartup.SinceStart()}; " +
             $"JIT {System.Runtime.JitInfo.GetCompiledMethodCount()} methods in {System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds:F0} ms; {RuntimeInformation()}");
     }
 

@@ -46,20 +46,21 @@
     <RuntimeHostConfigurationOption Include="BlazorNative.App.FindsPlatform" Value="false" Trim="true" />
     <IlcArg Include="--singlewarnassembly:Microsoft.AspNetCore.Components" />
   </ItemGroup>
-  <!-- The fonts the app's project names in BlazorNativeFonts (file names without .ttf, as written there: no conditions or imports),
-       else all of them, as assets with their licence. -->
-  <Target Name="BlazorNativeAppFonts" BeforeTargets="BeforeBuild">
+  <!-- The fonts the app's project names in BlazorNativeFonts (as written there: no conditions or imports), else all of them, as
+       assets with their licence (BlazorNative.Fonts.targets). -->
+  <PropertyGroup>
+    <BlazorNativeFontsDirectory>$(MSBuildThisFileDirectory)../../../1-engine/text/fonts/</BlazorNativeFontsDirectory>
+    <BlazorNativeFontsAsAssets>true</BlazorNativeFontsAsAssets>
+    <BlazorNativeFontsDependsOn>BlazorNativeAppFonts</BlazorNativeFontsDependsOn>
+  </PropertyGroup>
+  <Import Project="../../../3-framework/common/BlazorNative.App/BlazorNative.Fonts.targets" />
+  <Target Name="BlazorNativeAppFonts">
     <XmlPeek XmlInputPath="$(BlazorNativeAppProject)" Query="/Project/PropertyGroup/BlazorNativeFonts/text()">
-      <Output TaskParameter="Result" PropertyName="_BlazorNativeFonts" />
+      <Output TaskParameter="Result" PropertyName="BlazorNativeFonts" />
     </XmlPeek>
-    <ItemGroup>
-      <_BlazorNativeFont Include="$([MSBuild]::Unescape($(_BlazorNativeFonts)))" />
-      <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'../../../1-engine/text/fonts/%(Identity).ttf')" />
-      <_BlazorNativeFontFile Include="../../../1-engine/text/fonts/*.ttf" Condition="'$(_BlazorNativeFonts)' == ''" />
-      <AndroidAsset Include="@(_BlazorNativeFontFile)" Link="Assets/fonts/%(_BlazorNativeFontFile.Filename)%(_BlazorNativeFontFile.Extension)" />
-      <AndroidAsset Include="../../../1-engine/text/fonts/LICENSE" Link="Assets/fonts/LICENSE" />
-    </ItemGroup>
-    <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="$(BlazorNativeApp) names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
+    <PropertyGroup>
+      <BlazorNativeFonts>$([MSBuild]::Unescape($(BlazorNativeFonts)))</BlazorNativeFonts>
+    </PropertyGroup>
   </Target>
   <!-- The runtime option the host loads the app by, and the assembly kept whole: its assembly's name, which need not be its
        project's (uidemo, UiDemo). -->

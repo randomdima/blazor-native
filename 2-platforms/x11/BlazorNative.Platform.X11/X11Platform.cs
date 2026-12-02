@@ -39,16 +39,14 @@ public sealed unsafe class X11Platform : UiPlatform
     public override IReadOnlyList<UiRequirement> Check()
     {
         LinuxPackages.Family family = LinuxPackages.Current;
-        bool xcb = LinuxPackages.Loads(Xcb.Library);
+        UiRequirement xcb = LinuxPackages.Library("libxcb", Xcb.Library, "xcb", null, family);
         return
         [
-            xcb ? UiRequirement.Met("libxcb", Xcb.Library)
-                : new UiRequirement("libxcb", UiRequirementState.Missing, $"{Xcb.Library} is not installed", LinuxPackages.Install("xcb", family)),
-            !xcb || Reachable() ? UiRequirement.Met("an X server", Environment.GetEnvironmentVariable("DISPLAY"))
+            xcb,
+            xcb.State != UiRequirementState.Met || Reachable() ? UiRequirement.Met("an X server", Environment.GetEnvironmentVariable("DISPLAY"))
                 : new UiRequirement("an X server", UiRequirementState.Missing, $"cannot connect to the X server {Environment.GetEnvironmentVariable("DISPLAY")}",
                     "run the app from a terminal of the desktop session, whose DISPLAY is right"),
-            LinuxPackages.Loads("libxkbcommon.so.0") ? UiRequirement.Met("libxkbcommon", "libxkbcommon.so.0")
-                : new UiRequirement("libxkbcommon", UiRequirementState.Missing, "libxkbcommon.so.0 is not installed (it turns keys into text)", LinuxPackages.Install("xkbcommon", family)),
+            XkbCommon.Requirement("it turns keys into text", family),
         ];
     }
 
@@ -206,7 +204,7 @@ public sealed unsafe class X11Platform : UiPlatform
             return;
         uint keysym = X11Keys.KeysymFor(_keymap.AsSpan(row, _keysymsPerKeycode), state);
         _sink.Taken(Stopwatch.GetTimestamp());
-        _sink.Key(Keysyms.KeyOf(keysym), X11Keys.ModifiersOf(state), Keysyms.TextOf(Xkb.KeysymToUtf32(keysym)), down);
+        _sink.Key(Keysyms.KeyOf(keysym), X11Keys.ModifiersOf(state), Keysyms.TextOfKeysym(keysym), down);
     }
 
     private void Button(int button, bool down, int x, int y)

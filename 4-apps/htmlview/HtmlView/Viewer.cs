@@ -3,7 +3,6 @@ using System.Text;
 using BlazorNative;
 using BlazorNative.App;
 using BlazorNative.Platform;
-using BlazorNative.Text;
 using BlazorNative.Vulkan;
 
 namespace HtmlView;
@@ -16,7 +15,6 @@ public static class Viewer
     /// <summary>Shows or renders the page <paramref name="args"/> name; returns the process's exit code.</summary>
     public static int Run(string app, string[] args, ViewerHooks hooks = null)
     {
-        UiStartup.Mark("runtime");
         ViewerOptions options = ViewerOptions.Parse(args, out string error);
         if (options == null)
         {
@@ -35,17 +33,10 @@ public static class Viewer
             Console.WriteLine($"{app}: no fonts at {options.Fonts} (--fonts DIR)");
             return 2;
         }
-        UiSystemCheck.Begin(display: !options.Offscreen);
-
         var clock = Stopwatch.StartNew();
-        var text = TextPort.Load(options.Fonts);
-        UiStartup.Mark("fonts");
-        var page = new UiPage(options.Path, text, new GlyphCache(text));
+        UiPage page = UiHost.LoadPage(app, options.Path, fonts: options.Fonts, display: !options.Offscreen);
         hooks?.Loaded?.Invoke(page);
         page.DeviceScale = options.Ratio;
-        UiStartup.Mark("page");
-        foreach (Diagnostic diagnostic in page.Diagnostics)
-            Console.WriteLine($"{app}: {diagnostic}");
         Console.WriteLine($"{app}: {options.Path}: {page.Diagnostics.Errors} errors, {page.Diagnostics.Count - page.Diagnostics.Errors} warnings, loaded in {clock.Elapsed.TotalMilliseconds:F1} ms");
         if (options.Check && page.Diagnostics.Errors > 0)
             return 1;
@@ -66,31 +57,12 @@ public static class Viewer
             noDisplay = noWindow.Found;
         }
         CancellationToken stopping = options.Hold || platform == null ? CancellationToken.None : platform.Stopping;
-        // A lost device is made anew once, from the page as it is; a second loss gives the screen back to the console.
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                return Show(app, page, options, hooks, platform, noDisplay, stopping);
-            }
-            catch (VulkanException e) when (e.DeviceLost && attempt == 0)
-            {
-                Console.WriteLine($"{app}: the GPU device was lost: starting again");
-            }
-            catch (VulkanException e)
-            {
-                UiSystemCheck.Report(app, UiSystemCheck.DeviceFailure(e));
-                return 3;
-            }
-        }
+        return UiHost.WithDevice(app, platform, page, options.Device, (device, renderer) => Show(app, page, options, hooks, platform, noDisplay, stopping, device, renderer));
     }
 
-    private static int Show(string app, UiPage page, ViewerOptions options, ViewerHooks hooks, UiPlatform platform, string reason, CancellationToken stopping)
+    private static int Show(string app, UiPage page, ViewerOptions options, ViewerHooks hooks, UiPlatform platform, string reason, CancellationToken stopping,
+        UiDevice device, UiRenderer renderer)
     {
-        using UiDevice device = UiDevice.Create(app, platform?.Surface, options.Device);
-        UiStartup.Mark("device");
-        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
-        UiStartup.Mark("renderer");
         using UiScreen screen = platform == null ? null : UiHost.OpenScreen(platform, device, renderer, options.Mailbox, out reason);
         if (screen == null)
         {

@@ -32,20 +32,46 @@ public readonly record struct UiRect(double X, double Y, double Width, double He
 /// JavaScript interop. They are synchronous, on the UI thread, and bring style and layout up to date first. Names follow
 /// the DOM's. An element that is removed, or a reference not yet captured, gives an empty result and changes nothing.
 /// </summary>
+/// <remarks>
+/// The calls that raise events (<see cref="Focus(ElementReference, bool)"/>, <see cref="Blur"/>) wait, when made during a render batch (a
+/// component's <c>OnAfterRender</c>), until the batch ends: their handlers then render in a batch of their own.
+/// </remarks>
 public static class UiElementReferenceExtensions
 {
     /// <summary>
     /// Gives the element the focus, as the DOM's <c>focus()</c>: only a focusable, rendered element takes it, and it is
-    /// scrolled into view unless <paramref name="preventScroll"/>. Returns whether it has the focus.
+    /// scrolled into view unless <paramref name="preventScroll"/>. Returns whether it has the focus; during a render batch,
+    /// when the focus moves after it, true.
     /// </summary>
-    public static bool Focus(this ElementReference reference, bool preventScroll = false)
-        => Resolve(reference, out Element element, out Interaction interaction) && interaction.RequestFocus(element, preventScroll);
+    public static bool Focus(this ElementReference reference, bool preventScroll = false) => Focus(reference, preventScroll, null);
+
+    /// <summary><see cref="Focus(ElementReference, bool)"/>, then <paramref name="done"/> with its result, now or after the batch.</summary>
+    internal static bool Focus(ElementReference reference, bool preventScroll, Action<bool> done)
+    {
+        if (!Resolve(reference, out _, out _, out DomRenderer renderer))
+        {
+            done?.Invoke(false);
+            return false;
+        }
+        bool focused = false;
+        bool now = renderer.AfterBatch(() =>
+        {
+            focused = Resolve(reference, out Element element, out Interaction interaction) && interaction.RequestFocus(element, preventScroll);
+            done?.Invoke(focused);
+        });
+        return !now || focused;
+    }
 
     /// <summary>Takes the focus from the element, as the DOM's <c>blur()</c>; nothing when it does not have it.</summary>
     public static void Blur(this ElementReference reference)
     {
-        if (Resolve(reference, out Element element, out Interaction interaction))
-            interaction.Blur(element);
+        if (!Resolve(reference, out _, out _, out DomRenderer renderer))
+            return;
+        renderer.AfterBatch(() =>
+        {
+            if (Resolve(reference, out Element element, out Interaction interaction))
+                interaction.Blur(element);
+        });
     }
 
     /// <summary>
@@ -86,9 +112,11 @@ public static class UiElementReferenceExtensions
     /// <summary>Selects a text control's whole value, as the DOM's <c>select()</c>.</summary>
     public static void Select(this ElementReference reference) => reference.SetSelectionRange(0, int.MaxValue);
 
-    private static bool Resolve(ElementReference reference, out Element element, out Interaction interaction)
+    private static bool Resolve(ElementReference reference, out Element element, out Interaction interaction) => Resolve(reference, out element, out interaction, out _);
+
+    private static bool Resolve(ElementReference reference, out Element element, out Interaction interaction, out DomRenderer renderer)
     {
-        DomRenderer renderer = (reference.Context as UiElementContext)?.Renderer;
+        renderer = (reference.Context as UiElementContext)?.Renderer;
         element = renderer?.ElementOf(reference);
         interaction = renderer?.Interaction;
         return element != null && interaction != null && element.IsConnected;
@@ -97,8 +125,9 @@ public static class UiElementReferenceExtensions
 
 /// <summary>
 /// The <see cref="IJSRuntime"/> components get here (Cross-Platform-Plan.md §3.2 B): there is no script, so only Blazor's own
-/// element focus (<c>ElementReference.FocusAsync</c>) is answered, by the engine. Any other call fails at once, naming
-/// itself, so a component that needs JavaScript says so rather than waiting forever.
+/// element focus (<c>ElementReference.FocusAsync</c>) is answered, by the engine; during a render batch its task completes
+/// when the focus moves, after the batch. Any other call fails at once, naming itself, so a component that needs JavaScript
+/// says so rather than waiting forever.
 /// </summary>
 #pragma warning disable BL0016 // the analyser takes this runtime's own methods for unguarded calls into one
 public sealed class UiJSRuntime : IJSRuntime
@@ -125,8 +154,9 @@ public sealed class UiJSRuntime : IJSRuntime
     {
         if (identifier == FocusIdentifier && args is [ElementReference reference, ..])
         {
-            reference.Focus(preventScroll: args is [_, true, ..]);
-            return ValueTask.FromResult<TValue>(default);
+            var focused = new TaskCompletionSource<TValue>();
+            UiElementReferenceExtensions.Focus(reference, preventScroll: args is [_, true, ..], _ => focused.SetResult(default));
+            return new ValueTask<TValue>(focused.Task);
         }
         return ValueTask.FromException<TValue>(new NotSupportedException(
             $"JavaScript interop is not available in Blazor Native ('{identifier}'): use the engine's calls (UiElementReferenceExtensions, UiWindow)."));

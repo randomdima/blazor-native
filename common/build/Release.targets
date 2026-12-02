@@ -92,7 +92,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(_SdkFile)" DestinationFiles="@(_SdkFile->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="3-framework/sdk/template/UiDemo.csproj.template" DestinationFiles="$(SdkDir)UiDemo.csproj" />
-    <Copy SourceFiles="@(_SdkLib)" DestinationFolder="$(SdkDir)lib/" />
+    <Copy SourceFiles="@(_SdkLib);3-framework/common/BlazorNative.App/BlazorNative.Fonts.targets" DestinationFolder="$(SdkDir)lib/" />
     <Copy SourceFiles="@(_SdkFont)" DestinationFiles="@(_SdkFont->'$(SdkDir)lib/fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(_SdkSource)" DestinationFolder="$(SdkDir)" />
     <BlazorNativeZip Folder="$(SdkDir)" />

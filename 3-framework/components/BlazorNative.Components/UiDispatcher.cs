@@ -8,7 +8,9 @@ namespace BlazorNative.Components;
 /// </summary>
 /// <remarks>
 /// While the dispatcher runs components' work (<see cref="Enter"/>), its synchronization context is current, so an await in
-/// a handler or lifecycle method continues through the queue on the UI thread, as Blazor's own dispatcher arranges.
+/// a handler or lifecycle method continues through the queue on the UI thread, as Blazor's own dispatcher arranges. An
+/// exception out of queued work (an <c>async void</c> handler's continuation) is reported through
+/// <see cref="Microsoft.AspNetCore.Components.RenderTree.Renderer.UnhandledSynchronizationException"/>, and the queue goes on.
 /// </remarks>
 public sealed class UiDispatcher : Dispatcher
 {
@@ -61,9 +63,19 @@ public sealed class UiDispatcher : Dispatcher
                     return;
                 work = _queue.Dequeue();
             }
-            work();
+            try
+            {
+                work();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
         }
     }
+
+    /// <summary>Reports an exception out of the components' work, which the UI thread survives.</summary>
+    internal void Report(Exception exception) => OnUnhandledException(new UnhandledExceptionEventArgs(exception, isTerminating: false));
 
     public override Task InvokeAsync(Action workItem)
     {
@@ -93,7 +105,7 @@ public sealed class UiDispatcher : Dispatcher
         if (CheckAccess())
             return workItem();
         var done = new TaskCompletionSource();
-        Enqueue(() => workItem().ContinueWith(t => Complete(t, done), TaskScheduler.Default));
+        Enqueue(() => Started(workItem).ContinueWith(t => Complete(t, done), TaskScheduler.Default));
         return done.Task;
     }
 
@@ -121,7 +133,7 @@ public sealed class UiDispatcher : Dispatcher
         if (CheckAccess())
             return workItem();
         var done = new TaskCompletionSource<TResult>();
-        Enqueue(() => workItem().ContinueWith(t =>
+        Enqueue(() => Started(workItem).ContinueWith(t =>
         {
             if (t.IsFaulted)
                 done.SetException(t.Exception!.InnerExceptions);
@@ -137,6 +149,31 @@ public sealed class UiDispatcher : Dispatcher
     {
         lock (_queue)
             _queue.Enqueue(work);
+    }
+
+    /// <summary>The task <paramref name="workItem"/> returns; a faulted one if it throws before it has one, so the caller's task faults, not the queue.</summary>
+    private static Task Started(Func<Task> workItem)
+    {
+        try
+        {
+            return workItem();
+        }
+        catch (Exception e)
+        {
+            return Task.FromException(e);
+        }
+    }
+
+    private static Task<TResult> Started<TResult>(Func<Task<TResult>> workItem)
+    {
+        try
+        {
+            return workItem();
+        }
+        catch (Exception e)
+        {
+            return Task.FromException<TResult>(e);
+        }
     }
 
     private static void Complete(Task task, TaskCompletionSource done)

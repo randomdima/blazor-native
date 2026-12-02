@@ -194,4 +194,92 @@ public class RazorTests(ITestOutputHelper output)
         Assert.Equal("18", document.GetElementById("size").TextContent);
         Assert.NotEqual(ViewChange.None, view.Update(800, 600));
     }
+
+    /// <summary>
+    /// A field focused from <c>OnAfterRenderAsync</c>, Blazor's way and the engine's: the focus moves once the render batch
+    /// ends, so the focus handler's render is a batch of its own (Review-Plan Q7). Inside the batch it dispatched the
+    /// handler and ran a second batch within the first, whose end the first then read as its own: the components were told
+    /// of their renders out of order and twice ("focuser first", "focuser again", "child first", "focuser again", …).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFieldFocusedAfterRenderTakesTheFocusOnceTheBatchEnds(bool engineCall)
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
+        view.Update(400, 300);
+        var renderer = new DomRenderer(document) { Interaction = new Interaction(view, view.Style) };
+        var exceptions = new List<Exception>();
+#pragma warning disable BL0006 // the renderer's own event, which DomRenderer reports through
+        renderer.UnhandledSynchronizationException += (_, e) => exceptions.Add((Exception)e.ExceptionObject);
+#pragma warning restore BL0006
+        bool? focused = null;
+        var log = new List<string>();
+        Task rendered = renderer.AddComponentAsync<Components.FocusOnRender>(document.GetElementById("app"), ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(Components.FocusOnRender.EngineCall)] = engineCall,
+            [nameof(Components.FocusOnRender.Focused)] = (Action<bool>)(f => focused = f),
+            [nameof(Components.FocusOnRender.Log)] = log,
+        }));
+        Assert.True(rendered.IsCompletedSuccessfully, rendered.Exception?.ToString());
+        Assert.Equal(true, focused);
+        Assert.Equal("field", renderer.Interaction.Focused?.GetAttribute("id"));
+        Assert.Equal("1", document.GetElementById("focuses").TextContent);
+        Assert.Equal(["focuser first", "child first", "focuser again", "child again"], log);         // the focus handler's batch after the first
+        Assert.Empty(exceptions);
+    }
+
+    /// <summary>Handlers are given their event's type as bound (click, mousedown, pointerup, keydown) and the Meta key.</summary>
+    [Fact]
+    public async Task HandlersAreGivenTheEventsTypeAndTheMetaKey()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
+        var log = new List<string>();
+        var renderer = new DomRenderer(document);
+        await renderer.AddComponentAsync<Components.EventArgsProbe>(document.GetElementById("app"),
+            ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(Components.EventArgsProbe.Log)] = log }));
+        view.Update(400, 300);
+        var interaction = new Interaction(view, view.Style);
+        Element target = document.GetElementById("target");
+        Layout.LayoutRect box = view.Layout.BoxOf(target);
+        (int x, int y) = ((box.X + box.Width / 2) / 64, (box.Y + box.Height / 2) / 64);
+        interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        interaction.PointerUp(Interaction.PrimaryButton, x, y);
+        interaction.KeyDown(UiKey.Other, UiModifiers.Meta, 'a');
+        Assert.Equal(["mousedown meta False", "pointerup meta False", "click meta False", "keydown a meta True"], log);
+    }
+
+    /// <summary>
+    /// A frame callback and posted work (an <c>async void</c> handler's continuation) that throw are reported as the
+    /// renderer's unhandled exceptions, and the callbacks and work after them still run; they ended the app.
+    /// </summary>
+    [Fact]
+    public async Task ThrowingFrameCallbacksAndContinuationsAreReportedAndTheRestRuns()
+    {
+        (Document document, _) = MarkupPage.Load(Shell);
+        var renderer = new DomRenderer(document);
+        await renderer.AddComponentAsync<Components.FocusOnRender>(document.GetElementById("app"));
+        var exceptions = new List<string>();
+#pragma warning disable BL0006 // the renderer's own event, which DomRenderer reports through
+        renderer.UnhandledSynchronizationException += (_, e) => exceptions.Add(((Exception)e.ExceptionObject).Message);
+#pragma warning restore BL0006
+        int ran = 0;
+        renderer.Window.RequestAnimationFrame(_ => throw new InvalidOperationException("frame"));
+        renderer.Window.RequestAnimationFrame(_ => ran++);
+        SynchronizationContext context;
+        var dispatcher = (UiDispatcher)renderer.Dispatcher;
+        using (dispatcher.Enter())
+            context = SynchronizationContext.Current!;
+        await Task.Run(() =>
+        {
+            context.Post(_ => throw new InvalidOperationException("continuation"), null);
+            context.Post(_ => ran++, null);
+        });
+        Task thrown = null;
+        await Task.Run(() => { thrown = dispatcher.InvokeAsync(new Func<Task>(() => throw new InvalidOperationException("work"))); });
+        renderer.Pump();
+        Assert.Equal(2, ran);
+        Assert.Equal(["continuation", "frame"], exceptions);
+        Assert.Equal("work", Assert.Throws<InvalidOperationException>(() => thrown!.GetAwaiter().GetResult()).Message);
+    }
 }

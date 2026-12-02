@@ -7,7 +7,7 @@ This folder is a complete .NET project. It shows what the engine can do: dashboa
 ## What is in this folder
 
 - `UiDemo.csproj` and the `.cs` and `.razor` files: the example app.
-- `lib/`: the Blazor Native assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, and `BlazorNative.targets`. The project file imports `BlazorNative.targets`, and that is all it needs to use the assemblies.
+- `lib/`: the Blazor Native assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, `BlazorNative.targets`, and `BlazorNative.Fonts.targets`, which it imports to choose the fonts. The project file imports `BlazorNative.targets`, and that is all it needs to use the assemblies.
 - `Directory.Build.props` and `Directory.Build.targets`: empty. They keep the build settings of any folder above this one out of this project.
 - `.vscode/`: for Visual Studio Code with the C# extension. Launch profiles run the app in Release (the default) or Debug under the debugger; tasks build it, publish it with NativeAOT into `out/`, and run that executable.
 
@@ -137,7 +137,7 @@ What `lib/BlazorNative.targets` does for NativeAOT: it shows trim warnings one b
 
 The executable keeps every desktop platform it was built with, so the Linux one chooses Wayland or X11 when it starts, as under the JIT.
 
-`BlazorNativeFonts` in the project file lists the fonts the app uses (file names in `lib/fonts` without `.ttf`); only those are copied next to it. Leave it out to copy them all. uidemo uses no italics, so it leaves out the italic faces; a missing italic is drawn with the upright face.
+`BlazorNativeFonts` in the project file lists the fonts the app uses (file names in `lib/fonts` without `.ttf`); only those are copied next to it. Leave it out to copy them all. An app that takes Blazor Native from its packages instead of `lib/` sets it the same way. uidemo uses no italics, so it leaves out the italic faces; a missing italic is drawn with the upright face.
 
 Two switches make the executable smaller, at a cost. Add them to the project file to use them:
 

@@ -30,10 +30,34 @@ public static class UiHost
     }
 
     /// <summary>
+    /// An app's page from its <paramref name="markup"/>, as the file <c><paramref name="app"/>.html</c> in
+    /// <see cref="AppDirectory"/> (its stylesheets and images resolve beside it): <see cref="LoadPage(string, string, string, string, bool)"/>.
+    /// </summary>
+    public static UiPage LoadAppPage(string app, string markup) => LoadPage(app, Path.Combine(AppDirectory, app + ".html"), markup);
+
+    /// <summary>
+    /// The start of an app: the startup check begun (<paramref name="display"/>: with the window's requirements), the fonts
+    /// loaded (<paramref name="fonts"/>, else <see cref="DefaultFonts"/>), the page at <paramref name="path"/> loaded, or made
+    /// from <paramref name="markup"/> as if it were that file, and its diagnostics printed as <paramref name="app"/>.
+    /// </summary>
+    public static UiPage LoadPage(string app, string path, string markup = null, string fonts = null, bool display = true)
+    {
+        UiStartup.Mark("runtime");
+        UiSystemCheck.Begin(display);
+        (TextPort text, GlyphCache glyphs) = LoadText(fonts);
+        UiStartup.Mark("fonts");
+        UiPage page = markup != null ? new UiPage(path, markup, text, glyphs) : new UiPage(path, text, glyphs);
+        UiStartup.Mark("page");
+        foreach (Diagnostic diagnostic in page.Diagnostics)
+            Console.WriteLine($"{app}: {diagnostic}");
+        return page;
+    }
+
+    /// <summary>
     /// The platform this process runs on (Cross-Platform-Plan.md §4), with its window open: os.net where its kernel says so
-    /// (<see cref="UiPlatform.OsNetSystemData"/>; its framework is otherwise linux-x64's), else Windows, else a Wayland
-    /// session. Null with the reason when there is none (no display), and the platform's fix for it
-    /// (<see cref="UiSystemCheck.Report"/> prints it as the startup check's).
+    /// (<see cref="UiPlatform.OnOsNet"/>; its framework is otherwise linux-x64's), else Windows, else Android, else a Wayland
+    /// session, else an X server (<see cref="DesktopPlatform"/>). Null with the reason when there is none (no display), and
+    /// the platform's fix for it (<see cref="UiSystemCheck.Report"/> prints it as the startup check's).
     /// </summary>
     /// <remarks>
     /// Every platform is found by name (<see cref="PlatformName"/>, <see cref="PlatformType"/>), so an app carries only the
@@ -132,7 +156,7 @@ public static class UiHost
     }
 
     /// <summary>The platform's name: OsNet on os.net, else the desktop's (<see cref="DesktopPlatform"/>).</summary>
-    internal static string PlatformName => AppContext.GetData(UiPlatform.OsNetSystemData) != null ? "OsNet" : DesktopPlatform;
+    internal static string PlatformName => UiPlatform.OnOsNet ? "OsNet" : DesktopPlatform;
 
     /// <summary>
     /// The desktop platform's name: Win32 on Windows; Android there; on Linux Wayland in a Wayland session, else X11 with an X
@@ -251,23 +275,38 @@ public static class UiHost
             return 3;
         }
         UiStartup.Mark("window");
+        return WithDevice(app, platform, page, device, (gpu, renderer) =>
+        {
+            using UiScreen screen = OpenScreen(platform, gpu, renderer, mailbox, out string reason);
+            if (screen == null)
+            {
+                UiSystemCheck.Report(app, UiSystemCheck.ScreenFailure(reason));
+                return 3;
+            }
+            UiStartup.Mark("swapchain");
+            Show(app, platform, gpu, renderer, screen, page, seconds, platform.Stopping);
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="show"/> with a new device (<paramref name="device"/> preferred by name; on
+    /// <paramref name="platform"/>'s surface, or off screen without one) and a renderer for <paramref name="page"/>. A device
+    /// lost once is made anew, and <paramref name="show"/> runs again with the page as it is, drawn from its display list
+    /// (<see cref="UiPage.Render"/>); a second loss, or Vulkan failing otherwise, is reported. Returns
+    /// <paramref name="show"/>'s exit code, or 3 when Vulkan failed.
+    /// </summary>
+    public static int WithDevice(string app, UiPlatform platform, UiPage page, string device, Func<UiDevice, UiRenderer, int> show)
+    {
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                using UiDevice gpu = UiDevice.Create(app, platform.Surface, device);
+                using UiDevice gpu = UiDevice.Create(app, platform?.Surface, device);
                 UiStartup.Mark("device");
                 using var renderer = new UiRenderer(gpu, page.Glyphs, page.Images);
                 UiStartup.Mark("renderer");
-                using UiScreen screen = OpenScreen(platform, gpu, renderer, mailbox, out string reason);
-                if (screen == null)
-                {
-                    UiSystemCheck.Report(app, UiSystemCheck.ScreenFailure(reason));
-                    return 3;
-                }
-                UiStartup.Mark("swapchain");
-                Show(app, platform, gpu, renderer, screen, page, seconds, platform.Stopping);
-                return 0;
+                return show(gpu, renderer);
             }
             catch (VulkanException e) when (e.DeviceLost && attempt == 0)
             {
@@ -320,13 +359,13 @@ public static class UiHost
         pointer.Settle();
         UiStartup.Mark("update");
         double cost = Present(platform, pacing, screen, readBack);
-        Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {SinceStart()}");
+        Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {UiStartup.SinceStart()}");
         UiStartup.FirstFrame(app, "present");
         UiMetrics.FirstFrame(app);
         afterFirstFrame?.Invoke(page);
         var clock = Stopwatch.StartNew();
         int frames = 1;
-        var session = new UiSession(page, app);
+        var session = pointer.History = new UiSession(page, app);
         var timings = new FrameTimings();
         UiMetrics metrics = UiMetrics.FromEnvironment(app);
         if (metrics != null)
@@ -458,13 +497,6 @@ public static class UiHost
             return "";
         return UiPlatform.ForcedRatio == platform.DeviceScale ? $", {UiPlatform.RatioVariable} forces {Ratio(platform.DeviceScale)}" : $", the platform's is {Ratio(platform.DeviceScale)}";
     }
-
-    /// <summary>
-    /// How long ago the process started: on os.net its uptime, which its suite reads as time since boot; elsewhere from the
-    /// process's start time, since the machine's uptime says nothing about the app there.
-    /// </summary>
-    private static string SinceStart()
-        => $"{UiStartup.SinceStartMilliseconds():F0} ms after {(AppContext.GetData(UiPlatform.OsNetSystemData) != null ? "boot" : "the process started")}";
 
     /// <summary>
     /// Asks the screen for the window's size, with the frame the app draws if any; the page's size inside that frame, else

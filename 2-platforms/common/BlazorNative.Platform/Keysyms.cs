@@ -25,4 +25,7 @@ public static class Keysyms
 
     /// <summary>The text a key types, from its keysym's character: none for control characters (Enter, Tab, Backspace, Delete).</summary>
     public static int TextOf(uint utf32) => utf32 is >= 0x20 and not 0x7f and <= 0x10ffff ? (int)utf32 : 0;
+
+    /// <summary>The text a keysym types (<see cref="TextOf"/> of its character, through libxkbcommon).</summary>
+    internal static int TextOfKeysym(uint keysym) => TextOf(XkbCommon.KeysymToUtf32(keysym));
 }

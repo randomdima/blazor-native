@@ -1,6 +1,7 @@
 <Project>
-  <!-- From the package: copies the default fonts beside the app, where UiHost.DefaultFonts looks for them. -->
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../fonts/*" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-  </ItemGroup>
+  <!-- From the package: the fonts the app's project names in BlazorNativeFonts, else all of them, beside the app. -->
+  <PropertyGroup>
+    <BlazorNativeFontsDirectory>$(MSBuildThisFileDirectory)../fonts/</BlazorNativeFontsDirectory>
+  </PropertyGroup>
+  <Import Project="BlazorNative.Fonts.targets" />
 </Project>

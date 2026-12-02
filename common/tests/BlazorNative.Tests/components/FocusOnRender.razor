@@ -1,0 +1,31 @@
+@* Focuses its field from OnAfterRenderAsync, as a dialog does when it opens; the field's focus handler renders it again. *@
+@using BlazorNative.Components
+<input id="field" @ref="field" @onfocus="() => focuses++">
+<span id="focuses">@focuses</span>
+<AfterRenderLog Log="Log" Name="child" />
+
+@code {
+    /// <summary>Focus with the engine's call (<c>Focus</c>) rather than Blazor's (<c>FocusAsync</c>).</summary>
+    [Parameter] public bool EngineCall { get; set; }
+
+    [Parameter] public Action<bool> Focused { get; set; }
+
+    [Parameter] public List<string> Log { get; set; }
+
+    private ElementReference field;
+    private int focuses;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        Log?.Add($"focuser {(firstRender ? "first" : "again")}");
+        if (!firstRender)
+            return;
+        if (EngineCall)
+            Focused?.Invoke(field.Focus());
+        else
+        {
+            await field.FocusAsync();
+            Focused?.Invoke(true);
+        }
+    }
+}

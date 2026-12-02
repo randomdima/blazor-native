@@ -79,9 +79,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     private XkbKeyboard _xkb;
     private readonly HashSet<uint> _held = new HashSet<uint>();        // keys down, released to the page when the keyboard leaves
-    private int _repeatRate, _repeatDelay;
-    private uint _repeatKey;
-    private long _repeatNext;
+    private readonly KeyRepeat _repeat = new KeyRepeat();
 
     public override string Name => "Wayland";
 
@@ -184,10 +182,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             File.Exists(socket) ? UiRequirement.Met("a Wayland session", display)
                 : new UiRequirement("a Wayland session", UiRequirementState.Missing, $"WAYLAND_DISPLAY is {display}, but {socket} is not there",
                     family == LinuxPackages.Family.Flatpak ? LinuxPackages.FlatpakSocket("wayland") : "run the app from a terminal of the desktop session"),
-            LinuxPackages.Loads("libwayland-client.so.0") ? UiRequirement.Met("libwayland-client", "libwayland-client.so.0")
-                : new UiRequirement("libwayland-client", UiRequirementState.Missing, "libwayland-client.so.0 is not installed", LinuxPackages.Install("wayland-client", family)),
-            LinuxPackages.Loads("libxkbcommon.so.0") ? UiRequirement.Met("libxkbcommon", "libxkbcommon.so.0")
-                : new UiRequirement("libxkbcommon", UiRequirementState.Missing, "libxkbcommon.so.0 is not installed (it reads the keyboard layout)", LinuxPackages.Install("xkbcommon", family)),
+            LinuxPackages.Library("libwayland-client", "libwayland-client.so.0", "wayland-client", null, family),
+            XkbCommon.Requirement("it reads the keyboard layout", family),
         ];
     }
 
@@ -260,9 +256,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             input.PointerMove(x, y);
         }
         _redeliverPointer = false;
-        int timeout = milliseconds;
-        if (_repeatKey != 0)
-            timeout = (int)Math.Clamp(_repeatNext - Environment.TickCount64, 0, timeout);
+        int timeout = _repeat.Wait(milliseconds, Environment.TickCount64);
         bool dispatched = false;
         while (Wl.DisplayPrepareRead(_display) != 0)
             dispatched |= Wl.DisplayDispatchPending(_display) > 0;
@@ -546,18 +540,16 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         else
             _held.Remove(keycode);
         DeliverKey(keycode, pressed, EventTime(time));
-        if (pressed && _repeatRate > 0 && _xkb.Repeats(keycode))
-            (_repeatKey, _repeatNext) = (keycode, Environment.TickCount64 + _repeatDelay);
-        else if (!pressed && keycode == _repeatKey)
-            _repeatKey = 0;
+        if (pressed)
+            _repeat.Pressed(keycode, _xkb.Repeats(keycode), Environment.TickCount64);
+        else
+            _repeat.Released(keycode);
     }
 
     private void Repeat()
     {
-        if (_repeatKey == 0 || Environment.TickCount64 < _repeatNext)
-            return;
-        DeliverKey(_repeatKey, down: true, Stopwatch.GetTimestamp());
-        _repeatNext = Environment.TickCount64 + 1000 / _repeatRate;
+        if (_repeat.Due(Environment.TickCount64))
+            DeliverKey(_repeat.Key, down: true, Stopwatch.GetTimestamp());
     }
 
     /// <summary>When an event with Wayland's time happened, in <see cref="Stopwatch"/> ticks (Tech-Debt W7).</summary>
@@ -895,7 +887,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     {
         if (s_current == null)
             return;
-        s_current._repeatKey = 0;
+        s_current._repeat.Stop();
         // Keys still down when the keyboard leaves are released to the page: it would not hear of them again.
         foreach (uint keycode in s_current._held)
             s_current.DeliverKey(keycode, down: false, Stopwatch.GetTimestamp());
@@ -914,7 +906,6 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     [UnmanagedCallersOnly]
     private static void OnRepeatInfo(void* data, void* keyboard, int rate, int delay)
     {
-        if (s_current != null)
-            (s_current._repeatRate, s_current._repeatDelay) = (rate, delay);
+        s_current?._repeat.Configure(rate, delay);
     }
 }

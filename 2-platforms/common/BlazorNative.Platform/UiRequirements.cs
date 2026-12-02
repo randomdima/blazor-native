@@ -150,6 +150,14 @@ public static class LinuxPackages
     public static string FlatpakSocket(string socket)
         => $"let the Flatpak use the {socket} socket: --socket={socket} in its manifest's finish-args, or flatpak override --user --socket={socket} <app-id>";
 
+    /// <summary>
+    /// The startup check's line for the shared library <paramref name="file"/> (<paramref name="what"/>): met when it loads,
+    /// else missing, with <paramref name="purpose"/> (null for none) and the command that installs <paramref name="package"/>.
+    /// </summary>
+    public static UiRequirement Library(string what, string file, string package, string purpose, Family family)
+        => Loads(file) ? UiRequirement.Met(what, file)
+            : new UiRequirement(what, UiRequirementState.Missing, $"{file} is not installed{(purpose != null ? $" ({purpose})" : "")}", Install(package, family));
+
     /// <summary>Whether the shared library <paramref name="name"/> can be loaded.</summary>
     public static bool Loads(string name)
     {

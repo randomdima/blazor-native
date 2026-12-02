@@ -1,0 +1,10 @@
+@* What handlers are given: each records its event's type and the Meta key. *@
+<button id="target" @onclick="Pointer" @onmousedown="Pointer" @onpointerup="Pointer" @onkeydown="Key">Target</button>
+
+@code {
+    [Parameter] public List<string> Log { get; set; }
+
+    private void Pointer(MouseEventArgs e) => Log.Add($"{e.Type} meta {e.MetaKey}");
+
+    private void Key(KeyboardEventArgs e) => Log.Add($"{e.Type} {e.Key} meta {e.MetaKey}");
+}

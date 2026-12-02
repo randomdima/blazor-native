@@ -29,8 +29,8 @@ public sealed class UiSurfaceView : SurfaceView, ISurfaceHolderCallback
     internal readonly record struct InputItem(InputKind Kind, int X, int Y, long Timestamp, UiKey Key = UiKey.Other, UiModifiers Modifiers = UiModifiers.None, int Text = 0);
 
     private readonly object _lock = new object();
-    private readonly Queue<InputItem> _input = new Queue<InputItem>();
-    private readonly SemaphoreSlim _signal = new SemaphoreSlim(0);
+    private List<InputItem> _input = new List<InputItem>(), _taken = new List<InputItem>();      // swapped: the main thread fills one, the app's reads the other
+    private readonly ManualResetEventSlim _signal = new ManualResetEventSlim();
     private readonly float _density;
     private nint _window;
     private int _width, _height;
@@ -98,26 +98,45 @@ public sealed class UiSurfaceView : SurfaceView, ISurfaceHolderCallback
             if (clock.Elapsed > timeout)
                 return 0;
             _signal.Wait(50);
+            lock (_lock)
+                _signal.Reset();
         }
     }
 
-    /// <summary>Waits up to <paramref name="milliseconds"/> for input, and hands over all that came.</summary>
+    /// <summary>
+    /// Waits up to <paramref name="milliseconds"/> for input or <see cref="Wake"/>, and hands over all that came; the list
+    /// is valid until the next call. On the app's thread only.
+    /// </summary>
     internal List<InputItem> TakeInput(int milliseconds)
     {
-        _signal.Wait(milliseconds);
+        bool queued;
+        lock (_lock)
+            queued = _input.Count > 0;
+        if (!queued)
+            _signal.Wait(milliseconds);
         lock (_lock)
         {
-            var input = new List<InputItem>(_input);
-            _input.Clear();
-            return input;
+            _signal.Reset();
+            _taken.Clear();
+            (_input, _taken) = (_taken, _input);
+            return _taken;
         }
+    }
+
+    /// <summary>Ends a <see cref="TakeInput"/> wait at once; from any thread.</summary>
+    internal void Wake()
+    {
+        lock (_lock)
+            _signal.Set();
     }
 
     private void Enqueue(InputItem item)
     {
         lock (_lock)
-            _input.Enqueue(item);
-        _signal.Release();
+        {
+            _input.Add(item);
+            _signal.Set();
+        }
     }
 
     /// <summary>A key pressed and released, as the on-screen keyboard's text and edits arrive.</summary>
@@ -170,13 +189,13 @@ public sealed class UiSurfaceView : SurfaceView, ISurfaceHolderCallback
 
     public override bool OnKeyUp([GeneratedEnum] Keycode keyCode, KeyEvent e) => Key(e, down: false) || base.OnKeyUp(keyCode, e);
 
-    /// <summary>Queues a key the engine knows, or one that types a character; false for the system's (Back, volume).</summary>
+    /// <summary>Queues a key, named or not, typing or not (the seam's rule); false for the system's (Back, volume), which it keeps.</summary>
     internal bool Key(KeyEvent e, bool down)
     {
+        if (e.IsSystem)
+            return false;
         UiKey key = AndroidKeys.KeyOf(e.KeyCode);
         int text = e.GetUnicodeChar(e.MetaState & ~MetaKeyStates.CtrlMask);
-        if (key == UiKey.Other && text == 0)
-            return false;
         Enqueue(new InputItem(down ? InputKind.KeyDown : InputKind.KeyUp, 0, 0, Stopwatch.GetTimestamp(), key, AndroidKeys.ModifiersOf(e.MetaState), text));
         return true;
     }
@@ -232,8 +251,8 @@ public sealed class UiSurfaceView : SurfaceView, ISurfaceHolderCallback
             if (_window == 0 && holder.Surface is { } surface)
                 _window = Native.ANativeWindow_fromSurface(JNIEnv.Handle, surface.Handle);
             (_width, _height) = (width, height);
+            _signal.Set();
         }
-        _signal.Release();
     }
 
     public void SurfaceDestroyed(ISurfaceHolder holder)

@@ -59,7 +59,8 @@ public sealed class UiWindow
 
     /// <summary>
     /// Before each frame: a title set before the page was shown reaches the platform, and the callbacks asked for before
-    /// this frame run; those they ask for wait for the next one.
+    /// this frame run; those they ask for wait for the next one. A callback that throws is reported as the dispatcher's
+    /// work is (<see cref="UiDispatcher"/>), and the others still run.
     /// </summary>
     internal void BeforeFrame()
     {
@@ -73,7 +74,14 @@ public sealed class UiWindow
         {
             Action<double> callback = _running[0].Callback;
             _running.RemoveAt(0);
-            callback(now);
+            try
+            {
+                callback(now);
+            }
+            catch (Exception e) when (Renderer?.Dispatcher is UiDispatcher dispatcher)
+            {
+                dispatcher.Report(e);
+            }
         }
     }
 

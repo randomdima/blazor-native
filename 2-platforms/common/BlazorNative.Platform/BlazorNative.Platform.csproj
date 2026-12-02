@@ -10,6 +10,8 @@
     <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
     <ProjectReference Include="../../../1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
     <InternalsVisibleTo Include="BlazorNative.App" />
+    <InternalsVisibleTo Include="BlazorNative.Platform.Wayland" />
+    <InternalsVisibleTo Include="BlazorNative.Platform.X11" />
     <InternalsVisibleTo Include="BlazorNative.Tests" />
   </ItemGroup>
 </Project>

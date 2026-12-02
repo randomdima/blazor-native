@@ -213,7 +213,7 @@ internal static unsafe class Protocols
 /// <summary>libxkbcommon by P/Invoke: keymaps from the compositor's text, and the keyboard's state.</summary>
 internal static unsafe partial class Xkb
 {
-    private const string Library = "libxkbcommon.so.0";
+    private const string Library = XkbCommon.Library;
 
     public const int KeymapFormatTextV1 = 1;
     public const int StateModsEffective = 1 << 3;
@@ -247,9 +247,6 @@ internal static unsafe partial class Xkb
 
     [LibraryImport(Library, EntryPoint = "xkb_state_mod_name_is_active")]
     public static partial int StateModNameIsActive(void* state, byte* name, int type);
-
-    [LibraryImport(Library, EntryPoint = "xkb_keysym_to_utf32")]
-    public static partial uint KeysymToUtf32(uint keysym);
 
     /// <summary>xkb_rule_names: the RMLVO a keymap is compiled from; null fields take the defaults.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -296,41 +293,4 @@ internal static unsafe partial class Xkb
 
     [LibraryImport(Library, EntryPoint = "xkb_compose_state_get_utf8")]
     public static partial int ComposeStateGetUtf8(void* state, byte* buffer, nuint size);
-}
-
-/// <summary>The few libc calls the wait and the keymap need.</summary>
-internal static unsafe partial class Libc
-{
-    public const short PollIn = 1;
-    public const int ProtRead = 1, MapPrivate = 2;
-    public const int EfdCloexec = 0x80000, EfdNonblock = 0x800;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PollFd
-    {
-        public int Fd;
-        public short Events;
-        public short Revents;
-    }
-
-    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
-    public static partial int Poll(PollFd* fds, nuint count, int timeoutMilliseconds);
-
-    [LibraryImport("libc", EntryPoint = "mmap", SetLastError = true)]
-    public static partial void* Mmap(void* address, nuint length, int protection, int flags, int fd, nint offset);
-
-    [LibraryImport("libc", EntryPoint = "munmap")]
-    public static partial int Munmap(void* address, nuint length);
-
-    [LibraryImport("libc", EntryPoint = "eventfd", SetLastError = true)]
-    public static partial int EventFd(uint initial, int flags);
-
-    [LibraryImport("libc", EntryPoint = "read")]
-    public static partial nint Read(int fd, void* buffer, nuint count);
-
-    [LibraryImport("libc", EntryPoint = "write")]
-    public static partial nint Write(int fd, void* buffer, nuint count);
-
-    [LibraryImport("libc", EntryPoint = "close")]
-    public static partial int Close(int fd);
 }

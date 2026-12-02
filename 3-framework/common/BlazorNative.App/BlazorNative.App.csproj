@@ -22,6 +22,6 @@
     <None Include="../../../1-engine/text/fonts/*.ttf;../../../1-engine/text/fonts/LICENSE" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <!-- In the package: the fonts, and the targets that copy them beside every app that uses it. -->
     <None Include="../../../1-engine/text/fonts/*.ttf;../../../1-engine/text/fonts/LICENSE" Pack="true" PackagePath="fonts/" Visible="false" />
-    <None Include="BlazorNative.App.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="BlazorNative.App.targets;BlazorNative.Fonts.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 </Project>

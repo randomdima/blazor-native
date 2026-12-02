@@ -19,14 +19,7 @@ public static class RazorHost
     public static int Run<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string app, string shell, int seconds, string containerId = "app", Action<IServiceCollection> configureServices = null,
         Action<UiPage> started = null) where T : IComponent
     {
-        UiStartup.Mark("runtime");
-        UiSystemCheck.Begin();
-        (var text, var glyphs) = UiHost.LoadText();
-        UiStartup.Mark("fonts");
-        var page = new UiPage(Path.Combine(UiHost.AppDirectory, app + ".html"), shell, text, glyphs);
-        UiStartup.Mark("page");
-        foreach (BlazorNative.Diagnostic diagnostic in page.Diagnostics)
-            Console.WriteLine($"{app}: {diagnostic}");
+        UiPage page = UiHost.LoadAppPage(app, shell);
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
         // Disposed at the end: the renderer is referenced from Components' statics until then, which would keep the app loaded.
         var services = new ServiceCollection().AddUiComponents();

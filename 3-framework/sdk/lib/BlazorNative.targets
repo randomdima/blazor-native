@@ -12,15 +12,10 @@
     <Reference Include="$(MSBuildThisFileDirectory)*.dll" Private="true" />
   </ItemGroup>
   <!-- The fonts the project names in BlazorNativeFonts (file names without .ttf), else all of them; with their licence. -->
-  <ItemGroup>
-    <_BlazorNativeFont Include="$(BlazorNativeFonts)" />
-    <_BlazorNativeFontFile Include="@(_BlazorNativeFont->'$(MSBuildThisFileDirectory)fonts/%(Identity).ttf')" />
-    <_BlazorNativeFontFile Include="$(MSBuildThisFileDirectory)fonts/*.ttf" Condition="'$(BlazorNativeFonts)' == ''" />
-    <None Include="@(_BlazorNativeFontFile);$(MSBuildThisFileDirectory)fonts/LICENSE" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-  </ItemGroup>
-  <Target Name="BlazorNativeCheckFonts" BeforeTargets="BeforeBuild" Condition="'$(BlazorNativeFonts)' != ''">
-    <Error Condition="!Exists('%(_BlazorNativeFontFile.Identity)')" Text="BlazorNativeFonts names a font there is none of: %(_BlazorNativeFontFile.Identity)" />
-  </Target>
+  <PropertyGroup>
+    <BlazorNativeFontsDirectory>$(MSBuildThisFileDirectory)fonts/</BlazorNativeFontsDirectory>
+  </PropertyGroup>
+  <Import Project="BlazorNative.Fonts.targets" />
   <!-- NativeAOT (PublishAot): trim warnings show one by one, but for Microsoft's Components assembly, which reads component
        types back through GetType(); safe since every component is made through an annotated generic (OpenComponent<T>,
        RazorHost.Run<T>), so its warnings fold into one summary (IL2104), which is silenced. The app's assembly is kept whole:

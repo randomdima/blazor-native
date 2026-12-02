@@ -73,6 +73,9 @@ public sealed class AndroidPlatform : UiPlatform
 
     public override void SetTextInput(bool active, bool reshow = false) => _view?.ShowKeyboard(active, reshow);
 
+    /// <remarks>A lost surface blocks the main thread until the app lets go of it, so the wait ends at once.</remarks>
+    protected override void WakeWait() => _view?.Wake();
+
     private void SurfaceLost()
     {
         try

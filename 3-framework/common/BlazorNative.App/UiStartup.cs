@@ -51,18 +51,22 @@ public static class UiStartup
             if (jit >= 0.5)
                 phases.Append($" (JIT {jit:F0})");
         }
-        Console.WriteLine($"{app}: startup: first frame {total:F0} ms after {(OnOsNet ? "boot" : "the process started")}: {phases} ms; " +
+        Console.WriteLine($"{app}: startup: first frame {total:F0} ms after {StartName}: {phases} ms; " +
             $"JIT {System.Runtime.JitInfo.GetCompiledMethodCount()} methods in {System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds:F0} ms on all threads");
     }
 
-    private static bool OnOsNet => AppContext.GetData(UiPlatform.OsNetSystemData) != null;
+    /// <summary>What <see cref="SinceStartMilliseconds"/> counts from: boot on os.net, whose suite reads it so; else the process's start.</summary>
+    internal static string StartName => UiPlatform.OnOsNet ? "boot" : "the process started";
 
     /// <summary>How long ago the process started: on os.net its uptime; elsewhere from the process's start time.</summary>
     internal static double SinceStartMilliseconds()
     {
-        if (OnOsNet)
+        if (UiPlatform.OnOsNet)
             return Environment.TickCount64;
         using Process process = Process.GetCurrentProcess();
         return (DateTime.Now - process.StartTime).TotalMilliseconds;
     }
+
+    /// <summary>"<i>N</i> ms after the process started" (after boot on os.net).</summary>
+    internal static string SinceStart() => $"{SinceStartMilliseconds():F0} ms after {StartName}";
 }
