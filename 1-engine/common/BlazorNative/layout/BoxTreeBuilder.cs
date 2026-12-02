@@ -88,14 +88,18 @@ namespace BlazorNative.Layout
             return children;
         }
 
-        private static int Display(Element element) => element.Style.Display.Keyword;
-
-        private static bool IsFlexContainer(Element element) => Display(element) is CssKeywords.Flex or CssKeywords.InlineFlex;
+        /// <summary>The kind of box a display makes; a flex item is blockified (CSS Display §2.7), an inline element laid out as a block.</summary>
+        private static BoxKind KindOf(int display, bool flexItem) => display switch
+        {
+            CssKeywords.Inline when !flexItem => BoxKind.Inline,
+            CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
+            _ => BoxKind.Block,
+        };
 
         /// <param name="ordinal">The element's number in its list, when it is a list item.</param>
         private void AddChildren(LayoutBox box, Element element, int ordinal)
         {
-            bool flexContainer = IsFlexContainer(element);
+            bool flexContainer = element.Style.IsFlexContainer;
             List<LayoutBox> children = RentChildren();
             if (element.MarkerStyle != null)
                 children.Add(Marker(element, ordinal));
@@ -113,20 +117,14 @@ namespace BlazorNative.Layout
                 }
                 if (node is not Element child || child.Style == null)
                     continue;
-                int display = Display(child);
+                int display = child.Style.Display.Keyword;
                 if (display == CssKeywords.None)
                     continue;
                 if (display == CssKeywords.ListItem)
                     lastOrdinal = Ordinal(element, child, listItems++ == 0, lastOrdinal);
-                // A flex item is blockified (CSS Display §2.7): an inline element is laid out as a block.
-                BoxKind kind = display switch
-                {
-                    CssKeywords.Inline when !flexContainer => BoxKind.Inline,
-                    CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
-                    _ => BoxKind.Block,
-                };
+                BoxKind kind = KindOf(display, flexContainer);
                 ControlKind control = FormControl.KindOf(child);
-                if (control == ControlKind.Hidden && child.Tag != KnownAtoms.Img)
+                if (control == ControlKind.Hidden)
                     continue;
                 LayoutBox childBox = Rent(kind, child, child.Style);
                 if (child.Tag == KnownAtoms.Img)
@@ -135,8 +133,11 @@ namespace BlazorNative.Layout
                     Control(childBox, FormControl.Of(child));
                 else
                     AddChildren(childBox, child, lastOrdinal);
-                if (kind == BoxKind.Inline && childBox.Children.Exists(IsBlockLevel))
-                    diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported in U1; laid out as if inline");
+                if (kind == BoxKind.Inline && (child.Flags & NodeFlags.BlockInInlineReported) == 0 && childBox.Children.Exists(IsInFlowBlock))
+                {
+                    child.Flags |= NodeFlags.BlockInInlineReported;
+                    diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported; laid out as if inline");
+                }
                 children.Add(childBox);
             }
             if (element.AfterStyle != null)
@@ -147,7 +148,9 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// A box's children in place: an inline box takes them as they are, a flex container as items, and a block container
-        /// either blocks or inline content, its inline runs among blocks wrapped in anonymous blocks.
+        /// either blocks or inline content, its inline runs among blocks wrapped in anonymous blocks. An out-of-flow box goes
+        /// with the inline content around it, which gives it its static position on a line; where that content makes no line,
+        /// it stays a child of the block, positioned from where the next block would start.
         /// </summary>
         private void Arrange(LayoutBox box, List<LayoutBox> children, bool flexContainer)
         {
@@ -161,10 +164,10 @@ namespace BlazorNative.Layout
                 AddFlexItems(box, children);
                 return;
             }
-            bool hasBlocks = children.Exists(IsBlockLevel);
+            bool hasBlocks = children.Exists(IsInFlowBlock);
             if (!hasBlocks)
             {
-                if (children.Count > 0 && !AllCollapsibleWhitespace(children))
+                if (!MakesNoLine(children))
                 {
                     if (box.Kind == BoxKind.Block)
                         box.Kind = BoxKind.InlineContainer;
@@ -173,14 +176,14 @@ namespace BlazorNative.Layout
                     Adopt(box, children);
                 }
                 else
-                    counters.Dropped(children.Count);
+                    AdoptOutOfFlow(box, children);
                 return;
             }
             // Blocks among inline content: each run of inline-level boxes goes into an anonymous block container.
             List<LayoutBox> run = _run;
             foreach (LayoutBox child in children)
             {
-                if (IsBlockLevel(child))
+                if (IsInFlowBlock(child))
                 {
                     Flush(box, run);
                     Adopt(box, child);
@@ -229,12 +232,9 @@ namespace BlazorNative.Layout
             return int.TryParse(list.GetAttribute(KnownAtoms.Start), out int given) ? given : 1;
         }
 
-        /// <summary>A counter style's representation of <paramref name="n"/> with its suffix (CSS Counter Styles 3 §6–§7).</summary>
-        internal static string MarkerText(int type, int n) => type switch
+        /// <summary>A numeric counter style's representation of <paramref name="n"/> with its suffix (CSS Counter Styles 3 §6–§7). Bullets are shapes, not text (<see cref="IsBullet"/>).</summary>
+        private static string MarkerText(int type, int n) => type switch
         {
-            CssKeywords.Disc => "\u2022 ",
-            CssKeywords.Circle => "\u25E6 ",
-            CssKeywords.Square => "\u25AA ",
             CssKeywords.DecimalLeadingZero => (n is >= 0 and < 10 ? "0" + n : n.ToString(System.Globalization.CultureInfo.InvariantCulture)) + ". ",
             CssKeywords.LowerAlpha or CssKeywords.LowerLatin when n > 0 => Alphabetic(n, 'a') + ". ",
             CssKeywords.UpperAlpha or CssKeywords.UpperLatin when n > 0 => Alphabetic(n, 'A') + ". ",
@@ -269,14 +269,7 @@ namespace BlazorNative.Layout
         /// </summary>
         private LayoutBox Generated(Element element, ComputedStyle style, PseudoElement which, bool flexItem)
         {
-            int display = style.Display.Keyword;
-            BoxKind kind = display switch
-            {
-                CssKeywords.Inline when !flexItem => BoxKind.Inline,
-                CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
-                _ => BoxKind.Block,
-            };
-            LayoutBox box = Rent(kind, element, style);
+            LayoutBox box = Rent(KindOf(style.Display.Keyword, flexItem), element, style);
             box.Generated = which;
             ContentPart[] parts = ((ContentList)style.Content.Data).Parts;
             GeneratedText cache = element.GeneratedText ??= new GeneratedText();
@@ -286,7 +279,7 @@ namespace BlazorNative.Layout
             List<LayoutBox> children = RentChildren();
             if (text.Data.Length > 0)
                 children.Add(Rent(BoxKind.Text, null, style, text));
-            Arrange(box, children, display is CssKeywords.Flex or CssKeywords.InlineFlex);
+            Arrange(box, children, style.IsFlexContainer);
             _depth--;
             return box;
         }
@@ -432,22 +425,36 @@ namespace BlazorNative.Layout
         /// <summary>An item's <c>order</c>; an anonymous item's is the initial 0, though it carries its container's style.</summary>
         private static int OrderOf(LayoutBox item) => item.Element == null ? 0 : (int)item.Style.Order.Number;
 
-        /// <summary>A block box, whatever its content: blocks, or lines of inline content.</summary>
-        private static bool IsBlockLevel(LayoutBox box) => box.Kind is BoxKind.Block or BoxKind.InlineContainer;
+        /// <summary>A block box in flow, whatever its content (blocks, or lines of inline content).</summary>
+        private static bool IsInFlowBlock(LayoutBox box) => box.Kind is BoxKind.Block or BoxKind.InlineContainer && !PositionedLayout.IsOutOfFlow(box);
 
         private void Flush(LayoutBox box, List<LayoutBox> run)
         {
             if (run.Count == 0)
                 return;
-            if (!AllCollapsibleWhitespace(run))
+            if (!MakesNoLine(run))
             {
                 LayoutBox anonymous = Rent(BoxKind.InlineContainer, null, box.Style);
                 Adopt(anonymous, run);
                 Adopt(box, anonymous);
             }
             else
-                counters.Dropped(run.Count);
+                AdoptOutOfFlow(box, run);
             run.Clear();
+        }
+
+        /// <summary>A run that makes no line: its out-of-flow boxes become the block's children, its white space goes.</summary>
+        private void AdoptOutOfFlow(LayoutBox box, List<LayoutBox> run)
+        {
+            int dropped = 0;
+            foreach (LayoutBox child in run)
+            {
+                if (PositionedLayout.IsOutOfFlow(child))
+                    Adopt(box, child);
+                else
+                    dropped++;
+            }
+            counters.Dropped(dropped);
         }
 
         private void Adopt(LayoutBox parent, List<LayoutBox> children)
@@ -463,11 +470,13 @@ namespace BlazorNative.Layout
             parent.Children.Add(child);
         }
 
-        /// <summary>Text runs of spaces, tabs and line breaks only, in a white-space mode that collapses them.</summary>
-        private static bool AllCollapsibleWhitespace(List<LayoutBox> run)
+        /// <summary>Out-of-flow boxes, and text runs of spaces, tabs and line breaks only in a white-space mode that collapses them.</summary>
+        private static bool MakesNoLine(List<LayoutBox> run)
         {
             foreach (LayoutBox box in run)
             {
+                if (PositionedLayout.IsOutOfFlow(box))
+                    continue;
                 if (box.Kind != BoxKind.Text)
                     return false;
                 int whiteSpace = box.WhiteSpace;

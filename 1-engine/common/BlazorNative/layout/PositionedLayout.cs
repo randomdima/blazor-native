@@ -16,7 +16,7 @@ namespace BlazorNative.Layout
 
         public void Begin() => _deferred.Clear();
 
-        public bool IsOutOfFlow(LayoutBox box)
+        public static bool IsOutOfFlow(LayoutBox box)
             => box.Element != null && box.Style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed;
 
         /// <summary>Queues the box once a pass, whichever of its parent's layouts reaches it: it is laid out after flow, from its static position as the last of them left it.</summary>
@@ -112,8 +112,8 @@ namespace BlazorNative.Layout
             return (0, 0, engine.ViewportWidth, engine.ViewportHeight);
         }
 
-        /// <summary>A box's border-box origin in the page: its own and its ancestors' positions and relative offsets.</summary>
-        private static (int X, int Y) PageOrigin(LayoutBox box)
+        /// <summary>A box's border-box origin in the page, sticky offsets left out: its own and its ancestors' positions and relative offsets.</summary>
+        internal static (int X, int Y) PageOrigin(LayoutBox box)
         {
             int x = 0, y = 0;
             for (; box != null; box = box.Parent)

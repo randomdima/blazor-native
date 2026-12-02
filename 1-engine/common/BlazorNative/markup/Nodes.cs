@@ -39,6 +39,9 @@ namespace BlazorNative.Dom
         /// </summary>
         StyleAttributeOnly = 256,
 
+        /// <summary>The element, inline, holds a block, and layout has said so once (<c>BoxTreeBuilder</c>): not again on each pass.</summary>
+        BlockInInlineReported = 512,
+
         /// <summary>Every flag that asks a stage to run.</summary>
         AnyDirty = StyleDirty | SelfStyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
     }

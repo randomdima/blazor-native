@@ -51,7 +51,7 @@ namespace BlazorNative.Layout
             int itemsMark = _itemsUsed, linesMark = _lines.Count;
             foreach (LayoutBox child in container.Children)
             {
-                if (engine.Positioned.IsOutOfFlow(child))
+                if (PositionedLayout.IsOutOfFlow(child))
                 {
                     child.StaticX = container.ContentLeft;
                     child.StaticY = container.ContentTop;
@@ -257,7 +257,7 @@ namespace BlazorNative.Layout
             int min = 0, max = 0, count = 0;
             foreach (LayoutBox child in container.Children)
             {
-                if (engine.Positioned.IsOutOfFlow(child))
+                if (PositionedLayout.IsOutOfFlow(child))
                     continue;
                 (int childMin, int childMax) = engine.Block.OuterIntrinsicWidths(child);
                 count++;
@@ -375,17 +375,19 @@ namespace BlazorNative.Layout
             baseSize ??= basis.IsKeyword(CssKeywords.Auto) ? Inner((row ? style.Width : style.Height)) : null;
             item.Base = baseSize ?? ContentMainSize(box, row, contentWidth);
 
-            int? specified = Inner((row ? style.Width : style.Height));
-            int? min = Inner((row ? style.MinWidth : style.MinHeight));
+            int? specified = Inner(row ? style.Width : style.Height);
+            int? min = Inner(row ? style.MinWidth : style.MinHeight);
+            int? max = Inner(row ? style.MaxWidth : style.MaxHeight);
             if (min == null)
             {
-                // The automatic minimum size (§4.5): the content's min-content size, capped by a specified size, when overflow is visible.
-                bool visible = anonymous || (row ? style.OverflowX : style.OverflowY).Keyword == CssKeywords.Visible;
-                int contentMin = visible ? (row ? engine.Block.IntrinsicContentWidths(box).Min : ContentMainSize(box, row, contentWidth)) : 0;
-                min = specified != null ? Math.Min(contentMin, specified.Value) : contentMin;
+                // The automatic minimum size (§4.5) of an item that is not a scroll container: the content's min-content
+                // size, capped by a specified size and by the max size.
+                bool scrolls = BlockLayout.ScrollContainer(box, row ? style.OverflowX : style.OverflowY);
+                int contentMin = scrolls ? 0 : row ? engine.Block.IntrinsicContentWidths(box).Min : ContentMainSize(box, row, contentWidth);
+                min = Math.Min(Math.Min(contentMin, specified ?? int.MaxValue), max ?? int.MaxValue);
             }
             item.Min = min.Value;
-            item.Max = Inner((row ? style.MaxWidth : style.MaxHeight)) ?? int.MaxValue;
+            item.Max = max ?? int.MaxValue;
             item.Hypothetical = Math.Clamp(item.Base, item.Min, Math.Max(item.Min, item.Max));
         }
 
@@ -394,7 +396,8 @@ namespace BlazorNative.Layout
         {
             if (row)
                 return engine.Block.IntrinsicContentWidths(box).Max;
-            int width = Math.Max(0, contentWidth - box.MarginLeft - box.MarginRight);
+            int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
+            int width = BlockLayout.ClampWidth(box, contentWidth - box.MarginLeft - box.MarginRight - horizontal, contentWidth, horizontal) + horizontal;
             engine.Block.LayoutAt(box, width, -1, contentWidth, -1, sizing: true);           // LayoutItem lays it out again
             return box.Height - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom;
         }
@@ -480,14 +483,20 @@ namespace BlazorNative.Layout
                && ((row ? box.Style.MarginTop : box.Style.MarginLeft).IsKeyword(CssKeywords.Auto)
                    || (row ? box.Style.MarginBottom : box.Style.MarginRight).IsKeyword(CssKeywords.Auto));
 
-        /// <summary>Lays the item out at its main size; its cross size from its own height (width), or, stretched, from the line's.</summary>
+        /// <summary>
+        /// Lays the item out at its main size; its cross size from its own height (width), or, stretched, from the line's,
+        /// clamped by its min and max cross sizes (§9.4 step 11).
+        /// </summary>
         private void LayoutItem(FlexItem item, bool row, int contentWidth, int definiteHeight, int crossFromLine, bool sizing)
         {
             LayoutBox box = item.Box;
             int main = item.Target + item.MainBorderPadding;
-            int stretched = crossFromLine >= 0 ? crossFromLine - (item.CrossEdges - item.CrossBorderPadding) : -1;
+            int edges = item.CrossBorderPadding;
+            int stretched = crossFromLine >= 0 ? crossFromLine - (item.CrossEdges - edges) : -1;
             if (row)
             {
+                if (stretched >= 0)
+                    stretched = BlockLayout.ClampHeight(box, stretched - edges, definiteHeight, edges) + edges;
                 engine.Block.LayoutAt(box, main, stretched, contentWidth, definiteHeight, sizing);
                 item.Cross = box.Height;
             }
@@ -496,6 +505,7 @@ namespace BlazorNative.Layout
                 int width = stretched >= 0 ? stretched
                     : CrossSizeAuto(box, row) && item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal ? contentWidth - box.MarginLeft - box.MarginRight
                     : FitContentWidth(box, contentWidth);
+                width = BlockLayout.ClampWidth(box, width - edges, contentWidth, edges) + edges;
                 engine.Block.LayoutAt(box, width, main, contentWidth, definiteHeight, sizing);
                 item.Cross = box.Width;
             }

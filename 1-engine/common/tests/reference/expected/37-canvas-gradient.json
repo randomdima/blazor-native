@@ -1,0 +1,14 @@
+{
+  "page": "37-canvas-gradient",
+  "viewport": [640,300],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,300]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,58]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[16,16,226,58]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"A card over the canvas's gradient.","lines":[[29,29,152.09375,16],[29,45,54.484375,16]]}
+  ]
+}

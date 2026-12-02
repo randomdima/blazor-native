@@ -41,6 +41,8 @@ namespace BlazorNative.Images
                 ReadOnlySpan<byte> type = data.Slice(at + 4, 4), body = data.Slice(at + 8, length);
                 if (type.SequenceEqual("IHDR"u8))
                 {
+                    if (length != 13)
+                        throw new InvalidDataException($"a PNG header of {length} bytes");
                     width = BinaryPrimitives.ReadInt32BigEndian(body);
                     height = BinaryPrimitives.ReadInt32BigEndian(body[4..]);
                     (depth, colourType, interlace) = (body[8], body[9], body[12]);
@@ -73,15 +75,15 @@ namespace BlazorNative.Images
                 raw = inflated.ToArray();
             }
             var format = new Format(colourType, depth, channels, palette, transparency);
+            if (DataLength(width, height, channels * depth, interlace) > raw.Length)
+                throw new InvalidDataException("a PNG's image data is short");
             var rgba = new byte[width * height * 4];
             int offset = 0;
             if (interlace == 0)
                 Pass(raw, ref offset, format, rgba, width, 0, 0, 1, 1, width, height);
             else
             {
-                // Adam7: seven passes over sub-images, each pixel placed at its pass's origin and step.
-                ReadOnlySpan<(int X, int Y, int Dx, int Dy)> passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
-                foreach ((int px, int py, int dx, int dy) in passes)
+                foreach ((int px, int py, int dx, int dy) in Adam7)
                 {
                     int w = (width - px + dx - 1) / dx, h = (height - py + dy - 1) / dy;
                     if (w > 0 && h > 0)
@@ -93,17 +95,37 @@ namespace BlazorNative.Images
 
         private sealed record Format(int ColourType, int Depth, int Channels, byte[] Palette, byte[] Transparency);
 
+        // Adam7: seven passes over sub-images, each pixel placed at its pass's origin and step.
+        private static readonly (int X, int Y, int Dx, int Dy)[] Adam7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+
+        /// <summary>A scanline's bytes, its filter byte left out; in a long, as a 16-bit RGBA row of over 33 million pixels passes an int's range.</summary>
+        private static long Stride(int width, int bitsPerPixel) => ((long)width * bitsPerPixel + 7) / 8;
+
+        /// <summary>The inflated bytes an image of this size holds, every scanline with its filter byte.</summary>
+        private static long DataLength(int width, int height, int bitsPerPixel, int interlace)
+        {
+            if (interlace == 0)
+                return (Stride(width, bitsPerPixel) + 1) * height;
+            long length = 0;
+            foreach ((int px, int py, int dx, int dy) in Adam7)
+            {
+                int w = (width - px + dx - 1) / dx, h = (height - py + dy - 1) / dy;
+                if (w > 0 && h > 0)
+                    length += (Stride(w, bitsPerPixel) + 1) * h;
+            }
+            return length;
+        }
+
         /// <summary>
         /// Unfilters one (sub-)image's <paramref name="height"/> scanlines of <paramref name="width"/> pixels from
         /// <paramref name="raw"/>, converts each to RGBA and places its pixels at (x0 + i·dx, y0 + j·dy).
         /// </summary>
+        /// <remarks><paramref name="raw"/> holds the scanlines (<see cref="DataLength"/>).</remarks>
         private static void Pass(byte[] raw, ref int offset, Format format, byte[] rgba, int imageWidth, int x0, int y0, int dx, int dy, int width, int height)
         {
             int bitsPerPixel = format.Channels * format.Depth;
-            int stride = (width * bitsPerPixel + 7) / 8;
+            int stride = (int)Stride(width, bitsPerPixel);
             int bytesPerPixel = Math.Max(1, bitsPerPixel / 8);
-            if (offset + (long)(stride + 1) * height > raw.Length)
-                throw new InvalidDataException("a PNG's image data is short");
             var previous = new byte[stride];
             var row = new byte[stride];
             var converted = new byte[width * 4];

@@ -42,6 +42,9 @@ public class LayoutTests
     [InlineData("32-inline-radii")]
     [InlineData("33-anisotropic")]
     [InlineData("34-inline-slice")]
+    [InlineData("35-value-forms")]
+    [InlineData("36-layout-fixes")]
+    [InlineData("37-canvas-gradient")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);
@@ -309,5 +312,41 @@ public class LayoutTests
                 allocated += GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: layout {view.LayoutBytes} B (flow {view.Layout.Counters.FlowBytes} B)");
+    }
+
+    /// <summary>
+    /// Spaced text (letter- and word-spacing) takes its spaced glyphs from scratch kept across passes (Design.md §3.2): a
+    /// layout again allocates nothing. Until Review-Plan Q5 every spaced text item made an array on every pass.
+    /// </summary>
+    [Fact]
+    public void SpacedTextIsLaidOutAgainWithoutAllocating()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>p { letter-spacing: 1px; } .w { word-spacing: 4px; }</style></head>
+            <body><p>Spaced <b>text</b> in <span class="w">several items</span></p><p class="w">and more words</p></body></html>
+            """);
+        LayoutEngine engine = view.Layout;
+        engine.PoisonRecycledBoxes = false;         // poisoning fills the boxes' lists, which grow again
+        engine.Layout(document, 400, 300);
+        engine.Layout(document, 400, 300);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+            engine.Layout(document, 400, 300);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>A block inside an inline element is reported once per element, not again on every layout as until Review-Plan Q5.</summary>
+    [Fact]
+    public void ABlockInAnInlineIsReportedOncePerElement()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head></head><body><a href="#x"><div>block</div></a><span><div>other</div></span></body></html>
+            """);
+        for (int i = 0; i < 3; i++)
+            view.Layout.Layout(document, 400, 300);
+        int reported = 0;
+        foreach (Diagnostic diagnostic in view.Layout.Diagnostics)
+            reported += diagnostic.Message.Contains("a block inside an inline element") ? 1 : 0;
+        Assert.Equal(2, reported);
     }
 }

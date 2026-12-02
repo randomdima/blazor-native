@@ -96,6 +96,7 @@ namespace BlazorNative.Layout
             long built = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             Positioned.Begin();
             Flex.Begin();
+            Inline.Begin();
             Block.Layout(Root, ViewportWidth, ViewportHeight);
             Positioned.LayoutDeferred();
             long flowed = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
@@ -303,8 +304,8 @@ namespace BlazorNative.Layout
                 }
                 right = Math.Max(right, x + b.Width);
                 bottom = Math.Max(bottom, y + b.Height);
-                if (b.Style.OverflowX.Keyword != Css.CssKeywords.Visible)
-                    return;                                         // it clips its own content
+                if (b.Element != null && b.Style.OverflowX.Keyword != Css.CssKeywords.Visible)
+                    return;                                         // it clips its own content; an anonymous block carries its parent's style, clipping nothing
                 foreach (LayoutBox child in b.Children)
                 {
                     bool inFlow = child.Kind is BoxKind.Inline or BoxKind.Text;

@@ -170,4 +170,25 @@ public class ScrollTests
         Assert.NotEqual(Paint.HitPart.VerticalThumb, view.List.HitTest(196, 10).Part);
         Assert.Equal(Paint.HitPart.VerticalThumb, view.List.HitTest(400 - ScrollState.ThumbInset - 4, 2).Part);
     }
+
+    /// <summary>
+    /// The text of an anonymous block counts in its scroller's range: the anonymous block carries the scroller's style but
+    /// clips nothing. Until Review-Plan Q5 it was taken for a clipping box, and a line beside a block scrolled no further.
+    /// </summary>
+    [Fact]
+    public void AnAnonymousBlocksTextCountsInItsScrollersRange()
+    {
+        (int X, int Y) Range(string content)
+        {
+            (Document document, DocumentView view) = MarkupPage.Load($$"""
+                <!DOCTYPE html><html><head><style>#box { width: 100px; height: 50px; overflow: auto; white-space: nowrap; }</style></head>
+                <body><div id="box">{{content}}</div></body></html>
+                """);
+            return view.Scroll.Range(Tree.ById(document, "box"));
+        }
+        (int alone, _) = Range("A line far wider than its scroller");
+        (int beside, _) = Range("A line far wider than its scroller<div>block</div>");
+        Assert.True(alone > 100, $"{alone}");
+        Assert.Equal(alone, beside);
+    }
 }

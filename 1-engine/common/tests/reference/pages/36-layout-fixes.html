@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x500">
+<title>Layout fixes</title>
+<style>
+/* What layout got wrong until Review-Plan Q5: absolutely positioned boxes among inline content (out of flow, at their
+   static position on the line, ::after included), a stretched flex item's min and max cross sizes, a column item's
+   max-width, the automatic minimum capped by max-width, min-content between atomic inlines, percentage padding and
+   margins on inline boxes, an inline-block's percentage height, a border-box height smaller than its padding (a flex
+   item, whose used height the style oracle leaves to the geometry, as getComputedStyle gives the used one),
+   overflow: clip, which lets margins collapse through and keeps the automatic minimum sizes of a flex item and of a
+   box with an aspect-ratio, the ellipsis after an indented first line, and a fixed ::after. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.rel { position: relative; width: 300px; background: #f1f5f9; margin: 0 0 6px; }
+.dot { position: absolute; width: 8px; height: 8px; background: #ef4444; }
+.placed { position: absolute; left: 220px; top: 2px; width: 12px; height: 12px; background: #22c55e; }
+.link { color: #1d4ed8; }
+.link::after { content: ""; position: absolute; width: 6px; height: 6px; background: #a855f7; }
+.blocks p { margin: 6px 0; background: #e0e7ff; }
+
+.row { display: flex; height: 60px; width: 300px; gap: 4px; background: #f8fafc; margin-bottom: 6px; }
+.row > div { background: #bfdbfe; }
+.col { display: flex; flex-direction: column; width: 300px; background: #f8fafc; margin-bottom: 6px; }
+.col > div { background: #fde68a; }
+
+.narrow { width: 4px; height: 50px; }
+.wrapper { display: inline-block; background: #fee2e2; }
+.ib { display: inline-block; width: 18px; height: 10px; background: #64748b; }
+
+.pad { padding: 0 10%; margin: 0 5%; background: #bbf7d0; }
+.tall { height: 40px; width: 300px; background: #f1f5f9; margin-bottom: 6px; }
+.half { display: inline-block; width: 10px; height: 50%; background: #0ea5e9; }
+.squeezed { box-sizing: border-box; height: 10px; padding: 10px; width: 300px; background: #fef3c7; margin-bottom: 6px; }
+.squeezed > div { height: 100%; background: #f97316; }
+.clip { overflow: clip; background: #e2e8f0; width: 300px; }
+.clip > div { margin-top: 12px; height: 10px; background: #475569; }
+.cut { width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-indent: 30px; background: #f1f5f9; margin-top: 6px; }
+.fixed::after { content: ""; position: fixed; right: 10px; bottom: 10px; width: 24px; height: 24px; background: #f59e0b; }
+</style>
+</head>
+<body>
+<p class="rel" id="inline-abs">Text <span class="dot" id="dot"></span>goes on <span class="placed" id="placed"></span>past both, <a class="link" id="link">a link</a> too.</p>
+<div class="rel blocks" id="between"><p>Above</p> <span class="dot" id="lone"></span> <p>Below</p></div>
+<div class="row" id="stretch"><div id="max-h" style="max-height: 30px">max</div><div id="min-h" style="min-height: 80px">min</div><div id="capped" style="max-width: 50px">unbreakablecontentthatislong</div></div>
+<div class="col" id="column"><div id="max-w" style="max-width: 60px">max</div><div id="fixed-w" style="width: 200px; max-width: 100px">fixed</div><div id="min-w" style="max-width: 10px; min-width: 40px">min</div></div>
+<div class="narrow"><div class="wrapper" id="wrapper"><span class="ib"></span><span class="ib"></span><span class="ib"></span></div></div>
+<div style="width: 400px; margin-bottom: 6px">Padded <span class="pad" id="pad">span</span> here</div>
+<div class="tall" id="tall"><span class="half" id="half"></span> half</div>
+<div style="display: flex"><div class="squeezed" id="squeezed"><div id="squeezed-child">content</div></div></div>
+<div class="clip" id="clip"><div id="clip-child"></div></div>
+<div class="row" style="height: 16px; margin-top: 6px"><div id="clip-item" style="overflow: clip; flex: 0 1 0">unbreakable</div></div>
+<div id="ratio" style="width: 100px; aspect-ratio: 4; overflow: clip; background: #ddd6fe">text of a box whose ratio is too short for it</div>
+<div class="cut" id="cut">An indented line that is far too long to fit</div>
+<div class="fixed" id="fixed">Fixed corner</div>
+</body>
+</html>

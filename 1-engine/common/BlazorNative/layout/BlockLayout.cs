@@ -11,7 +11,6 @@ namespace BlazorNative.Layout
     /// </summary>
     internal sealed class BlockLayout(LayoutEngine engine)
     {
-        /// <summary>A value of the style in layout units: a length, or a percentage of <paramref name="basis"/> (-1 when the basis is indefinite: the value is then null).</summary>
         /// <summary>
         /// A length, a percentage of <paramref name="basis"/>, or a calc() sum of both, in layout units; null for anything
         /// else, and for a percentage when the basis is indefinite (-1), where it behaves as auto.
@@ -48,15 +47,22 @@ namespace BlazorNative.Layout
 
         public static bool BorderBox(ComputedStyle style) => style.BoxSizing.Keyword == CssKeywords.BorderBox;
 
+        /// <summary>
+        /// An element's box whose overflow along an axis makes it a scroll container: neither <c>visible</c> nor <c>clip</c>,
+        /// which clips without scrolling and, unlike <c>hidden</c>, makes no formatting context (CSS Overflow 3 §3.1).
+        /// </summary>
+        public static bool ScrollContainer(LayoutBox box, CompactValue overflow)
+            => box.Element != null && overflow.Keyword is not (CssKeywords.Visible or CssKeywords.Clip);
+
         /// <summary>A block establishes a new formatting context: its margins never collapse with its children's.</summary>
         public static bool EstablishesContext(LayoutBox box)
         {
             ComputedStyle style = box.Style;
             return box.Parent == null || box.Kind == BoxKind.InlineBlock
-                   || style.OverflowX.Keyword != CssKeywords.Visible
+                   || ScrollContainer(box, style.OverflowX)
                    || style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed
-                   || style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex
-                   || (box.Parent?.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex);
+                   || style.IsFlexContainer
+                   || box.Parent.Style.IsFlexContainer;
         }
 
         /// <summary>
@@ -144,7 +150,7 @@ namespace BlazorNative.Layout
         {
             ComputedStyle style = box.Style;
             int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
-            int definite = forcedHeight >= 0 ? forcedHeight - vertical : DefiniteHeight(box, containingHeight);
+            int definite = forcedHeight >= 0 ? Math.Max(0, forcedHeight - vertical) : DefiniteHeight(box, containingHeight);
             int contentHeight = LayoutContent(box, content, definite, sizing);
             if (box.Control == ControlKind.TextArea)
                 contentHeight = ControlRows(box);
@@ -162,7 +168,7 @@ namespace BlazorNative.Layout
                 // taller still grows the box unless it clips its overflow (the automatic minimum, §5.2).
                 int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
                 int fromRatio = BorderBox(style) ? Math.Max(0, (int)MathF.Round((content + horizontal) / ratio) - vertical) : (int)MathF.Round(content / ratio);
-                height = style.OverflowY.Keyword == CssKeywords.Visible ? Math.Max(fromRatio, contentHeight) : fromRatio;
+                height = ScrollContainer(box, style.OverflowY) ? fromRatio : Math.Max(fromRatio, contentHeight);
             }
             box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
         }
@@ -188,11 +194,12 @@ namespace BlazorNative.Layout
         private int LayoutContent(LayoutBox box, int content, int definite, bool sizing)
         {
             ContentKind kind = box.Replaced ? ContentKind.Replaced
-                : box.Element != null && box.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex ? ContentKind.Flex
+                : box.Element != null && box.Style.IsFlexContainer ? ContentKind.Flex
                 : box.Kind == BoxKind.InlineContainer || box.InlineContent ? ContentKind.Inline
                 : ContentKind.Blocks;
-            // The height as the content sees it: inline content and a replaced box see none; blocks only if one of them, or the box's min-height, resolves against it.
-            int seen = kind == ContentKind.Flex || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) ? definite : -1;
+            // The height as the content sees it: a replaced box sees none; blocks and inline content only if one of them, or
+            // the box's min-height, resolves against it.
+            int seen = kind == ContentKind.Flex || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
             int bottomEdge = box.PaddingBottom + box.BorderBottom;
             ref LayoutMemo memo = ref box.Memo;
             bool memoise = engine.UseMemoisation;
@@ -211,7 +218,7 @@ namespace BlazorNative.Layout
             {
                 ContentKind.Replaced => ReplacedHeight(box, content),
                 ContentKind.Flex => engine.Flex.Layout(box, content, definite),
-                ContentKind.Inline => engine.Inline.Layout(box, content),
+                ContentKind.Inline => engine.Inline.Layout(box, content, seen),
                 _ => LayoutChildren(box, content, definite, out top, out bottom),
             };
             if (kind == ContentKind.Blocks)
@@ -256,14 +263,27 @@ namespace BlazorNative.Layout
                 if (child.Element == null)
                     continue;
                 ComputedStyle style = child.Style;
-                if (OfBasis(style.Height) || OfBasis(style.MinHeight) || OfBasis(style.MaxHeight)
-                    || (style.Position.Keyword == CssKeywords.Relative && (OfBasis(style.Top) || OfBasis(style.Bottom))))
+                if (HeightsOfBasis(style) || (style.Position.Keyword == CssKeywords.Relative && (OfBasis(style.Top) || OfBasis(style.Bottom))))
                     return true;
             }
             return false;
-
-            static bool OfBasis(CompactValue value) => value.Kind is CssValueKind.Percentage or CssValueKind.Sum;
         }
+
+        /// <summary>Whether an atomic inline in the box's lines, inside inline boxes too, has a percentage height, min-height or max-height.</summary>
+        private static bool AtomsSeeHeight(LayoutBox box)
+        {
+            foreach (LayoutBox child in box.Children)
+            {
+                if (child.Kind == BoxKind.Inline ? AtomsSeeHeight(child)
+                    : child.Kind != BoxKind.Text && child.Element != null && !PositionedLayout.IsOutOfFlow(child) && HeightsOfBasis(child.Style))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HeightsOfBasis(ComputedStyle style) => OfBasis(style.Height) || OfBasis(style.MinHeight) || OfBasis(style.MaxHeight);
+
+        private static bool OfBasis(CompactValue value) => value.Kind is CssValueKind.Percentage or CssValueKind.Sum;
 
         /// <summary>The box's aspect-ratio as width over height; null for auto.</summary>
         public static float? RatioOf(ComputedStyle style)
@@ -289,10 +309,6 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>
-        /// A replaced box's content width when CSS leaves it auto (CSS 2.1 §10.3.2): its width attribute, else its height
-        /// (CSS's, else the attribute) times the image's ratio, else the image's width.
-        /// </summary>
-        /// <summary>
         /// A text control's width when its own is auto: its <c>size</c> (a field) or <c>cols</c> (a text area) columns of
         /// "0", 20 by default. HTML sizes them by the font's average character width; <c>ch</c> is close and the engine's own.
         /// </summary>
@@ -316,6 +332,10 @@ namespace BlazorNative.Layout
         private static int Number(Element element, int name, int fallback)
             => int.TryParse(element.GetAttribute(name), out int value) && value > 0 ? value : fallback;
 
+        /// <summary>
+        /// A replaced box's content width when CSS leaves it auto (CSS 2.1 §10.3.2): its width attribute, else its height
+        /// (CSS's, else the attribute) times the image's ratio, else the image's width.
+        /// </summary>
         private static int ReplacedWidth(LayoutBox box, int containingHeight)
         {
             if (box.HintWidth >= 0)
@@ -346,7 +366,7 @@ namespace BlazorNative.Layout
             int? height = Resolve(box.Style.Height, containingHeight);
             if (height == null)
                 return box.Parent == null ? containingHeight : -1;          // the root fills the viewport's height as its percentages' basis
-            return BorderBox(box.Style) ? height.Value - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom : height.Value;
+            return BorderBox(box.Style) ? Math.Max(0, height.Value - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom) : height.Value;
         }
 
         public static int ClampWidth(LayoutBox box, int content, int containingWidth, int horizontal)
@@ -395,7 +415,7 @@ namespace BlazorNative.Layout
             bool first = true;
             foreach (LayoutBox child in box.Children)
             {
-                if (engine.Positioned.IsOutOfFlow(child))
+                if (PositionedLayout.IsOutOfFlow(child))
                 {
                     // Its static position: where the next in-flow box's border edge would start.
                     child.StaticX = box.ContentLeft;
@@ -461,8 +481,7 @@ namespace BlazorNative.Layout
         /// </summary>
         public static int LastBaselineOf(LayoutBox box)
         {
-            bool scrolls = box.Element != null && !box.Replaced && box.Style.OverflowX.Keyword is not (CssKeywords.Visible or CssKeywords.Clip)
-                           && box.Style.Display.Keyword is not (CssKeywords.Flex or CssKeywords.InlineFlex)
+            bool scrolls = !box.Replaced && ScrollContainer(box, box.Style.OverflowX) && !box.Style.IsFlexContainer
                            && box.Control is not (ControlKind.TextField or ControlKind.Select);
             return scrolls ? box.Height + box.MarginBottom : box.LastBaseline;
         }
@@ -496,14 +515,14 @@ namespace BlazorNative.Layout
                 int width = ReplacedWidth(box, -1);
                 return (width, width);
             }
-            if (box.Element != null && box.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex)
+            if (box.Element != null && box.Style.IsFlexContainer)
                 return engine.Flex.IntrinsicWidths(box);
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
                 return engine.Inline.IntrinsicWidths(box);
             int min = 0, max = 0;
             foreach (LayoutBox child in box.Children)
             {
-                if (engine.Positioned.IsOutOfFlow(child))
+                if (PositionedLayout.IsOutOfFlow(child))
                     continue;
                 (int childMin, int childMax) = OuterIntrinsicWidths(child);
                 min = Math.Max(min, childMin);

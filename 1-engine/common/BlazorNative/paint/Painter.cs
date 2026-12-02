@@ -18,11 +18,11 @@ namespace BlazorNative.Paint
     /// Simplifications for U1: a positioned box whose z-index is auto, and an atomic box, paint their positioned
     /// descendants within themselves rather than handing them to the enclosing stacking context; a positioned inline box
     /// paints in flow.
-    /// </remarks>
-    /// <remarks>
+    /// <para>
     /// Scrolling (Interaction-Plan.md §4.6): a scroller's content is painted moved by its offset in <paramref name="scroll"/>,
     /// inside its clip; the viewport's offset moves the whole document but not fixed boxes. Absolute boxes whose containing
     /// block is outside a scroller still move with it here.
+    /// </para>
     /// </remarks>
     public sealed class Painter(LayoutEngine layout, ScrollState scroll = null)
     {
@@ -132,9 +132,11 @@ namespace BlazorNative.Paint
             if (Alpha(canvas) != 0 || !TransparentCanvas)
                 list.FillRect(new PixelRect(0, 0, list.Width, list.Height), default, Alpha(canvas) == 0 ? 0xFFFFFFFF : canvas);
             (int viewportX, int viewportY) = scroll?.Offset(root.Element) ?? default;
+            int rootX = root.X + root.RelativeX - viewportX * LayoutUnits.PerPixel, rootY = root.Y + root.RelativeY - viewportY * LayoutUnits.PerPixel;
+            if (_canvasSource != null)
+                CanvasGradient(root, rootX, rootY);
             _openList = null;
-            PaintContext(root, root.X + root.RelativeX - viewportX * LayoutUnits.PerPixel, root.Y + root.RelativeY - viewportY * LayoutUnits.PerPixel,
-                partition, stackingContext: false);
+            PaintContext(root, rootX, rootY, partition, stackingContext: false);
             if (_openList is { } open)
                 PaintSelectList(open.Box, open.Border);
             list.EndPartition(partition);
@@ -223,7 +225,7 @@ namespace BlazorNative.Paint
             StyleGroup group = style.Groups[TransformGroup];
             if (group.Objects?[TransformSlot] is not TransformList)
                 return false;
-            Affine own = Own(group, source.Border);
+            Affine own = Own(group, source.Border.X, source.Border.Y, source.Border.Width, source.Border.Height);
             if (own != source.Own)
                 (source.Own, source.Stamp) = (own, stamp);
             return true;
@@ -232,28 +234,45 @@ namespace BlazorNative.Paint
         private static readonly int TransformGroup = (int)CssProperties.Group(CssProperty.Transform), TransformSlot = CssProperties.Slot(CssProperty.Transform),
             OriginSlot = CssProperties.Slot(CssProperty.TransformOrigin);
 
-        /// <summary>A box's own matrix from its style's transform group (read directly: P18 reads it for every arrow of a move).</summary>
-        private static Affine Own(StyleGroup group, PixelRect border)
-            => Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, border.X, border.Y, border.Width, border.Height);
+        /// <summary>
+        /// A box's own matrix from its style's transform group (read directly: P18 reads it for every arrow of a move), for
+        /// a border box at (<paramref name="x"/>, <paramref name="y"/>) sized <paramref name="width"/> × <paramref name="height"/> px.
+        /// </summary>
+        private static Affine Own(StyleGroup group, float x, float y, float width, float height)
+            => Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, x, y, width, height);
 
         /// <summary>A transformed style's matrix for a border box at (<paramref name="x"/>, <paramref name="y"/>) sized <paramref name="width"/> × <paramref name="height"/> px.</summary>
-        internal static Affine TransformOf(ComputedStyle style, float x, float y, float width, float height)
-        {
-            StyleGroup group = style.Groups[TransformGroup];
-            return Affine.Of((TransformList)group.Objects[TransformSlot], ((ValueList)group.Objects[OriginSlot]).Items, x, y, width, height);
-        }
+        internal static Affine TransformOf(ComputedStyle style, float x, float y, float width, float height) => Own(style.Groups[TransformGroup], x, y, width, height);
 
         /// <summary>The box whose background paints the canvas (CSS Backgrounds 3 §2.11.2): the root's, else the body's.</summary>
         private static LayoutBox CanvasSource(LayoutBox root)
         {
-            if (Alpha(ColorOf(root.Style, root.Style.BackgroundColor)) != 0)
+            if (HasBackground(root.Style))
                 return root;
             foreach (LayoutBox child in root.Children)
             {
                 if (child.Element?.Tag == KnownAtoms.Body)
-                    return Alpha(ColorOf(child.Style, child.Style.BackgroundColor)) != 0 ? child : null;
+                    return HasBackground(child.Style) ? child : null;
             }
             return null;
+
+            static bool HasBackground(ComputedStyle style)
+                => Alpha(ColorOf(style, style.BackgroundColor)) != 0 || style.BackgroundImage.Kind == CssValueKind.LinearGradient;
+        }
+
+        /// <summary>
+        /// The canvas source's gradient over the whole canvas, its line from the root's border box at
+        /// (<paramref name="rootX"/>, <paramref name="rootY"/>), as the root's background positioning area places it.
+        /// </summary>
+        /// <remarks>Chromium repeats the image past the root's box (background-repeat), where the engine runs its ends on.</remarks>
+        private void CanvasGradient(LayoutBox root, int rootX, int rootY)
+        {
+            ComputedStyle style = _canvasSource.Style;
+            CssValue image = style.BackgroundImage;
+            if (image.Kind != CssValueKind.LinearGradient)
+                return;
+            GradientFill gradient = Gradient(style, (LinearGradient)image.Data, PixelRect.Snap(rootX, rootY, root.Width, root.Height));
+            _list.FillGradient(new PixelRect(0, 0, _list.Width, _list.Height), default, gradient);
         }
 
         // ---- stacking contexts and layers ----
@@ -385,7 +404,7 @@ namespace BlazorNative.Paint
             static bool MayShow(CompactValue color) => color.IsKeyword(CssKeywords.Currentcolor) || (color.Kind == CssValueKind.Color && Alpha(color.Rgba) != 0);
         }
 
-        private static bool IsFlexItem(LayoutBox box) => box.Parent?.Element != null && box.Parent.Style.Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
+        private static bool IsFlexItem(LayoutBox box) => box.Parent?.Element != null && box.Parent.Style.IsFlexContainer;
 
         // ---- ink: what a box can paint, for culling ----
 
@@ -562,7 +581,7 @@ namespace BlazorNative.Paint
             if (transformed)
             {
                 var border = PixelRect.Snap(x, y, box.Width, box.Height);
-                Affine own = Own(box.Style.Groups[TransformGroup], border);
+                Affine own = Own(box.Style.Groups[TransformGroup], border.X, border.Y, border.Width, border.Height);
                 int entry = _transformSources.Count;
                 _boxPaintedTwice |= (uint)box.TransformEntry < (uint)entry && _transformSources[box.TransformEntry].Box == box;
                 box.TransformEntry = entry;
@@ -648,8 +667,7 @@ namespace BlazorNative.Paint
                     if (scroll != null && child.Style.Position.Keyword == CssKeywords.Fixed)
                     {
                         // Fixed boxes stay where layout put them in the viewport, whatever scrolls around them.
-                        LayoutRect placed = layout.BoxOf(child.Element);
-                        (cx, cy) = (placed.X, placed.Y);
+                        (cx, cy) = PlacedInViewport(child);
                     }
                     int z = Math.Clamp(ZIndex(child) ?? 0, -(1 << 15), (1 << 15) - 1);
                     _layers.Add(new Layer(child, cx, cy, z * (1 << 16) + _layers.Count - first));
@@ -661,6 +679,15 @@ namespace BlazorNative.Paint
                     CollectLayers(child, contentX, contentY, contentX, contentY, first);
                 }
             }
+        }
+
+        /// <summary>A fixed box's border-box origin as layout placed it in the viewport: its element's box, or a pseudo-element's own, which is not its element's.</summary>
+        private (int X, int Y) PlacedInViewport(LayoutBox box)
+        {
+            if (box.Generated != PseudoElement.None)
+                return PositionedLayout.PageOrigin(box);
+            LayoutRect placed = layout.BoxOf(box.Element);
+            return (placed.X, placed.Y);
         }
 
         /// <summary>How far a sticky box moves from where flow put it, with its scroller as scrolled now (LayoutEngine.StickyOffset); nothing for any other box.</summary>
@@ -1245,7 +1272,7 @@ namespace BlazorNative.Paint
                 int top = (int)style.BorderTopWidth.Number, right = (int)style.BorderRightWidth.Number;
                 int bottom = (int)style.BorderBottomWidth.Number, left = (int)style.BorderLeftWidth.Number;
                 cut = new PixelRect(border.X + left, border.Y + top, Math.Max(0, border.Width - left - right), Math.Max(0, border.Height - top - bottom));
-                cutRadii = new CornerRadii(Inner(radii.TopLeft, left, top), Inner(radii.TopRight, right, top), Inner(radii.BottomRight, right, bottom), Inner(radii.BottomLeft, left, bottom));
+                cutRadii = InnerRadii(radii, top, right, bottom, left);
             }
             for (int i = list.Shadows.Length - 1; i >= 0; i--)
             {
@@ -1278,8 +1305,6 @@ namespace BlazorNative.Paint
                 }
                 _list.DrawShadow(bounds, new ShadowFill(sx, sy, Math.Max(0, sw), Math.Max(0, sh), shape, sigma, color, inset, cut, cutRadii));
             }
-
-            static CornerRadius Inner(CornerRadius r, float x, float y) => new CornerRadius(Math.Max(0, r.X - x), Math.Max(0, r.Y - y));
 
             // A radius grows with the spread, except that one smaller than it grows less, and none stays none (§7.1.1).
             static CornerRadius Spread(CornerRadius r, float spread) => new CornerRadius(Grow(r.X, spread), Grow(r.Y, spread));
@@ -1414,7 +1439,8 @@ namespace BlazorNative.Paint
             };
             float width = naturalWidth * scale, height = naturalHeight * scale;
             CssValue[] position = ((ValueList)box.Style.ObjectPosition.Data).Items;
-            float left = content.X + Offset(position[0], content.Width - width), top = content.Y + Offset(position[1], content.Height - height);
+            float left = content.X + Pixels(position[0].Kind, position[0].Number, position[0].Percent, content.Width - width);
+            float top = content.Y + Pixels(position[1].Kind, position[1].Number, position[1].Percent, content.Height - height);
             var image = new PixelRect((int)MathF.Round(left), (int)MathF.Round(top), (int)MathF.Round(left + width) - (int)MathF.Round(left), (int)MathF.Round(top + height) - (int)MathF.Round(top));
             bool clips = image.X < content.X || image.Y < content.Y || image.Right > content.Right || image.Bottom > content.Bottom;
             if (clips)
@@ -1422,14 +1448,6 @@ namespace BlazorNative.Paint
             _list.DrawImage(image, box.ImageId);
             if (clips)
                 _list.PopClip();
-
-            // A position's offset of the image in the free space: a percentage of it, a length from the start, or both (calc()).
-            static float Offset(CssValue value, float free) => value.Kind switch
-            {
-                CssValueKind.Percentage => free * value.Number / 100,
-                CssValueKind.Sum => value.Number + free * value.Percent / 100,
-                _ => value.Number,
-            };
         }
 
         /// <summary>The colour of a checked control's mark: Chromium's default accent.</summary>
@@ -1525,12 +1543,8 @@ namespace BlazorNative.Paint
                 return false;
             PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
             PixelRect padding = PixelRect.Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
-            CornerRadii outer = Radii(box.Style, border.Width, border.Height);
-            float top = LayoutUnits.ToPixels(box.BorderTop), right = LayoutUnits.ToPixels(box.BorderRight);
-            float bottom = LayoutUnits.ToPixels(box.BorderBottom), left = LayoutUnits.ToPixels(box.BorderLeft);
-            var inner = new CornerRadii(
-                Shrink(outer.TopLeft, left, top), Shrink(outer.TopRight, right, top),
-                Shrink(outer.BottomRight, right, bottom), Shrink(outer.BottomLeft, left, bottom));
+            CornerRadii inner = InnerRadii(Radii(box.Style, border.Width, border.Height), LayoutUnits.ToPixels(box.BorderTop),
+                LayoutUnits.ToPixels(box.BorderRight), LayoutUnits.ToPixels(box.BorderBottom), LayoutUnits.ToPixels(box.BorderLeft));
             _list.PushClip(padding, inner);
             _culls.Add(_cull);
             if (Culls)
@@ -1540,8 +1554,14 @@ namespace BlazorNative.Paint
                     Math.Min(_cull.Right, padding.Right * Unit), Math.Min(_cull.Bottom, padding.Bottom * Unit));
             }
             return true;
+        }
 
-            static CornerRadius Shrink(CornerRadius r, float x, float y) => new CornerRadius(Math.Max(0, r.X - x), Math.Max(0, r.Y - y));
+        /// <summary>The radii of the padding edge inside a border of these widths, in px (CSS Backgrounds 3 §5.2).</summary>
+        private static CornerRadii InnerRadii(CornerRadii outer, float top, float right, float bottom, float left)
+        {
+            return new CornerRadii(Inner(outer.TopLeft, left, top), Inner(outer.TopRight, right, top), Inner(outer.BottomRight, right, bottom), Inner(outer.BottomLeft, left, bottom));
+
+            static CornerRadius Inner(CornerRadius r, float x, float y) => new CornerRadius(Math.Max(0, r.X - x), Math.Max(0, r.Y - y));
         }
 
         private void PopOverflowClip()
@@ -1563,15 +1583,7 @@ namespace BlazorNative.Paint
         /// </summary>
         private static CornerRadii Radii(ComputedStyle style, int width, int height, Edges edges = Edges.Both)
         {
-            CornerRadius Corner(CompactValue value)
-            {
-                return value.Kind switch
-                {
-                    CssValueKind.Percentage => new CornerRadius(width * value.Number / 100, height * value.Number / 100),
-                    CssValueKind.Sum => new CornerRadius(value.Number + width * value.Percent / 100, value.Number + height * value.Percent / 100),
-                    _ => new CornerRadius(value.Number, value.Number),
-                };
-            }
+            CornerRadius Corner(CompactValue value) => new CornerRadius(Pixels(value.Kind, value.Number, value.Percent, width), Pixels(value.Kind, value.Number, value.Percent, height));
             CornerRadius tl = Corner(style.BorderTopLeftRadius), tr = Corner(style.BorderTopRightRadius);
             CornerRadius br = Corner(style.BorderBottomRightRadius), bl = Corner(style.BorderBottomLeftRadius);
             if ((edges & Edges.Left) == 0)
@@ -1660,8 +1672,15 @@ namespace BlazorNative.Paint
         private static uint ColorOf(ComputedStyle style, CompactValue value)
             => value.Kind == CssValueKind.Color ? value.Rgba : value.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : 0;
 
-        private static uint ColorOf(ComputedStyle style, CssValue value)
-            => value.Kind == CssValueKind.Color ? value.Rgba : value.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : 0;
+        private static uint ColorOf(ComputedStyle style, CssValue value) => ColorOf(style, new CompactValue(value));
+
+        /// <summary>A length in px, a percentage of <paramref name="basis"/> px, or a calc() sum of both, as px.</summary>
+        private static float Pixels(CssValueKind kind, float number, float percent, float basis) => kind switch
+        {
+            CssValueKind.Percentage => basis * number / 100,
+            CssValueKind.Sum => number + basis * percent / 100,
+            _ => number,
+        };
 
         private static uint Alpha(uint rgba) => rgba & 0xFF;
 

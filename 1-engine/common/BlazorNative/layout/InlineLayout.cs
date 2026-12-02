@@ -36,6 +36,9 @@ namespace BlazorNative.Layout
             Close,
             Atomic,
             ForcedBreak,
+
+            /// <summary>An absolutely or fixed positioned box: no room on the line, its static position taken from where it falls.</summary>
+            OutOfFlow,
         }
 
         /// <summary>
@@ -57,6 +60,7 @@ namespace BlazorNative.Layout
             public int ClusterBase;             // Glyphs' cluster of the item's first character (Start)
             public int InlineStart, InlineEnd;  // an inline box's margin, border and padding at its start and end
             public int OpenStart;               // a close's: where its box opened (an empty box closes on the line it opens on)
+            public bool Deferred;               // an out-of-flow item's: handed to positioned layout by this layout
         }
 
         private readonly List<Item> _items = new List<Item>();
@@ -67,21 +71,25 @@ namespace BlazorNative.Layout
         private List<(int Position, bool Mandatory)> _breaks = new List<(int, bool)>();
         private List<(int Position, bool Mandatory)> _merged = new List<(int, bool)>();
 
-        /// <summary>Lays out <paramref name="box"/>'s inline content <paramref name="width"/> wide; returns the content height.</summary>
+        /// <summary>
+        /// Lays out <paramref name="box"/>'s inline content <paramref name="width"/> wide, in a content box
+        /// <paramref name="definiteHeight"/> high (-1 when indefinite) for its atomic inlines' percentage heights; returns the
+        /// content height.
+        /// </summary>
         /// <remarks>Each call works on state of its own: an inline-block's content is laid out while its line is.</remarks>
-        public int Layout(LayoutBox box, int width)
+        public int Layout(LayoutBox box, int width, int definiteHeight)
         {
             InlineLayout work = Rent();
             try
             {
-                ReadOnlySpan<char> text = work.Prepare(box);
+                ReadOnlySpan<char> text = work.Prepare(box, width);
                 foreach (Item item in work._items)
                 {
                     item.Box.ClearInlineGeometry();
                     item.Box.HiddenByEllipsis = false;
                 }
                 box.ClearEllipses();
-                return work.BreakLines(box, text, width);
+                return work.BreakLines(box, text, width, definiteHeight);
             }
             finally
             {
@@ -117,6 +125,7 @@ namespace BlazorNative.Layout
             Item item = _itemPool[_itemsUsed++];
             (item.Kind, item.Box, item.Style, item.Start, item.End) = (kind, box, box.Style, start, end);
             (item.BreakSource, item.Prefix, item.PrefixStart, item.Glyphs, item.ClusterBase, item.InlineStart, item.InlineEnd, item.OpenStart) = (0, null, 0, default, 0, 0, 0, 0);
+            item.Deferred = false;
             return item;
         }
 
@@ -129,15 +138,16 @@ namespace BlazorNative.Layout
             return placed;
         }
 
+        /// <param name="containingWidth">What inline boxes' percentage margins and padding refer to: the content width, 0 when measuring.</param>
         /// <param name="intrinsic">Measuring min-content: word-break: break-word's cuts count as break opportunities (CSS Text 3 §5.5).</param>
-        private ReadOnlySpan<char> Prepare(LayoutBox box, bool intrinsic = false)
+        private ReadOnlySpan<char> Prepare(LayoutBox box, int containingWidth, bool intrinsic = false)
         {
             _items.Clear();
             _textLength = 0;
             _sourceOffsets.Clear();
             _itemsUsed = _placedUsed = _prefixUsed = 0;
             bool collapseSpace = true;
-            Collect(box, ref collapseSpace);
+            Collect(box, containingWidth, ref collapseSpace);
             ReadOnlySpan<char> text = _text.AsSpan(0, _textLength);
             Shape(text);
             FindBreaks(text);
@@ -168,10 +178,12 @@ namespace BlazorNative.Layout
 
         private (int Min, int Max) Intrinsic(LayoutBox box)
         {
-            ReadOnlySpan<char> text = Prepare(box, intrinsic: true);
+            ReadOnlySpan<char> text = Prepare(box, 0, intrinsic: true);
             List<Item> items = _items;
             int max = 0, line = 0, min = 0, piece = 0;
             int nextBreak = 0;
+            // Each item ends the pieces at the break opportunities in (Start, End]: an atomic inline, one character, at the
+            // break after it (UAX #14 breaks around U+FFFC).
             for (int index = 0; index < items.Count; index++)
             {
                 Item item = items[index];
@@ -185,6 +197,8 @@ namespace BlazorNative.Layout
                         line += item.InlineEnd;
                         piece += item.InlineEnd;
                         continue;
+                    case ItemKind.OutOfFlow:
+                        continue;
                     case ItemKind.ForcedBreak:
                         max = Math.Max(max, line);
                         min = Math.Max(min, piece);
@@ -195,6 +209,14 @@ namespace BlazorNative.Layout
                         (int atomMin, int atomMax) = engine.Block.OuterIntrinsicWidths(item.Box);
                         line += atomMax;
                         piece += atomMin;
+                        while (nextBreak < _breaks.Count && _breaks[nextBreak].Position <= item.Start)
+                            nextBreak++;
+                        if (nextBreak < _breaks.Count && _breaks[nextBreak].Position == item.End)
+                        {
+                            min = Math.Max(min, piece);
+                            piece = 0;
+                            nextBreak++;
+                        }
                         continue;
                     }
                 }
@@ -221,17 +243,22 @@ namespace BlazorNative.Layout
 
         // ---- items and white space ----
 
-        private void Collect(LayoutBox container, ref bool afterSpace)
+        private void Collect(LayoutBox container, int containingWidth, ref bool afterSpace)
         {
             foreach (LayoutBox child in container.Children)
             {
+                if (PositionedLayout.IsOutOfFlow(child))
+                {
+                    _items.Add(NewItem(ItemKind.OutOfFlow, child, _textLength, _textLength));
+                    continue;
+                }
                 switch (child.Kind)
                 {
                     case BoxKind.Text:
                         AddText(child, ref afterSpace);
                         break;
                     case BoxKind.Inline:
-                        BlockLayout.BoxModel(child, 0);
+                        BlockLayout.BoxModel(child, containingWidth);
                         Item open = NewItem(ItemKind.Open, child, _textLength, _textLength);
                         open.InlineStart = child.MarginLeft + child.BorderLeft + child.PaddingLeft;
                         if (child.Generated == PseudoElement.Marker)
@@ -244,7 +271,7 @@ namespace BlazorNative.Layout
                             _sourceOffsets.Add(-1);
                             afterSpace = true;
                         }
-                        Collect(child, ref afterSpace);
+                        Collect(child, containingWidth, ref afterSpace);
                         Item close = NewItem(ItemKind.Close, child, _textLength, _textLength);
                         close.InlineEnd = child.PaddingRight + child.BorderRight + child.MarginRight;
                         close.OpenStart = open.Start;
@@ -498,7 +525,7 @@ namespace BlazorNative.Layout
                 for (int next = first + 1; next < _items.Count && !IsMarker(head); next++)
                 {
                     Item item = _items[next];
-                    if (item.Kind is ItemKind.Open or ItemKind.Close)
+                    if (item.Kind is ItemKind.Open or ItemKind.Close or ItemKind.OutOfFlow)
                         continue;
                     if (item.Kind != ItemKind.Text || item.Font != head.Font || item.Style.FontSize != head.Style.FontSize || item.Start != _items[last].End || IsMarker(item))
                         break;
@@ -586,8 +613,8 @@ namespace BlazorNative.Layout
             if (HasSpacing(item.Style))
             {
                 // Spacing writes into the glyphs: the item's own copy, its clusters made its own.
-                var spaced = new TextGlyph[glyphs.Count];
-                for (int g = 0; g < spaced.Length; g++)
+                ArraySegment<TextGlyph> spaced = engine.Inline.RentSpaced(glyphs.Count);
+                for (int g = 0; g < spaced.Count; g++)
                     spaced[g] = glyphs[g] with { Cluster = glyphs[g].Cluster - from };
                 Spacing(item, spaced, prefix);
                 (glyphs, clusterBase) = (spaced, 0);
@@ -600,6 +627,26 @@ namespace BlazorNative.Layout
 
         private static bool HasSpacing(ComputedStyle style)
             => (style.LetterSpacing.Kind == CssValueKind.Length && style.LetterSpacing.Number != 0) || (style.WordSpacing.Kind == CssValueKind.Length && style.WordSpacing.Number != 0);
+
+        // Spaced items' glyphs, for every worker, emptied at each pass's start: the pass's fragments hold slices of it. Only the root's is used.
+        private TextGlyph[] _spaced = [];
+        private int _spacedUsed;
+
+        /// <summary>Empties the spaced glyphs at a pass's start: the last pass's fragments, which held them, are gone.</summary>
+        public void Begin() => _spacedUsed = 0;
+
+        /// <summary>Room for <paramref name="count"/> spaced glyphs, valid for the pass.</summary>
+        private ArraySegment<TextGlyph> RentSpaced(int count)
+        {
+            if (_spacedUsed + count > _spaced.Length)
+            {
+                _spaced = new TextGlyph[Math.Max(Math.Max(2 * _spaced.Length, 256), count)];     // earlier slices keep the old array
+                _spacedUsed = 0;
+            }
+            var spaced = new ArraySegment<TextGlyph>(_spaced, _spacedUsed, count);
+            _spacedUsed += count;
+            return spaced;
+        }
 
         // Runs' glyph arrays, shared by every worker and pass (Performance-Plan.md P4); only the root's is used.
         private readonly RunGlyphs _runGlyphs = new RunGlyphs();
@@ -664,14 +711,14 @@ namespace BlazorNative.Layout
         /// forced break a line feed. A line ends at the furthest break opportunity whose content (trailing spaces hanging)
         /// fits, else at the first, or at a forced break.
         /// </summary>
-        private int BreakLines(LayoutBox box, ReadOnlySpan<char> text, int available)
+        private int BreakLines(LayoutBox box, ReadOnlySpan<char> text, int available, int definiteHeight)
         {
             int whiteSpace = box.WhiteSpace;
             bool wrap = whiteSpace is not (CssKeywords.Nowrap or CssKeywords.Pre);
             foreach (Item item in _items)
             {
                 if (item.Kind == ItemKind.Atomic)
-                    engine.Block.Layout(item.Box, available, -1, shrinkToFit: true);
+                    engine.Block.Layout(item.Box, available, definiteHeight, shrinkToFit: true);
             }
             List<Placed> line = _line;
             _lineItem = 0;
@@ -708,18 +755,32 @@ namespace BlazorNative.Layout
                     breakIndex++;
                 Line(line, start, end, text);
                 int lineWidth = TrimTrailingSpaces(line, text);
-                int height = PlaceLine(box, line, y, (first ? indent : 0) + Offset(box, lineAvailable, lineWidth));
+                int lineIndent = first ? indent : 0;
+                int height = PlaceLine(box, line, y, lineIndent + Offset(box, lineAvailable, lineWidth));
                 if (lineWidth > lineAvailable && Ellipsizes(box))
-                    Ellipsize(box, line, lineAvailable);
+                    Ellipsize(box, line, lineIndent, lineAvailable);
                 y += height;
                 first = false;
                 start = SkipSpaces(end, text);
                 if (end == text.Length)
                     break;
             }
+            foreach (Item item in _items)
+            {
+                // On no line (content that made none): where the next line would start.
+                if (item.Kind == ItemKind.OutOfFlow && !item.Deferred)
+                    Defer(item, box.ContentLeft, box.ContentTop + y);
+            }
             return y;
         }
 
+        /// <summary>An out-of-flow box's static position, relative to the container's border box, and its turn after flow.</summary>
+        private void Defer(Item item, int x, int y)
+        {
+            (item.Box.StaticX, item.Box.StaticY) = (x, y);
+            engine.Positioned.Defer(item.Box);
+            item.Deferred = true;
+        }
 
         private bool HasEdgesAt(int position)
         {
@@ -829,6 +890,9 @@ namespace BlazorNative.Layout
                         line.Add(NewPlaced(item, 0, 0, x + item.Box.MarginLeft, item.Box.Width));
                         x += item.Box.MarginLeft + item.Box.Width + item.Box.MarginRight;
                         break;
+                    case ItemKind.OutOfFlow when item.Start >= start && item.Start < end || (item.Start == end && end == text.Length):
+                        line.Add(NewPlaced(item, 0, 0, x, 0));
+                        break;
                     case ItemKind.ForcedBreak when item.Start >= start && item.Start < end:
                         if (item.Box.Kind == BoxKind.Text)
                             line.Add(NewPlaced(item, item.Start, item.Start, x, 0));
@@ -867,7 +931,7 @@ namespace BlazorNative.Layout
             for (int i = line.Count - 1; i >= 0; i--)
             {
                 Placed placed = line[i];
-                if (placed.Item.Kind is ItemKind.Open or ItemKind.Close)
+                if (placed.Item.Kind is ItemKind.Open or ItemKind.Close or ItemKind.OutOfFlow)
                     continue;
                 if (placed.Item.Kind != ItemKind.Text || !Collapsible(placed.Item))
                     break;
@@ -907,7 +971,8 @@ namespace BlazorNative.Layout
         /// everything after goes whole. The ellipsis, in the container's font, follows what is kept.
         /// </summary>
         /// <remarks>Called right after the line is placed: its fragments are the last of their boxes, and the container's last baseline is its.</remarks>
-        private void Ellipsize(LayoutBox container, List<Placed> line, int available)
+        /// <param name="indent">Where the line starts: a first line's text-indent (a line too long to fit is not aligned).</param>
+        private void Ellipsize(LayoutBox container, List<Placed> line, int indent, int available)
         {
             int font = FontOf(container.Style);
             float size = container.Style.FontSize;
@@ -962,7 +1027,7 @@ namespace BlazorNative.Layout
             }
             FontMetrics metrics = MetricsOf(font, size);
             int ascent = LayoutUnits.FromPixels(metrics.Ascent);
-            var rect = new LayoutRect(container.ContentLeft + end, container.LastBaseline - ascent, shaped.Width,
+            var rect = new LayoutRect(container.ContentLeft + indent + end, container.LastBaseline - ascent, shaped.Width,
                 LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent));
             container.EllipsisList.Add(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
         }
@@ -991,6 +1056,8 @@ namespace BlazorNative.Layout
             int ascent = strutAscent, descent = strutDescent, lineEdgeHeight = 0;
             foreach (Placed placed in line)
             {
+                if (placed.Item.Kind == ItemKind.OutOfFlow)
+                    continue;
                 if (placed.Item.Kind == ItemKind.Atomic && LineRelative(placed.Item.Box))
                 {
                     // vertical-align: top and bottom align with the line box itself, after the rest (CSS 2.1 §10.8.1).
@@ -1077,6 +1144,9 @@ namespace BlazorNative.Layout
                         item.Box.Y = container.ContentTop + baseline - atomAscent + item.Box.MarginTop;
                         break;
                     }
+                    case ItemKind.OutOfFlow:
+                        Defer(item, container.ContentLeft + offset + placed.X, container.ContentTop + top);
+                        break;
                 }
             }
             // Inline boxes: their content area around the baseline, border and padding outside it; open at the line's end if they continue.
@@ -1124,15 +1194,15 @@ namespace BlazorNative.Layout
             return (ascent, outer - ascent);
         }
 
+        /// <summary>An atomic inline aligned with the line box (vertical-align: top or bottom) rather than with the baseline.</summary>
+        private static bool LineRelative(LayoutBox atom) => atom.Style.VerticalAlign.Keyword is CssKeywords.Top or CssKeywords.Bottom;
+
         /// <summary>
         /// An atomic inline's ascent and descent once its <c>vertical-align</c> moves it (CSS 2.1 §10.8.1), against the font of
         /// the line's container: <c>middle</c> puts its midpoint half an x-height above the baseline; <c>text-top</c> and
         /// <c>text-bottom</c> line its edge up with the font's content area; a length raises it. <c>top</c>, <c>bottom</c>,
         /// <c>sub</c> and <c>super</c> stay on the baseline.
         /// </summary>
-        /// <summary>An atomic inline aligned with the line box (vertical-align: top or bottom) rather than with the baseline.</summary>
-        private static bool LineRelative(LayoutBox atom) => atom.Style.VerticalAlign.Keyword is CssKeywords.Top or CssKeywords.Bottom;
-
         private static (int Ascent, int Descent) AlignedExtents(LayoutBox atom, FontMetrics parent)
         {
             (int ascent, int descent) = AtomicExtents(atom);

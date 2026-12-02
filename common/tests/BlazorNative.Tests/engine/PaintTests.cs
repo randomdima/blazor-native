@@ -76,7 +76,6 @@ public class PaintTests
         Assert.True(checkedCount > 0 || page == "02-text", "the page has backgrounds to check");
     }
 
-    /// <summary>Paint order on the panel: its badge (absolute) after the text in flow, the clipped paragraph inside a clip, the dimmed values in layers.</summary>
     /// <summary>An unpositioned stop before a positioned one takes its share between its neighbours (CSS Images 3 §3.4.3); it threw before P1.</summary>
     [Fact]
     public void AnUnpositionedStopBetweenPositionedOnesIsSpacedBetweenThem()
@@ -89,6 +88,7 @@ public class PaintTests
         Assert.Equal([0f, 0.4f, 0.8f], view.List.Stops.Select(s => s.Offset));
     }
 
+    /// <summary>Paint order on the panel: its badge (absolute) after the text in flow, the clipped paragraph inside a clip, the dimmed values in layers.</summary>
     [Fact]
     public void PanelPaintsInAppendixEOrder()
     {
@@ -101,6 +101,43 @@ public class PaintTests
         Assert.True(clip > 0 && lines[clip + 1].StartsWith("  glyphs "), "the clipped paragraph's lines paint inside its clip");
         Assert.Contains(lines, l => l.StartsWith("layer 0.5"));
         Assert.Contains(lines, l => l.StartsWith("partition "));
+    }
+
+    /// <summary>A fixed <c>::after</c> is placed by the viewport; until Review-Plan Q5 it was painted at its element's box.</summary>
+    [Fact]
+    public void AFixedPseudoElementIsPlacedByTheViewport()
+    {
+        (_, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; } div { margin: 100px 0 0 120px; }
+            div::after { content: ""; position: fixed; left: 4px; top: 6px; width: 10px; height: 10px; background: #010203; }</style></head>
+            <body><div>text</div></body></html>
+            """);
+        Assert.Contains(view.List.Commands, c => c.Kind == DisplayCommandKind.Rect && c.Color == 0x010203FF && c.Rect == new PixelRect(4, 6, 10, 10));
+    }
+
+    /// <summary>The root's gradient paints the whole canvas (CSS Backgrounds 3 §2.11.2), over its colour; until Review-Plan Q5 it was left out.</summary>
+    [Fact]
+    public void TheRootsGradientPaintsTheCanvas()
+    {
+        (_, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>html { background: #ffffff linear-gradient(#ff0000, #0000ff); } body { margin: 0; height: 50px; }</style></head>
+            <body></body></html>
+            """);
+        Assert.Contains(view.List.Commands, c => c.Kind == DisplayCommandKind.Gradient && c.Rect == new PixelRect(0, 0, 400, 300));
+    }
+
+    /// <summary>The ellipsis follows the text kept on an indented first line; until Review-Plan Q5 it was placed as if the line had no indent.</summary>
+    [Fact]
+    public void TheEllipsisFollowsAnIndentedLine()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>#cut { width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-indent: 30px; }</style></head>
+            <body><div id="cut">An indented line far too long to fit</div></body></html>
+            """);
+        LayoutBox box = view.Layout.BoxFor(Tree.ById(document, "cut"));
+        TextFragment kept = box.Children[0].Fragments[^1];
+        Assert.False(kept.Hidden);
+        Assert.Equal(kept.Rect.X + kept.Rect.Width, box.Ellipses[0].Rect.X);
     }
 
     private static int Round(double px) => (int)Math.Floor(px + 0.5);
