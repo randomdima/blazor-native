@@ -1,0 +1,258 @@
+# Blazor Native — fixes from the review of 2026-12-02 (Review Plan)
+
+A whole-project review on 2026-12-02 (seven readers, one per area: CSS and style, markup and view, layout and paint, text and Vulkan, platforms and host, build and tests, docs) found about 110 defects, inconsistencies, duplications and stale docs, none of them in [Tech-Debt.md](Tech-Debt.md). This plan fixes them in eight stages, Q1–Q8, one area each.
+
+**Status (2026-12-02):** planned. No stage started.
+
+## 1. Problem
+
+The findings were made by reading the code; seven were checked again in the source before this plan (marked ✔). The rest are leads: each stage confirms a finding before it fixes it (§4).
+
+### 1.1 Defects that users meet
+
+- ✔ A disabled `<button>` still runs its click handler: `Interaction.Click` checks only `FormControl.Of(target)`, which is null for a button (`1-engine/common/BlazorNative/view/Interaction.cs`, `Click`); `Interaction.IsDisabled` knows buttons but only focus uses it.
+- ✔ `input type=password` is an ordinary text field: painted in clear, copied by Ctrl+C and Ctrl+X, words selected by a double click (`markup/FormControl.cs`, `KindOf`).
+- An open select keeps its highlight as an index; a render that drops options while it is open, then Enter, throws (`Interaction.cs`, `ChooseOption` and the select keys).
+- ✔ `animation: x infinite` with no duration never ends: its active time is 0 × ∞ = NaN (`style/Animations.cs`, `Sample`).
+- ✔ Negative transition and animation delays are dropped as invalid (`css/CssValueParser.cs`, `Time`).
+- Keyframe values skip font-size resolution and var() substitution (`style/StyleEngine.cs`, `ComputeValue`).
+- ✔ Recovery from a lost device fails: `ScreenPresenter.DestroySwapchain` checks `vkDeviceWaitIdle`, which throws on a lost device, past every catch, and leaks the rest of `Dispose` (`1-engine/vulkan/BlazorNative.Vulkan/glue/Presentation.cs`). Past that, the new renderer is given no display list, since the page has not changed, and the window stays blank until input (`3-framework/common/BlazorNative.App/UiHost.cs` `Run`, the same in `4-apps/htmlview/HtmlView/Viewer.cs`).
+- A glyph mask taller than an atlas page (about 520 CSS px at ratio 2) throws out of `UiRenderer.BuildInstances` (`1-engine/text/BlazorNative.Text/GlyphAtlas.cs`).
+- An exception in an animation-frame callback or a posted continuation (an `async void` handler) ends the app (`UiWindow.BeforeFrame`, `UiDispatcher.Drain`).
+- Element calls from Blazor's `OnAfterRender` (`FocusAsync`) dispatch Change, Blur and Focus synchronously inside Blazor's render batch (`3-framework/components/BlazorNative.Components/UiElements.cs` → `Interaction.SetFocus`).
+- Wayland: a `repeat_info` with rate 0 while a key repeats divides by zero (`WaylandPlatform.Repeat`).
+
+### 1.2 Engine correctness
+
+- Layout:
+  - a stretched flex item ignores its min and max cross size;
+  - `position: absolute` among inline content is laid out in flow;
+  - the canvas's background gradient is never painted;
+  - anonymous blocks inherit the parent's overflow, so they leave the scroll range;
+  - min-content is summed across atomic inlines;
+  - a fixed `::before`/`::after` is placed at its element;
+  - the `<a><div>` diagnostic is added on every layout pass;
+  - percentage padding and margin on inline boxes resolve against 0;
+  - a negative border-box content height counts as indefinite;
+  - inline-block percentage heights never resolve;
+  - the flex automatic minimum is not capped by the max;
+  - `overflow: clip` establishes a formatting context;
+  - the ellipsis ignores `text-indent`;
+  - a short PNG header faults every image load.
+- CSS and style:
+  - numbers interpolate as quantities (`text-decoration-line` is a bit set; `z-index` and `order` must round);
+  - gradient stops in em/rem/vw `calc()` stay unresolved;
+  - an at-rule with a block inside a style rule swallows the next declaration;
+  - `@keyframes` is parsed a second time from a substring, which places its diagnostics wrongly, drops a bad keyframe selector silently, keeps `!important` and ignores the enclosing `@media`;
+  - `center left` positions, basis-first `flex`, math in shadow lengths, string animation names and `steps(1, jump-none)` are misparsed.
+- Text and Vulkan:
+  - gradients interpolate in straight alpha (a dark fringe toward `transparent`);
+  - `Kerning` skips the next pair after a failed match;
+  - GPOS placements are shaped but dropped;
+  - `Font.Load` throws on short tables instead of reporting;
+  - `SetImages` leaves stale batches;
+  - the in-flight fence is reset before recording rather than before submit;
+  - the swapchain asks for transfer usages without checking support;
+  - `Gpu` leaks its instance when device creation fails.
+- Interaction:
+  - a control created after the first style pass sets `:checked` without notifying;
+  - a `type` change loses the typed value;
+  - `KeyUp`, `PointerCancel` and `Tick` skip `ForgetRemoved`;
+  - Space activates on keyup after a prevented keydown;
+  - Tab from outside the tab order restarts at the first element;
+  - leaving the window sends no `pointerout`;
+  - `Dispatched` drops enters but keeps leaves;
+  - `RemoveClass` splits on spaces only;
+  - a hidden input is labelable through `for`.
+- Platforms and host:
+  - keys that neither have a name nor type text are delivered differently on each platform (Win32 sends only the up, Android neither);
+  - Android has no `WakeWait`, and its `TakeInput` wakes once per item and allocates per pass;
+  - event arguments miss `MetaKey`, and `Type` for pointer and mouse events;
+  - Alt+Left/Right are taken for history in apps without one and leave a lone key-up.
+
+### 1.3 Allocation against Design.md §3.2
+
+`FormControl.Options()` and `LabelOf` allocate on every layout, box-tree build, open-list paint and pointer move. Spaced text allocates a glyph array per item per layout. `CssMedia.Matches` allocates a closure per `@media` per resize step. Attribute names are interned per call where `KnownAtoms` should hold them.
+
+### 1.4 Duplication and dead code
+
+- Duplicated logic:
+  - "disabled" is decided three ways (Interaction, FormControl, Selector), which caused the button defect;
+  - `Viewer` copies `UiHost.Run`;
+  - app start-up is copied into four apps, two of them with the wrong base directory for the APK;
+  - the os.net check is written six times, and the time since start three ways;
+  - Wayland and X11 duplicate their libc and xkb interop;
+  - font selection is written three ways, and the package's ignores `BlazorNativeFonts`.
+- Smaller duplicates: `Snap`, `LineMap`, the unit tables, `Angle`, `PixelRect` and `AtlasEntry`/`GlyphSprite`, `SubpixelSteps`, and the cache key's group list.
+- Dead code: the sample glue in `Gpu` and `Presentation` (`Kernel`, `Dispatch`, `Copy`, the compute path, `IScene`'s checks), `FontSet.Shape`, `RuleSet.Entries`, `Easing`'s `beforeFlag`, unreachable marker arms, `UiPage.ElementAt`, and `DomRenderer`'s second constructor.
+
+### 1.5 Build and tests
+
+- ✔ The `Release` target copies `README.md` unconditionally, and only UiDemo has one.
+- The `Test` target always builds Debug, while the layers disagree on what Debug means (`Optimize` is set per project in layers 2–4 only).
+- `UiReferenceCheck` passes when Chromium is missing. A failed Vulkan device init makes every render test return early as a pass (one guard copied about eight times).
+- ✔ `StyleTests` asserts `CacheHits >= 0`.
+- `TestResults/` lands in the source tree, unignored.
+- `tree-check.cs` does not check that a project's folder carries its name, nor that project names are unique.
+- `Shaders.targets` defaults to Vulkan 1.2 against the 1.1 floor.
+- `net11.0` is hard-coded in target paths.
+- Redundant project references.
+- Shared test helpers live inside test classes (`HitTestTests.ById` is used 79 times) and are copied between them.
+- Repository paths are repeated as literals.
+- The file programs find the root three ways.
+
+### 1.6 Docs
+
+- The UiDemo and SDK READMEs still say HiDPI text is soft and dead keys do not work, both wrong on Wayland.
+- `THIRD_PARTY_NOTICES.md` leaves out the shipped Liberation Sans Bold Italic.
+- `make` is still given as an instruction outside dated results.
+- Docs left stale by the restructure: "the plans in this folder", Tooling-Plan's old folder names, "UiTests".
+- Six plans have no status line.
+- Cross-Platform-Plan §7 lists as open two decisions that §9 records as taken.
+- The three prerequisite lists disagree.
+- Python-era leftovers remain.
+- Code comments cite os.net's documents (UI-Plan, System-UI-Plan, Input-Plan).
+- Stale or duplicated doc comments.
+- Tech-Debt rows are out of order.
+- Mirror-Plan sits in `1-engine/` though it spans layers 1 and 3.
+- The host-code and folder rules are restated in five places.
+
+## 2. Goal and success criteria
+
+- Every finding is fixed, or registered in Tech-Debt.md with its evidence, or dropped with a reason in this plan's results; none is left unaccounted for.
+- Each fixed defect has a test that failed before the fix (Tech-Debt.md's rule: a fix cites its evidence). Layout, paint and CSS fixes are judged against Chromium through a reference page where the behaviour is visible.
+- No behaviour changes but the fixed ones: the reference set, `Perf`'s figures and the test count hold, apart from tests added or deliberately removed.
+- After Q1, a missing tool or device fails a gate instead of passing it.
+
+## 3. Options considered
+
+- **One stage per area, run one after another (chosen).** Each area's files are mostly its own, so a stage reads one area's code in full and its commit is reviewable alone. They run in sequence, not in parallel worktrees: this machine's task limit stops parallel builds (Engineering-Notes, This machine), and every stage writes to the same docs (Tech-Debt, this plan's results).
+- **One stage per kind (all bugs, then all duplication, then all docs).** Each kind crosses every area, so each stage would read the whole tree again and conflict with the next. Rejected.
+- **Registering everything in Tech-Debt and fixing nothing now.** Most items are S-sized and well located; registering costs nearly as much as fixing. Rejected, except for what turns out larger than a stage should carry (§4).
+
+The infrastructure goes first, so that the later stages' gates are trustworthy. The docs go last, so they describe the code as the other stages leave it.
+
+## 4. Key decisions and constraints
+
+- **Confirm before fixing.** A finding is a lead. A stage reproduces it first: a failing test, a reference page that differs from Chromium, a grep that shows the code dead. A finding that does not reproduce is dropped and its reason recorded.
+- **Too large for the stage → Tech-Debt.** A fix that needs design beyond the finding gets a Tech-Debt row with the evidence found, and the stage moves on. Examples: masked password fields if they grow past an S; Win32's key-event rule, which cannot be run here (W1); Android's changes, never run (W22).
+- **The seam decides once.** For the key events that type nothing, the rule is set in `BlazorNative.Platform`'s contract and each platform follows it. Win32 and Android are compiled and unit-tested only, as their items say.
+- **Design.md's rules hold.** Every class stays sealed. The allocation fixes keep §3.2: no new per-frame allocation, as the allocation-exact tests (S68) prove. The CSS fixes stay inside the explicit subset (§3.4), and anything added to the subset is added to Design.md and `properties.txt` with it.
+- **Moves as renames first.** Moving test helpers into `support/` and moving Mirror-Plan are renames-only commits, then the fixes (Structure-Plan §3).
+- **No demo workarounds.** UiDemo's Tests tab is a benchmark and is not touched to hide a cost (CLAUDE.md).
+
+## 5. Stages
+
+Each stage reads its area's findings in §1, confirms, fixes, records its results in §9, and commits on `master` once its gate is green. Every gate includes `dotnet build BlazorNative.proj -t:Test`; the extras follow CLAUDE.md "Before a commit".
+
+- **Q1 — build and test infrastructure (§1.5, build half).**
+  - `Release` works for every app.
+  - `Test` builds the configuration it is given, Release by default.
+  - Shipped and host projects take their build settings from `Directory.Build.props` by role, so Debug means the same in every layer.
+  - `TestResults/` goes under `build/`.
+  - `UiReferenceCheck` fails without Chromium, unless asked not to.
+  - Render tests fail without a device when the gate requires one; one shared guard replaces the copies.
+  - Fix the tautological assertion and the missing length checks.
+  - `tree-check.cs` checks project folder names and unique project names; Structure-Plan §3 says only what is enforced.
+  - `Shaders.targets` defaults to Vulkan 1.1.
+  - Take the TFM from its property.
+  - Drop redundant references.
+  - Gate: `Test` (same count, now in Release), `Pack`, `Release` for two apps, `UiReferenceCheck`.
+- **Q2 — test support (§1.5, tests half).**
+  - Shared helpers move from test classes into `support/`, renames first.
+  - The copied comparison helpers become one; the two `ById` semantics are settled.
+  - Repository paths come from `Repository`.
+  - The skipped `LayoutDebug` and the opt-in PNG dump stop counting as tests.
+  - HtmlSpike's `Corpus.cs` moves to where both its users can reach it.
+  - Structure-Plan R3's scope is updated to match.
+  - Gate: `Test`, the same tests passing (count changes only for the removed non-tests).
+- **Q3 — markup, view and forms (§1.1 the first three items, §1.2 interaction, §1.3 forms, §1.4 its duplicates).**
+  - One element-level definition each of disabled, link and labelable.
+  - The select keeps its highlighted element, not an index.
+  - Password fields masked, with copy and cut refused, or registered (§4).
+  - `FormControl` options and labels walked and cached without allocation.
+  - The attribute atoms in `KnownAtoms`.
+  - The remaining interaction defects.
+  - Gate: `Test`, `UiReferenceCheck` if a page changed, UiDemo's forms tried in a window.
+- **Q4 — CSS and style (§1.1 animations and delays, §1.2 CSS and style).**
+  - Each parser fix proved against a Chromium reference page or a parser test.
+  - `@keyframes` consumed by the syntax layer as `@media` is, ending its second parse.
+  - Interpolation by property type.
+  - `CssMedia` without a closure.
+  - One unit table and one `Angle`.
+  - The cache key built from `InheritingGroups`.
+  - The dead `Entries` and `beforeFlag` removed.
+  - The comments citing UI-Plan.md repointed.
+  - Gate: `Test`, `UiReference` for new pages (looked at before committing), `UiReferenceCheck`.
+- **Q5 — layout and paint (§1.2 layout).**
+  - Each defect against a reference page where visible, else a layout test.
+  - The diagnostic reported once per element.
+  - Spaced glyphs without a per-pass array.
+  - `PngDecoder` bounds-checked.
+  - Duplicate helpers merged; misplaced doc comments fixed.
+  - The image and scroll files' namespaces made to match their folders, or the reason recorded.
+  - Gate: `Test`, `UiReference` for new pages, `UiReferenceCheck`, `Perf`'s layout and paint figures within noise.
+- **Q6 — text and Vulkan (§1.1 device loss in the presenter and oversized glyphs, §1.2 text and Vulkan).**
+  - Dispose paths that survive a lost device.
+  - Oversized masks left out and counted, as `LeftOut` does.
+  - Premultiplied gradient stops, against a reference page with a translucent stop.
+  - The kerning, GPOS, font-loading, fence, swapchain-usage and instance-leak fixes.
+  - The os.net sample glue's dead code removed.
+  - `PixelRect`, `AtlasEntry` and `SubpixelSteps` taken from Paint.
+  - Gate: `Test` (both Vulkan paths), `UiReferenceCheck`, UiDemo in a window; os.net's `Unit` and `VenusTest` after `Pack`, under its lock, since the guest is the renderer's other user.
+- **Q7 — host, components and platforms (§1.1 the rest, §1.2 platforms, §1.4 host duplicates).**
+  - A new renderer starts from the page's display list.
+  - Exceptions from callbacks and continuations reported and survived.
+  - Element calls queued out of a render batch.
+  - Wayland's repeat guarded.
+  - The key-event rule set at the seam.
+  - Android's wake and input queue.
+  - The event arguments' missing fields.
+  - Alt+arrows taken only where there is history.
+  - `Viewer` on `UiHost`'s loop.
+  - One os.net check and one time-since-start.
+  - One app start-up helper.
+  - Linux interop shared by Wayland and X11.
+  - One font-selection targets file for the package and the SDK.
+  - The stale comments citing os.net's documents.
+  - Gate: `Test`, `Pack` and os.net's `Unit` and `VenusTest` (packaging changed), UiDemo and htmlview in a window by hand, saying what was tried.
+- **Q8 — docs (§1.6).**
+  - User-facing READMEs per platform.
+  - The licence notice.
+  - `make` → targets outside dated results.
+  - Stale names and paths.
+  - Status lines on every plan.
+  - Cross-Platform §7.
+  - One prerequisite list.
+  - Tech-Debt sorted and its os.net ID list completed.
+  - Mirror-Plan's place (renames first if it moves).
+  - The restated rules cut to one source with links.
+  - Gate: `Test` (links).
+
+## 6. Risks
+
+- **Test in Release.** Moving `Test` to Release can surface tests that relied on Debug: timing, inlining in allocation counts. These are real findings, recorded and fixed in Q1, not reverted.
+- **Strict gates.** A device or Chromium check that now fails can block a stage on an environment fault (S86). The stage records it and reruns; it does not weaken the gate again.
+- **Reference drift.** Parser and layout fixes change what pages render. Every new or changed expected image is looked at before it is committed.
+- **Platforms that cannot be run.** Win32 and Android changes cannot be run here. Their Tech-Debt items (W1, W22) gain a line saying what changed and was never run.
+- **Conflicts between stages.** Q3 and Q5 both touch `FormControl`'s callers in layout and paint. Q3 owns `FormControl`'s API; Q5 adapts to it.
+
+## 7. Test intentions
+
+- Each defect: a test that fails before its fix and passes after it, at the lowest level that shows it (parser, style, layout, interaction, renderer).
+- The allocation fixes: an allocation-exact test over the path (a layout with an open select, a resize across `@media`) showing 0 B.
+- Device loss: a lost device simulated at present, showing the screen disposed without a leak and the next renderer drawing the page.
+- The gates: a run without Chromium, and a run with Vulkan unavailable, each failing their gate when required.
+
+## 8. Open decisions
+
+- Whether password masking is built in Q3 or registered. Build it if it stays an S: bullets laid out per code point, caret mapped, copy and cut refused.
+- The key-event rule at the seam: delivering down and up for such keys, as Wayland and X11 do, is the likely choice.
+- How `Test` is told that a device and Chromium are required (a property, an environment variable), and what a developer without them runs.
+- Whether `Viewer` keeps an entry of its own on `UiHost`, or `UiHost.Run` takes the viewer's off-screen fallback.
+- Where shared test support and HtmlSpike's corpus live before R3 splits the runner.
+- Whether Mirror-Plan moves to `common/` or records why it stays.
+
+## 9. Results
+
+None yet.
