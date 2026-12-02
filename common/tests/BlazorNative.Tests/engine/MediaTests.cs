@@ -51,7 +51,7 @@ public class MediaTests
     [Fact]
     public void RulesFollowTheViewportAndKeepTheirPlaceInTheCascade()
     {
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             .box { width: 300px; }
@@ -60,7 +60,7 @@ public class MediaTests
             </style></head>
             <body><div class="box" id="a"></div><div class="box fixed" id="b"></div></body></html>
             """);
-        Element a = HitTestTests.ById(document, "a"), b = HitTestTests.ById(document, "b");
+        Element a = Tree.ById(document, "a"), b = Tree.ById(document, "b");
         view.Update(800, 600);
         Assert.Equal((300f, 200f), (a.Style!.Width.Number, b.Style!.Width.Number));
         view.Update(500, 900);

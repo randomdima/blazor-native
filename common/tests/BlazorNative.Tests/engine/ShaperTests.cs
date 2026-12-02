@@ -7,11 +7,11 @@ namespace BlazorNative.Tests;
 public class ShaperTests
 {
     [Theory]
-    [MemberData(nameof(FontFileTests.Fonts), MemberType = typeof(FontFileTests))]
+    [MemberData(nameof(TextPorts.Fonts), MemberType = typeof(TextPorts))]
     public void ShapingAgreesWithHarfBuzz(string file)
     {
-        Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", file)), out _)!;
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/text/tests/shaping.json")));
+        Font font = Font.Load(File.ReadAllBytes(Repository.Fonts(file)), out _)!;
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.TextReferences("shaping.json")));
         string[] texts = reference.RootElement.GetProperty("texts").EnumerateArray().Select(t => t.GetString()!).ToArray();
         JsonElement[] runs = reference.RootElement.GetProperty("fonts").GetProperty(file).EnumerateArray().ToArray();
         var glyphs = new List<ShapedGlyph>();

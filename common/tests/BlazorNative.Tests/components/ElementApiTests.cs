@@ -38,7 +38,7 @@ public class ElementApiTests
 
     private static Setup Render()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         var interaction = new Interaction(view, view.Style);
         var renderer = new DomRenderer(document) { Interaction = interaction };
         ElementProbe probe = null;

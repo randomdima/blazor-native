@@ -1,9 +1,12 @@
 using System.Text;
 
-namespace HtmlSpike;
+namespace BlazorNative.Tests;
 
-/// <summary>A deterministic page shaped like an OS UI (panels, cards, rows, buttons, text) and its stylesheet.</summary>
-/// <remarks>The markup is the strict subset UI-Plan.md §4.6 assumes: quoted attributes, explicit end tags, no entities.</remarks>
+/// <summary>
+/// The U1 spike's page: a deterministic page shaped like an OS UI (panels, cards, rows, buttons, text) and its stylesheet.
+/// HtmlSpike links this file; it writes the page the Perf target measures.
+/// </summary>
+/// <remarks>The markup is strict (Design.md §3.5): quoted attributes, explicit end tags, no entities.</remarks>
 sealed class Corpus
 {
     public const int ClassCount = 60;

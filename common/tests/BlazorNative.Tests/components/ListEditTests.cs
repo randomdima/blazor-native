@@ -73,7 +73,7 @@ public class ListEditTests
 
     private static async Task<List> Render(KeyedRows.RowKind kind)
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         var renderer = new DomRenderer(document);
         KeyedRows component = null;
         await renderer.AddComponentAsync<KeyedRows>(document.GetElementById("app"), ParameterView.FromDictionary(new Dictionary<string, object>

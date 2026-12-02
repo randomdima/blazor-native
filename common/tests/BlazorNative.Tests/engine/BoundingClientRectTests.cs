@@ -61,7 +61,7 @@ public class BoundingClientRectTests
     [MemberData(nameof(Chromium))]
     public void TheBoundsAreTheTransformedBoxsAsChromiumHasThem(string id, double x, double y, double width, double height)
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         view.Scroll.ScrollTo(document.GetElementById("scroller")!, 0, 40);
         view.Scroll.ScrollTo(document.GetElementById("turned")!, 0, 25);
         Assert.True(view.TryGetBoundingClientRect(document.GetElementById(id)!, out var bounds));
@@ -75,7 +75,7 @@ public class BoundingClientRectTests
     [Fact]
     public void AnUntransformedBoxKeepsItsClientRect()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         Element tall = document.GetElementById("tall")!;
         Assert.True(view.TryGetClientRect(tall, out var client));
         Assert.True(view.TryGetBoundingClientRect(tall, out var bounds));
@@ -109,7 +109,7 @@ public class BoundingClientRectTests
 
     private static (Document Document, DocumentView View) InlinesPage()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Inlines);
+        (Document document, DocumentView view) = MarkupPage.Load(Inlines);
         view.Scroll.ScrollTo(document.GetElementById("sc2")!, 0, 70);
         view.Scroll.ScrollTo(document.GetElementById("fx")!, 0, 80);
         return (document, view);

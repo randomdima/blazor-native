@@ -1,0 +1,136 @@
+using System.Globalization;
+using System.Text.Json;
+using BlazorNative.Css;
+using BlazorNative.Dom;
+using BlazorNative.Images;
+using BlazorNative.Layout;
+using BlazorNative.Parsing;
+using BlazorNative.Style;
+
+namespace BlazorNative.Tests;
+
+/// <summary>
+/// The reference pages (1-engine/common/tests/reference/pages) brought up as Chromium's run had them, at the viewport of
+/// their references (1-engine/common/tests/reference/expected), and their lists for theories.
+/// </summary>
+internal static class ReferencePages
+{
+    /// <summary>Every reference page, from the folder: a page added is tested at once.</summary>
+    public static TheoryData<string> All => new(Directory.GetFiles(Repository.ReferencePages(), "*.html").Select(Path.GetFileNameWithoutExtension).Order());
+
+    /// <summary>The pages the paint, render and change-path tests take, listed: a page joins them once its display-list snapshot is reviewed.</summary>
+    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice" };
+
+    /// <summary>The pages with references at a device pixel ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
+    public static TheoryData<string, float> AtRatios()
+    {
+        var data = new TheoryData<string, float>();
+        foreach (string file in Directory.GetFiles(Repository.ReferenceExpected(), "*@*.png").Order())
+        {
+            string name = Path.GetFileNameWithoutExtension(file);
+            int at = name.IndexOf('@');
+            data.Add(name[..at], float.Parse(name[(at + 1)..], CultureInfo.InvariantCulture));
+        }
+        return data;
+    }
+
+    /// <summary>The reference's name: the page's, with <c>@ratio</c> for a set rendered at a device pixel ratio (HiDPI-Plan.md H1).</summary>
+    public static string Name(string page, float ratio) => ratio == 1 ? page : FormattableString.Invariant($"{page}@{ratio:0.###}");
+
+    /// <summary>The page parsed and styled at its reference viewport, its head's &lt;style&gt;s as author sheets.</summary>
+    /// <param name="ratio">The device pixel ratio: the viewport in device px, lengths zoomed (HiDPI-Plan.md H1).</param>
+    public static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true, bool typed = true, float ratio = 1)
+    {
+        var atoms = new AtomTable();
+        var diagnostics = new Diagnostics();
+        Document document = MarkupParser.Parse(File.ReadAllText(Repository.ReferencePages(page + ".html")), page + ".html", atoms, diagnostics)!;
+        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
+        for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
+        {
+            if (element.Tag == KnownAtoms.Style)
+                sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, page + ".html", CssOrigin.Author, atoms, diagnostics));
+        }
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
+        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
+        var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio, diagnostics)
+        {
+            UseAncestorFilter = filter,
+            UseMatchedPropertiesCache = cache,
+            UseStyleAttributeCache = attributes,
+            UseTypedSubstitution = typed,
+        };
+        engine.SetDeviceScale(ratio, document);
+        engine.Style(document);
+        return (document, engine, atoms, diagnostics);
+    }
+
+    /// <summary>
+    /// The page laid out as Chromium's geometry run had it: at its viewport, or at a ratio at the device viewport its
+    /// geometry was measured at (<c>geometry_viewport</c>: the window's height steps by device px, 1-engine/common/tests/harness/ui-reference.cs).
+    /// </summary>
+    public static (Document Document, LayoutEngine Engine) Layout(string page, float ratio = 1, bool forGeometry = false)
+    {
+        (Document document, _, _, Diagnostics diagnostics) = Style(page, ratio: ratio);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(Name(page, ratio) + ".json")));
+        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
+        (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
+        if (forGeometry && geometry.RootElement.TryGetProperty("geometry_viewport", out JsonElement measured))
+            (width, height) = (measured[0].GetSingle(), measured[1].GetSingle());
+        var images = new ImageStore();
+        images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, DeviceScale = ratio };
+        engine.Layout(document, width, height);
+        return (document, engine);
+    }
+
+    /// <summary>The page in a view, brought up to date once at the reference viewport.</summary>
+    /// <remarks>At a device pixel ratio the size returned is in device px.</remarks>
+    public static (DocumentView View, float Width, float Height) View(string page, bool memoise = true, float ratio = 1)
+    {
+        (Document document, StyleEngine style, _, Diagnostics diagnostics) = Style(page, ratio: ratio);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
+        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
+        var images = new ImageStore();
+        images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
+        (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
+        Assert.Equal(ViewChange.LaidOut, view.Update(width, height));
+        return (view, width, height);
+    }
+
+    /// <summary>The elements whose box differs from Chromium's, as "path: ours, Chromium's" in px (device px at a ratio).</summary>
+    public static List<string> LayoutDifferences(string page, float ratio = 1)
+    {
+        (Document document, LayoutEngine engine) = Layout(page, ratio, forGeometry: true);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(Name(page, ratio) + ".json")));
+        var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
+            .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => (int)Math.Round(v.GetDouble() * 64)).ToArray());
+        var lines = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("lines", out _))
+            .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("lines").EnumerateArray()
+                .Select(l => l.EnumerateArray().Select(v => (int)Math.Round(v.GetDouble() * 64)).ToArray()).ToArray());
+        var differences = new List<string>();
+        foreach ((string path, Element element) in Tree.Elements(document.DocumentElement!, "html:0"))
+        {
+            LayoutRect box = engine.BoxOf(element);
+            int[] ours = [box.X, box.Y, box.Width, box.Height];
+            int[] theirs = chromium[path];
+            if (!ours.SequenceEqual(theirs))
+                differences.Add($"{path}: [{Px(ours)}], Chromium [{Px(theirs)}]");
+            int textIndex = 0;
+            for (Node child = element.FirstChild; child != null; child = child.NextSibling)
+            {
+                if (child is not TextNode text)
+                    continue;
+                string textPath = $"{path}>#text:{textIndex++}";
+                if (!lines.TryGetValue(textPath, out int[][] expected))
+                    continue;
+                int[][] actual = engine.FragmentsOf(text).Select(f => new[] { f.Rect.X, f.Rect.Y, f.Rect.Width, f.Rect.Height }).ToArray();
+                if (actual.Length != expected.Length || actual.Zip(expected).Any(p => !p.First.SequenceEqual(p.Second)))
+                    differences.Add($"{textPath} lines: {string.Join(" ", actual.Select(r => "[" + Px(r) + "]"))}, Chromium {string.Join(" ", expected.Select(r => "[" + Px(r) + "]"))}");
+            }
+        }
+        return differences;
+    }
+
+    private static string Px(int[] values) => string.Join(", ", values.Select(v => v / 64.0));
+}

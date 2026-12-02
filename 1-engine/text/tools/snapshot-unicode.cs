@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../common/tools/programs/Repository.cs
 // Snapshots the UI engine's Unicode data for line breaking (UI-Engine-Plan.md §4.6, UAX #14) from the Unicode Character
 // Database as the host's ICU carries it (loaded at run time; ICU is not linked into os.net): every code point's Line_Break
 // class, and the other properties UAX #14's rules test: East_Asian_Width F/W/H, General_Category Pi, Pf, Mn and Mc, and
@@ -47,7 +48,7 @@ var lines = new List<string>
 };
 foreach ((int start, int lineBreak, int flags) in runs)
     lines.Add(string.Join(" ", new[] { $"U+{start:X4}", classes[lineBreak] }.Concat(Flags.Names.Where((_, i) => (flags & 1 << i) != 0))));
-File.WriteAllText(Path.Combine(RepositoryRoot(), "1-engine/text/BlazorNative.Text/line-break.txt"), string.Join("\n", lines) + "\n");
+File.WriteAllText(Path.Combine(Repository.Root, "1-engine/text/BlazorNative.Text/line-break.txt"), string.Join("\n", lines) + "\n");
 Console.WriteLine($"snapshot-unicode: {runs.Count} runs, {classes.Count} classes, Unicode {unicodeVersion}");
 return 0;
 
@@ -92,15 +93,6 @@ static unsafe (string UnicodeVersion, List<string> Classes, List<(int, int, int)
         }
     }
     return ($"{parts[0]}.{parts[1]}.{parts[2]}", classes, runs);
-}
-
-static string RepositoryRoot()
-{
-    string start = AppContext.GetData("EntryPointFileDirectoryPath") as string ?? Directory.GetCurrentDirectory();
-    for (var folder = new DirectoryInfo(start); folder != null; folder = folder.Parent)
-        if (File.Exists(Path.Combine(folder.FullName, "global.json")))
-            return folder.FullName;
-    throw new InvalidOperationException("not inside the repository");
 }
 
 /// <summary>The data file's flags, a bit each in the order of <see cref="Names"/>.</summary>

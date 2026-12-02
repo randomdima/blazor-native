@@ -9,14 +9,14 @@ public class RasterizerTests
     [Fact]
     public void MasksAgreeWithFreeType()
     {
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/text/tests/masks.json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.TextReferences("masks.json")));
         var rasterizer = new GlyphRasterizer();
         var mismatches = new List<string>();
         int pixels = 0, maxDifference = 0, over4 = 0;
         long totalDifference = 0;
         foreach (JsonProperty file in reference.RootElement.GetProperty("fonts").EnumerateObject())
         {
-            Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", file.Name)), out _)!;
+            Font font = Font.Load(File.ReadAllBytes(Repository.Fonts(file.Name)), out _)!;
             foreach (JsonElement entry in file.Value.EnumerateArray())
             {
                 int size = entry.GetProperty("size").GetInt32(), glyph = entry.GetProperty("glyph").GetInt32();
@@ -58,7 +58,7 @@ public class RasterizerTests
     [Fact]
     public void MasksUnderAMatrixAreTheOutlineTransformed()
     {
-        Font font = Font.Load(File.ReadAllBytes(Repository.Path("1-engine/text/fonts", "LiberationSans-Regular.ttf")), out _)!;
+        Font font = Font.Load(File.ReadAllBytes(Repository.Fonts("LiberationSans-Regular.ttf")), out _)!;
         int glyph = font.GlyphFor('F');
         var rasterizer = new GlyphRasterizer();
         GlyphMask upright = rasterizer.Rasterize(font, glyph, 20, 0.25f);

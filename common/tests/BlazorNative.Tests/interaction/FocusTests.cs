@@ -1,4 +1,3 @@
-using BlazorNative.Css;
 using BlazorNative.Dom;
 
 namespace BlazorNative.Tests;
@@ -29,7 +28,7 @@ public class FocusTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events, List<string> Navigations) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var events = new List<UiEvent>();
         var navigations = new List<string>();
@@ -38,7 +37,7 @@ public class FocusTests
         return (document, view, interaction, events, navigations);
     }
 
-    private static Element Id(Document document, string id) => HitTestTests.ById(document, id);
+    private static Element Id(Document document, string id) => Tree.ById(document, id);
 
     [Fact]
     public void TabFollowsTabindexThenDocumentOrderAndSkipsWhatIsNotRendered()

@@ -22,7 +22,7 @@ internal static class BoxTreeDump
 
     public static string Write(LayoutEngine layout, Document document)
     {
-        var paths = StyleTests.Elements(document.DocumentElement!, "html:0").ToDictionary(e => e.Element, e => e.Path);
+        var paths = Tree.Elements(document.DocumentElement!, "html:0").ToDictionary(e => e.Element, e => e.Path);
         var text = new StringBuilder();
         Walk(layout.Root, 0);
         return text.ToString();

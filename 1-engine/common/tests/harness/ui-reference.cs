@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../tools/programs/Repository.cs
 // The UI engine's reference harness on the host (UI-Engine-Plan.md §9, U1.0): headless Chromium renders each page of
 // 1-engine/common/tests/reference/pages with the vendored fonts only, and writes a screenshot, the geometry of every element and
 // text line, and every element's computed style, which the engine's tests compare against (geometry exactly, in
@@ -90,7 +91,7 @@ static int UsageError(string message)
 
 static class UiReference
 {
-    private static readonly string Root = RepositoryRoot();
+    private static readonly string Root = Repository.Root;
     private static readonly string Pages = Path.Combine(Root, "1-engine/common/tests/reference/pages");
     private static readonly string ReferencesFolder = Path.Combine(Root, "1-engine/common/tests/reference/expected");
     private static readonly string Work = Path.Combine(Root, "build/ui-reference");
@@ -612,14 +613,6 @@ static class UiReference
         Console.WriteLine($"ui-reference: {entries.Count - differing} of {entries.Count} pages match the references "
             + $"({manifest["chromium"]?.GetValue<string>() ?? "None"}; now {Version(browser)})");
         return differing > 0 || fontsDiffer ? 1 : 0;
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo((string)AppContext.GetData("EntryPointFileDirectoryPath")); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "global.json")))
-                return folder.FullName;
-        throw new InvalidOperationException("not inside the repository");
     }
 }
 

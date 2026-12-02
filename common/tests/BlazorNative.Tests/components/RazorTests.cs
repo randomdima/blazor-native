@@ -16,7 +16,7 @@ public class RazorTests(ITestOutputHelper output)
         """;
 
     private static List<string> Items(Document document)
-        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == document.Atoms.Intern("li"))
+        => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == document.Atoms.Intern("li"))
             .Select(li => ((TextNode)li.FirstChild!).Data).ToList();
 
     private void Type(Interaction interaction, string text)
@@ -28,7 +28,7 @@ public class RazorTests(ITestOutputHelper output)
     [Fact]
     public async Task TheComponentRendersIntoTheDomAndItsHandlersReRenderIt()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
         var renderer = new DomRenderer(document);
         await renderer.AddComponentAsync<RazorTasks.TaskList>(document.GetElementById("app"));
@@ -51,7 +51,7 @@ public class RazorTests(ITestOutputHelper output)
         output.WriteLine($"filter keystroke: {renderer.LastEventMilliseconds:F3} ms, {renderer.LastEventAllocated} B");
 
         view.Update(400, 300);
-        Element remove = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("remove"));
+        Element remove = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("remove"));
         Layout.LayoutRect box = view.Layout.BoxOf(remove);
         interaction.PointerDown(Interaction.PrimaryButton, (box.X + box.Width / 2) / 64, (box.Y + box.Height / 2) / 64);
         interaction.PointerUp(Interaction.PrimaryButton, (box.X + box.Width / 2) / 64, (box.Y + box.Height / 2) / 64);
@@ -63,7 +63,7 @@ public class RazorTests(ITestOutputHelper output)
     [Fact]
     public async Task ABoundSelectShowsTheFieldAndSetsItWhenThePersonChooses()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         var renderer = new DomRenderer(document);
         await renderer.AddComponentAsync<Components.SelectBind>(document.GetElementById("app"));
         view.Update(400, 300);
@@ -87,7 +87,7 @@ public class RazorTests(ITestOutputHelper output)
 
     private static async Task<(Document, DocumentView, Interaction, DomRenderer)> Probe(Dictionary<string, object> parameters)
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         var renderer = new DomRenderer(document);
         await renderer.AddComponentAsync<Components.Probe>(document.GetElementById("app"), ParameterView.FromDictionary(parameters));
         return (document, view, new Interaction(view, view.Style), renderer);
@@ -168,7 +168,7 @@ public class RazorTests(ITestOutputHelper output)
     [Fact]
     public async Task TheSettingsPanelInRazorBehavesLikeTheDirectApiOneByKeyboard()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Shell);
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
         var renderer = new DomRenderer(document);
         await renderer.AddComponentAsync<RazorSettings.SettingsPanel>(document.GetElementById("app"));
         view.Update(800, 600);

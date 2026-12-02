@@ -40,7 +40,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             _device = RenderDevice.Get(output);
             if (_device == null)
                 return;
-            _renderer = new UiRenderer(_device, RenderTests.Glyphs.Value, inPlace.Layout.Images);
+            _renderer = new UiRenderer(_device, RenderDevice.Glyphs.Value, inPlace.Layout.Images);
             _target = new UiOffscreen(_device, inPlace.List.Width, inPlace.List.Height);
             _renderer.SetDisplayList(inPlace.List);
             _target.Render(_renderer);
@@ -74,7 +74,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             uint[] drawn = _target.Render(_renderer).ToArray();
             if (mine == ViewChange.Transformed && _renderer.TransformsRewritten >= 0)
                 RewrittenByRenderer++;
-            uint[] expectedFrame = RenderTests.Frame(_device, Repainting.List, Repainting.Layout.Images, movesAs: _renderer);
+            uint[] expectedFrame = RenderDevice.Frame(_device, Repainting.List, Repainting.Layout.Images, movesAs: _renderer);
             PixelRect r = Region ?? new PixelRect(0, 0, _target.Width, _target.Height);
             int differ = 0;
             for (int y = Math.Max(r.Y, 0); y < Math.Min(r.Bottom, _target.Height); y++)
@@ -103,14 +103,14 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             }
             Assert.Equal(-1, _renderer.SettleMilliseconds);
             uint[] drawn = _target.Render(_renderer).ToArray();
-            Assert.True(drawn.SequenceEqual(RenderTests.Frame(_device, Repainting.List, Repainting.Layout.Images)), "the settled frame differs");
+            Assert.True(drawn.SequenceEqual(RenderDevice.Frame(_device, Repainting.List, Repainting.Layout.Images)), "the settled frame differs");
         }
 
         /// <summary>The element and part hit at every <see cref="_hitStep"/>th pixel, by element index in document order.</summary>
         private string Hits(DocumentView view)
         {
             var index = new Dictionary<Element, int>();
-            foreach (var e in StyleTests.Elements(view.Document.DocumentElement!, "html:0"))
+            foreach (var e in Tree.Elements(view.Document.DocumentElement!, "html:0"))
                 index[e.Element] = index.Count;
             var hits = new System.Text.StringBuilder();
             PixelRect r = Region ?? new PixelRect(0, 0, _width, _height);
@@ -145,11 +145,11 @@ public class TransformInPlaceTests(ITestOutputHelper output)
     [InlineData("26-trig")]
     public void ReferencePagesTransformedInPlaceDrawAndHitAsARepaint(string page)
     {
-        (DocumentView view, float width, float height) = IncrementalTests.View(page);
-        (DocumentView repainting, _, _) = IncrementalTests.View(page);
+        (DocumentView view, float width, float height) = ReferencePages.View(page);
+        (DocumentView repainting, _, _) = ReferencePages.View(page);
         using var pair = new Pair(view, repainting, (int)width, (int)height, 4, output);
         int style = view.Document.Atoms.Intern("style");
-        List<int> transformed = StyleTests.Elements(view.Document.DocumentElement!, "html:0").Select((e, i) => (e.Element, i))
+        List<int> transformed = Tree.Elements(view.Document.DocumentElement!, "html:0").Select((e, i) => (e.Element, i))
             .Where(p => p.Element.Style!.Transform.Kind == Css.CssValueKind.Transform && view.Layout.BoxFor(p.Element) != null).Select(p => p.i).ToList();
         Assert.True(transformed.Count >= 5, $"{transformed.Count} transformed boxes");
         var own = new Dictionary<Element, string>();
@@ -175,7 +175,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         // Each transformed element's style attribute: its own declarations, then the step's (null: unchanged).
         void Each(DocumentView v, Func<Element, int, string> declarations)
         {
-            List<Element> elements = StyleTests.Elements(v.Document.DocumentElement!, "html:0").Select(e => e.Element).ToList();
+            List<Element> elements = Tree.Elements(v.Document.DocumentElement!, "html:0").Select(e => e.Element).ToList();
             for (int i = 0; i < transformed.Count; i++)
             {
                 Element element = elements[transformed[i]];
@@ -227,8 +227,8 @@ public class TransformInPlaceTests(ITestOutputHelper output)
     public void NestedTransformsClipsStickyAndTransitionsDrawAndHitAsARepaint()
     {
         long now = 0;
-        (_, DocumentView view) = HitTestTests.Page(Nested, v => v.Animations.Clock = () => now);
-        (_, DocumentView repainting) = HitTestTests.Page(Nested, v => v.Animations.Clock = () => now);
+        (_, DocumentView view) = MarkupPage.Load(Nested, v => v.Animations.Clock = () => now);
+        (_, DocumentView repainting) = MarkupPage.Load(Nested, v => v.Animations.Clock = () => now);
         using var pair = new Pair(view, repainting, 400, 300, 3, output);
         var interactions = new Dictionary<DocumentView, Interaction> { [view] = new Interaction(view, view.Style), [repainting] = new Interaction(repainting, repainting.Style) };
 
@@ -295,11 +295,11 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             """);
         for (int i = 0; i < 20; i++)
             markup.Append(CultureInfo.InvariantCulture, $"<div class=\"row\" id=\"r{i}\"><i></i></div>");
-        (Document document, DocumentView view) = HitTestTests.Page(markup.Append("</body></html>").ToString());
+        (Document document, DocumentView view) = MarkupPage.Load(markup.Append("</body></html>").ToString());
         Element row = document.GetElementById("r7")!;
         Assert.Equal(40, view.List.Transforms.Count);
         UiDevice device = RenderDevice.Get(output);
-        using UiRenderer renderer = device != null ? new UiRenderer(device, RenderTests.Glyphs.Value) : null;
+        using UiRenderer renderer = device != null ? new UiRenderer(device, RenderDevice.Glyphs.Value) : null;
         renderer?.SetDisplayList(view.List);
         renderer?.BuildInstances();
         int painted = view.List.Painted, commands = view.List.Commands.Count;
@@ -337,9 +337,9 @@ public class TransformInPlaceTests(ITestOutputHelper output)
     [Fact]
     public void PointerMovesTurnTheArrowsInPlaceAsARepaintDoes()
     {
-        using var demo = new UiDemoTests.Demo();
-        using var reference = new UiDemoTests.Demo();
-        foreach (UiDemoTests.Demo d in new[] { demo, reference })
+        using var demo = new Demo();
+        using var reference = new Demo();
+        foreach (Demo d in new[] { demo, reference })
         {
             d.Click(d.Id("tab-tests"));
             d.Click(d.Id("scenario-pointer"));
@@ -359,7 +359,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         foreach (string mode in new[] { "ptr-css", "ptr-inline" })
         {
             int before = pair.Transformed;
-            foreach (UiDemoTests.Demo d in new[] { demo, reference })
+            foreach (Demo d in new[] { demo, reference })
             {
                 d.Click(d.Id(mode));
                 d.Interaction.Focus(d.Id("ptrarea"), visible: true);       // scrolled into view
@@ -374,7 +374,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
                 int c = (move * 7 + 3) % UiDemo.TestPointer.ZoneColumns, r = (move * 5 + 1) % UiDemo.TestPointer.ZoneRows;
                 (int x, int y) = ((int)(field.X / 64.0 + (c + 0.5) / UiDemo.TestPointer.ZoneColumns * field.Width / 64.0),
                     (int)(field.Y / 64.0 + (r + 0.5) / UiDemo.TestPointer.ZoneRows * field.Height / 64.0));
-                foreach (UiDemoTests.Demo d in new[] { demo, reference })
+                foreach (Demo d in new[] { demo, reference })
                 {
                     d.Razor.Pump();
                     d.Interaction.PointerMove(x, y);

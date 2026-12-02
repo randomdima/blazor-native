@@ -28,7 +28,7 @@ public class InteractionTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var events = new List<UiEvent>();
         interaction.Dispatched += events.Add;
@@ -45,15 +45,15 @@ public class InteractionTests
     public void HoverReachesTheChainRestylesWithoutLayoutAndEqualsTheSameStyleWrittenAsAClass()
     {
         (Document document, DocumentView view, Interaction interaction, _) = Setup();
-        Element card = HitTestTests.ById(document, "card"), label = HitTestTests.ById(document, "label");
+        Element card = Tree.ById(document, "card"), label = Tree.ById(document, "label");
         (int x, int y) = Inside(view, label);
         interaction.PointerMove(x, y);
         Assert.Same(label, interaction.Hovered);
         Assert.True(label.State.HasFlag(ElementState.Hover) && card.State.HasFlag(ElementState.Hover) && document.DocumentElement!.State.HasFlag(ElementState.Hover));
         Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
 
-        (Document classed, DocumentView classedView) = HitTestTests.Page(Markup);
-        HitTestTests.ById(classed, "card").SetAttribute(classed.Atoms.Intern("class"), "card hovered");
+        (Document classed, DocumentView classedView) = MarkupPage.Load(Markup);
+        Tree.ById(classed, "card").SetAttribute(classed.Atoms.Intern("class"), "card hovered");
         classedView.Update(400, 300);
         Assert.Equal(DisplayListDump.Write(classedView.List, TextPorts.Vendored), DisplayListDump.Write(view.List, TextPorts.Vendored));
 
@@ -68,28 +68,28 @@ public class InteractionTests
     {
         (Document document, DocumentView view, Interaction interaction, _) = Setup();
         int styled = view.Style.ElementsStyled;
-        (int x, int y) = Inside(view, HitTestTests.ById(document, "plain"));
+        (int x, int y) = Inside(view, Tree.ById(document, "plain"));
         interaction.PointerMove(x, y);                                 // no rule tests :hover on it or its ancestors' compounds
         Assert.Equal(ViewChange.None, view.Update(400, 300));
         Assert.Equal(styled, view.Style.ElementsStyled);
 
-        (x, y) = Inside(view, HitTestTests.ById(document, "box"));
+        (x, y) = Inside(view, Tree.ById(document, "box"));
         interaction.PointerMove(x, y);                                 // .box:hover, tested on its subject only: the box, not its children
         Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
         Assert.Equal(styled += 1, view.Style.ElementsStyled);
 
-        (x, y) = Inside(view, HitTestTests.ById(document, "tip"));
+        (x, y) = Inside(view, Tree.ById(document, "tip"));
         interaction.PointerMove(x, y);                                 // the box again; .tip:hover + .note: the next sibling restyles, the tip needs nothing
         Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
         Assert.Equal(styled + 2, view.Style.ElementsStyled);
-        Assert.Equal(0x00AA00FFu, Colour(HitTestTests.ById(document, "note").Style.Color));
+        Assert.Equal(0x00AA00FFu, Colour(Tree.ById(document, "note").Style.Color));
     }
 
     [Fact]
     public void ActiveFollowsThePrimaryButtonAndAClickGoesToTheCommonAncestor()
     {
         (Document document, DocumentView view, Interaction interaction, List<UiEvent> events) = Setup();
-        Element button = HitTestTests.ById(document, "button"), label = HitTestTests.ById(document, "label"), card = HitTestTests.ById(document, "card");
+        Element button = Tree.ById(document, "button"), label = Tree.ById(document, "label"), card = Tree.ById(document, "card");
         (int x, int y) = Inside(view, button);
         interaction.PointerDown(Interaction.PrimaryButton, x, y);
         Assert.True(button.State.HasFlag(ElementState.Active) && card.State.HasFlag(ElementState.Active));
@@ -111,12 +111,12 @@ public class InteractionTests
     public void RemovingTheHoveredOrPressedElementLeavesNoStateOnItsFormerAncestors()
     {
         (Document document, DocumentView view, Interaction interaction, _) = Setup();
-        Element card = HitTestTests.ById(document, "card"), label = HitTestTests.ById(document, "label"), button = HitTestTests.ById(document, "button");
+        Element card = Tree.ById(document, "card"), label = Tree.ById(document, "label"), button = Tree.ById(document, "button");
         (int x, int y) = Inside(view, label);
         interaction.PointerMove(x, y);
         card.RemoveChild(label);
         view.Update(400, 300);
-        (int px, int py) = Inside(view, HitTestTests.ById(document, "plain"));
+        (int px, int py) = Inside(view, Tree.ById(document, "plain"));
         interaction.PointerMove(px, py);
         Assert.False(card.State.HasFlag(ElementState.Hover));
         Assert.False(label.State.HasFlag(ElementState.Hover));
@@ -139,15 +139,15 @@ public class InteractionTests
         (Document document, DocumentView view, Interaction interaction, _) = Setup();
         HitResult text = default;
         int tx = 0, ty = 0;
-        for (tx = 0; tx < 200 && !(text = view.List.HitTest(tx, ty = Inside(view, HitTestTests.ById(document, "label")).Y + 4)).OverText; tx++)
+        for (tx = 0; tx < 200 && !(text = view.List.HitTest(tx, ty = Inside(view, Tree.ById(document, "label")).Y + 4)).OverText; tx++)
         {
         }
         interaction.PointerMove(tx, ty);
         Assert.Equal(CssKeywords.Text, interaction.Cursor);
-        (int x, int y) = Inside(view, HitTestTests.ById(document, "button"));
+        (int x, int y) = Inside(view, Tree.ById(document, "button"));
         interaction.PointerMove(x, y);
         Assert.Equal(CssKeywords.Default, interaction.Cursor);
-        (x, y) = Inside(view, HitTestTests.ById(document, "link"));
+        (x, y) = Inside(view, Tree.ById(document, "link"));
         interaction.PointerMove(x + 2, y + 4);
         Assert.Equal(CssKeywords.Pointer, interaction.Cursor);
     }

@@ -26,14 +26,14 @@ public class FormTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var events = new List<UiEvent>();
         interaction.Dispatched += events.Add;
         return (document, view, interaction, events);
     }
 
-    private static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+    private static Element Id(Document d, string id) => Tree.ById(d, id);
 
     private static void ClickOn(DocumentView view, Interaction interaction, Element element)
     {

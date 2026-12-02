@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../1-engine/common/tools/programs/Repository.cs
 // The Performance plan's measurements (Performance-Plan.md P0), off screen on lavapipe at 1280x800, by the benches in
 // common/tests/perf, built in Release beforehand (`dotnet build BlazorNative.proj -t:Perf` builds them and runs this): the U1
 // spike's page (2,852 elements) with pagebench's steady frames and its changes on body and on a leaf (section#p4), then
@@ -30,20 +31,8 @@ for (int i = 0; i + 1 < args.Length; i += 2)
 if (htmlView is null || rid is null || args.Length % 2 != 0)
     return Usage();
 
-for (var folder = new DirectoryInfo((string)AppContext.GetData("EntryPointFileDirectoryPath")); ; folder = folder.Parent)
-{
-    if (folder is null)
-    {
-        Console.Error.WriteLine("perf: no BlazorNative.slnx above the tool");
-        return 1;
-    }
-    if (File.Exists(Path.Combine(folder.FullName, "BlazorNative.slnx")))
-    {
-        htmlView = Path.GetFullPath(htmlView);
-        Directory.SetCurrentDirectory(folder.FullName);
-        break;
-    }
-}
+htmlView = Path.GetFullPath(htmlView);
+Directory.SetCurrentDirectory(Repository.Root);
 Environment.SetEnvironmentVariable("BLAZOR_NATIVE_DIAGNOSTICS", diagnostics);
 string dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../tools/programs/Repository.cs
 // Writes the UI engine's test images (1-engine/common/tests/reference/pages): small PNGs in the colour types, bit depths and interlacing
 // the decoder handles, made here so their bytes are known. Run once; the files are committed. Their compressed bytes are
 // zlib's at its highest level, so another zlib may write the same pixels in other bytes.
@@ -12,7 +13,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 
-string output = Path.Combine(RepositoryRoot(), "1-engine/common/tests/reference/pages");
+string output = Path.Combine(Repository.Root, "1-engine/common/tests/reference/pages");
 Directory.CreateDirectory(output);
 
 // A 64x32 RGB gradient.
@@ -117,12 +118,4 @@ static uint Crc32(byte[] data)
             crc = (crc & 1) != 0 ? 0xEDB88320 ^ crc >> 1 : crc >> 1;
     }
     return ~crc;
-}
-
-static string RepositoryRoot()
-{
-    for (var folder = new DirectoryInfo((string)AppContext.GetData("EntryPointFileDirectoryPath")); folder is not null; folder = folder.Parent)
-        if (File.Exists(Path.Combine(folder.FullName, "global.json")))
-            return folder.FullName;
-    throw new InvalidOperationException("not inside the repository");
 }

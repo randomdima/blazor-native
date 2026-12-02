@@ -1,8 +1,6 @@
-using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
-using BlazorNative.Parsing;
 using BlazorNative.Style;
 
 namespace BlazorNative.Tests;
@@ -11,34 +9,12 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class HitTestTests
 {
-    /// <summary>A document from markup, styled, laid out at 400×300 and painted.</summary>
-    internal static (Document Document, DocumentView View) Page(string markup, Action<DocumentView> before = null)
-    {
-        var atoms = new AtomTable();
-        var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(markup, "test.html", atoms, diagnostics)!;
-        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
-        for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
-        {
-            if (element.Tag == KnownAtoms.Style)
-                sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, "test.html", CssOrigin.Author, atoms, diagnostics));
-        }
-        Assert.True(diagnostics.Errors == 0, string.Join("\n", diagnostics));
-        var view = new DocumentView(document, new StyleEngine(atoms, sheets, 400, 300, diagnostics), new LayoutEngine(TextPorts.Vendored, diagnostics));
-        before?.Invoke(view);
-        view.Update(400, 300);
-        return (document, view);
-    }
-
-    internal static Element ById(Document document, string id)
-        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.Id == document.Atoms.Intern(id));
-
     private static (int X, int Y) Middle(LayoutRect box) => ((box.X + box.Width / 2) / 64, (box.Y + box.Height / 2) / 64);
 
     [Fact]
     public void ThePointFindsTheDeepestBoxThatHoldsIt()
     {
-        (Document document, LayoutEngine engine) = LayoutTests.Layout("01-boxes");
+        (Document document, LayoutEngine engine) = ReferencePages.Layout("01-boxes");
         var list = new DisplayList();
         new Painter(engine).Paint(list);
         Element html = document.DocumentElement!;
@@ -66,7 +42,7 @@ public class HitTestTests
     [Fact]
     public void StackingOrderClipsAndPointerEventsDecideWhatIsHit()
     {
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             body { margin: 0; }
@@ -83,41 +59,41 @@ public class HitTestTests
             <div id="clip"><div id="wide"></div></div><div id="under"></div><div id="glass"></div><div id="ghost"></div></body></html>
             """);
         DisplayList list = view.List;
-        Assert.Same(ById(document, "high"), list.HitTest(75, 50).Element);          // both cover it: the higher z-index wins, though earlier
-        Assert.Same(ById(document, "low"), list.HitTest(120, 50).Element);
-        Assert.Same(ById(document, "wide"), list.HitTest(40, 155).Element);
-        Assert.NotSame(ById(document, "wide"), list.HitTest(100, 155).Element);     // outside its parent's overflow clip
-        Assert.Same(ById(document, "under"), list.HitTest(250, 200).Element);       // through pointer-events: none
-        Assert.Same(ById(document, "under"), list.HitTest(310, 160).Element);       // and through a hidden box
+        Assert.Same(Tree.ById(document, "high"), list.HitTest(75, 50).Element);          // both cover it: the higher z-index wins, though earlier
+        Assert.Same(Tree.ById(document, "low"), list.HitTest(120, 50).Element);
+        Assert.Same(Tree.ById(document, "wide"), list.HitTest(40, 155).Element);
+        Assert.NotSame(Tree.ById(document, "wide"), list.HitTest(100, 155).Element);     // outside its parent's overflow clip
+        Assert.Same(Tree.ById(document, "under"), list.HitTest(250, 200).Element);       // through pointer-events: none
+        Assert.Same(Tree.ById(document, "under"), list.HitTest(310, 160).Element);       // and through a hidden box
     }
 
     [Fact]
     public void TextIsHitAsItsElementAndSaysSo()
     {
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>body { margin: 0; } p { margin: 0; width: 300px; }</style></head>
             <body><p id="p">Words <span id="s">in a span</span></p></body></html>
             """);
         HitResult overText = view.List.HitTest(5, 8);
-        Assert.Same(ById(document, "p"), overText.Element);
+        Assert.Same(Tree.ById(document, "p"), overText.Element);
         Assert.True(overText.OverText);
         HitResult past = view.List.HitTest(290, 8);
-        Assert.Same(ById(document, "p"), past.Element);
+        Assert.Same(Tree.ById(document, "p"), past.Element);
         Assert.False(past.OverText);
-        LayoutRect span = view.Layout.BoxOf(ById(document, "s"));
-        Assert.Same(ById(document, "s"), view.List.HitTest(span.X / 64 + 3, 8).Element);
+        LayoutRect span = view.Layout.BoxOf(Tree.ById(document, "s"));
+        Assert.Same(Tree.ById(document, "s"), view.List.HitTest(span.X / 64 + 3, 8).Element);
     }
 
     [Fact]
     public void ATransformedBoxIsHitWhereItIsDrawn()
     {
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>body { margin: 0; } #bar { margin: 100px 0 0 100px; width: 200px; height: 20px; transform: rotate(90deg); }</style></head>
             <body><div id="bar"></div></body></html>
             """);
-        Element bar = ById(document, "bar");
+        Element bar = Tree.ById(document, "bar");
         // 200 x 20 at (100, 100), turned about its centre (200, 110): it now stands from y 10 to 210 at x 190 to 210.
         Assert.Same(bar, view.List.HitTest(200, 30).Element);
         Assert.NotSame(bar, view.List.HitTest(120, 110).Element);
@@ -127,12 +103,12 @@ public class HitTestTests
     [Fact]
     public void FlexItemsAreHitInTheirOrder()
     {
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>body { margin: 0; display: flex; } div { width: 100px; height: 50px; margin-right: -50px; }</style></head>
             <body><div id="a" style="order: 1"></div><div id="b"></div></body></html>
             """);
-        Element a = ById(document, "a"), b = ById(document, "b");
+        Element a = Tree.ById(document, "a"), b = Tree.ById(document, "b");
         // b comes first at x 0 to 100, a after it at 50 to 150, painted over it.
         Assert.Same(b, view.List.HitTest(25, 25).Element);
         Assert.Same(a, view.List.HitTest(75, 25).Element);
@@ -146,7 +122,7 @@ public class HitTestTests
     [Fact]
     public void ARoundedClipsCornersAreNotHitOutsideTheirCurves()
     {
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             body { margin: 0; }
@@ -168,7 +144,7 @@ public class HitTestTests
             <div class="clip" id="turned"><div class="fill" id="turnedFill"></div></div></body></html>
             """);
         DisplayList list = view.List;
-        Element round = ById(document, "roundFill");
+        Element round = Tree.ById(document, "roundFill");
         // Outside a curve nothing is hit: Interaction takes the root there, as Chromium's elementFromPoint gives html.
         Assert.Null(list.HitTest(5, 5).Element);                            // 63 px from the corner's centre (50, 50), radius 50
         Assert.Same(round, list.HitTest(20, 20).Element);                   // 42 px from it
@@ -176,25 +152,25 @@ public class HitTestTests
         Assert.Null(list.HitTest(94, 94).Element);
 
         // 50% of 200 × 100: radii 100 × 50, so (205, 3), which a circle of 50 would hold, is outside the curve.
-        Element oval = ById(document, "ovalFill");
+        Element oval = Tree.ById(document, "ovalFill");
         Assert.Null(list.HitTest(160, 10).Element);
         Assert.Null(list.HitTest(205, 3).Element);
         Assert.Same(oval, list.HitTest(190, 20).Element);
         Assert.Null(list.HitTest(340, 90).Element);
 
         // A rounded clip inside another: each clips its own corners.
-        Element deep = ById(document, "deep");
+        Element deep = Tree.ById(document, "deep");
         Assert.Null(list.HitTest(5, 155).Element);                          // the outer's top left
-        Assert.Same(ById(document, "outer"), list.HitTest(94, 244).Element); // the inner's bottom right, in the outer's square corner
+        Assert.Same(Tree.ById(document, "outer"), list.HitTest(94, 244).Element); // the inner's bottom right, in the outer's square corner
         Assert.Same(deep, list.HitTest(50, 200).Element);
 
         // Content transformed inside a rounded clip is still clipped by its corners.
-        Element scaled = ById(document, "scaled");
+        Element scaled = Tree.ById(document, "scaled");
         Assert.Null(list.HitTest(155, 155).Element);
         Assert.Same(scaled, list.HitTest(200, 200).Element);
 
         // A rounded clip under its box's transform: the top left corner, turned, is at the bottom right.
-        Element turned = ById(document, "turnedFill");
+        Element turned = Tree.ById(document, "turnedFill");
         Assert.Null(list.HitTest(395, 245).Element);
         Assert.Same(turned, list.HitTest(305, 155).Element);
         Assert.Same(turned, list.HitTest(395, 155).Element);
@@ -204,7 +180,7 @@ public class HitTestTests
     public void ARoundedBoxsCornersHitWhatIsUnderThem()
     {
         // Chromium's elementFromPoint gives the same for each point (CSS Backgrounds 3 §5.3).
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             body { margin: 0; }
@@ -218,26 +194,26 @@ public class HitTestTests
             <body><div id="parent"><div id="round"></div><div id="oval"></div><div id="over"><div id="child"></div></div><div id="turned"></div></div></body></html>
             """);
         DisplayList list = view.List;
-        Element parent = ById(document, "parent"), round = ById(document, "round");
+        Element parent = Tree.ById(document, "parent"), round = Tree.ById(document, "round");
         Assert.Same(parent, list.HitTest(5, 5).Element);
         Assert.Same(round, list.HitTest(20, 20).Element);
         Assert.Same(round, list.HitTest(2, 50).Element);
         Assert.Same(parent, list.HitTest(94, 94).Element);
 
         // Radii 100 × 50: (205, 3), which a circle of 50 would hold, is outside the curve.
-        Element oval = ById(document, "oval");
+        Element oval = Tree.ById(document, "oval");
         Assert.Same(parent, list.HitTest(160, 10).Element);
         Assert.Same(parent, list.HitTest(205, 3).Element);
         Assert.Same(oval, list.HitTest(190, 20).Element);
         Assert.Same(parent, list.HitTest(340, 90).Element);
 
         // The shape is the box's own: a child overflowing it, unclipped, is hit in its corners.
-        Element child = ById(document, "child");
+        Element child = Tree.ById(document, "child");
         Assert.Same(child, list.HitTest(5, 155).Element);
         Assert.Same(child, list.HitTest(98, 248).Element);
 
         // Under its own transform: the top left corner, turned, is at the bottom right.
-        Element turned = ById(document, "turned");
+        Element turned = Tree.ById(document, "turned");
         Assert.Same(parent, list.HitTest(245, 245).Element);
         Assert.Same(turned, list.HitTest(155, 155).Element);
     }
@@ -247,7 +223,7 @@ public class HitTestTests
     {
         // Chromium's elementFromPoint gives the same for each point. Under box-decoration-break: slice only a wrapped box's
         // outer corners are rounded: its first piece's left ones, its last piece's right ones (CSS Fragmentation 3 §5.4).
-        (Document document, DocumentView view) = Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             body { margin: 0; font: 20px/60px sans-serif; }
@@ -260,7 +236,7 @@ public class HitTestTests
             <p id="p2">x <span id="wrap">aaa bbb ccc ddd eee fff ggg hhh iii</span></p></body></html>
             """);
         DisplayList list = view.List;
-        Element p1 = ById(document, "p1"), one = ById(document, "one");
+        Element p1 = Tree.ById(document, "p1"), one = Tree.ById(document, "one");
         Assert.Same(p1, list.HitTest(16, 8).Element);
         Assert.Same(p1, list.HitTest(100, 8).Element);
         Assert.Same(p1, list.HitTest(16, 51).Element);
@@ -268,7 +244,7 @@ public class HitTestTests
         Assert.Same(one, list.HitTest(21, 13).Element);
         Assert.Same(one, list.HitTest(95, 46).Element);
 
-        Element p2 = ById(document, "p2"), wrap = ById(document, "wrap");
+        Element p2 = Tree.ById(document, "p2"), wrap = Tree.ById(document, "wrap");
         Assert.Same(p2, list.HitTest(16, 108).Element);
         Assert.Same(wrap, list.HitTest(143, 108).Element);
         Assert.Same(p2, list.HitTest(16, 151).Element);

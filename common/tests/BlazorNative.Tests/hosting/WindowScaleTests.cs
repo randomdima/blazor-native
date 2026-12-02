@@ -160,7 +160,7 @@ public class WindowScaleTests
     {
         var text = (TextPort)TextPorts.Vendored;
         var page = new UiPage("test.html", Scrolled, text, new GlyphCache(text));
-        using var platform = new PlatformTests.FramelessPlatform();
+        using var platform = new FramelessPlatform();
         var input = new UiInput(page, "test", platform);
         var frame = input.Frame = new UiWindowFrame(platform, input, page.Text, (GlyphCache)page.Glyphs, translucent: true);
         Assert.False(UiHost.FollowRatio(platform, page, frame));
@@ -195,7 +195,7 @@ public class WindowScaleTests
     {
         var text = (TextPort)TextPorts.Vendored;
         var page = new UiPage("test.html", Scrolled, text, new GlyphCache(text));
-        using var platform = new PlatformTests.FramelessPlatform { Ratio = 1.25f, WindowSize = (SurfaceScale.Device(1001, 150), SurfaceScale.Device(701, 150)) };
+        using var platform = new FramelessPlatform { Ratio = 1.25f, WindowSize = (SurfaceScale.Device(1001, 150), SurfaceScale.Device(701, 150)) };
         var input = new UiInput(page, "test", platform);
         var frame = input.Frame = new UiWindowFrame(platform, input, page.Text, (GlyphCache)page.Glyphs, translucent: true);
         UiHost.FollowRatio(platform, page, frame);

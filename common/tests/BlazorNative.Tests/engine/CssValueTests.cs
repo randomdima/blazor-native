@@ -280,15 +280,13 @@ public class CssValueTests
         Assert.Equal(CssOrigin.UserAgent, sheet.Origin);
     }
 
-    public static TheoryData<string> Pages => MarkupParserTests.Pages;
-
     /// <summary>Every reference page's stylesheet is inside U1's subset: nothing in it is dropped.</summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ReferencePageStyleSheetsAreInTheSubset(string page)
     {
         var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html")), page + ".html", _atoms, diagnostics)!;
+        Document document = MarkupParser.Parse(File.ReadAllText(Repository.ReferencePages(page + ".html")), page + ".html", _atoms, diagnostics)!;
         Element head = document.DocumentElement!.FirstElementChild!;
         for (Element element = head.FirstElementChild; element != null; element = element.NextElementSibling)
         {

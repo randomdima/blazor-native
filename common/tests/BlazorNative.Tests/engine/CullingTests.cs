@@ -2,7 +2,6 @@ using System.Text;
 using BlazorNative.Dom;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
-using BlazorNative.Vulkan;
 using Xunit.Abstractions;
 
 namespace BlazorNative.Tests;
@@ -85,7 +84,7 @@ public class CullingTests(ITestOutputHelper output)
 
     private static DocumentView View(string markup, Action<DocumentView> before = null)
     {
-        (_, DocumentView view) = HitTestTests.Page(markup, before);
+        (_, DocumentView view) = MarkupPage.Load(markup, before);
         view.Update(Width, Height);
         return view;
     }
@@ -100,7 +99,7 @@ public class CullingTests(ITestOutputHelper output)
     /// <summary>The element and part hit at every 5th pixel of the viewport, by element index in document order.</summary>
     private static string Hits(DisplayList list, Document document)
     {
-        var index = StyleTests.Elements(document.DocumentElement!, "html:0").Select((e, i) => (e.Element, i)).ToDictionary(p => p.Element, p => p.i);
+        var index = Tree.Elements(document.DocumentElement!, "html:0").Select((e, i) => (e.Element, i)).ToDictionary(p => p.Element, p => p.i);
         var hits = new StringBuilder();
         for (int y = 0; y < Height; y += 5)
         {
@@ -118,7 +117,7 @@ public class CullingTests(ITestOutputHelper output)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
-        uint[] a = RenderTests.Frame(device, expected, expectedImages), b = RenderTests.Frame(device, actual, actualImages);
+        uint[] a = RenderDevice.Frame(device, expected, expectedImages), b = RenderDevice.Frame(device, actual, actualImages);
         int differ = a.Zip(b).Count(p => p.First != p.Second);
         Assert.True(differ == 0, $"{what}: {differ} pixels differ");
     }
@@ -154,16 +153,16 @@ public class CullingTests(ITestOutputHelper output)
 
     /// <summary>The reference pages, and their scroll states, culled to their viewports: the frames whole lists draw.</summary>
     [Theory]
-    [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void ReferencePagesCulledDrawTheirWholeFrames(string page)
     {
-        (DocumentView view, float width, float height) = IncrementalTests.View(page);
+        (DocumentView view, float width, float height) = ReferencePages.View(page);
         AssertSameFrames(Whole(view), view.Layout.Images, view.List, view.Layout.Images, page);
-        string html = File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html"));
+        string html = File.ReadAllText(Repository.ReferencePages(page + ".html"));
         foreach (System.Text.RegularExpressions.Match state in System.Text.RegularExpressions.Regex.Matches(html, "<meta\\s+name=\"bn-state\"\\s+content=\"[^ ]+ scroll ([^ ]+) (\\d+) (\\d+)\""))
         {
             string target = state.Groups[1].Value;
-            Element scroller = target == "viewport" ? view.Document.DocumentElement! : HitTestTests.ById(view.Document, target.TrimStart('#'));
+            Element scroller = target == "viewport" ? view.Document.DocumentElement! : Tree.ById(view.Document, target.TrimStart('#'));
             view.Scroll.ScrollTo(scroller, int.Parse(state.Groups[2].Value), int.Parse(state.Groups[3].Value));
             view.Update(width, height);
             AssertSameFrames(Whole(view), view.Layout.Images, view.List, view.Layout.Images, $"{page} scrolled {target}");

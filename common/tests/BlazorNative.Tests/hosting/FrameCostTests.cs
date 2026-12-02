@@ -37,8 +37,8 @@ public class FrameCostTests
         if (RenderDevice.Get() is not { } device)
             return;
         if (!vulkan13)
-            device = RenderTests.Vulkan11.Value;
-        using var platform = new PlatformTests.FramelessPlatform();
+            device = RenderDevice.Vulkan11.Value;
+        using var platform = new FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;
         var atlas = new GlyphAtlas();
         var glyphs = new GlyphCache(text, atlas);
@@ -122,7 +122,7 @@ public class FrameCostTests
     {
         if (RenderDevice.Get() is not { } device)
             return;
-        using var platform = new PlatformTests.FramelessPlatform();
+        using var platform = new FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;
         var glyphs = new GlyphCache(text);
         var page = new UiPage("test.html", """

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- UI-Plan.md U1 spike, document and style half: AngleSharp and AngleSharp.Css against a hand-written prototype on
-       sealed types (Mini.cs), on stock .NET and in the guest. Throwaway; not part of the image. -->
+  <!-- The U1 spike, document and style half (README.md): AngleSharp and AngleSharp.Css against a hand-written prototype on
+       sealed types (Mini.cs), on stock .NET and in the guest. Its result is in; it is kept for its page, which the Perf
+       target has it write, and for its figures. Host code, never packed. -->
   <PropertyGroup>
     <AssemblyName>htmlspike</AssemblyName>
     <OutputType>Exe</OutputType>
@@ -9,5 +10,9 @@
     <PackageReference Include="AngleSharp" Version="1.11.0" />
     <PackageReference Include="AngleSharp.Css" Version="1.6.1-beta.474" />
     <ProjectReference Include="../../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The page, shared with the tests' layout-allocation bound (Performance-Plan.md P4). -->
+    <Compile Include="../../BlazorNative.Tests/support/Corpus.cs" Link="Corpus.cs" />
   </ItemGroup>
 </Project>

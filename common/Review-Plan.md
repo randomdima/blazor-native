@@ -2,7 +2,7 @@
 
 A whole-project review on 2026-12-02 (seven readers, one per area: CSS and style, markup and view, layout and paint, text and Vulkan, platforms and host, build and tests, docs) found about 110 defects, inconsistencies, duplications and stale docs, none of them in [Tech-Debt.md](Tech-Debt.md). This plan fixes them in eight stages, Q1–Q8, one area each.
 
-**Status (2026-12-02):** Q1 done (§9); Q2–Q8 open.
+**Status (2026-12-02):** Q1 and Q2 done (§9); Q3–Q8 open.
 
 ## 1. Problem
 
@@ -250,7 +250,7 @@ Each stage reads its area's findings in §1, confirms, fixes, records its result
 - The key-event rule at the seam: delivering down and up for such keys, as Wayland and X11 do, is the likely choice.
 - ~~How `Test` is told that a device and Chromium are required (a property, an environment variable), and what a developer without them runs.~~ Decided in Q1 (§9): required by default; `BLAZOR_NATIVE_REQUIRE_VULKAN=0` and `BLAZOR_NATIVE_REQUIRE_CHROMIUM=0` let a machine without them pass.
 - Whether `Viewer` keeps an entry of its own on `UiHost`, or `UiHost.Run` takes the viewer's off-screen fallback.
-- Where shared test support and HtmlSpike's corpus live before R3 splits the runner.
+- ~~Where shared test support and HtmlSpike's corpus live before R3 splits the runner.~~ Decided in Q2 (§9): both in `common/tests/BlazorNative.Tests/support/`, HtmlSpike linking `Corpus.cs` from there; R3 splits the support by layer.
 - Whether Mirror-Plan moves to `common/` or records why it stays.
 
 ## 9. Results
@@ -295,3 +295,41 @@ Every finding of §1.5's build half held and is fixed; none was dropped or regis
   - `UiReferenceCheck`: 56 of 56 pages match.
   - The solution builds in Release and in Debug; the spike builds; `-t:Android` builds.
 - **For the later stages:** `Test` is Release by default. A render test takes its device from `RenderDevice.Get(output)`. A gate that cannot run its tool fails. `RenderTests.Vulkan11`, `RenderTests.Glyphs` and the other shared helpers stay where they were, for Q2.
+
+### Q2 (2026-12-02)
+
+Every finding of §1.5's tests half held and is fixed; one item was kept as it is, with its reason below. Test behaviour is unchanged: only the non-tests left the count, and a failure's message about differing styles reads differently.
+
+- **Moves.** Only one file moved, `Corpus.cs`, so only it had a renames-only commit first (Q2a). Everything else moved members out of test classes into new files in `support/`, which a renames-only commit cannot show, so they are in the main commit, each a cut and paste plus the renamed calls.
+- **Shared helpers into `support/`.** Counted by grep before the move: helpers or data of 13 test classes were called from other test files.
+  - `HitTestTests.ById` (79 calls from other files) and `StyleTests.Elements` (39) became `Tree.ById` and `Tree.Elements`.
+  - `HitTestTests.Page` (62) became `MarkupPage.Load`.
+  - `StyleTests.Style`, `LayoutTests.Layout`, `IncrementalTests.View`, `LayoutTests.ReferenceName` and `LayoutTests.Differences` became `ReferencePages.Style`, `Layout`, `View`, `Name` and `LayoutDifferences`.
+  - The theory lists `MarkupParserTests.Pages`, `PaintTests.Pages` and `DeviceScaleTests.Ratios`, and the two aliases of them in `CssValueTests` and `IncrementalTests`, became `ReferencePages.All`, `Painted` and `AtRatios`.
+  - `FontFileTests.Fonts` became `TextPorts.Fonts`.
+  - `RenderTests.Vulkan11`, `Glyphs` and `Frame` went into `RenderDevice` beside Q1's `Get`.
+  - `RenderTests.Render` and `Compare` became `ChromiumFrames`. `DeviceScaleTests` constructed a `RenderTests` to call them, a use that the grep for `Class.Member` missed.
+  - The nested `UiDemoTests.Demo` and `PlatformTests.FramelessPlatform` became top-level `Demo` and `FramelessPlatform`.
+  - No test class is named from another test file any more, except one case, kept with its reason: `BoundingClientRectTests.Markup` and `Chromium` are that test's page and Chromium's figures for it, which `PageBoundaryTests` runs again at other ratios. They are data of one test, not support.
+- **One comparison.** `AssertSameStyles` and its `Differences` were copied in `StyleAttributeTests` and `TypedSubstitutionTests`, the same but for the wording of the message. `InvalidationTests` had `Same` and a third `Differences`. `CustomPropertyTests.AssertFresh` held a fourth copy of the loop. All are now `StyleComparison.Same`, `Differences` and `AssertSame`. The message now reads "got, expected" everywhere, where it said "without the caches", "as text" or "incremental, full".
+- **One `ById`.** `HitTestTests.ById` took the single element whose id atom matched (`Single`). `CustomPropertyTests.ById` took the first whose `id` attribute matched (`First`). `Tree.ById` is the `Single` one, so a duplicate id fails rather than picking one. `CustomPropertyTests` passes with it, as its pages repeat no id.
+- **Paths.** These literals were spelled out at each use: `reference/expected` 14 times, `reference/pages` 13, `text/fonts` 9, `text/tests` 4, the snapshots folder 2 and `.tmp/ui-render` 5. They now come from members of `Repository` (`ReferencePages`, `ReferenceExpected`, `Fonts`, `TextReferences`, `Snapshots`) and from `RenderDump.Write`. `RenderDump.Requested` replaces the four checks of `BLAZOR_NATIVE_RENDER_DUMP`. `PageBoundaryTests.View` had a `path` parameter that no caller passed; it is gone.
+- **Non-tests** (decided):
+  - `support/LayoutDebug.cs` is deleted. It was a permanently skipped `[Fact]` that printed a box tree to the console, where xunit does not capture it. `BoxTreeDump` and `DisplayListDump` do the job in tests that run.
+  - `EachTabDrawsToAPngOnRequest` is kept as an explicit opt-in: `[RenderDumpTheory]`, whose discoverer finds no cases unless `BLAZOR_NATIVE_RENDER_DUMP=1`. So it no longer passes four times having done nothing, and the frame comparisons that Engineering-Notes describes still have it. It was seen to run, passing and writing its 92 pictures, with the variable set, and to be absent without it ("No test matches").
+- **Corpus.** `Corpus.cs` moved from `common/tests/perf/HtmlSpike/` to `common/tests/BlazorNative.Tests/support/` (namespace `BlazorNative.Tests`), and HtmlSpike links it. The test suite no longer compiles a file out of the spike, and Perf still has the spike write the page from the same source. The page it writes is byte for byte the one before.
+  - The spike's comments cited `UI-Plan.md`, which is os.net's and not in this repository. The project and `Program.cs` now cite the spike's README, which names os.net's plan. `Corpus.cs` and `Mini.cs` cite Design.md §3.5, strict markup.
+  - "Throwaway" is gone: the spike is kept for its page and its figures.
+- **The repository root in file programs.** Seven programs found the root, not six, and in three ways:
+  - five looked for `global.json`, in two variants;
+  - `perf.cs` looked for `BlazorNative.slnx`;
+  - `tree-check.cs` asked git.
+
+  `#:include` works in SDK 11.0.100, so all seven now take `Repository.Root` from one file, `1-engine/common/tools/programs/Repository.cs`, which looks for `global.json` as the test suite's `Repository` does. The file sits in 1-engine, the lowest layer of its users, so that no layer reaches up into the root `common/`. All seven build, and `tree-check.cs` runs clean through it.
+- **Structure-Plan R3** lists what is now in `support/` and the layer each part needs: most of it the engine, the frame helpers the renderer, `FramelessPlatform` the platform seam, `Demo` UiDemo. R3 splits it accordingly.
+- **In passing:** 13 `using`s left unneeded in the touched files are gone (IDE0005, run once with the analyzer on).
+- **Gate:**
+  - `Test`: the five checks clean; 1,564 passed, 0 skipped, in Release. The baseline was 1,568 passed and 1 skipped. The 4 cases of the dump theory and the skipped `LayoutDebug` are what left.
+  - With `BLAZOR_NATIVE_RENDER_DUMP=1`, the dump theory's 4 cases and the opaque-frame test pass.
+  - Perf's builds: the solution builds in Release; HtmlSpike builds in Release and writes the spike page, identical to the one before.
+- **For the later stages:** the helper names are in Engineering-Notes ("Tests", Test support). A new helper that a second test file needs goes into `support/`.

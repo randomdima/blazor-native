@@ -16,14 +16,14 @@ public class EditingTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var events = new List<UiEvent>();
         interaction.Dispatched += events.Add;
         return (document, view, interaction, events);
     }
 
-    private static FormControl Control(Document d, string id) => HitTestTests.ById(d, id).Control!;
+    private static FormControl Control(Document d, string id) => Tree.ById(d, id).Control!;
 
     private static void Type(Interaction interaction, string text)
     {

@@ -9,7 +9,7 @@ namespace BlazorNative.Tests;
 /// </summary>
 public class ReferenceSetTests
 {
-    private static readonly string References = Repository.Path("1-engine/common/tests/reference/expected");
+    private static readonly string References = Repository.ReferenceExpected();
 
     private static JsonElement Manifest() => JsonDocument.Parse(File.ReadAllText(Path.Combine(References, "references.json"))).RootElement;
 
@@ -17,7 +17,7 @@ public class ReferenceSetTests
     public void EveryPageHasItsReferences()
     {
         JsonElement pages = Manifest().GetProperty("pages");
-        string[] names = Directory.GetFiles(Repository.Path("1-engine/common/tests/reference/pages"), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
+        string[] names = Directory.GetFiles(Repository.ReferencePages(), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
         Assert.NotEmpty(names);
         Assert.Equal(names, pages.EnumerateObject().Select(p => p.Name).Where(n => !n.Contains('@')).Order().ToArray());
         string[] atRatios = pages.EnumerateObject().Select(p => p.Name).Where(n => n.Contains('@')).ToArray();
@@ -56,7 +56,7 @@ public class ReferenceSetTests
     {
         foreach (JsonProperty font in Manifest().GetProperty("fonts").EnumerateObject())
         {
-            byte[] data = File.ReadAllBytes(Repository.Path("1-engine/text/fonts", font.Name));
+            byte[] data = File.ReadAllBytes(Repository.Fonts(font.Name));
             Assert.Equal(font.Value.GetString(), Convert.ToHexStringLower(SHA256.HashData(data)));
         }
     }

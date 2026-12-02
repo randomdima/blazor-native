@@ -2,7 +2,6 @@ using BlazorNative.Components;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Parsing;
-using BlazorNative.Vulkan;
 
 namespace BlazorNative.Tests;
 
@@ -13,117 +12,6 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class UiDemoTests
 {
-    internal sealed class Demo : IDisposable
-    {
-        public readonly Document Document;
-        public readonly DocumentView View;
-        public readonly DomRenderer Razor;
-        public readonly Interaction Interaction;
-        /// <summary>The viewport in device px: the CSS size asked for times <see cref="Ratio"/>.</summary>
-        public readonly int Width, Height;
-        public readonly float Ratio;
-        private long _now;
-
-        public Demo(int width = 1280, int height = 800, float ratio = 1)
-        {
-            (Width, Height) = App.UiPage.DeviceSize((width, height), ratio);
-            Ratio = ratio;
-            (Document, View) = HitTestTests.Page(UiDemo.DemoShell.Html, view =>
-            {
-                view.Animations.Clock = () => _now;
-                view.DeviceScale = ratio;
-            });
-            Interaction = new Interaction(View, View.Style);
-            Razor = new DomRenderer(Document) { Interaction = Interaction };
-            Razor.AddComponentAsync<UiDemo.DemoRoot>(Document.GetElementById("app")).GetAwaiter().GetResult();
-            View.Update(Width, Height);
-        }
-
-        public Element Id(string id) => Document.GetElementById(id) ?? throw new InvalidOperationException($"no #{id}");
-
-        public IEnumerable<Element> Class(string name)
-            => StyleTests.Elements(Document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.HasClass(name));
-
-        public string Text(string id) => Id(id).TextContent;
-
-        /// <summary>Clicks the element's centre once what moves it (a toast sliding in) has settled.</summary>
-        public void Click(Element element)
-        {
-            _now += 1000;
-            View.Update(Width, Height);
-            (int x, int y) = Centre(element);
-            Interaction.PointerMove(x, y);
-            Interaction.PointerDown(Interaction.PrimaryButton, x, y);
-            Interaction.PointerUp(Interaction.PrimaryButton, x, y);
-            Frame();
-        }
-
-        /// <summary>The element's centre in the viewport, in device pixels.</summary>
-        /// <remarks>Layout boxes are unscrolled: the offsets of the scrollers around the element are taken off.</remarks>
-        public (int X, int Y) Centre(Element element)
-        {
-            Layout.LayoutRect box = View.Layout.BoxOf(element);
-            int x = (box.X + box.Width / 2) / 64, y = (box.Y + box.Height / 2) / 64;
-            for (Element a = element.Parent as Element; a != null; a = a.Parent as Element)
-            {
-                (int sx, int sy) = View.Scroll.Offset(a);
-                x -= sx;
-                y -= sy;
-            }
-            return (x, y);
-        }
-
-        /// <summary>A frame as the host draws one: the frame callbacks, then the update.</summary>
-        public void Frame()
-        {
-            Razor.Pump();
-            View.Update(Width, Height);
-        }
-
-        /// <summary>Lets transitions and animations finish.</summary>
-        public void Settle() => Advance(1000);
-
-        public void Advance(int milliseconds)
-        {
-            _now += milliseconds;
-            Frame();
-        }
-
-        /// <summary>A computed value as Chromium serialises it.</summary>
-        public string Css(string id, CssProperty property)
-        {
-            Element element = Id(id);
-            return ChromiumFormat.Serialize(property, element.Style![property], element.Style, false, Document.Atoms);
-        }
-
-        public Diagnostics Diagnostics => View.Layout.Diagnostics;
-
-        /// <summary>One of the engine's own lengths in CSS px, in device px.</summary>
-        public int Device(int css) => Layout.LayoutUnits.DevicePixels(css, Ratio);
-
-        /// <summary>The element's bounding client rect, as the page measures it: CSS px.</summary>
-        public (float X, float Y, float Width, float Height) Rect(Element element)
-        {
-            Assert.True(View.TryGetBoundingClientRect(element, out var rect));
-            return rect;
-        }
-
-        public void Press(UiKey key, int text = 0)
-        {
-            Interaction.KeyDown(key, UiModifiers.None, text);
-            Interaction.KeyUp(key, UiModifiers.None);
-        }
-
-        public void Type(Element field, string text)
-        {
-            Interaction.Focus(field, visible: true);
-            foreach (char c in text)
-                Interaction.KeyDown(c == ' ' ? UiKey.Space : UiKey.Other, UiModifiers.None, c);
-        }
-
-        public void Dispose() => ((IDisposable)Razor).Dispose();
-    }
-
     private static IEnumerable<Element> Children(Element parent)
     {
         for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
@@ -136,7 +24,7 @@ public class UiDemoTests
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
         Document document = MarkupParser.Parse(UiDemo.DemoShell.Html, "uidemo.html", atoms, diagnostics)!;
-        Element style = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.Tag == KnownAtoms.Style);
+        Element style = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.Tag == KnownAtoms.Style);
         CssStyleSheet.Parse(((TextNode)style.FirstChild!).Data, "uidemo.html", CssOrigin.Author, atoms, diagnostics);
         Assert.True(diagnostics.Count == 0, string.Join("\n", Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i])));
     }
@@ -1066,21 +954,19 @@ public class UiDemoTests
     }
 
     /// <summary>
-    /// With BLAZOR_NATIVE_RENDER_DUMP=1, each tab drawn to .tmp/ui-render/uidemo.TAB.WxH.png, to look at, at a desktop window's
-    /// size, a narrow one's, and a phone's either way up; otherwise nothing.
+    /// Each tab drawn to .tmp/ui-render/uidemo.TAB.WxH.png, to look at, at a desktop window's size, a narrow one's, and a
+    /// phone's either way up. Only with BLAZOR_NATIVE_RENDER_DUMP=1.
     /// </summary>
-    [Theory]
+    [RenderDumpTheory]
     [InlineData(1280, 800)]
     [InlineData(800, 700)]
     [InlineData(412, 860)]
     [InlineData(860, 380)]
     public void EachTabDrawsToAPngOnRequest(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") != "1" || RenderDevice.Get() is not { } device)
+        if (RenderDevice.Get() is not { } device)
             return;
         using var demo = new Demo(width, height);
-        string directory = Repository.Path(".tmp/ui-render");
-        Directory.CreateDirectory(directory);
         string[] tabs = ["dashboard", "form", "data", "widgets", "events", "scroll", "tests"];
         foreach (string tab in tabs)
         {
@@ -1095,7 +981,7 @@ public class UiDemoTests
                 demo.Type(demo.Id("fullname"), "Jane Doe");
             demo.Interaction.Focus(demo.Id("tabs"), visible: true);
             demo.Settle();
-            Png.Write(Path.Combine(directory, $"uidemo.{tab}.{width}x{height}.png"), width, height, RenderTests.Frame(device, demo.View));
+            RenderDump.Write($"uidemo.{tab}.{width}x{height}.png", width, height, RenderDevice.Frame(device, demo.View));
         }
         // Each scenario with its figures, after its representative control; the animations mid-way. A later picture of a
         // scenario (matrix100, pointerinline, pointerlarge, pointerNpx) keeps it open and adds to what the one before did;
@@ -1150,7 +1036,7 @@ public class UiDemoTests
                 demo.Advance(700);
             else
                 demo.Settle();
-            Png.Write(Path.Combine(directory, $"uidemo.tests-{scenario}.{width}x{height}.png"), width, height, RenderTests.Frame(device, demo.View));
+            RenderDump.Write($"uidemo.tests-{scenario}.{width}x{height}.png", width, height, RenderDevice.Frame(device, demo.View));
         }
 
         void Activate(Element button)

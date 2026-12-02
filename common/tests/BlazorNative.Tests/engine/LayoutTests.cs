@@ -1,6 +1,4 @@
-using System.Text.Json;
 using BlazorNative.Dom;
-using BlazorNative.Images;
 using BlazorNative.Layout;
 
 namespace BlazorNative.Tests;
@@ -9,64 +7,6 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class LayoutTests
 {
-    /// <summary>The reference's name: the page's, with <c>@ratio</c> for a set rendered at a device pixel ratio (HiDPI-Plan.md H1).</summary>
-    internal static string ReferenceName(string page, float ratio) => ratio == 1 ? page : FormattableString.Invariant($"{page}@{ratio:0.###}");
-
-    /// <summary>
-    /// The page laid out as Chromium's geometry run had it: at its viewport, or at a ratio at the device viewport its
-    /// geometry was measured at (<c>geometry_viewport</c>: the window's height steps by device px, 1-engine/common/tests/harness/ui-reference.cs).
-    /// </summary>
-    internal static (Document Document, LayoutEngine Engine) Layout(string page, float ratio = 1, bool forGeometry = false)
-    {
-        (Document document, _, _, Diagnostics diagnostics) = StyleTests.Style(page, ratio: ratio);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", ReferenceName(page, ratio) + ".json")));
-        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
-        if (forGeometry && geometry.RootElement.TryGetProperty("geometry_viewport", out JsonElement measured))
-            (width, height) = (measured[0].GetSingle(), measured[1].GetSingle());
-        var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path("1-engine/common/tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, DeviceScale = ratio };
-        engine.Layout(document, width, height);
-        return (document, engine);
-    }
-
-    /// <summary>The elements whose box differs from Chromium's, as "path: ours, Chromium's" in px (device px at a ratio).</summary>
-    internal static List<string> Differences(string page, float ratio = 1)
-    {
-        (Document document, LayoutEngine engine) = Layout(page, ratio, forGeometry: true);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", ReferenceName(page, ratio) + ".json")));
-        var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
-            .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => (int)Math.Round(v.GetDouble() * 64)).ToArray());
-        var lines = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("lines", out _))
-            .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("lines").EnumerateArray()
-                .Select(l => l.EnumerateArray().Select(v => (int)Math.Round(v.GetDouble() * 64)).ToArray()).ToArray());
-        var differences = new List<string>();
-        foreach ((string path, Element element) in StyleTests.Elements(document.DocumentElement!, "html:0"))
-        {
-            LayoutRect box = engine.BoxOf(element);
-            int[] ours = [box.X, box.Y, box.Width, box.Height];
-            int[] theirs = chromium[path];
-            if (!ours.SequenceEqual(theirs))
-                differences.Add($"{path}: [{Px(ours)}], Chromium [{Px(theirs)}]");
-            int textIndex = 0;
-            for (Node child = element.FirstChild; child != null; child = child.NextSibling)
-            {
-                if (child is not TextNode text)
-                    continue;
-                string textPath = $"{path}>#text:{textIndex++}";
-                if (!lines.TryGetValue(textPath, out int[][] expected))
-                    continue;
-                int[][] actual = engine.FragmentsOf(text).Select(f => new[] { f.Rect.X, f.Rect.Y, f.Rect.Width, f.Rect.Height }).ToArray();
-                if (actual.Length != expected.Length || actual.Zip(expected).Any(p => !p.First.SequenceEqual(p.Second)))
-                    differences.Add($"{textPath} lines: {string.Join(" ", actual.Select(r => "[" + Px(r) + "]"))}, Chromium {string.Join(" ", expected.Select(r => "[" + Px(r) + "]"))}");
-            }
-        }
-        return differences;
-    }
-
-    private static string Px(int[] values) => string.Join(", ", values.Select(v => v / 64.0));
-
     [Theory]
     [InlineData("01-boxes")]
     [InlineData("02-text")]
@@ -104,7 +44,7 @@ public class LayoutTests
     [InlineData("34-inline-slice")]
     public void BoxesMatchChromiumExactly(string page)
     {
-        List<string> differences = Differences(page);
+        List<string> differences = ReferencePages.LayoutDifferences(page);
         Assert.True(differences.Count == 0, $"{differences.Count} differ:\n" + string.Join("\n", differences.Take(30)));
     }
 
@@ -120,7 +60,7 @@ public class LayoutTests
     /// <summary>The U1 spike's page (2,852 elements, Performance-Plan.md §1) styled at 1280×800, with a layout engine of its own.</summary>
     private static (Document Document, Style.StyleEngine Style, LayoutEngine Engine) SpikePage()
     {
-        var corpus = new HtmlSpike.Corpus(4);
+        var corpus = new Corpus(4);
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
         Document document = Parsing.MarkupParser.Parse("<!DOCTYPE html>" + corpus.Html, "spike.html", atoms, diagnostics)!;
@@ -175,7 +115,7 @@ public class LayoutTests
             """;
         PerBoxCounts Deferrals(bool memoise)
         {
-            (_, DocumentView view) = HitTestTests.Page(Markup, before: v =>
+            (_, DocumentView view) = MarkupPage.Load(Markup, before: v =>
             {
                 v.Layout.UseMemoisation = memoise;
                 v.Layout.Counters.PerBox = true;
@@ -206,7 +146,7 @@ public class LayoutTests
             </div><div class="col mid">f</div></div><div>g</div></div><div class="col mid">h</div></div><div>i</div></div><div class="big">J</div></div>
             </body></html>
             """;
-        DocumentView Laid(bool memoise) => HitTestTests.Page(Markup, before: v =>
+        DocumentView Laid(bool memoise) => MarkupPage.Load(Markup, before: v =>
         {
             v.Layout.UseMemoisation = memoise;
             v.Layout.Counters.PerBox = true;
@@ -242,8 +182,8 @@ public class LayoutTests
             <p class="cut">A cut line with <b>bold</b> and <span class="ib"></span> and more words than fit</p>
             </div></body></html>
             """;
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
-        Element box = HitTestTests.ById(document, "box");
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
+        Element box = Tree.ById(document, "box");
         int style = document.Atoms.Intern("style");
         var dump = new System.Text.StringBuilder();
         for (int width = 40; width < 440; width += 15)
@@ -253,7 +193,7 @@ public class LayoutTests
             dump.Append("width ").Append(width).AppendLine();
             Walk(view.Layout.Root, 0);
         }
-        string path = Repository.Path("common/tests/BlazorNative.Tests/snapshots", "rich-text.lines.txt");
+        string path = Repository.Snapshots("rich-text.lines.txt");
         if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_UPDATE_SNAPSHOTS") == "1")
             File.WriteAllText(path, dump.ToString());
         string[] ours = dump.ToString().Split('\n'), theirs = File.ReadAllText(path).Split('\n');
@@ -316,14 +256,14 @@ public class LayoutTests
         var rows = new System.Text.StringBuilder();
         for (int i = 0; i < 1000; i++)
             rows.Append("<li>Row ").Append(i).Append("</li>");
-        (Document document, DocumentView view) = HitTestTests.Page($"""
+        (Document document, DocumentView view) = MarkupPage.Load($"""
             <!DOCTYPE html><html><head><style>
             body {"{"} margin: 0; font-family: sans-serif; {"}"} ul {"{"} margin: 0; padding: 0; width: 600px; {"}"}
             li {"{"} padding: 2px 8px; border-bottom: 1px solid #e5e7eb; {"}"}
             </style></head><body><div id="app"><ul>{rows}</ul></div><ul id="direct">{rows}</ul></body></html>
             """);
         var cells = new List<TextNode>();
-        for (Element row = HitTestTests.ById(document, "direct").FirstElementChild; row != null; row = row.NextElementSibling)
+        for (Element row = Tree.ById(document, "direct").FirstElementChild; row != null; row = row.NextElementSibling)
             cells.Add((TextNode)row.FirstChild!);
         string[] texts = ["Changed row", "Row changed again"];
         const int Warm = 3, Changes = 5;
@@ -351,12 +291,12 @@ public class LayoutTests
         var rows = new System.Text.StringBuilder();
         for (int i = 0; i < 20000; i++)
             rows.Append("<li>Row ").Append(i).Append("</li>");
-        (Document document, DocumentView view) = HitTestTests.Page($"""
+        (Document document, DocumentView view) = MarkupPage.Load($"""
             <!DOCTYPE html><html><head><style>
             body {"{"} margin: 0; font-family: sans-serif; {"}"} ul {"{"} margin: 0; padding: 0; width: 600px; {"}"}
             </style></head><body><ul id="rows">{rows}</ul></body></html>
             """);
-        TextNode cell = (TextNode)HitTestTests.ById(document, "rows").FirstElementChild!.FirstChild!;
+        TextNode cell = (TextNode)Tree.ById(document, "rows").FirstElementChild!.FirstChild!;
         string[] texts = ["Changed row", "Row changed again"];
         const int Warm = 2, Changes = 3;
         long allocated = 0;

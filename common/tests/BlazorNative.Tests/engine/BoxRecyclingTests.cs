@@ -24,7 +24,7 @@ public class BoxRecyclingTests
     [Fact]
     public void ResetLeavesEveryFieldAsANewBoxHasIt()
     {
-        (Document document, _) = HitTestTests.Page(Markup);
+        (Document document, _) = MarkupPage.Load(Markup);
         Element element = document.DocumentElement!;
         TextNode text = document.CreateText("x");
         var fresh = new LayoutBox(BoxKind.Text, element, element.Style, text);
@@ -81,7 +81,7 @@ public class BoxRecyclingTests
     [Fact]
     public void ATreeOfTheSameShapeIsBuiltFromTheSameBoxes()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup, before: v => v.Layout.PoisonRecycledBoxes = false);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup, before: v => v.Layout.PoisonRecycledBoxes = false);
         List<LayoutBox> before = PreOrder(view.Layout.Root);
         document.DocumentElement!.FirstElementChild!.NextElementSibling!.SetAttribute(document.Atoms.Intern("style"), "padding-left: 3px");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
@@ -97,7 +97,7 @@ public class BoxRecyclingTests
     [Fact]
     public void APoisonedBoxKeptAcrossALayoutShowsIt()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup, before: v => v.Layout.PoisonRecycledBoxes = true);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup, before: v => v.Layout.PoisonRecycledBoxes = true);
         Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
         LayoutBox kept = view.Layout.BoxFor(body)!;
         int width = kept.Width;
@@ -116,7 +116,7 @@ public class BoxRecyclingTests
     [Fact]
     public void BoxesKeptForReuseDoNotKeepARemovedSubtreeAlive()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         WeakReference removed = AddFlexRowsLayOutAndRemove(document, view);
         for (int i = 0; i < 3 && removed.IsAlive; i++)
         {

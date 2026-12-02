@@ -101,19 +101,16 @@ public class MarkupParserTests
         Assert.Equal($"test.html:{at}: error: {message}", diagnostics[0].ToString());
     }
 
-    public static TheoryData<string> Pages => new TheoryData<string>(
-        Directory.GetFiles(Repository.Path("1-engine/common/tests/reference/pages"), "*.html").Select(Path.GetFileNameWithoutExtension).Order());
-
     /// <summary>
     /// Each reference page parses without a diagnostic into the tree Chromium built: the same elements by path, and the
     /// same text, in document order. White-space-only text is left out: HTML5's tree builder moves some of it (between
     /// &lt;/head&gt; and &lt;body&gt;, after &lt;/body&gt;) where nothing renders it either way.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ReferencePagesParseIntoChromiumsTree(string page)
     {
-        string path = Repository.Path("1-engine/common/tests/reference/pages", page + ".html");
+        string path = Repository.ReferencePages(page + ".html");
         var diagnostics = new Diagnostics();
         Document document = MarkupParser.Parse(File.ReadAllText(path), page + ".html", new AtomTable(), diagnostics);
         Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
@@ -121,7 +118,7 @@ public class MarkupParserTests
         var ours = new List<string>();
         Walk(document.DocumentElement!, "html:0", ours);
         var chromiums = new List<string>();
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         foreach (JsonElement node in reference.RootElement.GetProperty("nodes").EnumerateArray())
         {
             string nodePath = node.GetProperty("path").GetString()!;

@@ -18,57 +18,18 @@ public class StyleTests
         "transform-origin",
     ];
 
-    /// <param name="ratio">The device pixel ratio: the viewport in device px, lengths zoomed (HiDPI-Plan.md H1).</param>
-    internal static (Document Document, StyleEngine Engine, AtomTable Atoms, Diagnostics Diagnostics) Style(string page, bool filter = true, bool cache = true, bool attributes = true, bool typed = true, float ratio = 1)
-    {
-        var atoms = new AtomTable();
-        var diagnostics = new Diagnostics();
-        string path = Repository.Path("1-engine/common/tests/reference/pages", page + ".html");
-        Document document = MarkupParser.Parse(File.ReadAllText(path), page + ".html", atoms, diagnostics)!;
-        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
-        for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
-        {
-            if (element.Tag == KnownAtoms.Style)
-                sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, page + ".html", CssOrigin.Author, atoms, diagnostics));
-        }
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
-        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio, diagnostics)
-        {
-            UseAncestorFilter = filter,
-            UseMatchedPropertiesCache = cache,
-            UseStyleAttributeCache = attributes,
-            UseTypedSubstitution = typed,
-        };
-        engine.SetDeviceScale(ratio, document);
-        engine.Style(document);
-        return (document, engine, atoms, diagnostics);
-    }
-
-    internal static IEnumerable<(string Path, Element Element)> Elements(Element element, string path)
-    {
-        yield return (path, element);
-        var counts = new Dictionary<int, int>();
-        for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-        {
-            counts[child.Tag] = counts.GetValueOrDefault(child.Tag) + 1;
-            foreach (var item in Elements(child, $"{path}>{element.Document.Atoms.Name(child.Tag)}:{counts[child.Tag] - 1}"))
-                yield return item;
-        }
-    }
-
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ComputedStylesMatchChromiums(string page)
     {
-        (Document document, _, AtomTable atoms, Diagnostics diagnostics) = Style(page);
+        (Document document, _, AtomTable atoms, Diagnostics diagnostics) = ReferencePages.Style(page);
         Assert.True(diagnostics.Count == 0, diagnostics.Count > 0 ? diagnostics[0].ToString() : null);
-        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".style.json")));
+        using JsonDocument reference = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".style.json")));
         var chromium = reference.RootElement.GetProperty("elements").EnumerateArray()
             .ToDictionary(e => e.GetProperty("path").GetString()!, e => e.GetProperty("style"));
         var mismatches = new List<string>();
         int compared = 0;
-        foreach ((string path, Element element) in Elements(document.DocumentElement!, "html:0"))
+        foreach ((string path, Element element) in Tree.Elements(document.DocumentElement!, "html:0"))
         {
             JsonElement theirs = chromium[path];
             ComputedStyle parent = (element.Parent as Element)?.Style;
@@ -313,8 +274,8 @@ public class CascadeTests
             (Document document, StyleEngine engine, _) = Styled(filter, cache);
             Assert.Equal(filter, engine.SelectorsRejectedByFilter > 0);     // .d div, for every div outside .d
             Assert.Equal(cache, engine.CacheHits > 0);
-            var expected = StyleTests.Elements(reference.DocumentElement!, "html:0").ToArray();
-            var actual = StyleTests.Elements(document.DocumentElement!, "html:0").ToArray();
+            var expected = Tree.Elements(reference.DocumentElement!, "html:0").ToArray();
+            var actual = Tree.Elements(document.DocumentElement!, "html:0").ToArray();
             Assert.Equal(expected.Length, actual.Length);
             for (int i = 0; i < expected.Length; i++)
             {
@@ -330,13 +291,13 @@ public class CascadeTests
     /// some no element the cache serves.
     /// </summary>
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void TheFilterAndTheCacheChangeNothingOnTheReferencePages(string page)
     {
-        var reference = StyleTests.Style(page, filter: false, cache: false).Document;
-        Document document = StyleTests.Style(page).Document;
-        var expected = StyleTests.Elements(reference.DocumentElement!, "html:0").ToArray();
-        var actual = StyleTests.Elements(document.DocumentElement!, "html:0").ToArray();
+        var reference = ReferencePages.Style(page, filter: false, cache: false).Document;
+        Document document = ReferencePages.Style(page).Document;
+        var expected = Tree.Elements(reference.DocumentElement!, "html:0").ToArray();
+        var actual = Tree.Elements(document.DocumentElement!, "html:0").ToArray();
         Assert.Equal(expected.Length, actual.Length);
         for (int i = 0; i < expected.Length; i++)
         {
@@ -383,19 +344,19 @@ public class CascadeTests
     }
 
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ARestyleAllocatesWithinItsBoundPerElementOnTheReferencePages(string page)
     {
-        (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
+        (Document document, StyleEngine engine, _, _) = ReferencePages.Style(page);
         (long bytes, int restyled) = RestyleCost(document, engine, narrow: false);
         Assert.True((double)bytes / restyled <= RestyleBytesPerElement, $"{(double)bytes / restyled:F0} B per element over {restyled} elements restyled");
     }
 
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void APaintOnlyChangeOnBodyRestylesBodyAloneOnTheReferencePages(string page)
     {
-        (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
+        (Document document, StyleEngine engine, _, _) = ReferencePages.Style(page);
         (long bytes, int restyled) = RestyleCost(document, engine, narrow: true);
         Assert.Equal(1, restyled);
         Assert.True(bytes <= PaintOnlyChangeBytes, $"{bytes} B per change");

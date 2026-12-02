@@ -5,14 +5,10 @@ namespace BlazorNative.Tests;
 /// <summary>The vendored fonts' table directories (UI-Engine-Plan.md §4.6), and damaged files refused with a reason.</summary>
 public class FontFileTests
 {
-    /// <summary>Every vendored face, as `1-engine/text/tests/text-reference.cs` takes them, so a face added without its references fails here.</summary>
-    public static TheoryData<string> Fonts => new TheoryData<string>(
-        Directory.GetFiles(Repository.Path("1-engine/text/fonts"), "*.ttf").Select(Path.GetFileName).Order(StringComparer.Ordinal));
-
-    private static byte[] Read(string name) => File.ReadAllBytes(Repository.Path("1-engine/text/fonts", name));
+    private static byte[] Read(string name) => File.ReadAllBytes(Repository.Fonts(name));
 
     [Theory]
-    [MemberData(nameof(Fonts))]
+    [MemberData(nameof(TextPorts.Fonts), MemberType = typeof(TextPorts))]
     public void VendoredFontsHaveWhatU1Reads(string name)
     {
         FontFile font = FontFile.Parse(Read(name), out string error);

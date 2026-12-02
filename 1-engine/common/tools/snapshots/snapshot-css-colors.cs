@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../programs/Repository.cs
 // Snapshots the CSS named colours (CSS Color 4 §6.1) for the UI engine: the names are the spec's list, their values what
 // headless Chromium computes for them, so the table and the references agree by construction. Writes
 // 1-engine/common/BlazorNative/css/named-colors.txt, from which 1-engine/common/tools/BlazorNative.Generators makes NamedColors.
@@ -65,7 +66,7 @@ foreach (string name in names)
     Match rgb = Regex.Match(colors.RootElement.GetProperty(name).GetString(), @"^rgb\((\d+), (\d+), (\d+)\)$");
     lines.Add($"{name} {int.Parse(rgb.Groups[1].Value):X2}{int.Parse(rgb.Groups[2].Value):X2}{int.Parse(rgb.Groups[3].Value):X2}");
 }
-File.WriteAllText(Path.Combine(RepositoryRoot(), "1-engine/common/BlazorNative/css/named-colors.txt"), string.Join("\n", lines) + "\n");
+File.WriteAllText(Path.Combine(Repository.Root, "1-engine/common/BlazorNative/css/named-colors.txt"), string.Join("\n", lines) + "\n");
 Console.WriteLine($"snapshot-css-colors: {names.Length} colours");
 return 0;
 
@@ -82,13 +83,4 @@ static string Run(string program, params string[] arguments)
     if (!process.WaitForExit(TimeSpan.FromSeconds(120)))
         throw new TimeoutException($"{program} did not finish");
     return output;
-}
-
-static string RepositoryRoot()
-{
-    string start = AppContext.GetData("EntryPointFileDirectoryPath") as string ?? Directory.GetCurrentDirectory();
-    for (var folder = new DirectoryInfo(start); folder != null; folder = folder.Parent)
-        if (File.Exists(Path.Combine(folder.FullName, "global.json")))
-            return folder.FullName;
-    throw new InvalidOperationException("not inside the repository");
 }

@@ -22,8 +22,8 @@ public class PageBoundaryTests(ITestOutputHelper output)
 {
     public static TheoryData<float> Ratios => new() { 2f, 1.5f };
 
-    /// <summary>A document from markup, as if it were the file <paramref name="path"/> (its images load beside it), at a ratio, laid out at a CSS size.</summary>
-    private static DocumentView View(string markup, float ratio, int cssWidth, int cssHeight, string path = "1-engine/common/tests/reference/pages/test.html")
+    /// <summary>A document from markup, as if it were a file among the reference pages (their images load), at a ratio, laid out at a CSS size.</summary>
+    private static DocumentView View(string markup, float ratio, int cssWidth, int cssHeight)
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
@@ -35,7 +35,7 @@ public class PageBoundaryTests(ITestOutputHelper output)
                 sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, "test.html", CssOrigin.Author, atoms, diagnostics));
         }
         var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path(path), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        images.LoadAsync(document, Repository.ReferencePages("test.html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         Assert.True(diagnostics.Count == 0, string.Join("\n", diagnostics));
         var view = new DocumentView(document, new StyleEngine(atoms, sheets, cssWidth, cssHeight, diagnostics), new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images });
         view.DeviceScale = ratio;
@@ -88,16 +88,16 @@ public class PageBoundaryTests(ITestOutputHelper output)
     /// elements are left out: the geometry was measured with transforms off.
     /// </summary>
     [Theory]
-    [MemberData(nameof(DeviceScaleTests.Ratios), MemberType = typeof(DeviceScaleTests))]
+    [MemberData(nameof(ReferencePages.AtRatios), MemberType = typeof(ReferencePages))]
     public void ClientRectsAreChromiumsInCssPixels(string page, float ratio)
     {
-        (DocumentView view, _, _) = IncrementalTests.View(page, ratio: ratio);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", LayoutTests.ReferenceName(page, ratio) + ".json")));
+        (DocumentView view, _, _) = ReferencePages.View(page, ratio: ratio);
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(ReferencePages.Name(page, ratio) + ".json")));
         var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
             .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => v.GetDouble() / ratio).ToArray());
         var differences = new List<string>();
         int compared = 0;
-        foreach ((string path, Element element) in StyleTests.Elements(view.Document.DocumentElement!, "html:0"))
+        foreach ((string path, Element element) in Tree.Elements(view.Document.DocumentElement!, "html:0"))
         {
             if (Transformed(element) || !view.TryGetBoundingClientRect(element, out var rect))
                 continue;
@@ -269,14 +269,14 @@ public class PageBoundaryTests(ITestOutputHelper output)
         {
             DocumentView view = View(Scene(scene), ratio, Width, Height);
             Act(scene, view, ratio);
-            frames.Add(RenderTests.Frame(device, view));
+            frames.Add(RenderDevice.Frame(device, view));
         }
         AssertUpscaled(output, scene, frames[0], Width, Height, frames[1]);
     }
 
     // ---- the window frame the app draws (UiWindowFrame) ----
 
-    private static (App.UiPage Page, App.UiInput Input, App.UiWindowFrame Frame) Framed(PlatformTests.FramelessPlatform platform, float ratio, string markup)
+    private static (App.UiPage Page, App.UiInput Input, App.UiWindowFrame Frame) Framed(FramelessPlatform platform, float ratio, string markup)
     {
         var text = (Text.TextPort)TextPorts.Vendored;
         var glyphs = new Text.GlyphCache(text);
@@ -302,7 +302,7 @@ public class PageBoundaryTests(ITestOutputHelper output)
     [MemberData(nameof(Ratios))]
     public void AWindowFramesOwnLengthsAreCssPixels(float ratio)
     {
-        using var platform = new PlatformTests.FramelessPlatform { WindowSize = App.UiPage.DeviceSize((400, 300), ratio) };
+        using var platform = new FramelessPlatform { WindowSize = App.UiPage.DeviceSize((400, 300), ratio) };
         (_, App.UiInput input, App.UiWindowFrame frame) = Framed(platform, ratio, FramedPage);
         int D(int css) => LayoutUnits.DevicePixels(css, ratio);
         (int width, int height) = platform.WindowSize;
@@ -343,10 +343,10 @@ public class PageBoundaryTests(ITestOutputHelper output)
         (int Width, int Height) surface = default;
         foreach (float ratio in new[] { 1f, 2f })
         {
-            using var platform = new PlatformTests.FramelessPlatform { WindowSize = App.UiPage.DeviceSize((400, 300), ratio) };
+            using var platform = new FramelessPlatform { WindowSize = App.UiPage.DeviceSize((400, 300), ratio) };
             platform.SetTitle("");
             (App.UiPage page, _, App.UiWindowFrame frame) = Framed(platform, ratio, FramedPage);
-            using var renderer = new UiRenderer(device, RenderTests.Glyphs.Value);
+            using var renderer = new UiRenderer(device, RenderDevice.Glyphs.Value);
             Assert.True(frame.Render(renderer));
             page.Render(renderer, frame.Content.Width, frame.Content.Height);
             using var target = new UiOffscreen(device, frame.Surface.Width, frame.Surface.Height);
@@ -407,13 +407,11 @@ public class PageBoundaryTests(ITestOutputHelper output)
             }
         }
         output.WriteLine($"{name}: {differing} of {compared} pixels differ from the frame at 1, worst {worst} at {worstAt}");
-        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") == "1")
+        if (RenderDump.Requested)
         {
-            string directory = Repository.Path(".tmp/ui-render");
-            Directory.CreateDirectory(directory);
-            Png.Write(Path.Combine(directory, $"upscaled.{name}.1.png"), width, height, one);
-            Png.Write(Path.Combine(directory, $"upscaled.{name}.2.png"), 2 * width, 2 * height, two);
-            Png.Write(Path.Combine(directory, $"upscaled.{name}.diff.png"), width, height, diff);
+            RenderDump.Write($"upscaled.{name}.1.png", width, height, one);
+            RenderDump.Write($"upscaled.{name}.2.png", 2 * width, 2 * height, two);
+            RenderDump.Write($"upscaled.{name}.diff.png", width, height, diff);
         }
         Assert.True(differing == 0, $"{name}: {differing} pixels differ from the frame at 1 (worst {worst} at {worstAt})");
 

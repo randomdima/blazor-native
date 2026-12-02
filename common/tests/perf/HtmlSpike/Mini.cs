@@ -81,7 +81,7 @@ sealed class Document
     }
 }
 
-/// <summary>A strict tokenizer for well-formed markup (UI-Plan.md §4.6): errors throw with an offset, no recovery.</summary>
+/// <summary>A strict tokenizer for well-formed markup (Design.md §3.5): errors throw with an offset, no recovery.</summary>
 static class HtmlParser
 {
     public static Document Parse(string html, Atoms atoms)

@@ -104,7 +104,13 @@ CLAUDE.md's table is the rule. In short: project-wide design, rules and decision
 
 - **R1 — moves only.** Every file to its layer and slice, `git mv` only, in one commit; the tree does not build until R2. `BlazorNative.Vulkan` regrouped into `glue/`, `renderer/`, `shaders/` (rule 2).
 - **R2 — path fixes and checks.** Project references, build targets, the tools' and tests' paths, every doc link and path mentioned in prose; host code detected at any depth; `tree-check.cs` gains the folder and layer checks; layer READMEs; README, CLAUDE.md and this plan. Gate: `Test`, `UiReferenceCheck`, `Pack`, UiDemo run in a window.
-- **R3 — a test runner per layer.** Split `BlazorNative.Tests` so that each layer's tests build without the layers above it; the tests that need UiDemo or the platforms move up; the shared support (`Repository`, `Png`, `TextPorts`) becomes a host project in `1-engine/common/tests`. Gate: the same tests pass, none lost.
+- **R3 — a test runner per layer.** Split `BlazorNative.Tests` so that each layer's tests build without the layers above it; the tests that need UiDemo or the platforms move up. The shared support in `common/tests/BlazorNative.Tests/support/` (gathered there by Review-Plan Q2) splits by the lowest layer each part needs, each part a host project in that layer's `common/tests`:
+  - the engine: `Repository`, `Png`, `TextPorts`, `Tree`, `MarkupPage`, `ReferencePages`, `StyleComparison`, `BoxTreeDump`, and `Corpus`, which HtmlSpike links;
+  - the renderer (`BlazorNative.Vulkan`, still layer 1): `RenderDevice`, `ChromiumFrames`, `RenderDump`;
+  - the platform seam (`BlazorNative.Platform`, layer 2): `FramelessPlatform`;
+  - UiDemo (layer 4): `Demo`.
+
+  Gate: the same tests pass, none lost.
 - **R4 — prerequisites manifest** (§4), checked before the build.
 - **R5 — central package versions** (§4).
 - **R6 — consistency pass** after R2: the one project not in a folder named for it moved (renames, then fixes), the solution's folders by layer, stale paths in data files, the root README's layout table cut to a line per layer. Gate: `Test`, `Perf`'s spike build.

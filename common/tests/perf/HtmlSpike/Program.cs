@@ -4,11 +4,12 @@ using AngleSharp.Css.Dom;
 using AngleSharp.Css.Parser;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
+using BlazorNative.Tests;
 using HtmlSpike;
 using Mini = HtmlSpike.Mini;
 
 // htmlspike [SCALE] [ITERATIONS] [parse|text|style|layout [FONTDIR]]: the U1 spike's document and style workloads
-// (UI-Plan.md §3.2); with a mode, only the engine's stage (UI-Engine-Plan.md U1.1-U1.7).
+// (README.md); with a mode, only the engine's stage (UI-Engine-Plan.md U1.1-U1.7).
 int scale = args.Length > 0 ? int.Parse(args[0]) : 4;
 int iterations = args.Length > 1 ? int.Parse(args[1]) : 9;
 const string P = "htmlspike";

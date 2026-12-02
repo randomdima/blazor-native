@@ -80,7 +80,7 @@ public class StyleAttributeTests
     {
         int style = document.Atoms.Intern("style");
         int i = 0;
-        foreach ((string _, Element element) in StyleTests.Elements(document.DocumentElement!, "html:0").ToList())
+        foreach ((string _, Element element) in Tree.Elements(document.DocumentElement!, "html:0").ToList())
         {
             string text = Texts[(i++ / 3 + round) % Texts.Length];
             if (text == null)
@@ -88,36 +88,6 @@ public class StyleAttributeTests
             else
                 element.SetAttribute(style, new string(text.AsSpan()));
         }
-    }
-
-    private static void AssertSameStyles(Document expected, Document actual, string what)
-    {
-        var e = StyleTests.Elements(expected.DocumentElement!, "html:0").ToArray();
-        var a = StyleTests.Elements(actual.DocumentElement!, "html:0").ToArray();
-        Assert.Equal(e.Length, a.Length);
-        for (int i = 0; i < e.Length; i++)
-        {
-            (string path, Element want) = e[i];
-            Element got = a[i].Element;
-            Assert.True(InvalidationTests.Same(got.Style!, want.Style!), $"{what}: {path}: {Differences(got.Style, want.Style)}");
-            Assert.True(got.CustomProperties!.Equivalent(want.CustomProperties!), $"{what}: {path}: custom properties");
-            Assert.True(InvalidationTests.Same(got.BeforeStyle, want.BeforeStyle), $"{what}: {path}::before: {Differences(got.BeforeStyle, want.BeforeStyle)}");
-            Assert.True(InvalidationTests.Same(got.AfterStyle, want.AfterStyle), $"{what}: {path}::after: {Differences(got.AfterStyle, want.AfterStyle)}");
-            Assert.True(InvalidationTests.Same(got.MarkerStyle, want.MarkerStyle), $"{what}: {path}::marker: {Differences(got.MarkerStyle, want.MarkerStyle)}");
-        }
-    }
-
-    private static string Differences(ComputedStyle got, ComputedStyle want)
-    {
-        if (got == null || want == null)
-            return got == null ? "none, without the caches one" : "one, without the caches none";
-        var lines = new List<string>();
-        for (int p = 0; p < CssProperties.Count; p++)
-        {
-            if (!got[(CssProperty)p].Equals(want[(CssProperty)p]))
-                lines.Add($"{CssProperties.Name((CssProperty)p)}: {got[(CssProperty)p]}, without the caches {want[(CssProperty)p]}");
-        }
-        return string.Join("; ", lines);
     }
 
     /// <summary>
@@ -146,19 +116,19 @@ public class StyleAttributeTests
 
         void Check(string what)
         {
-            AssertSameStyles(reference.Document, cacheOnly.Document, what + ", the matched-properties cache alone");
-            AssertSameStyles(reference.Document, both.Document, what + ", both caches");
+            StyleComparison.AssertSame(reference.Document, cacheOnly.Document, what + ", the matched-properties cache alone");
+            StyleComparison.AssertSame(reference.Document, both.Document, what + ", both caches");
             Assert.Equal(reference.Diagnostics.Count, cacheOnly.Diagnostics.Count);
             Assert.Equal(reference.Diagnostics.Count, both.Diagnostics.Count);
         }
     }
 
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void SharingByTextChangesNothingOnTheReferencePages(string page)
         => AssertSharingChangesNothing((cache, attributes) =>
         {
-            (Document document, StyleEngine engine, _, Diagnostics diagnostics) = StyleTests.Style(page, cache: cache, attributes: attributes);
+            (Document document, StyleEngine engine, _, Diagnostics diagnostics) = ReferencePages.Style(page, cache: cache, attributes: attributes);
             return (document, engine, diagnostics);
         });
 
@@ -181,7 +151,7 @@ public class StyleAttributeTests
         {
             (Document document, StyleEngine engine, Diagnostics diagnostics) = LoadSynthetic(cache: true, attributes);
             int style = document.Atoms.Intern("style");
-            List<Element> paragraphs = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == KnownAtoms.P).ToList();
+            List<Element> paragraphs = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == KnownAtoms.P).ToList();
             int before = diagnostics.Count;
             foreach (Element p in paragraphs)
                 p.SetAttribute(style, new string("width: bogus; color: #00ff00".AsSpan()));
@@ -208,11 +178,11 @@ public class StyleAttributeTests
             markup.Append("</div>");
         }
         markup.Append("</body></html>");
-        (Document document, DocumentView view) = HitTestTests.Page(markup.ToString());
+        (Document document, DocumentView view) = MarkupPage.Load(markup.ToString());
         view.Update(400, 300);
         StyleEngine engine = view.Style;
         int style = document.Atoms.Intern("style");
-        List<Element> arrows = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.HasClass("a")).ToList();
+        List<Element> arrows = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.HasClass("a")).ToList();
         Assert.Equal(Arrows, arrows.Count);
 
         void Turn(int towards)
@@ -248,7 +218,7 @@ public class StyleAttributeTests
     public void ChildrenSharingATextInTheirParentsAnimatedGroupFollowItEveryFrame()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes tint { to { color: #00ff00 } }
@@ -264,15 +234,15 @@ public class StyleAttributeTests
         {
             now = frame * 200;
             view.Update(400, 300);
-            uint color = HitTestTests.ById(document, "tint").Style!.Color.Rgba;
-            float size = HitTestTests.ById(document, "grow").Style!.FontSize;
+            uint color = Tree.ById(document, "tint").Style!.Color.Rgba;
+            float size = Tree.ById(document, "grow").Style!.FontSize;
             Assert.True(color != 0x000000FFu && size > 16, $"{now} ms: tint {color:X8}, grow {size}");
             foreach (string id in new[] { "a", "b" })
-                Assert.Equal(color, HitTestTests.ById(document, id).Style!.Color.Rgba);
+                Assert.Equal(color, Tree.ById(document, id).Style!.Color.Rgba);
             foreach (string id in new[] { "c", "d" })
             {
-                Assert.Equal(size, HitTestTests.ById(document, id).Style!.FontSize);
-                Assert.Equal(size, HitTestTests.ById(document, id).Style![CssProperty.MarginLeft].Number);
+                Assert.Equal(size, Tree.ById(document, id).Style!.FontSize);
+                Assert.Equal(size, Tree.ById(document, id).Style![CssProperty.MarginLeft].Number);
             }
         }
         Assert.True(view.Style.StyleAttributesShared > 0);

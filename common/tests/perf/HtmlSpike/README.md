@@ -14,7 +14,7 @@
 
 ## Method
 
-- **Corpus** (`Corpus.cs`): a page shaped like an OS UI, generated with a fixed seed:
+- **Corpus** ([`Corpus.cs`](../../BlazorNative.Tests/support/Corpus.cs), in the tests' support since Review-Plan Q2, linked here): a page shaped like an OS UI, generated with a fixed seed:
   - panels, cards, rows, labels, values, text and buttons;
   - 2,852 elements and 341 rules (class, compound, descendant, child, id and `:first-child` selectors, custom properties);
   - 133 KiB of HTML and 20 KiB of CSS.

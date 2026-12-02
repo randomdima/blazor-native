@@ -127,13 +127,13 @@ public class PerformanceDiagnosticsTests
         /// </summary>
         public static long[] Measure()
         {
-            (Document document, DocumentView view) = HitTestTests.Page("""
+            (Document document, DocumentView view) = MarkupPage.Load("""
                 <!DOCTYPE html><html><head><style>
                 div { width: 100px; height: 20px; background: #ffffff; transition: background-color 1s; }
                 .on { width: 120px; background: #000000; }
                 </style></head><body><div id="a">text</div></body></html>
                 """);
-            HitTestTests.ById(document, "a").SetAttribute(document.Atoms.Intern("class"), "on");
+            Tree.ById(document, "a").SetAttribute(document.Atoms.Intern("class"), "on");
             int styled = view.Style.ElementsStyled;
             Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
             Assert.True(view.Style.ElementsStyled > styled);
@@ -141,7 +141,7 @@ public class PerformanceDiagnosticsTests
             Assert.NotEmpty(view.List.Commands);
             Assert.True(view.StyleMilliseconds > 0 && view.LayoutMilliseconds > 0 && view.PaintMilliseconds > 0);     // always kept
 
-            using var demo = new UiDemoTests.Demo();
+            using var demo = new Demo();
             demo.Click(demo.Id("tab-tests"));
             Assert.NotNull(demo.Document.GetElementById("page-tests"));
             DomRenderer razor = demo.Razor;
@@ -156,7 +156,7 @@ public class PerformanceDiagnosticsTests
 
         public static void TestsTabWithout()
         {
-            using var demo = new UiDemoTests.Demo();
+            using var demo = new Demo();
             demo.Click(demo.Id("tab-tests"));
             demo.Click(demo.Id("scenario-restyle"));
             demo.Frame();
@@ -172,7 +172,7 @@ public class PerformanceDiagnosticsTests
 
         public static void TestsTabWith()
         {
-            using var demo = new UiDemoTests.Demo();
+            using var demo = new Demo();
             demo.Click(demo.Id("tab-tests"));
             demo.Click(demo.Id("scenario-restyle"));
             demo.Frame();

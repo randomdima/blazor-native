@@ -15,14 +15,14 @@ public class EventTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<string> Navigations) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var navigations = new List<string>();
         interaction.NavigationRequested += navigations.Add;
         return (document, view, interaction, navigations);
     }
 
-    private static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+    private static Element Id(Document d, string id) => Tree.ById(d, id);
 
     private static (int X, int Y) Inside(DocumentView view, Element element)
     {

@@ -126,7 +126,7 @@ public class TypedSubstitutionTests
         foreach (bool on in new[] { false, true })
         {
             (Document document, StyleEngine engine) = Styled(markup, on);
-            Element element = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.HasClass("t"));
+            Element element = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.HasClass("t"));
             values[on ? 1 : 0] = element.Style![longhand];
             counts[on ? 1 : 0] = engine.TypedSubstitutions;
         }
@@ -151,50 +151,20 @@ public class TypedSubstitutionTests
         return (document, engine);
     }
 
-    private static void AssertSameStyles(Document expected, Document actual, string what)
-    {
-        var e = StyleTests.Elements(expected.DocumentElement!, "html:0").ToArray();
-        var a = StyleTests.Elements(actual.DocumentElement!, "html:0").ToArray();
-        Assert.Equal(e.Length, a.Length);
-        for (int i = 0; i < e.Length; i++)
-        {
-            (string path, Element want) = e[i];
-            Element got = a[i].Element;
-            Assert.True(InvalidationTests.Same(got.Style!, want.Style!), $"{what}: {path}: {Differences(got.Style, want.Style)}");
-            Assert.True(got.CustomProperties!.Equivalent(want.CustomProperties!), $"{what}: {path}: custom properties");
-            Assert.True(InvalidationTests.Same(got.BeforeStyle, want.BeforeStyle), $"{what}: {path}::before: {Differences(got.BeforeStyle, want.BeforeStyle)}");
-            Assert.True(InvalidationTests.Same(got.AfterStyle, want.AfterStyle), $"{what}: {path}::after: {Differences(got.AfterStyle, want.AfterStyle)}");
-            Assert.True(InvalidationTests.Same(got.MarkerStyle, want.MarkerStyle), $"{what}: {path}::marker: {Differences(got.MarkerStyle, want.MarkerStyle)}");
-        }
-    }
-
-    private static string Differences(ComputedStyle got, ComputedStyle want)
-    {
-        if (got == null || want == null)
-            return got == null ? "none, as text one" : "one, as text none";
-        var lines = new List<string>();
-        for (int p = 0; p < CssProperties.Count; p++)
-        {
-            if (!got[(CssProperty)p].Equals(want[(CssProperty)p]))
-                lines.Add($"{CssProperties.Name((CssProperty)p)}: {got[(CssProperty)p]}, as text {want[(CssProperty)p]}");
-        }
-        return string.Join("; ", lines);
-    }
-
     /// <summary>
     /// Every reference page, 26-trig.html's arrows and its var() holding an expression among them, typed and as text: the
     /// same styles once loaded and after each element is hovered and left.
     /// </summary>
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void TypedSubstitutionChangesNothingOnTheReferencePages(string page)
     {
-        var text = StyleTests.Style(page, typed: false);
-        var typed = StyleTests.Style(page, typed: true);
-        AssertSameStyles(text.Document, typed.Document, "loaded");
+        var text = ReferencePages.Style(page, typed: false);
+        var typed = ReferencePages.Style(page, typed: true);
+        StyleComparison.AssertSame(text.Document, typed.Document, "loaded");
         Assert.Equal(text.Diagnostics.Count, typed.Diagnostics.Count);
-        Element[] texts = StyleTests.Elements(text.Document.DocumentElement!, "html:0").Select(e => e.Element).ToArray();
-        Element[] types = StyleTests.Elements(typed.Document.DocumentElement!, "html:0").Select(e => e.Element).ToArray();
+        Element[] texts = Tree.Elements(text.Document.DocumentElement!, "html:0").Select(e => e.Element).ToArray();
+        Element[] types = Tree.Elements(typed.Document.DocumentElement!, "html:0").Select(e => e.Element).ToArray();
         for (int i = 0; i < texts.Length; i++)
         {
             foreach (bool on in new[] { true, false })
@@ -205,7 +175,7 @@ public class TypedSubstitutionTests
                         engine.StateChanged(element, ElementState.Hover);
                     engine.Style(document);
                 }
-                AssertSameStyles(text.Document, typed.Document, $"{StyleTests.Elements(text.Document.DocumentElement!, "html:0").ElementAt(i).Path} {(on ? "hovered" : "left")}");
+                StyleComparison.AssertSame(text.Document, typed.Document, $"{Tree.Elements(text.Document.DocumentElement!, "html:0").ElementAt(i).Path} {(on ? "hovered" : "left")}");
             }
         }
         Assert.Equal(0, text.Engine.TypedSubstitutions);
@@ -278,14 +248,14 @@ public class TypedSubstitutionTests
         for (int r = 0; r < 2; r++)
         {
             bool typed = r == 1;
-            runs[r] = HitTestTests.Page(Synthetic, v =>
+            runs[r] = MarkupPage.Load(Synthetic, v =>
             {
                 v.Style.UseTypedSubstitution = typed;
                 v.Animations.Clock = () => now;
             });
             runs[r].View.Update(400, 300);
         }
-        AssertSameStyles(runs[0].Document, runs[1].Document, "loaded");
+        StyleComparison.AssertSame(runs[0].Document, runs[1].Document, "loaded");
         int round = 0;
         foreach ((string root, string field, string container) in Rounds)
         {
@@ -294,8 +264,8 @@ public class TypedSubstitutionTests
             {
                 int style = document.Atoms.Intern("style");
                 Set(document.DocumentElement!, root);
-                Set(StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("field")), field);
-                Set(StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("a")), container);
+                Set(Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("field")), field);
+                Set(Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass("a")), container);
                 view.Update(400, 300);
 
                 void Set(Element element, string text)
@@ -306,7 +276,7 @@ public class TypedSubstitutionTests
                         element.SetAttribute(style, new string(text.AsSpan()));
                 }
             }
-            AssertSameStyles(runs[0].Document, runs[1].Document, $"round {round++}");
+            StyleComparison.AssertSame(runs[0].Document, runs[1].Document, $"round {round++}");
         }
         Assert.Equal(0, runs[0].View.Style.TypedSubstitutions);
         Assert.True(runs[1].View.Style.TypedSubstitutions > 50, $"{runs[1].View.Style.TypedSubstitutions} typed");
@@ -335,12 +305,12 @@ public class TypedSubstitutionTests
             markup.Append("</div>");
         }
         markup.Append("</body></html>");
-        (Document document, DocumentView view) = HitTestTests.Page(markup.ToString());
+        (Document document, DocumentView view) = MarkupPage.Load(markup.ToString());
         view.Update(400, 300);
         int style = document.Atoms.Intern("style");
         StyleEngine engine = view.Style;
-        Element widths = HitTestTests.ById(document, "w"), turns = HitTestTests.ById(document, "t");
-        List<Element> arrows = StyleTests.Elements(turns, "t").Select(e => e.Element).Where(e => e.HasClass("t")).ToList();
+        Element widths = Tree.ById(document, "w"), turns = Tree.ById(document, "t");
+        List<Element> arrows = Tree.Elements(turns, "t").Select(e => e.Element).Where(e => e.HasClass("t")).ToList();
 
         (long Substitution, long Style, int Typed) Change(Element element, string text)
         {

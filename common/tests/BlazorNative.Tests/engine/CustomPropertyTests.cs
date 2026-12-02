@@ -102,9 +102,9 @@ public class CustomPropertyTests
         foreach (string k in new[] { "--k: 4", "--k: 4; --s: 3px", "--k: 6; --c: #445566", "", "--x: 9", "--k: inherit", "--k: initial" })
             Both(d => Set(d, "list", k), $"#list style '{k}'");
         foreach (string classes in new[] { "list x9", "list", "list m", "list m x9", "list x9", "list s5", "list", "list alt" })
-            Both(d => ById(d, "list").SetAttribute(d.Atoms.Intern("class"), classes), $"#list's classes '{classes}'");
-        Both(d => ById(d, "list").SetAttribute(d.Atoms.Intern("class"), "list alt flexy"), "#list flexy");
-        Both(d => ById(d, "list").SetAttribute(d.Atoms.Intern("class"), "list em"), "#list em");
+            Both(d => Tree.ById(d, "list").SetAttribute(d.Atoms.Intern("class"), classes), $"#list's classes '{classes}'");
+        Both(d => Tree.ById(d, "list").SetAttribute(d.Atoms.Intern("class"), "list alt flexy"), "#list flexy");
+        Both(d => Tree.ById(d, "list").SetAttribute(d.Atoms.Intern("class"), "list em"), "#list em");
         Both(d => Set(d, "list", "--k: 8"), "#list em, --k: 8");
         Both(d => Set(d, "deep", "--d0: 4px; --s: 9px"), "#deep's top");
         Both(d => Set(d, "deep-5", "--s: inherit"), "#deep-5 inherits --s");
@@ -113,11 +113,11 @@ public class CustomPropertyTests
         Both(d => Set(d, "deep", ""), "#deep's top cleared");
         Both(d => Set(d, "item-3", "--x: 30"), "an item's own");
         Both(d => Set(d, "list", "--k: 2"), "the list again");
-        Both(d => ById(d, "other").SetAttribute(d.Atoms.Intern("style"), "--k: 11"), "#other");
+        Both(d => Tree.ById(d, "other").SetAttribute(d.Atoms.Intern("style"), "--k: 11"), "#other");
 
         static void Build(Document d)
         {
-            Element deep = ById(d, "deep");
+            Element deep = Tree.ById(d, "deep");
             for (int i = 0; i < 12; i++)
             {
                 Element child = d.CreateElement(d.Atoms.Intern("div"));
@@ -131,7 +131,7 @@ public class CustomPropertyTests
             leaf.SetAttribute(d.Atoms.Intern("class"), "leaf");
             deep.AppendChild(leaf);
             string[] kinds = ["", "own", "keyword", "invalid", "unset", "reads-none", "own reads-none"];
-            Element list = ById(d, "list");
+            Element list = Tree.ById(d, "list");
             for (int i = 0; i < 21; i++)
             {
                 Element item = d.CreateElement(d.Atoms.Intern(i % 3 == 0 ? "li" : "div"));
@@ -170,7 +170,7 @@ public class CustomPropertyTests
         }
         markup.Append("</body></html>");
         (Document document, StyleEngine engine) = Styled(markup.ToString());
-        Element inheriting = ById(document, "i"), owning = ById(document, "o");
+        Element inheriting = Tree.ById(document, "i"), owning = Tree.ById(document, "o");
         List<Element> items = Elements(document).Where(e => e.HasClass(document.Atoms.Intern("o"))).ToList();
 
         long Change(Element element, string text)
@@ -251,10 +251,10 @@ public class CustomPropertyTests
             engine.Style(document);
             AssertFresh(document, fresh, what);
         }
-        void Class(Document d, string id, string classes) => ById(d, id).SetAttribute(d.Atoms.Intern("class"), classes);
+        void Class(Document d, string id, string classes) => Tree.ById(d, id).SetAttribute(d.Atoms.Intern("class"), classes);
         void Hover(Document d, StyleEngine e, bool on)
         {
-            Element element = ById(d, "hov");
+            Element element = Tree.ById(d, "hov");
             if (element.SetState(ElementState.Hover, on))
                 e?.StateChanged(element, ElementState.Hover);
         }
@@ -262,19 +262,19 @@ public class CustomPropertyTests
         Both((d, _) => Set(d, "inh", "color: red"), "an inherited value");
         Both((d, _) => Set(d, "var", "--w: 5"), "a custom property ::after reads");
         Both((d, _) => Set(d, "var", "--w: 5; transform: rotate(10deg)"), "a value ::after does not read, the custom property the same");
-        ComputedStyle kept = ById(document, "nv").AfterStyle!;
+        ComputedStyle kept = Tree.ById(document, "nv").AfterStyle!;
         Both((d, _) => Set(d, "nv", "transform: rotate(10deg)"), "a value ::after does not read");
         if (!styleTested)
-            Assert.Same(kept, ById(document, "nv").AfterStyle);
+            Assert.Same(kept, Tree.ById(document, "nv").AfterStyle);
         Both((d, _) => Set(d, "nv", "transform: rotate(30deg)"), "a value ::after does not read, which [style] tests");
         Both((d, _) => { Set(d, "cls", "transform: rotate(1deg)"); Class(d, "cls", "cls lit"); }, "style then a class ::after matches");
         Both((d, _) => { Class(d, "cls", "cls"); Set(d, "cls", "transform: rotate(2deg)"); }, "a class ::after matches then style");
         Both((d, _) => { Set(d, "cls", "transform: rotate(1deg)"); Set(d, "cls", "transform: rotate(2deg)"); Class(d, "cls", "cls lit"); Set(d, "cls", ""); }, "styles, a class, a style");
         Both((d, e) => { Set(d, "hov", "transform: rotate(1deg)"); Hover(d, e, true); }, "style then :hover::after");
         Both((d, e) => { Hover(d, e, false); Set(d, "hov", "transform: rotate(2deg)"); }, ":hover::after cleared then style");
-        Both((d, _) => { Set(d, "at", "transform: rotate(1deg)"); ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "one"); }, "style then attr() given");
-        Both((d, _) => { ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "two"); Set(d, "at", "transform: rotate(2deg)"); }, "attr() changed then style");
-        Both((d, _) => { ById(d, "at").RemoveAttribute(d.Atoms.Intern("data-k")); Set(d, "at", ""); }, "attr() removed then style");
+        Both((d, _) => { Set(d, "at", "transform: rotate(1deg)"); Tree.ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "one"); }, "style then attr() given");
+        Both((d, _) => { Tree.ById(d, "at").SetAttribute(d.Atoms.Intern("data-k"), "two"); Set(d, "at", "transform: rotate(2deg)"); }, "attr() changed then style");
+        Both((d, _) => { Tree.ById(d, "at").RemoveAttribute(d.Atoms.Intern("data-k")); Set(d, "at", ""); }, "attr() removed then style");
         Both((d, _) => Set(d, "ni", "margin-left: 7px"), "a non-inherited value ::after takes with inherit");
         Both((d, _) => Set(d, "ni", "margin-left: 7px; padding-left: 1px"), "another non-inherited value, ::after taking one with inherit");
         Both((d, _) => Set(d, "em", "font-size: 20px"), "the font size ::after's em reads");
@@ -288,12 +288,9 @@ public class CustomPropertyTests
         Both((d, _) => Set(d, "li", "color: red; display: block"), "a marker gone");
     }
 
-    private static void Set(Document document, string id, string text) => ById(document, id).SetAttribute(document.Atoms.Intern("style"), text);
+    private static void Set(Document document, string id, string text) => Tree.ById(document, id).SetAttribute(document.Atoms.Intern("style"), text);
 
-    private static Element ById(Document document, string id)
-        => Elements(document).First(e => e.GetAttribute(document.Atoms.Intern("id")) == id);
-
-    private static IEnumerable<Element> Elements(Document document) => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element);
+    private static IEnumerable<Element> Elements(Document document) => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element);
 
     /// <summary><paramref name="fresh"/> styled anew by a new engine, from no styles, equals <paramref name="document"/>.</summary>
     private static void AssertFresh(Document document, Document fresh, string what)
@@ -304,20 +301,8 @@ public class CustomPropertyTests
             element.CustomProperties = null;
         }
         (_, StyleEngine engine) = Styled(fresh);
-        var got = StyleTests.Elements(document.DocumentElement!, "html:0").ToArray();
-        var want = StyleTests.Elements(fresh.DocumentElement!, "html:0").ToArray();
-        Assert.Equal(want.Length, got.Length);
-        for (int i = 0; i < want.Length; i++)
-        {
-            (string path, Element g) = got[i];
-            Element w = want[i].Element;
-            Assert.True(InvalidationTests.Same(g.Style!, w.Style!), $"{what}: {path}: {InvalidationTests.Differences(g.Style!, w.Style!)}");
-            Assert.True(InvalidationTests.Same(g.BeforeStyle, w.BeforeStyle), $"{what}: {path}::before: {InvalidationTests.Differences(g.BeforeStyle!, w.BeforeStyle!)}");
-            Assert.True(InvalidationTests.Same(g.AfterStyle, w.AfterStyle), $"{what}: {path}::after: {InvalidationTests.Differences(g.AfterStyle!, w.AfterStyle!)}");
-            Assert.True(InvalidationTests.Same(g.MarkerStyle, w.MarkerStyle), $"{what}: {path}::marker: {InvalidationTests.Differences(g.MarkerStyle!, w.MarkerStyle!)}");
-            Assert.True(g.CustomProperties!.Equivalent(w.CustomProperties!), $"{what}: {path}: custom properties");
-        }
-        Assert.True(engine.ElementsStyled >= want.Length);
+        StyleComparison.AssertSame(fresh, document, what);
+        Assert.True(engine.ElementsStyled >= Elements(fresh).Count());
     }
 
     private static (Document Document, StyleEngine Engine) Styled(string markup)

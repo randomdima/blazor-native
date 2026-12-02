@@ -1,4 +1,3 @@
-using System.Globalization;
 using BlazorNative.Dom;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
@@ -14,34 +13,21 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class DeviceScaleTests(ITestOutputHelper output)
 {
-    /// <summary>The pages with references at a ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
-    public static TheoryData<string, float> Ratios()
-    {
-        var data = new TheoryData<string, float>();
-        foreach (string file in Directory.GetFiles(Repository.Path("1-engine/common/tests/reference/expected"), "*@*.png").Order())
-        {
-            string name = Path.GetFileNameWithoutExtension(file);
-            int at = name.IndexOf('@');
-            data.Add(name[..at], float.Parse(name[(at + 1)..], CultureInfo.InvariantCulture));
-        }
-        return data;
-    }
-
     [Theory]
-    [MemberData(nameof(Ratios))]
+    [MemberData(nameof(ReferencePages.AtRatios), MemberType = typeof(ReferencePages))]
     public void BoxesMatchChromiumExactlyAtARatio(string page, float ratio)
     {
-        List<string> differences = LayoutTests.Differences(page, ratio);
+        List<string> differences = ReferencePages.LayoutDifferences(page, ratio);
         Assert.True(differences.Count == 0, $"{differences.Count} differ:\n" + string.Join("\n", differences.Take(30)));
     }
 
     [Theory]
-    [MemberData(nameof(Ratios))]
+    [MemberData(nameof(ReferencePages.AtRatios), MemberType = typeof(ReferencePages))]
     public void FramesMatchChromiumAtARatio(string page, float ratio)
     {
-        var render = new RenderTests(output);
+        var render = new ChromiumFrames(output);
         if (render.Render(page, ratio) is var (pixels, width, height))
-            render.Compare(LayoutTests.ReferenceName(page, ratio), pixels, width, height);
+            render.Compare(ReferencePages.Name(page, ratio), pixels, width, height);
     }
 
     private const string Units = """
@@ -71,11 +57,11 @@ public class DeviceScaleTests(ITestOutputHelper output)
 
     /// <summary>Each element's border-box width in CSS px: layout's device units divided by the ratio.</summary>
     private static Dictionary<string, double> Widths(DocumentView view, float ratio)
-        => UnitIds.ToDictionary(id => id, id => view.Layout.BoxOf(HitTestTests.ById(view.Document, id)).Width / (double)LayoutUnits.PerPixel / ratio);
+        => UnitIds.ToDictionary(id => id, id => view.Layout.BoxOf(Tree.ById(view.Document, id)).Width / (double)LayoutUnits.PerPixel / ratio);
 
     private static DocumentView At(string markup, float ratio, int cssWidth, int cssHeight)
     {
-        (_, DocumentView view) = HitTestTests.Page(markup, before: v => v.DeviceScale = ratio);
+        (_, DocumentView view) = MarkupPage.Load(markup, before: v => v.DeviceScale = ratio);
         view.Update(cssWidth * ratio, cssHeight * ratio);
         return view;
     }
@@ -120,8 +106,8 @@ public class DeviceScaleTests(ITestOutputHelper output)
             #thick { border-left: 1.5px solid; } #thin { border-left: 0.3px solid; }
             </style></head><body><div id="thick"></div><div id="thin"></div></body></html>
             """, ratio, 200, 100);
-        Assert.Equal(thick, view.Layout.BoxOf(HitTestTests.ById(view.Document, "thick")).Width / LayoutUnits.PerPixel - (int)(10 * ratio));
-        Assert.Equal(thin, view.Layout.BoxOf(HitTestTests.ById(view.Document, "thin")).Width / LayoutUnits.PerPixel - (int)(10 * ratio));
+        Assert.Equal(thick, view.Layout.BoxOf(Tree.ById(view.Document, "thick")).Width / LayoutUnits.PerPixel - (int)(10 * ratio));
+        Assert.Equal(thin, view.Layout.BoxOf(Tree.ById(view.Document, "thin")).Width / LayoutUnits.PerPixel - (int)(10 * ratio));
     }
 
     /// <summary>
@@ -140,7 +126,7 @@ public class DeviceScaleTests(ITestOutputHelper output)
             #b { transform: matrix(1, 0, 0, 1, 5, 6) rotate(30deg); }
             </style></head><body><div id="a">a</div><div id="b">b</div></body></html>
             """, 2, 200, 100);
-        Style.ComputedStyle a = HitTestTests.ById(view.Document, "a").Style!, b = HitTestTests.ById(view.Document, "b").Style!;
+        Style.ComputedStyle a = Tree.ById(view.Document, "a").Style!, b = Tree.ById(view.Document, "b").Style!;
         Css.TransformFunction[] translate = ((Css.TransformList)a[Css.CssProperty.Transform].Data!).Functions;
         Assert.Equal(Css.CssValue.Sum(-20, 50), translate[0].Arguments[0]);
         Assert.Equal(6, translate[1].Arguments[0].Number);
@@ -179,7 +165,7 @@ public class DeviceScaleTests(ITestOutputHelper output)
             """;
         long RestyleBytes(DocumentView view, float ratio)
         {
-            Element body = HitTestTests.ById(view.Document, "body");
+            Element body = Tree.ById(view.Document, "body");
             long bytes = 0;
             for (int i = 0; i < 4; i++)
             {
@@ -190,7 +176,7 @@ public class DeviceScaleTests(ITestOutputHelper output)
             return bytes;
         }
         object Data(DocumentView view, int child, Css.CssProperty property)
-            => HitTestTests.ById(view.Document, "c" + child).Style![property].Data!;
+            => Tree.ById(view.Document, "c" + child).Style![property].Data!;
 
         DocumentView atOne = At(Markup, 1, 200, 100), atTwo = At(Markup, 2, 200, 100);
         foreach (Css.CssProperty property in new[] { Css.CssProperty.Transform, Css.CssProperty.TransformOrigin, Css.CssProperty.BoxShadow })
@@ -222,11 +208,11 @@ public class DeviceScaleTests(ITestOutputHelper output)
     public void AChangeOfRatioPaintsWhatAFreshViewDoes()
     {
         const string Page = "11-transforms";
-        (DocumentView view, float width, float height) = IncrementalTests.View(Page);
+        (DocumentView view, float width, float height) = ReferencePages.View(Page);
         string atOne = DisplayListDump.Write(view.List, TextPorts.Vendored);
         view.DeviceScale = 2;
         Assert.Equal(ViewChange.LaidOut, view.Update(width * 2, height * 2));
-        (DocumentView fresh, _, _) = IncrementalTests.View(Page, ratio: 2);
+        (DocumentView fresh, _, _) = ReferencePages.View(Page, ratio: 2);
         Assert.Equal(DisplayListDump.Write(fresh.List, TextPorts.Vendored), DisplayListDump.Write(view.List, TextPorts.Vendored));
         view.DeviceScale = 1;
         view.Update(width, height);

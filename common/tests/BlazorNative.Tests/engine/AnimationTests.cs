@@ -25,11 +25,11 @@ public class AnimationTests
     private static (Document Document, DocumentView View, Func<long, long> Advance) Setup()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page(Markup, view => view.Animations.Clock = () => now);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup, view => view.Animations.Clock = () => now);
         return (document, view, ms => now += ms);
     }
 
-    private static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+    private static Element Id(Document d, string id) => Tree.ById(d, id);
 
     [Fact]
     public void TheShorthandsExpandIntoListsAndKeyframesParse()
@@ -166,7 +166,7 @@ public class AnimationTests
     public void AChildDeclaringInItsParentsAnimatedGroupFollowsItEveryFrame()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes tint { to { color: #00ff00 } }
@@ -203,7 +203,7 @@ public class AnimationTests
     public void AGrandchildDeclaringInItsAncestorsAnimatedGroupFollowsItEveryFrame()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes tint { to { color: #00ff00 } }
@@ -231,7 +231,7 @@ public class AnimationTests
     public void AChildInheritingANonInheritedAnimatedPropertyFollowsItEveryFrame()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes grow { to { width: 300px } }
@@ -258,7 +258,7 @@ public class AnimationTests
     public void AnAnimatedGradientOnAnElementWithoutOneKeepsItsValue()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes g { from, to { background-image: linear-gradient(#ff0000, #0000ff) } }
@@ -299,7 +299,7 @@ public class AnimationTests
     public void ADelayOrAValueThatDoesNotMoveAsksForNoFrameUntilItCan()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             @keyframes tick { from { opacity: 0 } to { opacity: 1 } }
@@ -334,7 +334,7 @@ public class AnimationTests
     public void AnImplicitNoneEndpointAllocatesNothingPerFrameOnceWarm()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>@keyframes slide { to { transform: translateX(40px) scale(2) } }
             #slide { width: 40px; height: 40px; background-color: #336699; animation: slide 2s linear infinite; }</style></head>
@@ -362,7 +362,7 @@ public class AnimationTests
     public void ATransformTransitionsFunctionByFunctionAndOnlyRewritesItsMatrix()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>#slide { width: 50px; height: 50px; transition: transform 1s linear; } #slide.on { transform: translateX(100px) rotate(90deg); }</style></head>
             <body><div id="slide"></div></body></html>
@@ -382,7 +382,7 @@ public class AnimationTests
     public void ASpinningTransformAllocatesNothingPerFrameOnceWarm()
     {
         long now = 0;
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
             #spin { width: 40px; height: 40px; background-color: #336699; animation: spin 2s linear infinite; }</style></head>

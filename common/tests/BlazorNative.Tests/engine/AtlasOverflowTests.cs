@@ -1,5 +1,4 @@
 using System.Text;
-using BlazorNative.Layout;
 using BlazorNative.Text;
 using BlazorNative.Vulkan;
 using Xunit.Abstractions;
@@ -37,7 +36,7 @@ public class AtlasOverflowTests(ITestOutputHelper output)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
-        (_, DocumentView view) = HitTestTests.Page(Page(12));
+        (_, DocumentView view) = MarkupPage.Load(Page(12));
         view.Update(Width, Height);
         var atlas = new GlyphAtlas(pageSize: 256, maxPages: 1);
         using var renderer = new UiRenderer(device, new GlyphCache((TextPort)TextPorts.Vendored, atlas));
@@ -47,7 +46,7 @@ public class AtlasOverflowTests(ITestOutputHelper output)
         Assert.Equal(0, renderer.GlyphsLeftOut);
         using var target = new UiOffscreen(device, Width, Height);
         uint[] drawn = target.Render(renderer).ToArray();
-        Assert.Equal(RenderTests.Frame(device, view.List, view.Layout.Images), drawn);
+        Assert.Equal(RenderDevice.Frame(device, view.List, view.Layout.Images), drawn);
 
         // Drawn again: the grown atlas holds the frame's masks, and is not started again.
         renderer.SetDisplayList(view.List);
@@ -60,7 +59,7 @@ public class AtlasOverflowTests(ITestOutputHelper output)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
-        (_, DocumentView view) = HitTestTests.Page(Page(16));
+        (_, DocumentView view) = MarkupPage.Load(Page(16));
         view.Update(Width, Height);
         var atlas = new GlyphAtlas(pageSize: 64, maxPages: 1);
         using var renderer = new UiRenderer(device, new GlyphCache((TextPort)TextPorts.Vendored, atlas));

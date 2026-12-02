@@ -1,7 +1,5 @@
-using System.Text.Json;
 using BlazorNative.Dom;
 using BlazorNative.Layout;
-using BlazorNative.Paint;
 using BlazorNative.Text;
 using BlazorNative.Vulkan;
 using Xunit.Abstractions;
@@ -16,63 +14,35 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class RenderTests(ITestOutputHelper output)
 {
-    /// <summary>The same device kept to Vulkan 1.1: a render pass and 1.1's barriers.</summary>
-    internal static readonly Lazy<UiDevice> Vulkan11 = new(() => UiDevice.Create("ui-tests", surface: null, preferredDevice: "llvmpipe", vulkan13: false));
-
-    internal static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
-
-    /// <summary>The frame of <paramref name="page"/> at a device pixel ratio, or null when there is no device and none is required.</summary>
-    internal (uint[] Pixels, int Width, int Height)? Render(string page, float ratio = 1)
-    {
-        if (RenderDevice.Get(output) is not { } device)
-            return null;
-        (Document _, LayoutEngine engine) = LayoutTests.Layout(page, ratio);
-        var list = new DisplayList();
-        new Painter(engine).Paint(list);
-        using var renderer = new UiRenderer(device, Glyphs.Value, engine.Images);
-        renderer.SetDisplayList(list);
-        using var target = new UiOffscreen(device, list.Width, list.Height);
-        uint[] first = target.Render(renderer).ToArray();
-        // Frames again from the same renderer, through its other slots: each must be the first one again.
-        for (int again = 0; again < 3; again++)
-        {
-            renderer.SetDisplayList(list);
-            Assert.True(target.Render(renderer).SequenceEqual(first), $"{page}: frame {again + 2} differs from the first");
-        }
-        uint[] pixels = first;
-        for (int i = 0; i < pixels.Length; i++)
-            pixels[i] &= 0xFFFFFF;
-        output.WriteLine($"{page}: {list.Width}x{list.Height} on {device.Name}: {renderer.QuadCount} quads, {renderer.GlyphCount} glyphs, {renderer.ImageCount} images, {renderer.BatchCount} batches");
-        return (pixels, list.Width, list.Height);
-    }
+    private readonly ChromiumFrames _chromium = new(output);
 
     [Theory]
-    [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void FramesMatchChromium(string page)
     {
-        if (Render(page) is var (pixels, width, height))
-            Compare(page, pixels, width, height);
+        if (_chromium.Render(page) is var (pixels, width, height))
+            _chromium.Compare(page, pixels, width, height);
     }
 
     [Theory]
-    [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void Vulkan11DrawsTheSameFrames(string page)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
         Assert.True(device.Vulkan13, $"{device.Name}: the 1.3 path is the reference");
-        Assert.False(Vulkan11.Value.Vulkan13);
-        (DocumentView view, float _, float _) = IncrementalTests.View(page);
-        Assert.Equal(Frame(device, view), Frame(Vulkan11.Value, view));
+        Assert.False(RenderDevice.Vulkan11.Value.Vulkan13);
+        (DocumentView view, float _, float _) = ReferencePages.View(page);
+        Assert.Equal(RenderDevice.Frame(device, view), RenderDevice.Frame(RenderDevice.Vulkan11.Value, view));
     }
 
     /// <summary>The page's interaction states (its bn-state metas, Interaction-Plan.md U3.1) by page and variant name.</summary>
     public static TheoryData<string, string> States()
     {
         var data = new TheoryData<string, string>();
-        foreach (string page in PaintTests.Pages)
+        foreach (string page in ReferencePages.Painted)
         {
-            string html = File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html"));
+            string html = File.ReadAllText(Repository.ReferencePages(page + ".html"));
             foreach (System.Text.RegularExpressions.Match state in System.Text.RegularExpressions.Regex.Matches(html, "<meta\\s+name=\"bn-state\"\\s+content=\"([^ ]+) "))
                 data.Add(page, state.Groups[1].Value);
         }
@@ -89,20 +59,20 @@ public class RenderTests(ITestOutputHelper output)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
-        string html = File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html"));
+        string html = File.ReadAllText(Repository.ReferencePages(page + ".html"));
         string[] spec = System.Text.RegularExpressions.Regex.Match(html, $"<meta\\s+name=\"bn-state\"\\s+content=\"{state} ([^\"]+)\"").Groups[1].Value.Split(' ');
-        (DocumentView view, float width, float height) = IncrementalTests.View(page);
+        (DocumentView view, float width, float height) = ReferencePages.View(page);
         if (spec[0] == "scroll")
         {
             // "scroll #ID|viewport X Y": scrolled as the wheel or keys would leave it, through the same offsets.
-            Element scroller = spec[1] == "viewport" ? view.Document.DocumentElement : HitTestTests.ById(view.Document, spec[1].TrimStart('#'));
+            Element scroller = spec[1] == "viewport" ? view.Document.DocumentElement : Tree.ById(view.Document, spec[1].TrimStart('#'));
             Assert.True(view.Scroll.ScrollTo(scroller, int.Parse(spec[2]), int.Parse(spec[3])));
             Assert.Equal((int.Parse(spec[2]), int.Parse(spec[3])), view.Scroll.Offset(scroller));
             Assert.Equal(ViewChange.Repainted, view.Update(width, height));
-            Compare($"{page}.{state}", Frame(device, view), view.List.Width, view.List.Height);
+            _chromium.Compare($"{page}.{state}", RenderDevice.Frame(device, view), view.List.Width, view.List.Height);
             return;
         }
-        Element target = HitTestTests.ById(view.Document, spec[1].TrimStart('#'));
+        Element target = Tree.ById(view.Document, spec[1].TrimStart('#'));
         if (spec[0] == "check")
         {
             // "check #ID": a click on the control, as the person would check it.
@@ -114,7 +84,7 @@ public class RenderTests(ITestOutputHelper output)
             clicker.Focus(null, visible: false);                    // the reference has neither hover nor focus
             Assert.True(target.State.HasFlag(ElementState.Checked));
             view.Update(width, height);
-            Compare($"{page}.{state}", Frame(device, view), view.List.Width, view.List.Height);
+            _chromium.Compare($"{page}.{state}", RenderDevice.Frame(device, view), view.List.Width, view.List.Height);
             return;
         }
         LayoutRect box = view.Layout.BoxOf(target);
@@ -137,7 +107,7 @@ public class RenderTests(ITestOutputHelper output)
             }
         }
         Assert.NotEqual(ViewChange.None, view.Update(width, height));
-        Compare($"{page}.{state}", Frame(device, view), view.List.Width, view.List.Height);
+        _chromium.Compare($"{page}.{state}", RenderDevice.Frame(device, view), view.List.Width, view.List.Height);
     }
 
     /// <summary>Rings past the reference pages' (Performance-Plan.md P12): uneven and elliptical radii, radii past the widths, patterns, shadows offset past their box, spread and clipped.</summary>
@@ -165,19 +135,19 @@ public class RenderTests(ITestOutputHelper output)
     /// reference pages and <see cref="Rings"/>, through Vulkan 1.3 and 1.1.
     /// </summary>
     [Theory]
-    [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     [InlineData("rings")]
     public void RingsDrawnAsStripsMatchWholeQuadsExactly(string page)
     {
         if (RenderDevice.Get(output) is not { } device)
             return;
-        DocumentView view = page == "rings" ? HitTestTests.Page(Rings).View : IncrementalTests.View(page).View;
+        DocumentView view = page == "rings" ? MarkupPage.Load(Rings).View : ReferencePages.View(page).View;
         if (page == "rings")
             view.Update(800, 400);
-        foreach (UiDevice vulkan in new[] { device, Vulkan11.Value })
+        foreach (UiDevice vulkan in new[] { device, RenderDevice.Vulkan11.Value })
         {
-            uint[] strips = Frame(vulkan, view, out int quads, alpha: true);
-            uint[] whole = Frame(vulkan, view, out int wholeQuads, alpha: true, strips: false);
+            uint[] strips = RenderDevice.Frame(vulkan, view, out int quads, alpha: true);
+            uint[] whole = RenderDevice.Frame(vulkan, view, out int wholeQuads, alpha: true, strips: false);
             Assert.True(strips.SequenceEqual(whole), $"{page} through Vulkan {(vulkan.Vulkan13 ? "1.3" : "1.1")}: the strips differ");
             output.WriteLine($"{page}: {wholeQuads} quads whole, {quads} with strips");
             if (page == "rings")
@@ -195,9 +165,9 @@ public class RenderTests(ITestOutputHelper output)
     [Fact]
     public void DecorationLinesMatchChromiums()
     {
-        if (Render("28-decoration") is not var (pixels, width, height))
+        if (_chromium.Render("28-decoration") is not var (pixels, width, height))
             return;
-        (_, _, uint[] reference) = Png.Read(Repository.Path("1-engine/common/tests/reference/expected", "28-decoration.png"));
+        (_, _, uint[] reference) = Png.Read(Repository.ReferenceExpected("28-decoration.png"));
         var wrong = new List<string>();
         int checkedPixels = Check(reference, pixels, "Chromium's") + Check(pixels, reference, "the engine's");
         output.WriteLine($"{checkedPixels} pixels of lines checked");
@@ -234,65 +204,4 @@ public class RenderTests(ITestOutputHelper output)
         static bool Differs(uint a, uint b)
             => Math.Max(Math.Abs((int)(a >> 16) - (int)(b >> 16)), Math.Max(Math.Abs((int)(a >> 8 & 0xFF) - (int)(b >> 8 & 0xFF)), Math.Abs((int)(a & 0xFF) - (int)(b & 0xFF)))) > 8;
     }
-
-    internal static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
-
-    /// <summary><paramref name="list"/>'s frame, alpha kept; its transforms moving as <paramref name="movesAs"/>'s, a renderer of a list with the same transforms.</summary>
-    internal static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, UiRenderer movesAs = null) => Frame(device, list, images, out _, alpha: true, movesAs: movesAs);
-
-    private static uint[] Frame(UiDevice device, DocumentView view, out int quads, bool alpha = false, bool strips = true)
-        => Frame(device, view.List, view.Layout.Images, out quads, alpha, strips);
-
-    /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
-    private static uint[] Frame(UiDevice device, DisplayList list, Images.ImageStore images, out int quads, bool alpha = false, bool strips = true, UiRenderer movesAs = null)
-    {
-        using var renderer = new UiRenderer(device, Glyphs.Value, images) { DrawsRingsAsStrips = strips };
-        if (movesAs != null)
-            renderer.MoveAs(movesAs);
-        renderer.SetDisplayList(list);
-        using var offscreen = new UiOffscreen(device, list.Width, list.Height);
-        uint[] pixels = offscreen.Render(renderer).ToArray();
-        quads = renderer.QuadCount;
-        if (alpha)
-            return pixels;
-        for (int i = 0; i < pixels.Length; i++)
-            pixels[i] &= 0xFFFFFF;
-        return pixels;
-    }
-
-    /// <summary>A frame against the Chromium screenshot <paramref name="name"/>.png, within the budgets below.</summary>
-    internal void Compare(string name, uint[] pixels, int width, int height)
-    {
-        string page = name;
-        (int refWidth, int refHeight, uint[] reference) = Png.Read(Repository.Path("1-engine/common/tests/reference/expected", name + ".png"));
-        Assert.Equal((refWidth, refHeight), (width, height));
-        int over8 = 0, over32 = 0, worst = 0;
-        var diff = new uint[pixels.Length];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            int d = Math.Max(Math.Abs((int)(pixels[i] >> 16) - (int)(reference[i] >> 16)),
-                Math.Max(Math.Abs((int)(pixels[i] >> 8 & 0xFF) - (int)(reference[i] >> 8 & 0xFF)), Math.Abs((int)(pixels[i] & 0xFF) - (int)(reference[i] & 0xFF))));
-            worst = Math.Max(worst, d);
-            over8 += d > 8 ? 1 : 0;
-            over32 += d > 32 ? 1 : 0;
-            diff[i] = d == 0 ? 0xFFFFFFu : d <= 8 ? 0xC0C0FFu : d <= 32 ? 0xFFC000u : 0xFF0000u;
-        }
-        double share8 = 100.0 * over8 / pixels.Length, share32 = 100.0 * over32 / pixels.Length;
-        output.WriteLine($"{page}: {share8:0.000}% of pixels differ by more than 8, {share32:0.000}% by more than 32, worst {worst}");
-        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") == "1")
-        {
-            string directory = Repository.Path(".tmp/ui-render");
-            Directory.CreateDirectory(directory);
-            Png.Write(Path.Combine(directory, page + ".actual.png"), width, height, pixels);
-            Png.Write(Path.Combine(directory, page + ".diff.png"), width, height, diff);
-        }
-        Assert.True(share32 <= Budget32, $"{page}: {share32:0.000}% of pixels differ by more than 32 (budget {Budget32}%)");
-        Assert.True(share8 <= Budget8, $"{page}: {share8:0.000}% of pixels differ by more than 8 (budget {Budget8}%)");
-    }
-
-    /// <summary>
-    /// Shares of a frame's pixels allowed to differ from Chromium's by more than 8 and 32 of 255. What is left after
-    /// layout, paint and text match: anti-aliasing of thin rounded rings and per-glyph rasterisation detail.
-    /// </summary>
-    private const double Budget8 = 2.0, Budget32 = 0.2;
 }

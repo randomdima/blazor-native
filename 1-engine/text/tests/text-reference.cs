@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../common/tools/programs/Repository.cs
 // The UI engine's text references (UI-Engine-Plan.md §9, U1.4), made on the host with the libraries it has: HarfBuzz for
 // font metrics, glyph outlines and shaping. Called through function pointers; nothing of them is linked into the engine.
 //
@@ -48,7 +49,7 @@ return 0;
 
 static unsafe class TextReference
 {
-    private static readonly string Root = RepositoryRoot();
+    private static readonly string Root = Repository.Root;
     private static readonly string FontsFolder = Path.Combine(Root, "1-engine/text/fonts");
     private static readonly string Out = Path.Combine(Root, "1-engine/text/tests");
 
@@ -346,14 +347,6 @@ static unsafe class TextReference
         string output = Path.Combine(Out, "masks.json");
         ReferenceJson.Write(output, new JsonObject { ["freetype"] = $"{major}.{minor}.{patch}", ["fonts"] = fonts });
         Console.WriteLine($"text-reference: {Path.GetRelativePath(Root, output)}: {count} masks, FreeType {major}.{minor}.{patch}");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo((string)AppContext.GetData("EntryPointFileDirectoryPath")); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "global.json")))
-                return folder.FullName;
-        throw new InvalidOperationException("not inside the repository");
     }
 }
 

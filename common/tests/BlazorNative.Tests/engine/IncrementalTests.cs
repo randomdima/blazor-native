@@ -13,23 +13,6 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class IncrementalTests
 {
-    public static TheoryData<string> Pages => PaintTests.Pages;
-
-    /// <summary>A reference page in a view, brought up to date once at the reference viewport.</summary>
-    /// <remarks>At a device pixel ratio the size returned is in device px.</remarks>
-    internal static (DocumentView View, float Width, float Height) View(string page, bool memoise = true, float ratio = 1)
-    {
-        (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page, ratio: ratio);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
-        JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path("1-engine/common/tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
-        (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
-        Assert.Equal(ViewChange.LaidOut, view.Update(width, height));
-        return (view, width, height);
-    }
-
     private static string Dump(DocumentView view) => DisplayListDump.Write(view.List, TextPorts.Vendored);
 
     /// <summary>
@@ -55,7 +38,7 @@ public class IncrementalTests
 
     /// <summary>Every third element, by document order: a spread of boxes, texts and nesting depths.</summary>
     private static List<Element> Targets(Document document)
-        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where((_, i) => i % 3 == 1).ToList();
+        => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where((_, i) => i % 3 == 1).ToList();
 
     /// <summary>Adds <paramref name="declarations"/> after the element's own inline style, which stays in effect.</summary>
     private static void SetStyle(Element element, string declarations)
@@ -68,7 +51,7 @@ public class IncrementalTests
     /// <summary>The mutation applied to one view incrementally and to a fresh one before its first pass; both lists must match.</summary>
     private static void AssertEqualsFullPass(string page, Action<Document> mutate, ViewChange expected)
     {
-        (DocumentView incremental, float width, float height) = View(page);
+        (DocumentView incremental, float width, float height) = ReferencePages.View(page);
         mutate(incremental.Document);
         Assert.Equal(expected, incremental.Update(width, height));
         (DocumentView full, _, _) = ViewMutated(page, mutate);
@@ -77,19 +60,19 @@ public class IncrementalTests
 
     private static (DocumentView, float, float) ViewMutated(string page, Action<Document> mutate, bool memoise = true)
     {
-        (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = StyleTests.Style(page);
+        (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = ReferencePages.Style(page);
         mutate(document);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
-        images.LoadAsync(document, Repository.Path("1-engine/common/tests/reference/pages", page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
         view.Update(viewport[0].GetSingle(), viewport[1].GetSingle());
         return (view, viewport[0].GetSingle(), viewport[1].GetSingle());
     }
 
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void PaintOnlyChangesRepaintWithoutLayoutAndMatchAFullPass(string page)
         => AssertEqualsFullPass(page, document =>
         {
@@ -98,7 +81,7 @@ public class IncrementalTests
         }, ViewChange.Repainted);
 
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void LayoutChangesLayOutAgainAndMatchAFullPass(string page)
         => AssertEqualsFullPass(page, document =>
         {
@@ -114,7 +97,7 @@ public class IncrementalTests
     public void ATextChangeLaysOutAgain()
         => AssertEqualsFullPass("02-text", document =>
         {
-            TextNode text = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element.FirstChild).OfType<TextNode>().First(t => t.Data.Trim().Length > 0);
+            TextNode text = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element.FirstChild).OfType<TextNode>().First(t => t.Data.Trim().Length > 0);
             text.Data += " and more";
         }, ViewChange.LaidOut);
 
@@ -132,19 +115,19 @@ public class IncrementalTests
             <body><p id="p" data-label="{{label}}">x</p><ol id="ol" start="{{start}}"><li>a</li></ol><textarea id="t" rows="{{rows}}"></textarea>
             <div id="d" style="color: {{colour}}">y</div></body></html>
             """;
-        (Document document, DocumentView view) = HitTestTests.Page(Markup("one", "1", "2", "red"));
+        (Document document, DocumentView view) = MarkupPage.Load(Markup("one", "1", "2", "red"));
         int styled = view.Style.ElementsStyled;
-        HitTestTests.ById(document, "p").SetAttribute(document.Atoms.Intern("data-label"), "two");
+        Tree.ById(document, "p").SetAttribute(document.Atoms.Intern("data-label"), "two");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
-        HitTestTests.ById(document, "ol").SetAttribute(document.Atoms.Intern("start"), "5");
+        Tree.ById(document, "ol").SetAttribute(document.Atoms.Intern("start"), "5");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
-        HitTestTests.ById(document, "t").SetAttribute(document.Atoms.Intern("rows"), "4");
+        Tree.ById(document, "t").SetAttribute(document.Atoms.Intern("rows"), "4");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
         Assert.Equal(styled, view.Style.ElementsStyled);
-        AssertSameAsFresh(HitTestTests.Page(Markup("two", "5", "4", "red")).Item2, view);
-        HitTestTests.ById(document, "d").SetAttribute(document.Atoms.Intern("style"), "color: blue");
+        AssertSameAsFresh(MarkupPage.Load(Markup("two", "5", "4", "red")).Item2, view);
+        Tree.ById(document, "d").SetAttribute(document.Atoms.Intern("style"), "color: blue");
         Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
-        AssertSameAsFresh(HitTestTests.Page(Markup("two", "5", "4", "blue")).Item2, view, " after the style attribute");
+        AssertSameAsFresh(MarkupPage.Load(Markup("two", "5", "4", "blue")).Item2, view, " after the style attribute");
     }
 
     /// <summary>
@@ -166,27 +149,27 @@ public class IncrementalTests
             """;
         Action<Document>[] changes =
         [
-            d => HitTestTests.ById(d, "ol").SetAttribute(d.Atoms.Intern("start"), "7"),
-            d => HitTestTests.ById(d, "ol").FirstElementChild!.NextElementSibling!.SetAttribute(d.Atoms.Intern("value"), "2"),
-            d => HitTestTests.ById(d, "ol").FirstElementChild!.SetAttribute(d.Atoms.Intern("data-n"), "zz"),
+            d => Tree.ById(d, "ol").SetAttribute(d.Atoms.Intern("start"), "7"),
+            d => Tree.ById(d, "ol").FirstElementChild!.NextElementSibling!.SetAttribute(d.Atoms.Intern("value"), "2"),
+            d => Tree.ById(d, "ol").FirstElementChild!.SetAttribute(d.Atoms.Intern("data-n"), "zz"),
             d =>
             {
                 Element added = d.CreateElement(d.Atoms.Intern("li"));
                 added.TextContent = "new";
-                HitTestTests.ById(d, "ol").InsertBefore(added, HitTestTests.ById(d, "ol").FirstChild);
+                Tree.ById(d, "ol").InsertBefore(added, Tree.ById(d, "ol").FirstChild);
             },
-            d => HitTestTests.ById(d, "ol").SetAttribute(KnownAtoms.Class, "roman"),
-            d => HitTestTests.ById(d, "ol").RemoveChild(HitTestTests.ById(d, "ol").FirstElementChild!.NextElementSibling!),
-            d => ((TextNode)HitTestTests.ById(d, "last").FirstChild!).Data = "one more ",
-            d => SetStyle(HitTestTests.ById(d, "row").FirstElementChild!, "display: none"),
-            d => SetStyle(HitTestTests.ById(d, "row").FirstElementChild!, "display: flex; font-size: 20px"),
+            d => Tree.ById(d, "ol").SetAttribute(KnownAtoms.Class, "roman"),
+            d => Tree.ById(d, "ol").RemoveChild(Tree.ById(d, "ol").FirstElementChild!.NextElementSibling!),
+            d => ((TextNode)Tree.ById(d, "last").FirstChild!).Data = "one more ",
+            d => SetStyle(Tree.ById(d, "row").FirstElementChild!, "display: none"),
+            d => SetStyle(Tree.ById(d, "row").FirstElementChild!, "display: flex; font-size: 20px"),
         ];
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         for (int i = 0; i < changes.Length; i++)
         {
             changes[i](document);
             Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
-            (_, DocumentView fresh) = HitTestTests.Page(Markup, before: v =>
+            (_, DocumentView fresh) = MarkupPage.Load(Markup, before: v =>
             {
                 for (int j = 0; j <= i; j++)
                     changes[j](v.Document);
@@ -224,7 +207,7 @@ public class IncrementalTests
             <div id="toggle">toggled <span>inner</span><div>block</div></div>
             </body></html>
             """;
-        static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+        static Element Id(Document d, string id) => Tree.ById(d, id);
         static Element Make(Document d, string tag, string text)
         {
             Element e = d.CreateElement(d.Atoms.Intern(tag));
@@ -271,12 +254,12 @@ public class IncrementalTests
             d => Id(d, "row").InsertBefore(d.CreateText("loose text "), Id(d, "row").FirstChild),
             d => SetStyle(Id(d, "row"), "display: block"),
         ];
-        (Document document, DocumentView view) = HitTestTests.Page(Markup, before: v => v.Layout.PoisonRecycledBoxes = poison);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup, before: v => v.Layout.PoisonRecycledBoxes = poison);
         for (int i = 0; i < changes.Length; i++)
         {
             changes[i](document);
             Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
-            (_, DocumentView fresh) = HitTestTests.Page(Markup, before: v =>
+            (_, DocumentView fresh) = MarkupPage.Load(Markup, before: v =>
             {
                 for (int j = 0; j <= i; j++)
                     changes[j](v.Document);
@@ -317,7 +300,7 @@ public class IncrementalTests
             <div class="row wrap" id="wrap"><ol><li>one</li><li>two</li></ol><img width="20" height="10"><span class="ib"><span class="row"><i>x</i><i>yy</i></span></span><div class="pos">p <span class="abs"></span></div></div>
             </body></html>
             """;
-        static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+        static Element Id(Document d, string id) => Tree.ById(d, id);
         Action<Document>[] changes =
         [
             d => ((TextNode)Id(d, "fit").FirstChild!).Data = "short ",
@@ -338,8 +321,8 @@ public class IncrementalTests
                 for (int j = 0; j <= last; j++)
                     changes[j](v.Document);
             }
-            (_, DocumentView memoised) = HitTestTests.Page(Markup, before: Mutate);
-            (_, DocumentView unmemoised) = HitTestTests.Page(Markup, before: v =>
+            (_, DocumentView memoised) = MarkupPage.Load(Markup, before: Mutate);
+            (_, DocumentView unmemoised) = MarkupPage.Load(Markup, before: v =>
             {
                 v.Layout.UseMemoisation = false;
                 Mutate(v);
@@ -354,11 +337,11 @@ public class IncrementalTests
     /// the recycled tree equals a fresh full pass (Performance-Plan.md P5).
     /// </summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void TreeReshapingChangesOnTheReferencePagesMatchAFullPass(string page)
     {
         Action<Document>[] changes = ReshapingChanges();
-        (DocumentView view, float width, float height) = View(page);
+        (DocumentView view, float width, float height) = ReferencePages.View(page);
         for (int i = 0; i < changes.Length; i++)
         {
             changes[i](view.Document);
@@ -379,7 +362,7 @@ public class IncrementalTests
     /// whose <c>display: flex</c> and <c>inline-block</c> nest flex items, measured and stretched, in every kind of content.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void MemoisedLayoutMatchesAnUnmemoisedPassOnTheReferencePages(string page)
     {
         Action<Document>[] changes = ReshapingChanges();
@@ -459,7 +442,7 @@ public class IncrementalTests
 
     /// <summary>Each list of the selectors page, by its class.</summary>
     private static Element List(Document document, string name)
-        => StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass(name));
+        => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).First(e => e.HasClass(name));
 
     [Fact]
     public void InsertingAChildRestylesSiblingsThatStructuralSelectorsMatch()
@@ -485,7 +468,7 @@ public class IncrementalTests
     [Fact]
     public void NothingDirtyOrTheSameValuesAgainCostNothing()
     {
-        (DocumentView view, float width, float height) = View("04-panel");
+        (DocumentView view, float width, float height) = ReferencePages.View("04-panel");
         string before = Dump(view);
         Assert.Equal(ViewChange.None, view.Update(width, height));
         Element element = Targets(view.Document)[3];
@@ -497,7 +480,7 @@ public class IncrementalTests
     [Fact]
     public void ANewViewportSizeLaysOutAgain()
     {
-        (DocumentView view, float width, float height) = View("03-flex");
+        (DocumentView view, float width, float height) = ReferencePages.View("03-flex");
         Assert.Equal(ViewChange.LaidOut, view.Update(width - 100, height));
         Assert.Equal(ViewChange.None, view.Update(width - 100, height));
     }
@@ -514,12 +497,12 @@ public class IncrementalTests
     [InlineData("", "width: 25vw", true)]
     public void AResizeRestylesOnlyWhatViewportUnitsOrMediaCanChange(string css, string attribute, bool restyles)
     {
-        (Document document, DocumentView view) = HitTestTests.Page($"""
+        (Document document, DocumentView view) = MarkupPage.Load($"""
             <!DOCTYPE html>
             <html><head><style>#box {"{"} height: 10px; {"}"} {css}</style></head>
             <body><div id="box" style="{attribute}"><p>text</p></div></body></html>
             """);
-        Element box = HitTestTests.ById(document, "box");
+        Element box = Tree.ById(document, "box");
         float width = box.Style!.Width.Number, height = box.Style.Height.Number;
         int styled = view.Style.ElementsStyled;
         Assert.Equal(ViewChange.LaidOut, view.Update(200, 600));

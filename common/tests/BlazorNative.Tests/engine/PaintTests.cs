@@ -13,11 +13,9 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class PaintTests
 {
-    public static TheoryData<string> Pages => new TheoryData<string> { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice" };
-
     private static (Document Document, LayoutEngine Engine, DisplayList List) Paint(string page)
     {
-        (Document document, LayoutEngine engine) = LayoutTests.Layout(page);
+        (Document document, LayoutEngine engine) = ReferencePages.Layout(page);
         var list = new DisplayList();
         // The whole page: what the viewport cannot show is in the snapshots too. CullingTests draw the culled lists the same.
         new Painter(engine) { Culls = false }.Paint(list);
@@ -25,11 +23,11 @@ public class PaintTests
     }
 
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void DisplayListsMatchSnapshots(string page)
     {
         string dump = DisplayListDump.Write(Paint(page).List, TextPorts.Vendored);
-        string path = Repository.Path("common/tests/BlazorNative.Tests/snapshots", page + ".paint.txt");
+        string path = Repository.Snapshots(page + ".paint.txt");
         if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_UPDATE_SNAPSHOTS") == "1")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -49,17 +47,17 @@ public class PaintTests
 
     /// <summary>Every block-level element with a background colour fills exactly Chromium's border box, rounded to pixels as Chromium snaps it.</summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void BackgroundsFillChromiumsSnappedBoxes(string page)
     {
         (Document document, LayoutEngine engine, DisplayList list) = Paint(page);
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         var chromium = geometry.RootElement.GetProperty("nodes").EnumerateArray().Where(n => n.TryGetProperty("box", out _))
             .ToDictionary(n => n.GetProperty("path").GetString()!, n => n.GetProperty("box").EnumerateArray().Select(v => v.GetDouble()).ToArray());
         var fills = list.Commands.Where(c => c.Kind == DisplayCommandKind.Rect).Select(c => (c.Rect, c.Color)).ToHashSet();
         var missing = new List<string>();
         int checkedCount = 0;
-        foreach ((string path, Element element) in StyleTests.Elements(document.DocumentElement!, "html:0"))
+        foreach ((string path, Element element) in Tree.Elements(document.DocumentElement!, "html:0"))
         {
             LayoutBox box = Find(engine.Root, element);
             if (box == null || box.Kind == BoxKind.Inline || box == engine.Root || element.Tag == KnownAtoms.Body)
@@ -83,7 +81,7 @@ public class PaintTests
     [Fact]
     public void AnUnpositionedStopBetweenPositionedOnesIsSpacedBetweenThem()
     {
-        (_, DocumentView view) = HitTestTests.Page("""
+        (_, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html><html><head><style>body { margin: 0; }
             div { width: 100px; height: 10px; background-image: linear-gradient(to right, #ff0000, #00ff00, #0000ff 80%); }</style></head>
             <body><div></div></body></html>

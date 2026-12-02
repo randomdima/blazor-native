@@ -21,7 +21,7 @@ public class SelectTests
 
     private static (Document Document, DocumentView View, Interaction Interaction, List<UiEvent> Events) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         var interaction = new Interaction(view, view.Style);
         var events = new List<UiEvent>();
         interaction.Dispatched += e => { if (e.Type is UiEventType.Input or UiEventType.Change) events.Add(e); };
@@ -29,7 +29,7 @@ public class SelectTests
         return (document, view, interaction, events);
     }
 
-    private static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+    private static Element Id(Document d, string id) => Tree.ById(d, id);
 
     /// <summary>The text the select's box shows.</summary>
     private static string Shown(DocumentView view, Element select)

@@ -1,4 +1,5 @@
 #!/usr/bin/env -S dotnet run --file
+#:include ../../1-engine/common/tools/programs/Repository.cs
 // The repository's own rules (common/Structure-Plan.md §1–§3), over the files git tracks or would track:
 //   links:    every relative link in a Markdown file names a file or folder that exists;
 //   host:     code that runs on the development machine is apart from the code that ships (Tooling-Plan.md §4.4): no
@@ -23,7 +24,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 bool report = args.Contains("--report");
-string root = Git(Directory.GetCurrentDirectory(), "rev-parse", "--show-toplevel").Trim();
+string root = Repository.Root;
 string[] files = Git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
     .Split('\0', StringSplitOptions.RemoveEmptyEntries)
     .Where(f => File.Exists(Path.Combine(root, f)))

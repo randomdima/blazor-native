@@ -22,11 +22,11 @@ public class ScrollTests
 
     private static (Document Document, DocumentView View, Interaction Interaction) Setup()
     {
-        (Document document, DocumentView view) = HitTestTests.Page(Markup);
+        (Document document, DocumentView view) = MarkupPage.Load(Markup);
         return (document, view, new Interaction(view, view.Style));
     }
 
-    private static Element Id(Document d, string id) => HitTestTests.ById(d, id);
+    private static Element Id(Document d, string id) => Tree.ById(d, id);
 
     [Fact]
     public void RangesAreWhatTheContentOverflows()
@@ -75,7 +75,7 @@ public class ScrollTests
     [Fact]
     public void TouchActionDecidesWhichPansATouchMayMakeUpToTheScrollerThatMoves()
     {
-        (Document document, DocumentView view) = HitTestTests.Page("""
+        (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html>
             <html><head><style>
             body { margin: 0; }

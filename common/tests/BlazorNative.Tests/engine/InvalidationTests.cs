@@ -85,9 +85,9 @@ public class InvalidationTests
 
     private static (Document Document, StyleEngine Engine, List<CssStyleSheet> Sheets) LoadPage(string page)
     {
-        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/expected", page + ".json")));
+        using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
-        return Load(File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html")), page + ".html", viewport[0].GetSingle(), viewport[1].GetSingle());
+        return Load(File.ReadAllText(Repository.ReferencePages(page + ".html")), page + ".html", viewport[0].GetSingle(), viewport[1].GetSingle());
     }
 
     /// <summary>The names the sheets' selectors test, arguments included: the classes, ids and attributes worth changing.</summary>
@@ -133,38 +133,8 @@ public class InvalidationTests
 
     /// <summary>Each element's styles and custom properties, by reference: both are immutable, so they keep what the incremental pass made.</summary>
     private static List<(string Path, ComputedStyle Style, ComputedStyle Before, ComputedStyle After, ComputedStyle Marker, CustomProperties Custom)> Snapshot(Document document)
-        => StyleTests.Elements(document.DocumentElement!, "html:0")
+        => Tree.Elements(document.DocumentElement!, "html:0")
             .Select(e => (e.Path, e.Element.Style!, e.Element.BeforeStyle, e.Element.AfterStyle, e.Element.MarkerStyle, e.Element.CustomProperties!)).ToList();
-
-    internal static bool Same(ComputedStyle a, ComputedStyle b)
-    {
-        if (ReferenceEquals(a, b))
-            return true;
-        if (a == null || b == null)
-            return false;
-        for (int g = 0; g < a.Groups.Length; g++)
-        {
-            for (int slot = 0; slot < a.Groups[g].Values.Length; slot++)
-            {
-                if (!a.Groups[g].SameSlot(b.Groups[g], slot))
-                    return false;
-            }
-        }
-        return true;
-    }
-
-    internal static string Differences(ComputedStyle a, ComputedStyle b)
-    {
-        if (a == null || b == null)
-            return a == null ? "none, a full restyle gives one" : "one, a full restyle gives none";
-        var lines = new List<string>();
-        for (int p = 0; p < CssProperties.Count; p++)
-        {
-            if (!a[(CssProperty)p].Equals(b[(CssProperty)p]))
-                lines.Add($"{CssProperties.Name((CssProperty)p)}: {a[(CssProperty)p]} incremental, {b[(CssProperty)p]} full");
-        }
-        return string.Join("; ", lines);
-    }
 
     /// <summary>Styles what the change dirtied, then restyles everything and checks nothing differs; returns how many elements the change restyled.</summary>
     private static int AssertEqualsFullRestyle(Document document, StyleEngine engine, string change)
@@ -173,7 +143,7 @@ public class InvalidationTests
         engine.Style(document);
         int restyled = engine.ElementsStyled - styled;
         var incremental = Snapshot(document);
-        foreach ((string _, Element element) in StyleTests.Elements(document.DocumentElement!, "html:0"))
+        foreach ((string _, Element element) in Tree.Elements(document.DocumentElement!, "html:0"))
             Assert.Equal(NodeFlags.None, element.Flags & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty));
         engine.RestyleAll(document);
         engine.Style(document);
@@ -181,11 +151,11 @@ public class InvalidationTests
         for (int i = 0; i < full.Count; i++)
         {
             (string path, ComputedStyle style, ComputedStyle before, ComputedStyle after, ComputedStyle marker, CustomProperties custom) = incremental[i];
-            Assert.True(Same(style, full[i].Style), $"{change}: {path}: {Differences(style, full[i].Style)}");
+            Assert.True(StyleComparison.Same(style, full[i].Style), $"{change}: {path}: {StyleComparison.Differences(style, full[i].Style)}");
             Assert.True(custom.Equivalent(full[i].Custom), $"{change}: {path}: custom properties");
-            Assert.True(Same(before, full[i].Before), $"{change}: {path}::before: {Differences(before, full[i].Before)}");
-            Assert.True(Same(after, full[i].After), $"{change}: {path}::after: {Differences(after, full[i].After)}");
-            Assert.True(Same(marker, full[i].Marker), $"{change}: {path}::marker: {Differences(marker, full[i].Marker)}");
+            Assert.True(StyleComparison.Same(before, full[i].Before), $"{change}: {path}::before: {StyleComparison.Differences(before, full[i].Before)}");
+            Assert.True(StyleComparison.Same(after, full[i].After), $"{change}: {path}::after: {StyleComparison.Differences(after, full[i].After)}");
+            Assert.True(StyleComparison.Same(marker, full[i].Marker), $"{change}: {path}::marker: {StyleComparison.Differences(marker, full[i].Marker)}");
         }
         return restyled;
     }
@@ -208,7 +178,7 @@ public class InvalidationTests
         attributes.TryAdd("data-untested", "1");
         int restyled = 0;
         int style = atoms.Intern("style");
-        foreach ((string path, Element element) in StyleTests.Elements(document.DocumentElement!, "html:0").ToList())
+        foreach ((string path, Element element) in Tree.Elements(document.DocumentElement!, "html:0").ToList())
         {
             foreach (ElementState state in States)
             {
@@ -269,7 +239,7 @@ public class InvalidationTests
     }
 
     [Theory]
-    [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
+    [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ChangesRestyleWhatAFullRestyleWouldOnTheReferencePages(string page)
     {
         (Document document, StyleEngine engine, List<CssStyleSheet> sheets) = LoadPage(page);
@@ -292,7 +262,7 @@ public class InvalidationTests
     public void ATextChangeThatEmptiesAnElementRestylesWhatEmptyMatches()
     {
         (Document document, StyleEngine engine, _) = Load(Synthetic, "synthetic.html", 800, 600);
-        Element empty = HitTestTests.ById(document, "empty");
+        Element empty = Tree.ById(document, "empty");
         TextNode text = document.CreateText("");
         empty.AppendChild(text);
         AssertEqualsFullRestyle(document, engine, "an empty text added");
@@ -308,7 +278,7 @@ public class InvalidationTests
         Element span = document.CreateElement(KnownAtoms.Span);
         empty.AppendChild(span);
         AssertEqualsFullRestyle(document, engine, "an element inserted");
-        HitTestTests.ById(document, "kind").AppendChild(span);
+        Tree.ById(document, "kind").AppendChild(span);
         AssertEqualsFullRestyle(document, engine, "the element moved away");
     }
 
@@ -377,7 +347,7 @@ public class InvalidationTests
     /// </summary>
     private static void InsertAndRemoveEverywhere(Document document, StyleEngine engine)
     {
-        List<Element> lists = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
+        List<Element> lists = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
             .Where(e => e.Parent is Element { Tag: KnownAtoms.Body }).ToList();
         for (int l = 0; l < lists.Count; l++)
         {
@@ -468,7 +438,7 @@ public class InvalidationTests
             <html><head><style>li:first-child { color: red; } li:last-child { color: blue; } li + li { margin-top: 1px; }</style></head>
             <body><ul id="list"></ul></body></html>
             """, "reach.html", 800, 600);
-        Element list = HitTestTests.ById(document, "list");
+        Element list = Tree.ById(document, "list");
         for (int i = 0; i < 100; i++)
             list.AppendChild(Item());
         engine.Style(document);
@@ -488,7 +458,7 @@ public class InvalidationTests
             <html><head><style>li:nth-child(odd) { color: red; }</style></head>
             <body><ul id="list"></ul></body></html>
             """, "nth.html", 800, 600);
-        list = HitTestTests.ById(document, "list");
+        list = Tree.ById(document, "list");
         for (int i = 0; i < 100; i++)
             list.AppendChild(Item());
         engine.Style(document);
@@ -526,7 +496,7 @@ public class InvalidationTests
             </style></head>
             <body><div id="rows"></div><div id="zebra"></div></body></html>
             """, "keyed.html", 800, 600);
-        Element rows = HitTestTests.ById(document, "rows"), zebra = HitTestTests.ById(document, "zebra");
+        Element rows = Tree.ById(document, "rows"), zebra = Tree.ById(document, "zebra");
         for (int i = 0; i < 100; i++)
         {
             rows.AppendChild(Item(null));
@@ -619,7 +589,7 @@ public class InvalidationTests
             <ol><li class="x">x</li><li class="x">y</li></ol>
             </body></html>
             """, "keyed.html", 800, 600);
-        List<Element> lists = StyleTests.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
+        List<Element> lists = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element)
             .Where(e => e.Tag is KnownAtoms.Ul).ToList();
         string[] kinds = ["", "sel", "a", "b", "a sel"];
         foreach (Element list in lists)
@@ -727,7 +697,7 @@ public class InvalidationTests
     public void ASubjectOnlyChangeRestylesOneElementAndAnUntestedAttributeNone()
     {
         (Document document, StyleEngine engine, _) = Load(Synthetic, "synthetic.html", 800, 600);
-        Element wide = HitTestTests.ById(document, "wide"), card = HitTestTests.ById(document, "card"), box = HitTestTests.ById(document, "box");
+        Element wide = Tree.ById(document, "wide"), card = Tree.ById(document, "card"), box = Tree.ById(document, "box");
         int style = document.Atoms.Intern("style");
 
         Assert.Equal(0, Restyled(() => box.SetAttribute(document.Atoms.Intern("data-untested"), "1")));
@@ -838,9 +808,9 @@ public class InvalidationTests
         engine.Style(document);
         for (int i = 0; i < walked.Count; i++)
         {
-            Assert.True(Same(byState[i].Style, walked[i].Style), $"{change}: {byState[i].Path}: {Differences(byState[i].Style, walked[i].Style)} (by state, walked)");
+            Assert.True(StyleComparison.Same(byState[i].Style, walked[i].Style), $"{change}: {byState[i].Path}: {StyleComparison.Differences(byState[i].Style, walked[i].Style)} (by state, walked)");
             Assert.True(byState[i].Custom.Equivalent(walked[i].Custom), $"{change}: {byState[i].Path}: custom properties (by state, walked)");
-            Assert.True(Same(byState[i].After, walked[i].After), $"{change}: {byState[i].Path}::after: {Differences(byState[i].After, walked[i].After)} (by state, walked)");
+            Assert.True(StyleComparison.Same(byState[i].After, walked[i].After), $"{change}: {byState[i].Path}::after: {StyleComparison.Differences(byState[i].After, walked[i].After)} (by state, walked)");
         }
     }
 
@@ -853,9 +823,9 @@ public class InvalidationTests
     public void StatesThroughSiblingCombinatorsRestyleWhatAFullRestyleWouldAndMatchAsTheWalkDoes()
     {
         (Document document, StyleEngine engine, _) = Load(SiblingStatePage(), "siblings.html", 800, 600);
-        var elements = StyleTests.Elements(document.DocumentElement!, "html:0").ToList();
+        var elements = Tree.Elements(document.DocumentElement!, "html:0").ToList();
         Element hovered = null, active = null, focused = null;
-        Element list = HitTestTests.ById(document, "list");
+        Element list = Tree.ById(document, "list");
         foreach ((string path, Element element) in elements)
         {
             hovered = Chain(hovered, element, ElementState.Hover);
@@ -957,7 +927,7 @@ public class InvalidationTests
             (Document document, StyleEngine engine, _) = Load(page.ToString(), "zones.html", 800, 600);
             engine.UseSiblingsByState = byState;
             engine.Style(document);
-            Element area = HitTestTests.ById(document, "area"), field = Children(area).Last();
+            Element area = Tree.ById(document, "area"), field = Children(area).Last();
             Element zone = Children(area).ElementAt(23), next = Children(area).ElementAt(24);
             if (zone.SetState(ElementState.Hover, true))
                 engine.StateChanged(zone, ElementState.Hover);
@@ -1026,7 +996,7 @@ public class InvalidationTests
             </style></head>
             <body><ul id="list">{{items}}</ul><ul><li class="a">1</li><li class="b">2</li></ul><ul>{{late}}</ul></body></html>
             """, "scanned.html", 800, 600);
-        Element list = HitTestTests.ById(document, "list");
+        Element list = Tree.ById(document, "list");
         Check("loaded");
         foreach (string name in new[] { "a", "b", "sel", "x" })
         {
@@ -1087,9 +1057,9 @@ public class InvalidationTests
             engine.UseSiblingScans = true;
             for (int i = 0; i < walked.Count; i++)
             {
-                Assert.True(Same(scanned[i].Style, walked[i].Style), $"{change}: {walked[i].Path}: {Differences(scanned[i].Style, walked[i].Style)} (scanned, walked)");
+                Assert.True(StyleComparison.Same(scanned[i].Style, walked[i].Style), $"{change}: {walked[i].Path}: {StyleComparison.Differences(scanned[i].Style, walked[i].Style)} (scanned, walked)");
                 Assert.True(scanned[i].Custom.Equivalent(walked[i].Custom), $"{change}: {walked[i].Path}: custom properties (scanned, walked)");
-                Assert.True(Same(scanned[i].After, walked[i].After), $"{change}: {walked[i].Path}::after: {Differences(scanned[i].After, walked[i].After)} (scanned, walked)");
+                Assert.True(StyleComparison.Same(scanned[i].After, walked[i].After), $"{change}: {walked[i].Path}::after: {StyleComparison.Differences(scanned[i].After, walked[i].After)} (scanned, walked)");
             }
         }
 
@@ -1122,7 +1092,7 @@ public class InvalidationTests
                 <body><ul id="list"></ul></body></html>
                 """, "long.html", 800, 600);
             engine.UseSiblingScans = scans;
-            Element list = HitTestTests.ById(document, "list");
+            Element list = Tree.ById(document, "list");
             for (int i = 0; i < Items; i++)
                 list.AppendChild(Item(i));
             engine.Style(document);
@@ -1187,7 +1157,7 @@ public class InvalidationTests
                 """, "targets.html", 800, 600);
             engine.UseSiblingsByState = narrow;
             engine.Style(document);
-            Element second = Children(HitTestTests.ById(document, "list")).ElementAt(1);
+            Element second = Children(Tree.ById(document, "list")).ElementAt(1);
             int dataK = document.Atoms.Intern("data-k");
             int[] restyled =
             [
