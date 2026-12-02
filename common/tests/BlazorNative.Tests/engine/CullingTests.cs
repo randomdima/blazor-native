@@ -116,12 +116,8 @@ public class CullingTests(ITestOutputHelper output)
 
     private void AssertSameFrames(DisplayList expected, Images.ImageStore expectedImages, DisplayList actual, Images.ImageStore actualImages, string what)
     {
-        (UiDevice device, string problem) = RenderTests.Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         uint[] a = RenderTests.Frame(device, expected, expectedImages), b = RenderTests.Frame(device, actual, actualImages);
         int differ = a.Zip(b).Count(p => p.First != p.Second);
         Assert.True(differ == 0, $"{what}: {differ} pixels differ");

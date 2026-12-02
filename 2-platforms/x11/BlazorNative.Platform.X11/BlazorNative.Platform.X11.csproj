@@ -5,9 +5,6 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>The X11 platform: a window, pointer and keyboard through libxcb and libxkbcommon.</Description>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Optimize>true</Optimize>
-    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../common/BlazorNative.Platform/BlazorNative.Platform.csproj" />

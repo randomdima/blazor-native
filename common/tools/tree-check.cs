@@ -1,13 +1,15 @@
 #!/usr/bin/env -S dotnet run --file
-// The repository's own rules (common/Structure-Plan.md §2), over the files git tracks or would track:
-//   links:   every relative link in a Markdown file names a file or folder that exists;
-//   host:    code that runs on the development machine is apart from the code that ships (Tooling-Plan.md §4.4): no
-//            Python or shell script anywhere; a file-based C# program only under a tools/ or tests/ folder; and no shipped
-//            project referencing a host project (one under tools/ or tests/) but as an analyzer, its assembly not
-//            referenced. Host code is what Directory.Build.props marks BlazorNativeHost, by the same paths;
-//   folders: at most 6 subfolders per folder, and a folder with subfolders holds only index files and its own docs;
-//   layers:  a project in layer N (N-name/) references layers up to N only, never the root common/, and within its
-//            layer only its own slice or the layer's common/; the layer's root projects compose its slices.
+// The repository's own rules (common/Structure-Plan.md §1–§3), over the files git tracks or would track:
+//   links:    every relative link in a Markdown file names a file or folder that exists;
+//   host:     code that runs on the development machine is apart from the code that ships (Tooling-Plan.md §4.4): no
+//             Python or shell script anywhere; a file-based C# program only under a tools/ or tests/ folder; and no shipped
+//             project referencing a host project (one under tools/ or tests/) but as an analyzer, its assembly not
+//             referenced. Host code is what Directory.Build.props marks BlazorNativeHost, by the same paths;
+//   folders:  at most 6 subfolders per folder, and a folder with subfolders holds only index files and its own docs;
+//   layers:   a project in layer N (N-name/) references layers up to N only, never the root common/, and within its
+//             layer only its own slice or the layer's common/; the layer's root projects compose its slices;
+//   projects: each project sits in a folder named for it, but a layer's root projects; no two share a name, as their
+//             output folders (build/bin/<name>, build/host/<name>) would.
 //
 //   common/tools/tree-check.cs            fail on a violation (the Test target)
 //   common/tools/tree-check.cs --report   list them, exit 0
@@ -32,6 +34,7 @@ Check("check-links", "dangling link(s)", Links.Dangling(root, files));
 Check("check-host", "violation(s)", Host.Violations(root, files));
 Check("check-folders", "violation(s)", Folders.Violations(files));
 Check("check-layers", "violation(s)", Layers.Violations(root, files));
+Check("check-projects", "violation(s)", Projects.Violations(files));
 return report || failures == 0 ? 0 : 1;
 
 void Check(string name, string noun, List<string> found)
@@ -226,6 +229,30 @@ static class Layers
                 found.Add($"{build}: layer {from} references layer {to}, above it: {target} ({item.Name.LocalName})");
             else if (to == from && Slice(build) is string slice && Slice(target) is string other && other != slice && other != "common")
                 found.Add($"{build}: slice {slice}/ references its sibling {other}/: {target} ({item.Name.LocalName})");
+        }
+        return found;
+    }
+
+    /// <summary>A project directly in a layer's folder, which composes its slices.</summary>
+    public static bool IsRootProject(string path) => Of(path) > 0 && path.Count(c => c == '/') == 1;
+}
+
+static class Projects
+{
+    public static List<string> Violations(IEnumerable<string> files)
+    {
+        var found = new List<string>();
+        var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string project in files.Where(f => Path.GetExtension(f) == ".csproj"))
+        {
+            string name = Path.GetFileNameWithoutExtension(project);
+            string folder = Path.GetFileName(Path.GetDirectoryName(project));
+            if (folder != name && !Layers.IsRootProject(project))
+                found.Add($"{project}: not in a folder named for it ({name}/)");
+            if (byName.TryGetValue(name, out string first))
+                found.Add($"{project}: named as {first}: both would build into one output folder ({name}/)");
+            else
+                byName[name] = project;
         }
         return found;
     }

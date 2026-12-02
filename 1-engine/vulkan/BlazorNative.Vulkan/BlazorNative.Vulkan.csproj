@@ -6,9 +6,7 @@
     <IsPackable>true</IsPackable>
     <Description>The engine's renderer: the display list drawn with Vulkan through Vortice.Vulkan.</Description>
     <RootNamespace>BlazorNative.Vulkan</RootNamespace>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ShadersClass>BlazorNative.Vulkan.Shaders</ShadersClass>
-    <ShadersTargetEnv>vulkan1.1</ShadersTargetEnv>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
   <ItemGroup>

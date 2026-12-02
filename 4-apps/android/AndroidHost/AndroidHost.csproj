@@ -11,7 +11,6 @@
     <TargetFramework>net11.0-android</TargetFramework>
     <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
-    <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>net.blazornative.$(BlazorNativeApp.ToLowerInvariant())</ApplicationId>
     <ApplicationTitle>$(BlazorNativeApp)</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>

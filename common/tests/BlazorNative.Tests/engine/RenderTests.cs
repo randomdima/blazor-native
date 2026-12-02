@@ -10,37 +10,22 @@ namespace BlazorNative.Tests;
 
 /// <summary>
 /// The renderer's frames of the reference pages on lavapipe against Chromium's screenshots (UI-Engine-Plan.md §9). Without
-/// Vulkan the tests pass and say so. BLAZOR_NATIVE_RENDER_DUMP=1 writes each frame and its difference to .tmp/ui-render.
+/// Vulkan they fail, or pass and say so (<see cref="RenderDevice"/>). BLAZOR_NATIVE_RENDER_DUMP=1 writes each frame and
+/// its difference to .tmp/ui-render.
 /// </summary>
 [Collection(TextPorts.Collection)]
 public class RenderTests(ITestOutputHelper output)
 {
-    internal static readonly Lazy<(UiDevice Device, string Problem)> Device = new(() =>
-    {
-        try
-        {
-            return (UiDevice.Create("ui-tests", screen: false, preferredDevice: "llvmpipe"), null);
-        }
-        catch (Exception e) when (e is VulkanException or DllNotFoundException or InvalidOperationException)
-        {
-            return (null, e.Message);
-        }
-    });
-
     /// <summary>The same device kept to Vulkan 1.1: a render pass and 1.1's barriers.</summary>
     internal static readonly Lazy<UiDevice> Vulkan11 = new(() => UiDevice.Create("ui-tests", surface: null, preferredDevice: "llvmpipe", vulkan13: false));
 
     internal static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
 
-    /// <summary>The frame of <paramref name="page"/> at a device pixel ratio, or null when there is no Vulkan.</summary>
+    /// <summary>The frame of <paramref name="page"/> at a device pixel ratio, or null when there is no device and none is required.</summary>
     internal (uint[] Pixels, int Width, int Height)? Render(string page, float ratio = 1)
     {
-        (UiDevice device, string problem) = Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return null;
-        }
         (Document _, LayoutEngine engine) = LayoutTests.Layout(page, ratio);
         var list = new DisplayList();
         new Painter(engine).Paint(list);
@@ -73,12 +58,8 @@ public class RenderTests(ITestOutputHelper output)
     [MemberData(nameof(PaintTests.Pages), MemberType = typeof(PaintTests))]
     public void Vulkan11DrawsTheSameFrames(string page)
     {
-        (UiDevice device, string problem) = Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         Assert.True(device.Vulkan13, $"{device.Name}: the 1.3 path is the reference");
         Assert.False(Vulkan11.Value.Vulkan13);
         (DocumentView view, float _, float _) = IncrementalTests.View(page);
@@ -106,12 +87,8 @@ public class RenderTests(ITestOutputHelper output)
     [MemberData(nameof(States))]
     public void StatesMatchChromium(string page, string state)
     {
-        (UiDevice device, string problem) = Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         string html = File.ReadAllText(Repository.Path("1-engine/common/tests/reference/pages", page + ".html"));
         string[] spec = System.Text.RegularExpressions.Regex.Match(html, $"<meta\\s+name=\"bn-state\"\\s+content=\"{state} ([^\"]+)\"").Groups[1].Value.Split(' ');
         (DocumentView view, float width, float height) = IncrementalTests.View(page);
@@ -192,12 +169,8 @@ public class RenderTests(ITestOutputHelper output)
     [InlineData("rings")]
     public void RingsDrawnAsStripsMatchWholeQuadsExactly(string page)
     {
-        (UiDevice device, string problem) = Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         DocumentView view = page == "rings" ? HitTestTests.Page(Rings).View : IncrementalTests.View(page).View;
         if (page == "rings")
             view.Update(800, 400);

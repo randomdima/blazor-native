@@ -1,20 +1,21 @@
 <Project>
   <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Perf. -->
 
-  <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the tree check (the docs' links, host code apart);
-       BlazorNative.Tests, which checks its layers, the vendored fonts and the reference set, and the renderer's frames on
-       lavapipe. -->
+  <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the tree check (links, host code apart, folders, layers,
+       projects); BlazorNative.Tests in Configuration (Release, as it ships: the allocation tests measure that build), which
+       checks its layers, the vendored fonts and the reference set, and the renderer's frames on lavapipe. Without a Vulkan
+       device the render tests fail; BLAZOR_NATIVE_REQUIRE_VULKAN=0 lets them pass. -->
   <Target Name="Test">
     <Exec Command="$(RunFile) common/tools/tree-check.cs" StandardOutputImportance="high" />
     <!-- The console logger at minimal: a failed test's message and stack, which -v q alone leaves out. -->
-    <Exec Command="&quot;$(Dotnet)&quot; test common/tests/BlazorNative.Tests --nologo -v q --logger &quot;console;verbosity=minimal&quot;" StandardOutputImportance="high" />
+    <Exec Command="&quot;$(Dotnet)&quot; test common/tests/BlazorNative.Tests -c $(Configuration) --nologo -v q --logger &quot;console;verbosity=minimal&quot;" StandardOutputImportance="high" />
   </Target>
 
   <!-- The engine's Chromium references (1-engine/common/tests/reference/expected): screenshots and geometry of 1-engine/common/tests/reference/pages,
        rendered with the vendored fonts only. Run on purpose (-p:Pages=02-text for some, space-separated) and look at them
        before committing; the check renders again and reports drift, as after a Chromium update. Some pages are rendered at
        device pixel ratios too (HiDPI-Plan.md H1, NAME@R.*); -p:Ratio="2 1.5" limits a run to those ratios (1: the plain
-       references). -->
+       references). Without Chromium both fail; BLAZOR_NATIVE_REQUIRE_CHROMIUM=0 lets the check pass. -->
   <Target Name="_ReferenceOptions">
     <ItemGroup>
       <!-- Unescape: a property function's ';' is escaped and would not split the list. -->
@@ -44,7 +45,7 @@
   <Target Name="Perf">
     <MSBuild Projects="$(Solution)" Targets="Build" Properties="Configuration=Release" BuildInParallel="true" />
     <Exec Command="&quot;$(Dotnet)&quot; build common/tests/perf/HtmlSpike/HtmlSpike.csproj -c Release --nologo -v q" />
-    <RemoveDir Directories="$(BuildDir)obj/HtmlView/Release/net11.0/$(Rid)/R2R" />
+    <RemoveDir Directories="$(BuildDir)obj/HtmlView/Release/$(TargetFramework)/$(Rid)/R2R" />
     <Exec Command="&quot;$(Dotnet)&quot; publish 4-apps/htmlview/HtmlView/HtmlView.csproj -c Release $(ReadyToRun) -o &quot;$(_PerfHtmlView)&quot; --nologo -v q" />
     <Exec Command="$(RunFile) common/tools/perf.cs -- --rid $(Rid) --htmlview &quot;$(_PerfHtmlView)htmlview.dll&quot; --diagnostics $(PerfDiagnostics)"
           StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />

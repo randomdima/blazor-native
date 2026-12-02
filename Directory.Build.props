@@ -4,7 +4,6 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The Android host packs the app BlazorNativeApp names: each app gets a host of its own. Only the host: its references
          build without the property (GlobalPropertiesToRemove) but restore with it, so their outputs must not depend on it. -->
@@ -19,6 +18,16 @@
     <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseOutputPath Condition="'$(BlazorNativeHost)' == 'true'">$(MSBuildThisFileDirectory)build/host/$(BlazorNativeOutputName)/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/$(BlazorNativeOutputName)/</BaseIntermediateOutputPath>
+    <VSTestResultsDirectory>$(MSBuildThisFileDirectory)build/test-results/$(BlazorNativeOutputName)/</VSTestResultsDirectory>
+  </PropertyGroup>
+  <!-- Settings by role, none per project: Optimize and DebugType are left to the SDK's Configuration, so Debug and Release
+       mean the same in every layer (the Release target publishes without symbols). The engine (1-engine) keeps its usings
+       explicit; the layers above and the host code take the SDK's implicit ones. An executable runs as `dotnet name.dll`,
+       without a native launcher (Android's RID has none anyway). -->
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ImplicitUsings Condition="$(_BlazorNativeProjectPath.StartsWith('/1-engine/'))">disable</ImplicitUsings>
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <!-- Packages (BlazorNative.proj's Pack): the libraries opt in with IsPackable and a Description. -->
   <PropertyGroup>

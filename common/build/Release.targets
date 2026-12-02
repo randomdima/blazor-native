@@ -53,18 +53,18 @@
   </Target>
 
   <!-- A UI app as customers get it (Cross-Platform-Plan.md §9): a framework-dependent build for Rid (linux-x64 by default,
-       win-x64 for Windows), ReadyToRun, without debug symbols, with its README and the fonts' licence, zipped as
-       build/release/<app>-<date>-<commit>-<rid>.zip. Rid=any makes the one build, without ReadyToRun, that runs on Linux
-       and Windows both. -->
+       win-x64 for Windows), ReadyToRun, without debug symbols, with the fonts' licence and its README if it has one,
+       zipped as build/release/<app>-<date>-<commit>-<rid>.zip. Rid=any makes the one build, without ReadyToRun, that runs
+       on Linux and Windows both. -->
   <Target Name="Release" DependsOnTargets="_AppProject;_ReleaseStamp">
     <PropertyGroup>
       <_ReleaseOut>$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp)-$(Rid)/</_ReleaseOut>
       <_ReleaseOptions Condition="'$(Rid)' != 'any'">$(ReadyToRun)</_ReleaseOptions>
     </PropertyGroup>
     <!-- The project's compiled images go too: the SDK compiles again only for changed assemblies, not for changed arguments. -->
-    <RemoveDir Directories="$(_ReleaseOut);$(BuildDir)obj/$(App)/Release/net11.0/$(Rid)/R2R" />
+    <RemoveDir Directories="$(_ReleaseOut);$(BuildDir)obj/$(App)/Release/$(TargetFramework)/$(Rid)/R2R" />
     <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(AppProject)&quot; -c Release $(_ReleaseOptions) -o &quot;$(_ReleaseOut)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false" />
-    <Copy SourceFiles="$(AppDir)README.md" DestinationFolder="$(_ReleaseOut)" />
+    <Copy SourceFiles="$(AppDir)README.md" DestinationFolder="$(_ReleaseOut)" Condition="Exists('$(AppDir)README.md')" />
     <BlazorNativeZip Folder="$(_ReleaseOut)" />
   </Target>
 
@@ -128,7 +128,7 @@
        Needs the android workload and SDK (AndroidSdkDirectory: ANDROID_HOME, else ~/.local/share/android-sdk). -->
   <Target Name="Android" DependsOnTargets="_AppProject;_ReleaseStamp">
     <PropertyGroup>
-      <_Apk>$(BuildDir)bin/AndroidHost-$(App)/Release/net11.0-android/android-arm64/net.blazornative.$(App.ToLowerInvariant())-Signed.apk</_Apk>
+      <_Apk>$(BuildDir)bin/AndroidHost-$(App)/Release/$(TargetFramework)-android/android-arm64/net.blazornative.$(App.ToLowerInvariant())-Signed.apk</_Apk>
     </PropertyGroup>
     <Exec Command="&quot;$(Dotnet)&quot; build 4-apps/android/AndroidHost/AndroidHost.csproj -c Release --nologo -v q -p:BlazorNativeApp=$(App) &quot;-p:BlazorNativeAppProject=$(AppProject)&quot; &quot;-p:AndroidSdkDirectory=$(AndroidSdkDirectory)&quot;" />
     <Copy SourceFiles="$(_Apk)" DestinationFiles="$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp).apk" />

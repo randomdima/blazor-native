@@ -80,7 +80,11 @@ public class PresentWaitTests(ITestOutputHelper output)
                 }
                 catch (Exception e) when (e is VulkanFailure or DllNotFoundException or InvalidOperationException)
                 {
-                    output.WriteLine($"no Vulkan device ({preferred ?? "default"}): {e.Message}");
+                    // Lavapipe is the one device every run has; the machine's other GPU may be missing.
+                    if (preferred != null)
+                        RenderDevice.Unavailable(output, $"{preferred}: {e.Message}");
+                    else
+                        output.WriteLine($"no Vulkan device (default): {e.Message}");
                     continue;
                 }
                 using (gpu)
@@ -91,7 +95,7 @@ public class PresentWaitTests(ITestOutputHelper output)
                 }
             }
         }
-        if (RenderTests.Device.Value.Device is { } offscreen)
+        if (RenderDevice.Get(output) is { } offscreen)
             Assert.False(offscreen.PresentWait);                // not asked for without a swapchain
     }
 }

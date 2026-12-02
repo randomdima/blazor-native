@@ -4,10 +4,6 @@
   <PropertyGroup>
     <AssemblyName>uidemo</AssemblyName>
     <OutputType>Exe</OutputType>
-    <UseAppHost>false</UseAppHost>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Optimize>true</Optimize>
-    <DebugType>none</DebugType>
     <!-- The fonts it uses, where they are packed per app (the APK): no italics. -->
     <BlazorNativeFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</BlazorNativeFonts>
   </PropertyGroup>

@@ -1076,7 +1076,7 @@ public class UiDemoTests
     [InlineData(860, 380)]
     public void EachTabDrawsToAPngOnRequest(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") != "1" || RenderTests.Device.Value.Device is not { } device)
+        if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_RENDER_DUMP") != "1" || RenderDevice.Get() is not { } device)
             return;
         using var demo = new Demo(width, height);
         string directory = Repository.Path(".tmp/ui-render");

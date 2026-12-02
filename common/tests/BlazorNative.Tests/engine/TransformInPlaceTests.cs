@@ -37,12 +37,9 @@ public class TransformInPlaceTests(ITestOutputHelper output)
             (InPlace, Repainting, _width, _height, _hitStep) = (inPlace, repainting, width, height, hitStep);
             Assert.True(inPlace.TransformsInPlace, "on by default");
             repainting.TransformsInPlace = false;
-            (_device, string problem) = RenderTests.Device.Value;
+            _device = RenderDevice.Get(output);
             if (_device == null)
-            {
-                output.WriteLine($"no Vulkan: {problem}");
                 return;
-            }
             _renderer = new UiRenderer(_device, RenderTests.Glyphs.Value, inPlace.Layout.Images);
             _target = new UiOffscreen(_device, inPlace.List.Width, inPlace.List.Height);
             _renderer.SetDisplayList(inPlace.List);
@@ -173,7 +170,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         pair.Change("and turned again", v => Each(v, (e, i) => i == 0 ? "transform: rotate(9deg)" : null), ViewChange.Transformed);
         output.WriteLine($"{page}: {transformed.Count} transformed boxes; {pair.Transformed} updates in place, {pair.RewrittenByRenderer} of them in place in the renderer");
         Assert.True(pair.Transformed >= 6, $"{pair.Transformed} updates in place");
-        Assert.True(RenderTests.Device.Value.Device == null || pair.RewrittenByRenderer >= 3, $"{pair.RewrittenByRenderer} in place in the renderer");
+        Assert.True(RenderDevice.Get(output) == null || pair.RewrittenByRenderer >= 3, $"{pair.RewrittenByRenderer} in place in the renderer");
 
         // Each transformed element's style attribute: its own declarations, then the step's (null: unchanged).
         void Each(DocumentView v, Func<Element, int, string> declarations)
@@ -278,7 +275,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         output.WriteLine($"{pair.Transformed} updates in place, {pair.RewrittenByRenderer} of them in place in the renderer");
         // A transform's first change places its text under the new matrix; the next, in the following frame, finds it moving
         // and samples the text; the frames after are rewritten in place.
-        Assert.True(RenderTests.Device.Value.Device == null || pair.RewrittenByRenderer - before == 2,
+        Assert.True(RenderDevice.Get(output) == null || pair.RewrittenByRenderer - before == 2,
             $"{pair.RewrittenByRenderer - before} of the transition's frames in place in the renderer");
         pair.Settle();
     }
@@ -301,7 +298,7 @@ public class TransformInPlaceTests(ITestOutputHelper output)
         (Document document, DocumentView view) = HitTestTests.Page(markup.Append("</body></html>").ToString());
         Element row = document.GetElementById("r7")!;
         Assert.Equal(40, view.List.Transforms.Count);
-        (UiDevice device, _) = RenderTests.Device.Value;
+        UiDevice device = RenderDevice.Get(output);
         using UiRenderer renderer = device != null ? new UiRenderer(device, RenderTests.Glyphs.Value) : null;
         renderer?.SetDisplayList(view.List);
         renderer?.BuildInstances();

@@ -5,14 +5,9 @@
   <PropertyGroup>
     <AssemblyName>pointerbench</AssemblyName>
     <OutputType>Exe</OutputType>
-    <UseAppHost>false</UseAppHost>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Optimize>true</Optimize>
-    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../../../4-apps/uidemo/UiDemo/UiDemo.csproj" />
-    <ProjectReference Include="../../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
   </ItemGroup>
 </Project>

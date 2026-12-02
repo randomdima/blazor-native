@@ -5,9 +5,6 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>The Windows platform: a Win32 window, its message loop, mouse, keys and text.</Description>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Optimize>true</Optimize>
-    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../common/BlazorNative.Platform/BlazorNative.Platform.csproj" />

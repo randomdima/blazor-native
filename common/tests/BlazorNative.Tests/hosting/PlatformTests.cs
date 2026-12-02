@@ -315,8 +315,7 @@ public class PlatformTests
     [Fact]
     public void TheFrameIsDrawnUnderThePageWithATransparentShadow()
     {
-        (UiDevice device, _) = RenderTests.Device.Value;
-        if (device == null)
+        if (RenderDevice.Get() is not { } device)
             return;
         using var platform = new FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;
@@ -399,8 +398,7 @@ public class PlatformTests
     [Fact]
     public void EveryPixelOfAFloatingFramesOpaqueRegionIsDrawnOpaque()
     {
-        (UiDevice device, _) = RenderTests.Device.Value;
-        if (device == null)
+        if (RenderDevice.Get() is not { } device)
             return;
         using var platform = new FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;

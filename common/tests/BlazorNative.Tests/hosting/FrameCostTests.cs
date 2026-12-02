@@ -34,8 +34,7 @@ public class FrameCostTests
     [InlineData(false)]
     public void AnAnimatedFrameInAWindowFrameAllocatesNothingOnceWarm(bool vulkan13)
     {
-        (UiDevice device, _) = RenderTests.Device.Value;
-        if (device == null)
+        if (RenderDevice.Get() is not { } device)
             return;
         if (!vulkan13)
             device = RenderTests.Vulkan11.Value;
@@ -87,8 +86,7 @@ public class FrameCostTests
     [Fact]
     public void GpuTimesAreReadBeforeTheRecordingAndOncePerFrame()
     {
-        (UiDevice device, _) = RenderTests.Device.Value;
-        if (device == null)
+        if (RenderDevice.Get() is not { } device)
             return;
         var text = (TextPort)TextPorts.Vendored;
         var glyphs = new GlyphCache(text);
@@ -122,8 +120,7 @@ public class FrameCostTests
     [Fact]
     public void TransformAnimationsRewriteTheirMatricesInPlaceAndAllocateNothing()
     {
-        (UiDevice device, _) = RenderTests.Device.Value;
-        if (device == null)
+        if (RenderDevice.Get() is not { } device)
             return;
         using var platform = new PlatformTests.FramelessPlatform();
         var text = (TextPort)TextPorts.Vendored;

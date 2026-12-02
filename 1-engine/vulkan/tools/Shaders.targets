@@ -5,8 +5,8 @@
        generator. -->
   <PropertyGroup>
     <ShadersClass Condition="'$(ShadersClass)' == ''">$(RootNamespace).Shaders</ShadersClass>
-    <!-- The oldest Vulkan the shaders load on. -->
-    <ShadersTargetEnv Condition="'$(ShadersTargetEnv)' == ''">vulkan1.2</ShadersTargetEnv>
+    <!-- The oldest Vulkan the shaders load on: the engine's floor (CLAUDE.md, Vulkan 1.1). -->
+    <ShadersTargetEnv Condition="'$(ShadersTargetEnv)' == ''">vulkan1.1</ShadersTargetEnv>
     <_ShaderWords>$(BaseIntermediateOutputPath)shaders/</_ShaderWords>
   </PropertyGroup>
   <ItemGroup>

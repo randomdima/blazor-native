@@ -35,12 +35,8 @@ public class AtlasOverflowTests(ITestOutputHelper output)
     [Fact]
     public void AFrameNeedingMoreMasksThanTheAtlasHoldsGrowsItAndDrawsAll()
     {
-        (UiDevice device, string problem) = RenderTests.Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         (_, DocumentView view) = HitTestTests.Page(Page(12));
         view.Update(Width, Height);
         var atlas = new GlyphAtlas(pageSize: 256, maxPages: 1);
@@ -62,12 +58,8 @@ public class AtlasOverflowTests(ITestOutputHelper output)
     [Fact]
     public void PastTheGrowthsBoundTheGlyphsThatDoNotFitAreLeftOut()
     {
-        (UiDevice device, string problem) = RenderTests.Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         (_, DocumentView view) = HitTestTests.Page(Page(16));
         view.Update(Width, Height);
         var atlas = new GlyphAtlas(pageSize: 64, maxPages: 1);

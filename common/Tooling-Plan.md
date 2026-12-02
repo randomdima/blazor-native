@@ -81,7 +81,7 @@ Move the project's own tools, scripts and build steps to .NET, so the .NET SDK i
 - A root `BlazorNative.proj` (Traversal SDK, as os.net, or a plain project calling the `MSBuild` task: implementer's call) with targets for everything make did: `Test`, `Pack`, `Release`, `Sdk`, `SdkAot`, `Android`, `UiReference`, `UiReferenceCheck`, `Perf`; make's variables become properties (`App`, `Rid`, `Pages`, `Ratio`, `PerfDiagnostics`). `make window` is not kept: `dotnet run --project 4-apps/uidemo/UiDemo` is the same, and VS Code's tasks exist.
 - Build glue lives in `common/build/` (targets files, inline tasks if any). `build/` stays the output folder only.
 - A file-based program's first run compiles it (about 1 s here); nothing a no-op build runs may be one. `Test` and `Perf` may run them.
-- `Test` runs the tree check and the links check, then `BlazorNative.Tests`. `Pack` keeps dropping the packed version from the NuGet cache.
+- `Test` runs the tree check and the links check, then `BlazorNative.Tests`; since Review-Plan Q1 in the Configuration it is given (Release by default), failing where it has no Vulkan device (README.md, Building). `Pack` keeps dropping the packed version from the NuGet cache.
 - CI, VS Code's tasks, README, CLAUDE.md ("Before a commit", the os.net consumer steps) and the plans' commands name the targets.
 
 ### 4.4 Host code apart from runtime code

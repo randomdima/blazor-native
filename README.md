@@ -39,7 +39,7 @@ Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Me
 | Command | Does |
 |---|---|
 | `dotnet build BlazorNative.proj` | Builds everything but Android, in Release (`-c Debug` for Debug). |
-| `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart) and `BlazorNative.Tests`. |
+| `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart, the folder, layer and project rules) and `BlazorNative.Tests`, in Release (`-c Debug` for Debug); results in `build/test-results`. |
 | `dotnet run --project 4-apps/uidemo/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
 | `dotnet build BlazorNative.proj -t:Release -p:App=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `Rid` (linux-x64; `-p:Rid=any`: IL for Linux and Windows). |
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |
@@ -48,6 +48,10 @@ Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Me
 | `dotnet build BlazorNative.proj -t:UiReference`, `-t:UiReferenceCheck` | Renders the reference pages in Chromium, or checks them for drift; some also at device pixel ratios 2 and 1.5 (`-p:Ratio="2 1.5"` for those alone, `-p:Pages="02-text 08-states"` for some pages). |
 | `dotnet build BlazorNative.proj -t:Perf` | The Performance plan's measurements on lavapipe, kept in `.tmp/perf` (`-p:PerfDiagnostics=0` without the engine's diagnostics). |
 | `dotnet clean BlazorNative.proj` | Deletes `build/`. |
+
+A gate that cannot run fails rather than passes: without a Vulkan device the render tests fail, and without Chromium `UiReferenceCheck` fails. On a machine without them, `BLAZOR_NATIVE_REQUIRE_VULKAN=0` and `BLAZOR_NATIVE_REQUIRE_CHROMIUM=0` (environment variables, for the targets and a plain `dotnet test` alike) let those runs pass, saying what they left out; such a run is not a gate.
+
+Debug and Release are the SDK's in every project, so a configuration means the same in every layer; the `Release` target publishes without symbols.
 
 In VS Code ([.vscode/launch.json](.vscode/launch.json)), the default profile `UiDemo (release)` builds UiDemo optimised, as shipped, with symbols, and starts it under the debugger; `UiDemo (debug)` builds it in Debug. The tasks also build everything and run the tests; the C# extension opens `BlazorNative.slnx` ([.vscode/settings.json](.vscode/settings.json)).
 

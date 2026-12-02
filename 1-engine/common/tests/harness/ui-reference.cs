@@ -7,6 +7,9 @@
 //   1-engine/common/tests/harness/ui-reference.cs references [NAMES] [--ratio R]...   render the references into 1-engine/common/tests/reference/expected (review before committing)
 //   1-engine/common/tests/harness/ui-reference.cs check [NAMES] [--ratio R]...        render again into build/ui-reference and report what differs
 //
+// Without Chromium both fail, as a check that rendered nothing has proved nothing; BLAZOR_NATIVE_REQUIRE_CHROMIUM=0 lets
+// the check pass then, for a machine that has none.
+//
 // Pages in Ratios are rendered at those device pixel ratios as well (HiDPI-Plan.md H1), as NAME@R.png and NAME@R.json:
 // the screenshot in device px, the geometry multiplied into device px (the engine's layout units at that ratio). They
 // have no style dump and no states. --ratio limits a run to the ratios named (1 is the plain references).
@@ -581,7 +584,15 @@ static class UiReference
         JsonObject manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(ReferencesFolder, "references.json"))).AsObject();
         (_, var entries) = RenderAll(names, Path.Combine(Work, "check"), ratios);
         if (entries is null)
-            return 0;                                // no Chromium: nothing to check against, as the GPU harness skips
+        {
+            if (Environment.GetEnvironmentVariable("BLAZOR_NATIVE_REQUIRE_CHROMIUM") == "0")
+            {
+                Console.WriteLine("ui-reference: nothing checked (BLAZOR_NATIVE_REQUIRE_CHROMIUM=0)");
+                return 0;
+            }
+            Console.WriteLine("ui-reference: error: nothing checked; BLAZOR_NATIVE_REQUIRE_CHROMIUM=0 lets a run without Chromium pass");
+            return 1;
+        }
         int differing = 0;
         foreach ((string name, JsonObject entry) in entries)
         {

@@ -52,21 +52,22 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
   tools/           generators, snapshot tools, build glue, spikes (host code)
 ```
 
-Every project sits in a folder named for the project, so a slice that gains `tests/` or `tools/` keeps its paths.
+Every project sits in a folder named for the project, so a slice that gains `tests/` or `tools/` keeps its paths (§3, rule 4).
 
-## 3. Folder rules (enforced)
+## 3. Folder rules
 
-These hold at every level, from the root to inside a project; `common/tools/tree-check.cs` checks them in the `Test` target.
+These hold at every level, from the root to inside a project. Those marked *(enforced)* are what `common/tools/tree-check.cs` checks in the `Test` target, over the files git tracks or would track, each check reported with its count; the others are kept by review.
 
-1. **At most 6 subfolders per folder.** Dot-folders (`.git`, `.github`, `.vscode`, `.claude`, `.tmp`) and ignored output (`build/`, `bin/`, `obj/`) do not count.
-2. **A folder with subfolders holds only index files and docs of its own level:** `README.md` and other `*.md`; build manifests that compose the subfolders (`*.csproj`, `*.proj`, `*.props`, `*.targets`, `*.slnx`); dot-files. At the root also `LICENSE` and `global.json`. Code, scripts and data go into a subfolder.
+1. **At most 6 subfolders per folder** *(enforced)*. Dot-folders (`.git`, `.github`, `.vscode`, `.claude`, `.tmp`) and ignored output (`build/`, `bin/`, `obj/`) do not count.
+2. **A folder with subfolders holds only index files and docs of its own level** *(enforced)*: `README.md` and other `*.md`; build manifests that compose the subfolders (`*.csproj`, `*.proj`, `*.props`, `*.targets`, `*.slnx`); dot-files. At the root also `LICENSE` and `global.json`. Code, scripts and data go into a subfolder.
 3. **A leaf folder** may hold any number of files.
-4. **Tests live in the highest layer they depend on**, so building layer N never needs layer N+1. `BlazorNative.Tests` spans all four (§5), so it sits in the root `common/tests/`. Reference data sits with the slice it describes, below its consumers.
-5. **Vendored data and tools live next to their single consumer;** with several, in the nearest common ancestor's `common/`. The fonts are the text slice's; the generators serve all of 1-engine, so they are in `1-engine/common/tools/`.
-6. **Host code is apart from shipped code** (Tooling-Plan §4.4). Everything under a `tools/` or `tests/` folder, at any depth, is host code: `Directory.Build.props` builds it into `build/host/` and never packs it, and a shipped project references it only as a source generator. No Python or shell script anywhere; a file-based C# program only in a `tools/` or `tests/` folder.
+4. **Each project sits in a folder named for it** *(enforced)*, but a layer's root projects (`4-apps/BlazorNative.Samples.csproj`), and **no two projects share a name** *(enforced)*: their output folders (`build/bin/<name>`, `build/host/<name>`) would be one.
+5. **Tests live in the highest layer they depend on**, so building layer N never needs layer N+1. `BlazorNative.Tests` spans all four (§5), so it sits in the root `common/tests/`. Reference data sits with the slice it describes, below its consumers. The layer check (§1, §2) holds a project in a layer to the layers below; what tests a layer is not checked.
+6. **Vendored data and tools live next to their single consumer;** with several, in the nearest common ancestor's `common/`. The fonts are the text slice's; the generators serve all of 1-engine, so they are in `1-engine/common/tools/`.
+7. **Host code is apart from shipped code** *(enforced)* (Tooling-Plan §4.4). Everything under a `tools/` or `tests/` folder, at any depth, is host code: `Directory.Build.props` builds it into `build/host/` and never packs it, and a shipped project references it only as a source generator. No Python or shell script anywhere; a file-based C# program only in a `tools/` or `tests/` folder.
 
 - **A move is a renames-only commit first, then the path fixes** (R1, R2).
-- **Every relative link in Markdown resolves (enforced).**
+- **Every relative link in Markdown resolves** *(enforced)*.
 
 ## 4. Build
 
@@ -74,8 +75,8 @@ What the template asks, and where this repository stands:
 
 - **One entry point:** `BlazorNative.proj` at the root; test tiers and maintenance actions are its targets (`Test`, `UiReference`, `Perf`, `Pack`, `Release`), options are properties (README.md, Building). Its targets are `common/build/*.targets`; a slice's own build glue sits in its `tools/` (`1-engine/vulkan/tools/Shaders.targets`).
 - **Glue is MSBuild and C#**, no shell scripts (Tooling-Plan).
-- **Settings by role:** `Directory.Build.props` derives host or shipped from a project's path and sets output folders accordingly.
-- **All output under the ignored `build/`**, named by project, so moving a project does not move its output.
+- **Settings by role:** `Directory.Build.props` derives host or shipped from a project's path and sets output folders accordingly; it also sets what was copied per project: implicit usings for all but the engine (1-engine), no native launcher for executables. Optimize and DebugType are left to the SDK's Configuration, so Debug means the same in every layer; `Test` runs in Release unless told otherwise.
+- **All output under the ignored `build/`**, named by project, so moving a project does not move its output; test results in `build/test-results/`.
 - **The structure check** runs first in `Test`.
 - **Open:** a prerequisites manifest that lists every external program (glslc, lavapipe, Chromium, ICU, HarfBuzz, FreeType, libwayland-client, clang) with its role and is checked before the build and against README and CI (R4); package versions in one `Directory.Packages.props` (R5).
 

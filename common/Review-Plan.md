@@ -2,7 +2,7 @@
 
 A whole-project review on 2026-12-02 (seven readers, one per area: CSS and style, markup and view, layout and paint, text and Vulkan, platforms and host, build and tests, docs) found about 110 defects, inconsistencies, duplications and stale docs, none of them in [Tech-Debt.md](Tech-Debt.md). This plan fixes them in eight stages, Q1–Q8, one area each.
 
-**Status (2026-12-02):** planned. No stage started.
+**Status (2026-12-02):** Q1 done (§9); Q2–Q8 open.
 
 ## 1. Problem
 
@@ -248,11 +248,50 @@ Each stage reads its area's findings in §1, confirms, fixes, records its result
 
 - Whether password masking is built in Q3 or registered. Build it if it stays an S: bullets laid out per code point, caret mapped, copy and cut refused.
 - The key-event rule at the seam: delivering down and up for such keys, as Wayland and X11 do, is the likely choice.
-- How `Test` is told that a device and Chromium are required (a property, an environment variable), and what a developer without them runs.
+- ~~How `Test` is told that a device and Chromium are required (a property, an environment variable), and what a developer without them runs.~~ Decided in Q1 (§9): required by default; `BLAZOR_NATIVE_REQUIRE_VULKAN=0` and `BLAZOR_NATIVE_REQUIRE_CHROMIUM=0` let a machine without them pass.
 - Whether `Viewer` keeps an entry of its own on `UiHost`, or `UiHost.Run` takes the viewer's off-screen fallback.
 - Where shared test support and HtmlSpike's corpus live before R3 splits the runner.
 - Whether Mirror-Plan moves to `common/` or records why it stays.
 
 ## 9. Results
 
-None yet.
+### Q1 (2026-12-02)
+
+Every finding of §1.5's build half held and is fixed; none was dropped or registered.
+
+- **Release for every app.** `Release` copied `README.md` unconditionally, and only UiDemo has one (confirmed in the tree), so every other app failed with MSB3030. The copy now runs only when the file exists. `-p:App=RazorTasks` makes its zip (19 files, no README); UiDemo's lists the same 20 files as Tooling-Plan T4's.
+- **Test in its configuration.** `Test` ran `dotnet test` without `-c`, so always in Debug, whatever the root's `Configuration` (Release by default). It passes `-c $(Configuration)` now: Release by default, `-c Debug` for Debug. Both pass. The suite takes 28 s in Release against 1 min 30 s in Debug. No test depended on Debug (§6's risk did not occur).
+- **Debug the same in every layer.** 17 projects in layers 2–4 and the benchmarks set `Optimize` true and `DebugType` none in every configuration; the engine and the tests did not. So in Debug, layers 2–4 were optimised and had no symbols, while layer 1 was neither. All 17, the tests and `AndroidHost` also enabled `ImplicitUsings`, 10 set `UseAppHost` false, and `BlazorNative.Vulkan` repeated `AllowUnsafeBlocks`. None of these is set per project now. `Directory.Build.props` sets them by role: implicit usings for all but 1-engine, which keeps its usings explicit; no native launcher (`UseAppHost` false; Engineering-Notes, "The build"); `Optimize` and `DebugType` left to the SDK's configuration. So Release builds now keep portable symbols in `build/`. What ships is unchanged:
+  - the ten packages list the same files and their nuspecs the same dependencies;
+  - the `Release` target publishes without symbols, as before.
+
+  VS Code's UiDemo tasks lost the overrides that undid the per-project settings. `AndroidHost` keeps `DebugType` none, the APK's own setting. `-t:Android` built an APK of the same size as T4's (3,883,806 B).
+- **TestResults.** `dotnet test` writes its results folder beside the project unless told otherwise. One stray `TestResults/<guid>/` from an earlier run sat in `common/tests/BlazorNative.Tests`, unignored. `VSTestResultsDirectory` in `Directory.Build.props` puts it in `build/test-results/<project>/`, for IDE runs as well.
+- **Missing tools fail** (§8's open decision, taken). Both checks are required by default, and an environment variable lets a machine without the tool pass. Environment variables reach the targets, a plain `dotnet test` and the IDE alike, with no property to pass through.
+  - `ui-reference.cs check` without Chromium printed a line and exited 0. It now exits 1, unless `BLAZOR_NATIVE_REQUIRE_CHROMIUM=0`.
+  - The render tests' "no Vulkan → return" guard was copied 15 times in 7 files. `PresentWaitTests`, `TransformInPlaceTests` and the UiDemo render dump each had a check of their own as well. All of them now go through one helper, `RenderDevice` (`common/tests/BlazorNative.Tests/support/RenderDevice.cs`), which holds the shared lavapipe device that `RenderTests.Device` held. `RenderDevice.Get(output)` fails the test when there is no device, unless `BLAZOR_NATIVE_REQUIRE_VULKAN=0`, in which case it returns null and the test passes with a note. `PresentWaitTests` fails only when lavapipe is missing; the machine's other GPU may be absent.
+  - Both checks were seen to fail. With the Vulkan loader pointed at no driver (`VK_DRIVER_FILES=/nonexistent.json`), 127 of the 140 render, frame-cost, atlas and present-wait tests failed, each naming the variable; with the variable set, all 140 passed. With Chromium off `PATH`, the check exited 1, and with its variable, 0.
+  - README's Building section states the rule.
+- **The tautological assertion.** `TheFilterAndTheCacheChangeNothingOnTheReferencePages` asserted `CacheHits >= 0`, which is always true. Neither it nor `TheFilterAndTheCacheChangeNothing` compared the element counts before indexing. Both now assert the counts are equal.
+  - *Found:* tightened to `SelectorsRejectedByFilter > 0 && CacheHits > 0`, the assertion failed on 24 of the 34 reference pages. On 24 pages the ancestor filter rejected nothing, and on 3 of those (`06-baselines`, `19-text`, `20-wrap`) the cache served nothing either. This is not a defect. The filter is asked only about rules in the element's own buckets, so a descendant selector is never offered to an element without its subject. The cache hits only on siblings with the same matched rules and the same parent. The synthetic page of `CascadeTests` exercised neither.
+  - The page-by-page test now checks only that the styles are alike, and says why. The synthetic test checks that each feature counts exactly when it is on. For that, its page gained a rule that changes nothing (`.d div`) and two identical paragraphs (Engineering-Notes, "Tests").
+- **tree-check.cs** has a fifth check, `check-projects`:
+  - each project sits in a folder named for it, except a layer's root projects (`4-apps/BlazorNative.Samples.csproj`);
+  - no two projects share a name, compared case-insensitively, since their output folders would be one.
+
+  Both were seen to fail, on a misnamed project and a duplicate name planted in `4-apps/`. The file now has the executable bit of the other file programs, and its header cites Structure-Plan §1–§3 instead of §2.
+
+  Structure-Plan §3 now marks each rule *(enforced)* or not. Two of its rules are kept by review only: tests in the highest layer they depend on, and vendored data beside its consumer. The project rule moved there from §2's note.
+- **Shaders.** `Shaders.targets` defaulted to `vulkan1.2`, against the 1.1 floor. Its only user, `BlazorNative.Vulkan`, overrode it with 1.1, so the shaders' SPIR-V did not change. The default is now 1.1, and the override is gone.
+- **TFM.** `Release.targets` (twice) and `Tests.targets` (once) take `$(TargetFramework)` from `Directory.Build.props`, which the root imports, instead of `net11.0`. `.vscode/launch.json` keeps its literal paths, since JSON has no properties.
+- **References.** Several projects referenced projects that a referenced project already brings in. Settings, TaskList and HtmlView now reference `BlazorNative.App` alone. RazorTasks and RowsBench reference `BlazorNative.Components` alone. PointerBench references UiDemo alone, and HtmlSpike `BlazorNative.Text` alone. The solution and the spike build.
+  - Left as they are: `BlazorNative.Tests`, which names the layers it tests and which R3 splits; and the libraries (App, Components, Platform), whose direct references are their packages' dependencies.
+- **In passing (§1.6):** `README.md` and `Tests.targets` listed two of the tree check's checks; they list all five now.
+- **Gate:**
+  - `Test`: the five checks clean; 1,568 passed, 1 skipped, in Release. The baseline, in Debug, was the same 1,568 and 1.
+  - `-c Debug`: the same.
+  - `Pack`: as above.
+  - `Release` for RazorTasks and UiDemo.
+  - `UiReferenceCheck`: 56 of 56 pages match.
+  - The solution builds in Release and in Debug; the spike builds; `-t:Android` builds.
+- **For the later stages:** `Test` is Release by default. A render test takes its device from `RenderDevice.Get(output)`. A gate that cannot run its tool fails. `RenderTests.Vulkan11`, `RenderTests.Glyphs` and the other shared helpers stay where they were, for Q2.

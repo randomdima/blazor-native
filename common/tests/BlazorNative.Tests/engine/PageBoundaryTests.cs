@@ -261,12 +261,8 @@ public class PageBoundaryTests(ITestOutputHelper output)
     [MemberData(nameof(Scenes))]
     public void AtTwoTheEngineDrawsThePageAtOneTwiceAsLarge(string scene)
     {
-        (UiDevice device, string problem) = RenderTests.Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         const int Width = 320, Height = 220;
         var frames = new List<uint[]>();
         foreach (float ratio in new[] { 1f, 2f })
@@ -341,12 +337,8 @@ public class PageBoundaryTests(ITestOutputHelper output)
     [Fact]
     public void AtTwoTheWindowFrameIsTheFrameAtOneTwiceAsLarge()
     {
-        (UiDevice device, string problem) = RenderTests.Device.Value;
-        if (device == null)
-        {
-            output.WriteLine($"no Vulkan: {problem}");
+        if (RenderDevice.Get(output) is not { } device)
             return;
-        }
         var frames = new List<uint[]>();
         (int Width, int Height) surface = default;
         foreach (float ratio in new[] { 1f, 2f })

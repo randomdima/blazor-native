@@ -220,6 +220,7 @@ public class CascadeTests
         .c { color: var(--undefined); width: var(--loop); }
         .d { font-size: 20px; }
         .d .e { font-size: 1.5em; width: 2em; line-height: 150%; }
+        .d div { width: 2em; } /* changes nothing (.d .e wins): for the ancestor filter to reject on the other divs */
         .f { border-width: 2.7px; border-style: solid; font-weight: bolder; }
         .g { width: inherit; color: unset; display: initial; }
         .h { display: flex; } .h > span { display: inline; }
@@ -233,6 +234,7 @@ public class CascadeTests
         <div class="f">borders</div>
         <div style="width: 40px; color: #010203"><div class="g">keywords</div></div>
         <div class="h"><span>blockified</span></div>
+        <p>the cache's</p><p>the cache's</p>
         </body></html>
         """;
 
@@ -308,9 +310,12 @@ public class CascadeTests
         (Document reference, _, AtomTable atoms) = Styled(filter: false, cache: false);
         foreach ((bool filter, bool cache) in new[] { (true, false), (false, true), (true, true) })
         {
-            (Document document, _, _) = Styled(filter, cache);
+            (Document document, StyleEngine engine, _) = Styled(filter, cache);
+            Assert.Equal(filter, engine.SelectorsRejectedByFilter > 0);     // .d div, for every div outside .d
+            Assert.Equal(cache, engine.CacheHits > 0);
             var expected = StyleTests.Elements(reference.DocumentElement!, "html:0").ToArray();
             var actual = StyleTests.Elements(document.DocumentElement!, "html:0").ToArray();
+            Assert.Equal(expected.Length, actual.Length);
             for (int i = 0; i < expected.Length; i++)
             {
                 for (int p = 0; p < CssProperties.Count; p++)
@@ -319,20 +324,25 @@ public class CascadeTests
         }
     }
 
+    /// <summary>
+    /// On each reference page, alike with and without the filter and the cache. Whether they took part is
+    /// <see cref="TheFilterAndTheCacheChangeNothing"/>'s to show: most pages have no selector the filter rejects, and
+    /// some no element the cache serves.
+    /// </summary>
     [Theory]
     [MemberData(nameof(MarkupParserTests.Pages), MemberType = typeof(MarkupParserTests))]
     public void TheFilterAndTheCacheChangeNothingOnTheReferencePages(string page)
     {
         var reference = StyleTests.Style(page, filter: false, cache: false).Document;
-        (Document document, StyleEngine engine, _, _) = StyleTests.Style(page);
+        Document document = StyleTests.Style(page).Document;
         var expected = StyleTests.Elements(reference.DocumentElement!, "html:0").ToArray();
         var actual = StyleTests.Elements(document.DocumentElement!, "html:0").ToArray();
+        Assert.Equal(expected.Length, actual.Length);
         for (int i = 0; i < expected.Length; i++)
         {
             for (int p = 0; p < CssProperties.Count; p++)
                 Assert.Equal(expected[i].Element.Style![(CssProperty)p], actual[i].Element.Style![(CssProperty)p]);
         }
-        Assert.True(engine.SelectorsRejectedByFilter > 0 || engine.CacheHits >= 0);
     }
 
     /// <summary>P2's bound on what restyling allocates per element restyled (Performance-Plan.md §9; ~850 B before P2).</summary>
