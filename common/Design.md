@@ -1,6 +1,6 @@
 # Blazor Native — design
 
-The engine's foundations: what it is built from, the rules it is built to, and why. The plans in this folder (UI-Engine-Plan U1, Interaction-Plan U3, Components-Plan U4, Cross-Platform-Plan X0–X5) build on it.
+The engine's foundations: what it is built from, the rules it is built to, and why. The plans build on it, each in the layer it is about or in `common/` when it spans layers ([README.md](../README.md), Layout): UI-Engine-Plan U1 and Interaction-Plan U3 in `1-engine/`, Cross-Platform-Plan X0–X5 in `2-platforms/`, Components-Plan U4 in `3-framework/`, Mirror-Plan U5.8–U5.9 and the project-wide ones here.
 
 This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine was designed for os.net's own UI, and moved here with the engine on 2026-11-29. The phases U1–U4 keep their names. os.net's UI-Plan keeps os.net's side: the phases as a whole, input devices (U2), the system UI (U5) and the browser (U6). Where a rule below cites os.net's costs, it is because they shaped the engine. The engine is portable .NET and runs on any runtime with a Vulkan driver.
 

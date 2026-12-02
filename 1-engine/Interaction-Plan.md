@@ -9,6 +9,8 @@ It builds on U1's engine ([UI-Engine-Plan.md](UI-Engine-Plan.md)) and U2's input
 
 Each section fixes a direction and its constraints. Details better decided with the code at hand are listed as open details.
 
+**Status (2026-11-29): done** (U3.0–U3.7, §9, "U3 closed"). Left from it: damage-limited redraw (Tech-Debt S50), and the simplifications §9 lists to revisit when a page needs them.
+
 ## 1. Starting point
 
 What exists, as of U2's close (2026-11-29):

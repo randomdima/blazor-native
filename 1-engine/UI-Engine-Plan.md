@@ -9,6 +9,8 @@ U1 also builds the engine that U3–U6 extend. So its structure is decided here 
 
 Each section below fixes the direction and its constraints. Details that are better decided with the code at hand are listed as that section's open details.
 
+**Status (2026-11-29): done** (U1.0–U1.10, §11), with the budgets the user revised at U1.10. Left from it: a cascade fast enough for the first style budget (Tech-Debt S43).
+
 ## 1. Starting point
 
 - **Design.md's decisions:**

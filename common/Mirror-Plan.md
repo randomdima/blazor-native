@@ -4,7 +4,9 @@ An app renders part of its UI into a private document, and a mirror streams that
 
 os.net needs it first: its desktop shows panels from other apps (os.net's Panels-Plan.md, System-UI-Plan U5.7–U5.12). There, this plan's work is stages **U5.8** (the engine) and **U5.9** (the mirror and the applier). os.net keeps the contracts that carry the data between its apps, the desktop's panel area and the panel apps. Everything here is portable and tested on stock .NET.
 
-Moved from os.net's Panels-Plan.md on 2026-11-29, when the engine moved here.
+Moved from os.net's Panels-Plan.md on 2026-11-29, when the engine moved here. It sits in the root `common/` since 2026-12-03 (Review-Plan Q8), as its stages span layers 1 and 3 (Structure-Plan §6).
+
+**Status (2026-12-03): not started.** U5.8 and U5.9 wait for os.net's panels (its Panels-Plan U5.8–U5.12), the first user.
 
 ## 1. Starting point
 
@@ -90,3 +92,7 @@ On stock .NET:
 - events for removed nodes are dropped;
 - removing the subtree leaves the receiver's other elements, focus and Tab order untouched;
 - measured: feed cost off and on, batch size, apply time.
+
+## 9. Results
+
+Each stage's result is added here when it is done. None yet.

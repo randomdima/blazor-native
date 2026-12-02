@@ -24,17 +24,27 @@ Four layers, each depending only on the ones below it, split into feature slices
 
 | Folder | Holds | Docs |
 |---|---|---|
-| [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md), [Mirror-Plan.md](1-engine/Mirror-Plan.md) |
+| [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md) |
 | [2-platforms/](2-platforms/README.md) | The platform seam (`BlazorNative.Platform`) and the platforms: Wayland, Win32, X11, Android | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
 | [3-framework/](3-framework/README.md) | The UI host (`BlazorNative.App`), Razor on the engine (`BlazorNative.Components`), the zip SDK | [Components-Plan.md](3-framework/Components-Plan.md) |
 | [4-apps/](4-apps/README.md) | The samples, the Android APK host, the samples' package | |
-| [common/](common/README.md) | The build's targets, `tree-check.cs` and `perf.cs`, `BlazorNative.Tests`, the benchmarks | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Review-Plan.md](common/Review-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
+| [common/](common/README.md) | The build's targets, `tree-check.cs` and `perf.cs`, `BlazorNative.Tests`, the benchmarks | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Structure-Plan.md](common/Structure-Plan.md) (the layout and its rules), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Mirror-Plan.md](common/Mirror-Plan.md), [Review-Plan.md](common/Review-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
 
-Host code runs on the development machine and never ships: everything in a `tools/` or `tests/` folder, at any depth, builds into `build/host/`, is never packed, and is referenced by shipped projects only as a source generator; the rest builds into `build/bin/`. The repository holds no Python or shell scripts.
+Host code, everything in a `tools/` or `tests/` folder, runs on the development machine, builds into `build/host/` and never ships; the rest builds into `build/bin/` (Structure-Plan §3, rule 7).
 
 ## Building
 
-Needs the .NET 11 SDK, git and `glslc` (shaderc); the tests draw on lavapipe (Mesa's software Vulkan). The Chromium references need Chromium; the text references and the Unicode snapshot the host's ICU, HarfBuzz and FreeType. The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
+What the repository needs (the one list; other docs link here):
+
+- every build: the .NET 11 SDK, git and `glslc` (shaderc);
+- `Test` and `Perf`: lavapipe (Mesa's software Vulkan);
+- the Chromium references and the colour snapshot: Chromium;
+- the text references and the Unicode snapshot: the host's ICU, HarfBuzz and FreeType;
+- `wayland-info`: libwayland-client;
+- `SdkAot`: clang and zlib's headers;
+- `Android`: the android workload and SDK.
+
+The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `BlazorNative.slnx` beside it lists the projects for the IDE and for the build, so a command names the file: a bare `dotnet build` at the root fails with MSB1011.
 
 | Command | Does |
 |---|---|

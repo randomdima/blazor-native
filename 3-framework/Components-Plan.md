@@ -6,6 +6,8 @@ It builds on U3's engine ([Interaction-Plan.md](../1-engine/Interaction-Plan.md)
 
 Each section fixes a direction and its constraints. Details better decided with the code at hand are listed as open details.
 
+**Status (2026-11-29): done** (U4.0–U4.5, §9, "U4 closed"): apps in C# against the DOM, directly or as Razor components. Left from it: layout from scratch (Tech-Debt S51) and damage-limited redraw (S50).
+
 ## 1. Starting point
 
 What exists as of U3's close (2026-11-29):

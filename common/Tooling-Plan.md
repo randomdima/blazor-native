@@ -2,7 +2,7 @@
 
 Move the project's own tools, scripts and build steps to .NET, so the .NET SDK is the only language runtime the repository needs, and keep the code that runs on the development machine apart from the code that ships. Generated C# comes from source generators. This follows os.net's Build-Plan (M1–M16), which made the same move: its conventions are taken where they fit.
 
-**Status (2026-12-02): done** (T1–T5, §9). The repository's own code is C# and MSBuild only: no Python, shell script or Makefile is left, the generated tables come from source generators, and host code is kept apart from what ships by a rule the `Test` target checks. What the repository needs now: the .NET 11 SDK, git and `glslc` for every build; lavapipe (Mesa's software Vulkan) for `Test` and `Perf`; Chromium for the Chromium references and the colour snapshot; the host's ICU, HarfBuzz and FreeType for the text references and the Unicode snapshot; libwayland-client for `wayland-info`; clang and zlib's headers for `SdkAot`; the android workload and SDK for `Android`.
+**Status (2026-12-02): done** (T1–T5, §9). The repository's own code is C# and MSBuild only: no Python, shell script or Makefile is left, the generated tables come from source generators, and host code is kept apart from what ships by a rule the `Test` target checks (Structure-Plan §3, rule 7). What the repository needs now is listed in README.md, Building.
 
 ## 1. Problem
 
@@ -86,10 +86,10 @@ Move the project's own tools, scripts and build steps to .NET, so the .NET SDK i
 
 ### 4.4 Host code apart from runtime code
 
-Since Structure-Plan R2 (2026-12-02) host code is any `tools/` or `tests/` folder at any depth, and the runtime projects are the rest of the layers (`1-engine/` … `4-apps/`); the rules below are otherwise unchanged.
+The rule as it stands is Structure-Plan §3, rule 7; this section is T5's decision. Since Structure-Plan R2 (2026-12-02) host code is any `tools/` or `tests/` folder at any depth, and the runtime projects are the rest of the layers (`1-engine/` … `4-apps/`); the folder names below are today's.
 
 - `Directory.Build.props` marks a project under `tools/` or `tests/` as host code from its path (os.net's `OsNetHost`), builds it into `build/host/` and never packs it.
-- A tree check (a file-based program under `tools/`, run by `Test`) fails on: any `.py` or `.sh` in the repository; a file-based program outside `tools/` and `tests/`; a runtime project (`engine/`, `framework/`, `platforms/`, `apps/`) referencing a host project other than as an analyzer. Each rule is seen to fail once before the stage is done.
+- A tree check (a file-based program under `tools/`, run by `Test`) fails on: any `.py` or `.sh` in the repository; a file-based program outside `tools/` and `tests/`; a runtime project (`1-engine/` … `4-apps/`) referencing a host project other than as an analyzer. Each rule is seen to fail once before the stage is done.
 - The benchmarks leave the sample apps for `common/tests/perf/` beside `PointerBench`: RazorTasks' 1,000-row bench and bench page, and HtmlView's change measurements. The apps keep what a user of them needs (HtmlView still opens a page in a window) and what os.net's harness runs (htmlview off screen with `--dump` and `--frames`, T3). What `Perf` measures stays the same measurement; Performance-Plan's figures remain comparable.
 
 ### 4.5 The reference set after the port

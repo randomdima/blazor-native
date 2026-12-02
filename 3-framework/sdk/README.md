@@ -103,9 +103,9 @@ Style sheets (`<link rel="stylesheet" href="app.css">` in the page's `<head>`) a
 Known limitations:
 
 - **Windows:** the window's content does not update while you drag or resize it.
-- **High-DPI screens (scaling above 100 %):** text is not sharp.
+- **High-DPI screens (scaling above 100 %):** on Linux under Wayland the app draws at the screen's scale, and text is sharp. On Windows, on X11 and on Android it draws at 100 %, so it looks small or is enlarged by the system and soft.
 - **Copy and paste** works only inside the app.
-- **Typing:** dead keys, compose sequences and input methods are not supported.
+- **Typing:** input methods (for Chinese, Japanese or Korean) are not supported. Dead keys and compose sequences are supported under Wayland, not on X11.
 
 ## Shipping your app
 

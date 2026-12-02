@@ -4,6 +4,8 @@ Run the UI engine's apps (Razor components or the direct DOM API, drawn by our V
 
 This plan applies os.net's OS-Plan.md principle 9 and §3.14 (D64) to the UI, where it was written: everything above the platform layer is portable .NET. X0 also closed os.net's Tech-Debt L1–L4 that concerned the UI.
 
+**Status (2026-12-03):** X0–X3 built (§9). X4 in part: the window frame, and HiDPI on Wayland and the display path; not the system clipboard (Tech-Debt W5) nor the other platforms' ratios (W4). X5 not started. Since 2026-11-29 the scope is this machine's Wayland session (§9): Wayland runs here, Win32 and X11 have never run (W1, W20), Android has run by hand on two phones (W22).
+
 ## 1. Problem: what exists, and what is missing
 
 ### 1.1 The direct path already exists
@@ -25,7 +27,7 @@ There is no serialization and no second process or runtime. Measured in the gues
 ### 1.2 The engine is already portable
 
 - `BlazorNative` (DOM, CSS, style, layout, paint), `BlazorNative.Text` (own fonts, shaping and line breaking) and `BlazorNative.Components` have no os.net dependency.
-- UiTests run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`common/tests/BlazorNative.Tests/engine/RenderTests.cs`).
+- The tests (`BlazorNative.Tests`) run them on stock .NET, rendering through `UiOffscreen` on host Vulkan (`common/tests/BlazorNative.Tests/engine/RenderTests.cs`).
 - The renderer is Vortice.Vulkan over the system loader, and its shaders are SPIR-V. Both are the same on every OS.
 
 ### 1.3 The edges are os.net's
@@ -151,10 +153,11 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
   - the window's title and size.
 
   `RazorHost.Run` and `UiHost.Run` keep their signatures, and apps do not change.
-- **The platform is chosen at startup:** os.net when `OsNet.Runtime` is present, else Windows, else Wayland when `WAYLAND_DISPLAY` is set. Anything else gets a clear "no display" exit.
+- **The platform is chosen at startup:** os.net when its kernel sets the AppContext data `OsNet.System` (§9), else Windows, else Android, else Wayland when `WAYLAND_DISPLAY` is set, else X11 when `DISPLAY` is; `BLAZOR_NATIVE_PLATFORM` names one instead. Anything else gets a clear "no display" exit.
 - **`ScreenPresenter` splits** into surface creation (per platform) and the swapchain logic (shared).
 - **One UI thread.** Window creation, platform events, Razor's dispatcher, the engine and presentation all stay on it, as today. No platform callback runs app code on another thread.
 - **Input goes straight to `Interaction`,** whose API is already platform-neutral (`PointerMove`/`Down`/`Up`/`Leave`, `Wheel`, `KeyDown(key, modifiers, text)`, `KeyUp`). Each platform translates its keys to `UiKey`, modifiers and UTF-32 text. Coalescing of moves stays as `UiInput` does it today.
+  - **One key rule for every platform** (`IUiInputSink.Key`, decided in Review-Plan Q7, 2026-12-03): every key the system gives the app is delivered, down and up; one that has no name and types nothing (Shift, F1) as `UiKey.Other` with text 0. Keys the system keeps (Android's Back and volume) are not delivered. Before, Win32 delivered only the up of such a key and Android neither.
 - **The engine API for components (§3.2):**
   - **Synchronous on the UI thread.** Measuring first brings layout up to date (`DocumentView.EnsureLayout` exists for this). Results are in CSS px and viewport-relative, as `getBoundingClientRect` is, so scroll offsets are applied once, in one place.
   - **Disconnected or removed elements** give a defined empty result, not an exception.
@@ -194,10 +197,10 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 | Stage | Content | Proof |
 |---|---|---|
-| X0 | The platform seam in `BlazorNative.App`; os.net's platform as today's code behind it; surface creation split from the swapchain; platform choice at startup | Venus suite and UiTests pass unchanged; on the Linux host uidemo exits with "no display" instead of failing inside Vulkan |
-| X1 | Linux: the Wayland window and surface (registry, compositor, xdg-shell toplevel, title and app id, configure and resize, close and SIGINT/SIGTERM as the stop, pacing) and its input (pointer with high-resolution wheel, keyboard through xkbcommon with client repeat, cursor shapes) | uidemo runs in a window on this host, all tabs usable; its first frame read back equals the offscreen render at that size; UiTests for key translation from a fixed keymap; idle window presents nothing |
-| X2 | Windows: the Win32 window and surface, its message loop as the timed wait, input (mouse, wheel, keys and text), cursor, DPI awareness, resizing including during a drag | uidemo runs in a window on Windows, all tabs usable, resize live; UiTests for the key and text translation (surrogates, AltGr); close stops it cleanly |
-| X3 | The engine API for components (§3.2 A): focus, scroll into view, measure, control value and selection, clipboard, next-frame callback, window; uidemo uses it where it now has workarounds | UiTests on stock .NET: each call against known layouts, including scrolled containers and removed elements; one component runs unchanged on all three platforms |
+| X0 | The platform seam in `BlazorNative.App`; os.net's platform as today's code behind it; surface creation split from the swapchain; platform choice at startup | Venus suite and the tests pass unchanged; on the Linux host uidemo exits with "no display" instead of failing inside Vulkan |
+| X1 | Linux: the Wayland window and surface (registry, compositor, xdg-shell toplevel, title and app id, configure and resize, close and SIGINT/SIGTERM as the stop, pacing) and its input (pointer with high-resolution wheel, keyboard through xkbcommon with client repeat, cursor shapes) | uidemo runs in a window on this host, all tabs usable; its first frame read back equals the offscreen render at that size; unit tests for key translation from a fixed keymap; idle window presents nothing |
+| X2 | Windows: the Win32 window and surface, its message loop as the timed wait, input (mouse, wheel, keys and text), cursor, DPI awareness, resizing including during a drag | uidemo runs in a window on Windows, all tabs usable, resize live; unit tests for the key and text translation (surrogates, AltGr); close stops it cleanly |
+| X3 | The engine API for components (§3.2 A): focus, scroll into view, measure, control value and selection, clipboard, next-frame callback, window; uidemo uses it where it now has workarounds | Tests on stock .NET: each call against known layouts, including scrolled containers and removed elements; one component runs unchanged on all three platforms |
 | X4 | Desktop integration: the system clipboard on Linux and Windows; HiDPI (a device pixel ratio in the engine: layout in CSS px, paint and glyphs at device px; Wayland fractional scale, Windows per-monitor DPI); Wayland decorations, server-side where offered, else drawn by the engine with move and resize | Copy and paste with other apps on both OSes; sharp text at 150 % and 200 %; on GNOME and on a compositor with server decorations, a window that moves, resizes and closes |
 | X5 | Results: a one-command run per platform; the other engine apps on Linux and Windows; measurements | First frame, input to presented, frame cost, idle CPU and memory on each platform, against the guest's numbers and, where possible, a WebView app with the same components; this plan's results; follow-ups decided with the user |
 
@@ -232,31 +235,31 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 
 ## 7. Open decisions
 
-- **Assemblies:** one per platform (§3.3, recommended) or all in `BlazorNative.App`, and their names.
-- **Wayland protocol tables:** hand-written from the protocol texts for the few interfaces needed (xdg-shell, decoration, cursor-shape, viewporter, fractional-scale), or generated from vendored XML (needs approval).
+- **Assemblies:** decided in X0 (§9): one per platform (§3.3), `BlazorNative.Platform.<name>`.
+- **Wayland protocol tables:** decided in X1 (§9): hand-written from the published protocols for the few interfaces needed, not generated from vendored XML.
 - **Windows testing:** a Windows machine, a VM, or Wine on this host (needs installation, so approval), and whether a Windows CI runner is wanted.
 - **The engine API's shape:** decided in X3 (§9): extension methods on `ElementReference` and an injected `UiWindow`, reading live.
 - **The `IJSRuntime` shim** (§3.2 B): decided in X3 (§9): Blazor's `FocusAsync` only.
 - **Frame pacing per platform,** by measurement. Wayland's decided in Performance-Plan.md P8 (§8 there): MAILBOX, paced by frame callbacks with a fallback.
 - **Fonts:** vendored only, or system fonts as a fallback for missing glyphs (fontconfig on Linux, the system font directory on Windows).
-- **How a run is started:** a `make` target per app, a generic launcher, or `dotnet run`.
+- **How a run is started:** decided in X1 (§9): `dotnet run` (`dotnet run --project 4-apps/uidemo/UiDemo -c Release`; the `make window` that wrapped it went in Tooling-Plan T4).
 - **Shipping beyond the repo:** framework-dependent, self-contained, single-file, or trimmed/NativeAOT (Razor's reflection needs care). After X5. Since 2026-12-01 the SDK's standalone project publishes NativeAOT (§9).
 - **The WebView comparison in X5:** which app and host (Blazor Hybrid or a browser), and whether it needs software the user approves.
 - **macOS:** Vulkan only through a portability layer (MoltenVK or KosmicKrisp), which tests the "Vulkan only" rule; decided after X5.
 
 ## 8. Test intentions
 
-- **Unchanged guest:** the Venus suite and UiTests pass after every stage.
+- **Unchanged guest:** the Venus suite and the tests pass after every stage.
 - **Rendering parity:** a page's first frame in a window equals its offscreen render at the same size, on each platform.
 - **Lifecycle:**
   - closing the window, SIGINT/SIGTERM on Linux and `WM_CLOSE`/Ctrl+C on Windows stop the loop;
   - the report lines print, and the process exits 0;
   - no display gives a clear exit code and message.
-- **Input translation (UiTests, stock .NET):**
+- **Input translation (unit tests, stock .NET):**
   - from fixed keymaps and message sequences, keys give the expected `UiKey`, modifiers and text, including shifted, AltGr, dead-key and surrogate-pair cases;
   - Wayland repeat follows `repeat_info`;
   - wheel deltas give notches.
-- **Engine API (UiTests):**
+- **Engine API (tests on stock .NET):**
   - focus moves and fires focus and blur;
   - scroll into view works through nested scrollers;
   - measures are viewport-relative after scrolling and correct after a pending change;

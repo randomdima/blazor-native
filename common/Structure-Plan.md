@@ -2,7 +2,7 @@
 
 How the repository is laid out and the rules that keep it so. It applies a project-independent structure template (shared with os.net, whose Restructure-Plan made the same move) to this repository: layers that depend only downwards, feature slices inside them, folder rules a tool checks, and docs beside what they describe.
 
-**Status (2026-12-02):** R1, R2 and R6 done (§8). The tree is in layers and slices, `docs/` is gone, and `common/tools/tree-check.cs` enforces the folder and layer rules in the `Test` target. Open: R3 (a test runner per layer), R4 (a prerequisites manifest), R5 (central package versions).
+**Status (2026-12-02):** R1, R2 and R6 done (§8). The tree is in layers and slices, `docs/` is gone, and `common/tools/tree-check.cs` enforces the folder and layer rules in the `Test` target (the project rules too, since Review-Plan Q1). Open: R3 (a test runner per layer), R4 (a prerequisites manifest), R5 (central package versions).
 
 ## 1. Layers
 
@@ -38,6 +38,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | SDK | | | `sdk/` | |
 | samples | | | | `uidemo/`, `htmlview/`, `settings/`, `tasks/` |
 
+- **A new file goes in the slice of its feature, in the lowest layer that can hold it.**
 - **A slice never references a sibling slice (enforced).** What two slices need moves to the layer's `common/`. A layer's root projects compose its slices and may reference any of them: `4-apps/BlazorNative.Samples.csproj` packs every sample.
 - `AndroidHost` takes the app it packs as a property (`BlazorNativeAppProject`, UiDemo by default): the one reference between 4-apps' slices, made at build time by the `Android` target.
 
@@ -64,7 +65,7 @@ These hold at every level, from the root to inside a project. Those marked *(enf
 4. **Each project sits in a folder named for it** *(enforced)*, but a layer's root projects (`4-apps/BlazorNative.Samples.csproj`), and **no two projects share a name** *(enforced)*: their output folders (`build/bin/<name>`, `build/host/<name>`) would be one.
 5. **Tests live in the highest layer they depend on**, so building layer N never needs layer N+1. `BlazorNative.Tests` spans all four (§5), so it sits in the root `common/tests/`. Reference data sits with the slice it describes, below its consumers. The layer check (§1, §2) holds a project in a layer to the layers below; what tests a layer is not checked.
 6. **Vendored data and tools live next to their single consumer;** with several, in the nearest common ancestor's `common/`. The fonts are the text slice's; the generators serve all of 1-engine, so they are in `1-engine/common/tools/`.
-7. **Host code is apart from shipped code** *(enforced)* (Tooling-Plan §4.4). Everything under a `tools/` or `tests/` folder, at any depth, is host code: `Directory.Build.props` builds it into `build/host/` and never packs it, and a shipped project references it only as a source generator. No Python or shell script anywhere; a file-based C# program only in a `tools/` or `tests/` folder.
+7. **Host code is apart from shipped code** *(enforced)* (decided in Tooling-Plan §4.4). What runs only on the development machine (generators, tools, tests, benchmarks, spikes, build glue) is host code, and everything under a `tools/` or `tests/` folder, at any depth, is: `Directory.Build.props` marks it `BlazorNativeHost` from its path, builds it into `build/host/` and never packs it; the rest builds into `build/bin/`. A shipped project references it only as a source generator (`OutputItemType="Analyzer"`, `ReferenceOutputAssembly="false"`). A program is a C# project or a file-based C# program in a `tools/` or `tests/` folder; no Python or shell script anywhere.
 
 - **A move is a renames-only commit first, then the path fixes** (R1, R2).
 - **Every relative link in Markdown resolves** *(enforced)*.
@@ -78,7 +79,7 @@ What the template asks, and where this repository stands:
 - **Settings by role:** `Directory.Build.props` derives host or shipped from a project's path and sets output folders accordingly; it also sets what was copied per project: implicit usings for all but the engine (1-engine), no native launcher for executables. Optimize and DebugType are left to the SDK's Configuration, so Debug means the same in every layer; `Test` runs in Release unless told otherwise.
 - **All output under the ignored `build/`**, named by project, so moving a project does not move its output; test results in `build/test-results/`.
 - **The structure check** runs first in `Test`.
-- **Open:** a prerequisites manifest that lists every external program (glslc, lavapipe, Chromium, ICU, HarfBuzz, FreeType, libwayland-client, clang) with its role and is checked before the build and against README and CI (R4); package versions in one `Directory.Packages.props` (R5).
+- **Open:** a prerequisites manifest that lists every external program of README.md's list (Building) with its role and is checked before the build and against README and CI (R4); package versions in one `Directory.Packages.props` (R5).
 
 ## 5. Tests
 
@@ -94,7 +95,7 @@ The template's goal is unit tests per slice (`<slice>/tests/unit`), gathered by 
 
 ## 6. Where knowledge lives
 
-CLAUDE.md's table is the rule. In short: project-wide design, rules and decisions in `common/Design.md`; a plan beside the layer it is about (`1-engine/UI-Engine-Plan.md`, `2-platforms/Cross-Platform-Plan.md`, `3-framework/Components-Plan.md`), or in `common/` when it spans layers (Performance, HiDPI, Tooling, this plan); defects in `common/Tech-Debt.md`; gotchas and environment facts in `common/Engineering-Notes.md`.
+CLAUDE.md's table is the rule. In short: project-wide design, rules and decisions in `common/Design.md`; a plan beside the layer it is about (`1-engine/UI-Engine-Plan.md`, `2-platforms/Cross-Platform-Plan.md`, `3-framework/Components-Plan.md`), or in `common/` when it spans layers (Performance, HiDPI, Tooling, Mirror, Review, this plan); defects in `common/Tech-Debt.md`; gotchas and environment facts in `common/Engineering-Notes.md`.
 
 - **Names and IDs are stable:** docs cite each other by file name and ID (`Tech-Debt S68`, `Performance-Plan P9`), so file names stay unique across the tree and are never renamed.
 - `Tech-Debt.md` stays one file while it is short; it splits per layer, indexed by ID in `common/`, when it grows.

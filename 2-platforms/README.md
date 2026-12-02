@@ -4,7 +4,7 @@ What an app needs of its OS: a window or surface for Vulkan, input, the display'
 
 | Slice | Holds | State |
 | --- | --- | --- |
-| [common/](common/) | `BlazorNative.Platform`: the seam (`UiPlatform`, `UiRequirements`), frame pacing, keysyms, touch gestures | |
+| [common/](common/) | `BlazorNative.Platform`: the seam (`UiPlatform`, `UiRequirement`), frame pacing, keysyms, touch gestures | |
 | [wayland/](wayland/) | `BlazorNative.Platform.Wayland`; `tools/wayland-info.cs` (the compositor's globals and outputs) | runs; tested here |
 | [win32/](win32/) | `BlazorNative.Platform.Win32` | never run (Tech-Debt W1) |
 | [x11/](x11/) | `BlazorNative.Platform.X11` | never run (W20) |
