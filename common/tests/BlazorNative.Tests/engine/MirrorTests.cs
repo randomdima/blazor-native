@@ -70,9 +70,9 @@ public class MirrorTests
     [Fact]
     public void AVersionOutsideTheRangeIsRefusedWithAClearError()
     {
-        byte[] message = [.. "BNMR"u8, 2, 0, 1, 0, 1, 0];
+        byte[] message = [.. "BNMR"u8, 3, 0, 1, 0, 1, 0];
         var error = Assert.Throws<MirrorFormatException>(() => MirrorEncoding.KindOf(message));
-        Assert.Equal("a mirror message of encoding version 2; this side reads versions 1 to 1", error.Message);
+        Assert.Equal("a mirror message of encoding version 3; this side reads versions 1 to 2", error.Message);
         Assert.Throws<MirrorFormatException>(() => MirrorEncoding.KindOf("<html>"u8));
 
         (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();

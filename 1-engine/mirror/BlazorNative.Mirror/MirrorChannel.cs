@@ -78,12 +78,51 @@ namespace BlazorNative.Mirror
             return false;
         }
 
-        /// <summary>Waits up to <paramref name="milliseconds"/> for a message (or the peer's close); whether one may have come.</summary>
+        /// <summary>
+        /// Waits up to <paramref name="milliseconds"/> (<see cref="Timeout.Infinite"/>: until something comes) for a message,
+        /// the peer's close or a <see cref="Wake"/>; whether one may have come.
+        /// </summary>
+        /// <remarks>
+        /// A wake that lands as the wait ends may be reset with it, so whatever it announced must be queued before it is
+        /// raised: the caller then handles its queues after the wait, and finds it there.
+        /// </remarks>
         public bool Wait(int milliseconds)
         {
             bool arrived = _arrived.Wait(milliseconds);
             _arrived.Reset();
             return arrived || !_inbox.IsEmpty;
+        }
+
+        /// <summary>Ends this end's <see cref="Wait"/> at once, or the next one; from any thread (work queued for its loop by another).</summary>
+        public void Wake() => _arrived.Set();
+
+        /// <summary>
+        /// Calls <paramref name="arrived"/> on a pool thread each time a message or the peer's close arrives at this end, until
+        /// the returned registration is disposed: how a host's loop, which waits on its platform and not on this end, is
+        /// woken for a guest's batch (Mirror-Plan.md N6). The end's <see cref="Wait"/> is not to be used meanwhile.
+        /// </summary>
+        public IDisposable OnArrival(Action arrived)
+        {
+            ArgumentNullException.ThrowIfNull(arrived);
+            return new Arrival(this, arrived);
+        }
+
+        private sealed class Arrival : IDisposable
+        {
+            private readonly RegisteredWaitHandle _registered;
+
+            public Arrival(MirrorChannel channel, Action arrived)
+            {
+                ManualResetEventSlim signal = channel._arrived;
+                // Reset before the call: a message sent after it sets the event again and calls again, so none is missed.
+                _registered = ThreadPool.RegisterWaitForSingleObject(signal.WaitHandle, (_, _) =>
+                {
+                    signal.Reset();
+                    arrived();
+                }, null, Timeout.Infinite, executeOnlyOnce: false);
+            }
+
+            public void Dispose() => _registered.Unregister(null);
         }
 
         /// <summary>Closes this end: the peer sees <see cref="PeerClosed"/> after what was sent before.</summary>

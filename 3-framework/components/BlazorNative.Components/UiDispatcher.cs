@@ -156,10 +156,17 @@ public sealed class UiDispatcher : Dispatcher
         return done.Task;
     }
 
+    /// <summary>
+    /// Called on the queuing thread after work was queued, so the UI thread's wait ends (Mirror-Plan.md N6): a window's
+    /// platform, a view's channel. Set before work can be queued; it must not block.
+    /// </summary>
+    public Action Queued { get; set; }
+
     private void Enqueue(Action work)
     {
         lock (_queue)
             _queue.Enqueue(work);
+        Queued?.Invoke();
     }
 
     /// <summary>The task <paramref name="workItem"/> returns; a faulted one if it throws before it has one, so the caller's task faults, not the queue.</summary>

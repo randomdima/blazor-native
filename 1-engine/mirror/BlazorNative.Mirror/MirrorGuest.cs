@@ -311,7 +311,7 @@ namespace BlazorNative.Mirror
         private void ReceiveEvents(ref MirrorReader reader)
         {
             int seen = reader.Id();
-            while (!reader.End)
+            while (!reader.End && !Closed)                          // a handler may close the view (UiWindow.Close)
             {
                 if (reader.Op() != MirrorOp.Event)
                     throw new MirrorFormatException("an events message holds only events");
@@ -382,6 +382,13 @@ namespace BlazorNative.Mirror
         {
             reader.Id();
             (ViewportWidth, ViewportHeight) = (reader.Float(), reader.Float());
+            bool shown = true;
+            if (reader.Version >= 2)
+            {
+                DeviceScale = reader.Float();
+                shown = (reader.Byte() & 1) != 0;
+            }
+            Visible = shown;
             while (!reader.End)
             {
                 if (reader.Op() != MirrorOp.Rect)
@@ -391,26 +398,48 @@ namespace BlazorNative.Mirror
                 if (_feed.NodeOf(id) is Element element && _rects.ContainsKey(element))
                     _rects[element] = rect;
             }
-            FrameShown = true;
-            _frameAsked = false;
+            // A hidden view's frames are not shown: its frame callbacks wait until it is (ER8), as a hidden page's do in a browser.
+            FrameShown |= shown;
+            _frameAsked &= !shown;
         }
 
-        /// <summary>Stops mirroring: the feed ends, the host is told the guest closed the view, and the channel closes.</summary>
-        public void Dispose()
+        /// <summary>The host shows the view, as of its last frame message (Embedding-Requirements.md ER8); true before the first.</summary>
+        public bool Visible { get; private set; } = true;
+
+        /// <summary>The device pixel ratio the host draws the view at, as of its last frame message; 1 before the first.</summary>
+        public float DeviceScale { get; private set; } = 1;
+
+        /// <summary>
+        /// Ends the view from the guest's side, as a window's close (<paramref name="reason"/> for the host): what changed
+        /// since the last batch is sent first, then the close, and the mirror stops (<see cref="Dispose"/>).
+        /// </summary>
+        public void Close(string reason = "the guest closed")
         {
+            if (Closed)
+                return;
+            Flush();
             if (!_channel.Closed)
             {
-                if (!Closed)
-                {
-                    var close = new MirrorWriter();
-                    close.Begin(MirrorMessage.Close);
-                    close.String("the guest closed");
-                    _channel.Send(close.Message);
-                }
+                var close = new MirrorWriter();
+                close.Begin(MirrorMessage.Close);
+                close.String(reason);
+                _channel.Send(close.Message);
                 _channel.Close();
             }
             _feed.Dispose();
-            Closed = true;
+            (Closed, CloseReason) = (true, reason);
+        }
+
+        /// <summary>Stops mirroring: the feed ends, the host is told the guest closed the view unless it closed it, and the channel closes.</summary>
+        public void Dispose()
+        {
+            if (!Closed)
+            {
+                Close();
+                return;
+            }
+            _channel.Close();
+            _feed.Dispose();
         }
     }
 }

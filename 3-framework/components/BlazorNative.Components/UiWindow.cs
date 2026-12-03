@@ -106,15 +106,55 @@ public sealed class UiWindow
         return ratio == 1 ? device : Math.Round(device / ratio, MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>The window's title; one set here reaches the window at the next frame.</summary>
+    /// <summary>
+    /// The window's title; one set here reaches the window at the next frame. Shown in another app's page, it is the
+    /// document's title, as the DOM's <c>document.title</c> sets it (the head's last <c>title</c>, made when there is none),
+    /// which the host reads (Mirror-Plan.md N6).
+    /// </summary>
     public string Title
     {
         get => _title ?? Page?.Platform?.Title ?? "";
-        set => _title = value ?? "";
+        set
+        {
+            _title = value ?? "";
+            if (Renderer?.Mirror != null)
+                SetDocumentTitle(Renderer.Document, _title);
+        }
     }
 
-    /// <summary>Asks the app to stop, as the window's close does; nothing before the page is shown.</summary>
-    public void Close() => Page?.Platform?.Close();
+    private static void SetDocumentTitle(Dom.Document document, string text)
+    {
+        Dom.Element head = null, title = null;
+        for (Dom.Element e = document.DocumentElement?.FirstElementChild; e != null && head == null; e = e.NextElementSibling)
+        {
+            if (e.Tag == KnownAtoms.Head)
+                head = e;
+        }
+        for (Dom.Element e = head?.FirstElementChild; e != null; e = e.NextElementSibling)
+        {
+            if (e.Tag == KnownAtoms.Title)
+                title = e;
+        }
+        if (head == null || title?.TextContent == text)
+            return;
+        if (title == null)
+            head.AppendChild(title = document.CreateElement(KnownAtoms.Title));
+        while (title.FirstChild != null)
+            title.RemoveChild(title.FirstChild);
+        title.AppendChild(document.CreateText(text));
+    }
+
+    /// <summary>
+    /// Asks the app to stop, as the window's close does; nothing before the page is shown. Shown in another app's page, it
+    /// closes the view (Mirror-Plan.md N6): the host is told, and the app's run returns.
+    /// </summary>
+    public void Close()
+    {
+        if (Renderer?.Mirror is { } mirror)
+            mirror.Close("the app closed its view");
+        else
+            Page?.Platform?.Close();
+    }
 
     /// <summary>
     /// What the page's last update cost (Performance-Plan.md P0): each stage's time and allocation, and how much it

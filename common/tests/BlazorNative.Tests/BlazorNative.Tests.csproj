@@ -17,6 +17,7 @@
     <ProjectReference Include="../../../4-apps/tasks/RazorTasks/RazorTasks.csproj" />
     <ProjectReference Include="../../../4-apps/settings/RazorSettings/RazorSettings.csproj" />
     <ProjectReference Include="../../../4-apps/uidemo/UiDemo/UiDemo.csproj" />
+    <ProjectReference Include="../../../4-apps/shell/Shell/Shell.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The engine's diagnostics, for the tests that assert its figures; PerformanceDiagnosticsTests checks them off. -->

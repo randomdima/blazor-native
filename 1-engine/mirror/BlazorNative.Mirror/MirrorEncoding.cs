@@ -82,16 +82,18 @@ namespace BlazorNative.Mirror
     /// another), the character typed, modifiers (1 Shift, 2 Control, 4 Alt, 8 Meta), the wheel's notches x and y (signed),
     /// touch (a byte), and the target's control state: a byte, 0 none, 1 text (value, anchor, focus), 2 checkable (a byte),
     /// 3 select (the chosen option's id, 0 for none). Frame: the last batch sequence applied, the viewport's width and
-    /// height (CSS px, floats), then <c>Rect</c> records: id, x, y, width, height. Close: the reason.
+    /// height (CSS px, floats); since version 2 the device pixel ratio (a float) and a flags byte (1: the view is shown,
+    /// Embedding-Requirements.md ER8); then <c>Rect</c> records: id, x, y, width, height. Close: the reason.
     /// </para>
+    /// <para>Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1.</para>
     /// </remarks>
     public static class MirrorEncoding
     {
         /// <summary>The version this side writes.</summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         /// <summary>The versions this side reads.</summary>
-        public const int OldestRead = 1, NewestRead = 1;
+        public const int OldestRead = 1, NewestRead = 2;
 
         public const int HeaderLength = 8;
 
@@ -99,11 +101,13 @@ namespace BlazorNative.Mirror
 
         /// <summary>The kind of <paramref name="message"/>, its header checked.</summary>
         /// <exception cref="MirrorFormatException">Not a mirror message, or of a version outside the range read here.</exception>
-        public static MirrorMessage KindOf(ReadOnlySpan<byte> message)
+        public static MirrorMessage KindOf(ReadOnlySpan<byte> message) => KindOf(message, out _);
+
+        internal static MirrorMessage KindOf(ReadOnlySpan<byte> message, out int version)
         {
             if (message.Length < HeaderLength || !message[..4].SequenceEqual(Magic))
                 throw new MirrorFormatException("not a mirror message: it does not start with the mirror's header (BNMR)");
-            int version = BinaryPrimitives.ReadUInt16LittleEndian(message[4..]);
+            version = BinaryPrimitives.ReadUInt16LittleEndian(message[4..]);
             if (version < OldestRead || version > NewestRead)
                 throw new MirrorFormatException($"a mirror message of encoding version {version}; this side reads versions {OldestRead} to {NewestRead}");
             var kind = (MirrorMessage)message[6];
@@ -208,10 +212,14 @@ namespace BlazorNative.Mirror
         /// <summary>A reader after <paramref name="message"/>'s header, which is checked.</summary>
         public MirrorReader(ReadOnlySpan<byte> message, out MirrorMessage kind)
         {
-            kind = MirrorEncoding.KindOf(message);
+            kind = MirrorEncoding.KindOf(message, out int version);
+            Version = version;
             _data = message;
             _at = MirrorEncoding.HeaderLength;
         }
+
+        /// <summary>The message's encoding version, within the range read.</summary>
+        public int Version { get; }
 
         public readonly bool End => _at >= _data.Length;
 

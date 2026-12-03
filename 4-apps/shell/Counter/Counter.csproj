@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- A small Blazor app shaped as `dotnet new blazor`'s (App.razor renders the document, a router, a page with PageTitle,
+       an icon and a sheet in wwwroot): in a window of its own, or a view of the shell (Mirror-Plan.md N6). -->
+  <PropertyGroup>
+    <AssemblyName>counter</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+  </ItemGroup>
+</Project>

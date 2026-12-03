@@ -392,7 +392,7 @@ public static class UiHost
             {
                 int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true || page.Loading, renderer.SettleMilliseconds);
                 if (!pointer.Process(wait))
-                    stopping.WaitHandle.WaitOne(wait);
+                    platform.Idle(wait, stopping);
                 pointer.Tick();
                 if (!MayDraw(platform, page))
                     continue;

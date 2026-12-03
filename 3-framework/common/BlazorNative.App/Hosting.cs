@@ -176,6 +176,19 @@ public sealed class UiPage
     /// </summary>
     public Func<bool> WantsFrame { get; set; }
 
+    /// <summary>
+    /// Called on the UI thread in <see cref="Render"/>, just before the page is brought up to date and just after: a host's
+    /// views apply what their guests sent before, and are told the frame after (Mirror-Plan.md N6, <c>MirrorViews</c>).
+    /// </summary>
+    public Action BeforeUpdate { get; set; }
+    public Action AfterUpdate { get; set; }
+
+    /// <summary>
+    /// Ends the host's wait for input at once, from any thread: work was queued for the page (a component's continuation,
+    /// a view's batch). Nothing before the page is shown (<see cref="Platform"/>).
+    /// </summary>
+    public void Wake() => Platform?.Wake();
+
     /// <summary>What drives the page: its input, focus, scrolling and editing.</summary>
     public Interaction Interaction { get; }
 
@@ -215,8 +228,10 @@ public sealed class UiPage
     /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)
     {
+        BeforeUpdate?.Invoke();
         Refresh();
         ViewChange change = _view.Update(width, height);
+        AfterUpdate?.Invoke();
         if (change == ViewChange.None && renderer == _renderer)
             return false;
         _renderer = renderer;

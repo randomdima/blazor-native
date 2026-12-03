@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using BlazorNative.Mirror;
@@ -30,7 +29,6 @@ public class MirrorUnloadTests
     {
         WeakReference context = ShowAndClose(out string nested);
         Assert.Contains("page-dashboard", nested);
-        ClearFrameworkCaches();
         for (int i = 0; i < 20 && context.IsAlive; i++)
         {
             GC.Collect();
@@ -56,6 +54,7 @@ public class MirrorUnloadTests
         Assert.True((bool)mirror.GetType().GetProperty("Closed")!.GetValue(mirror)!);
         ((IDisposable)mirror).Dispose();
         ((IDisposable)guest).Dispose();
+        Assert.True(BlazorNative.Components.BlazorStaticCaches.Forget(context) > 0, "Blazor's caches held none of the guest's types");    // the host's call (Mirror-Plan N6)
         context.Unload();
         return new WeakReference(context);
     }
@@ -78,49 +77,4 @@ public class MirrorUnloadTests
         guest.GetType().GetMethod("StartMirrored")!.Invoke(guest, [channel]);
         return guest;
     }
-
-    /// <summary>
-    /// Blazor's static caches by component type (activators, property writers, render modes, cascading parameters, change
-    /// detection) hold a guest's component types for the process's life: a hot reload clears them only when metadata updates
-    /// are on, which they are not here. A guest's entries are removed from every static dictionary of the default context's
-    /// assemblies (Tech-Debt W35), after the handlers a hot reload calls.
-    /// </summary>
-    private static void ClearFrameworkCaches()
-    {
-        foreach (Assembly assembly in AssemblyLoadContext.Default.Assemblies)
-        {
-            foreach (MetadataUpdateHandlerAttribute handler in assembly.GetCustomAttributes<MetadataUpdateHandlerAttribute>())
-                handler.HandlerType.GetMethod("ClearCache", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Type[])])?.Invoke(null, [null]);
-            string name = assembly.GetName().Name!;
-            if (name.StartsWith("BlazorNative", StringComparison.Ordinal) || name.StartsWith("xunit", StringComparison.Ordinal) || name == "uidemo")
-                continue;
-            foreach (Type type in assembly.GetTypes())
-            {
-                if (type.ContainsGenericParameters)
-                    continue;
-                foreach (FieldInfo field in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-                {
-                    if (field.FieldType.ContainsGenericParameters || field.GetValue(null) is not System.Collections.IDictionary dictionary)
-                        continue;
-                    var stale = new List<object>();
-                    foreach (System.Collections.DictionaryEntry entry in dictionary)
-                    {
-                        if (OfGuest(entry.Key) || OfGuest(entry.Value))
-                            stale.Add(entry.Key);
-                    }
-                    foreach (object key in stale)
-                        dictionary.Remove(key);
-                }
-            }
-        }
-    }
-
-    private static bool OfGuest(object value) => value switch
-    {
-        null => false,
-        Type type => type.Assembly.IsCollectible || type.IsGenericType && type.GetGenericArguments().Any(a => a.Assembly.IsCollectible),
-        Assembly assembly => assembly.IsCollectible,
-        ITuple tuple => Enumerable.Range(0, tuple.Length).Any(i => OfGuest(tuple[i])),
-        _ => value.GetType().Assembly.IsCollectible,
-    };
 }

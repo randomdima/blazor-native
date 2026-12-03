@@ -396,10 +396,14 @@ namespace BlazorNative
             _composed.TransformsWereRewritten();
         }
 
-        /// <summary>A nested list's matrix in the composed list: moved to its frame, inside the host's transform in force.</summary>
+        /// <summary>
+        /// A nested list's matrix in the composed list: moved to its frame, inside the host's transform in force. The commands
+        /// it draws were moved to the frame already (<see cref="Append"/>), so the matrix is taken about the frame's origin:
+        /// moved back, applied, moved again.
+        /// </summary>
         private Affine Matrix(Source source, Affine matrix)
         {
-            Affine moved = Affine.Translation(source.X, source.Y).Then(matrix);
+            Affine moved = Affine.Translation(source.X, source.Y).Then(matrix).Then(Affine.Translation(-source.X, -source.Y));
             return source.HostTransform >= 0 ? _composed.Transforms[source.HostTransform].Matrix.Then(moved) : moved;
         }
 

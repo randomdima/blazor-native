@@ -1,0 +1,132 @@
+@implements IDisposable
+@inject IAppViews Views
+
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <style>
+        html, body { height: 100%; margin: 0; }
+        body { display: flex; flex-direction: column; font-family: sans-serif; background: #e2e8f0; color: #0f172a; }
+        .tabs { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0 8px; background: #cbd5e1; }
+        .tab { display: flex; align-items: center; gap: 8px; max-width: 260px; padding: 6px 6px 6px 12px; border-radius: 8px 8px 0 0; background: #e2e8f0; cursor: default; }
+        .tab:hover { background: #f1f5f9; }
+        .tab.active { background: #ffffff; }
+        .tab .icon { width: 16px; height: 16px; }
+        .tab .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+        .tab .close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #475569; font-size: 16px; line-height: 22px; }
+        .tab .close:hover { background: #cbd5e1; color: #0f172a; }
+        .open { margin: 0 0 4px 8px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 6px; background: #f8fafc; color: #334155; font-size: 13px; }
+        .views { position: relative; flex: 1; background: #ffffff; }
+        .views iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+        .views iframe.hidden { display: none; }
+        .empty { margin: 32px; color: #64748b; }
+    </style>
+    <HeadOutlet />
+</head>
+<body>
+    <PageTitle>@(active != null ? $"{Views.TitleOf(active) ?? active} · Shell" : "Shell")</PageTitle>
+    <nav class="tabs">
+        @foreach (string name in tabs)
+        {
+            <div @key="name" class="@(name == active ? "tab active" : "tab")" @onclick="() => Activate(name)">
+                @if (Views.IconOf(name) is { } icon)
+                {
+                    <img class="icon" src="@icon" alt="" />
+                }
+                <span class="title">@(Views.TitleOf(name) ?? name)</span>
+                <button class="close" title="Close" @onclick="() => Close(name)" @onclick:stopPropagation>×</button>
+            </div>
+        }
+        @foreach (string name in Views.Apps.Where(app => !tabs.Contains(app)))
+        {
+            <button @key="name" class="open" @onclick="() => Open(name)">+ @name</button>
+        }
+    </nav>
+    <div class="views">
+        @foreach (string name in tabs)
+        {
+            <iframe @key="name" class="@(name == active ? "view" : "view hidden")" src="@($"/apps/{name}/")"></iframe>
+        }
+        @if (tabs.Count == 0)
+        {
+            <p class="empty">No views open.</p>
+        }
+    </div>
+</body>
+</html>
+
+@code {
+    private readonly List<string> tabs = new List<string>();
+    private string active;
+
+    protected override void OnInitialized()
+    {
+        tabs.AddRange(Views.Apps.Where(Views.IsOpen));
+        active = tabs.FirstOrDefault();
+        Views.Changed += OnChanged;
+        Views.Shortcut += OnShortcut;
+    }
+
+    private void Activate(string name) => active = name;
+
+    private void Open(string name)
+    {
+        Views.Open(name);
+        if (!tabs.Contains(name))
+            tabs.Add(name);
+        active = name;
+    }
+
+    private void Close(string name)
+    {
+        Views.Close(name);
+        Remove(name);
+    }
+
+    private void Remove(string name)
+    {
+        int at = tabs.IndexOf(name);
+        if (at < 0)
+            return;
+        tabs.RemoveAt(at);
+        if (active == name)
+            active = tabs.Count == 0 ? null : tabs[Math.Min(at, tabs.Count - 1)];
+    }
+
+    /// <summary>A view opened, its title or icon changed, or its app closed it.</summary>
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        foreach (string name in tabs.Where(name => !Views.IsOpen(name)).ToList())
+            Remove(name);
+        foreach (string name in Views.Apps.Where(name => Views.IsOpen(name) && !tabs.Contains(name)))
+            tabs.Add(name);
+        active ??= tabs.FirstOrDefault();
+        StateHasChanged();
+    });
+
+    private void OnShortcut(ShellShortcut shortcut) => InvokeAsync(() =>
+    {
+        if (active == null)
+            return;
+        int at = tabs.IndexOf(active);
+        switch (shortcut)
+        {
+            case ShellShortcut.NextTab:
+                active = tabs[(at + 1) % tabs.Count];
+                break;
+            case ShellShortcut.PreviousTab:
+                active = tabs[(at + tabs.Count - 1) % tabs.Count];
+                break;
+            case ShellShortcut.CloseTab:
+                Close(active);
+                break;
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Views.Changed -= OnChanged;
+        Views.Shortcut -= OnShortcut;
+    }
+}

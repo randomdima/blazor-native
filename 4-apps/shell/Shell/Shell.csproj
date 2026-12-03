@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- A host app showing other apps' pages as views in a strip of tabs (Mirror-Plan.md N6): a stock Blazor page of iframes,
+       its native needs behind its own interface (IAppViews), the apps found by path and started as views. -->
+  <PropertyGroup>
+    <AssemblyName>shell</AssemblyName>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+    <!-- Built before the shell, which finds it beside its own output (ShellStartup.FindApp); not referenced. -->
+    <ProjectReference Include="../Counter/Counter.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

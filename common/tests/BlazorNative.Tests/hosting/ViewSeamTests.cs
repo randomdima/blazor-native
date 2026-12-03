@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using BlazorNative.App;
+using BlazorNative.Components;
+using BlazorNative.Dom;
+using BlazorNative.Mirror;
+using BlazorNative.Platform.Headless;
+using BlazorNative.Tests.Components;
+using BlazorNative.Text;
+
+namespace BlazorNative.Tests;
+
+/// <summary>
+/// The view seam and the sample shell (Mirror-Plan.md N6, Embedding-Requirements.md ER8, ER15, ER17, ER18): stock apps
+/// started by their own startup as views of 4-apps/shell's page, off screen; titles and icons from their heads, close from
+/// either side, hidden views, the guest's resources through the resolver, and the signals that replaced polling (S101).
+/// </summary>
+[Collection(TextPorts.Collection)]
+public class ViewSeamTests
+{
+    private const int Width = 1280, Height = 800;
+
+    /// <summary>An app's main assembly in the build's output beside the tests' (build/bin/{Project}/{Configuration}/{TargetFramework}).</summary>
+    private static string Built(string project, string assembly)
+    {
+        string here = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        string framework = Path.GetFileName(here), configuration = Path.GetFileName(Path.GetDirectoryName(here))!;
+        string path = Repository.Path("build", "bin", project, configuration, framework, assembly + ".dll");
+        Assert.True(File.Exists(path), $"{path} is not built");
+        return path;
+    }
+
+    private static BlazorNativeHost StartShell(Action<BlazorNativeHostBuilder> configure)
+    {
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        configure(builder);
+        ShellStartup.Configure(builder);
+        BlazorNativeHost host = builder.Build();
+        var text = (TextPort)TextPorts.Vendored;
+        host.Start(text, new GlyphCache(text));
+        return host;
+    }
+
+    /// <summary>A frame of the host's loop off screen: its pump, the views applied, the page brought up to date, the views told.</summary>
+    private static void Frame(BlazorNativeHost host)
+    {
+        host.Pump();
+        UiPage page = host.Page;
+        page.BeforeUpdate?.Invoke();
+        page.Refresh();
+        page.View.Update(Width, Height);
+        page.AfterUpdate?.Invoke();
+    }
+
+    /// <summary>Host frames until <paramref name="done"/>, the guests running on their threads meanwhile.</summary>
+    private static void Until(BlazorNativeHost host, Func<bool> done, string what, int milliseconds = 20_000)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            Frame(host);
+            if (done())
+                return;
+            Assert.True(clock.ElapsedMilliseconds < milliseconds, $"timed out waiting for {what}");
+            Thread.Sleep(5);
+        }
+    }
+
+    /// <summary>Whether <paramref name="task"/> ends within 20 s: a guest's thread, a wait on another thread.</summary>
+    private static bool Ended(Task task) => ((IAsyncResult)task).AsyncWaitHandle.WaitOne(20_000);
+
+    private static BlazorNativeViews Views(BlazorNativeHost host) => host.Services.GetService(typeof(BlazorNativeViews)) as BlazorNativeViews;
+
+    private static IEnumerable<Element> Class(Document document, string name)
+        => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.HasClass(name));
+
+    private static IEnumerable<Element> Images(Document document)
+        => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == KnownAtoms.Img);
+
+    private static string[] Tabs(BlazorNativeHost host) => [.. Class(host.Page.Document, "title").Select(e => e.TextContent)];
+
+    /// <summary>A click on a nested element, through the host's interaction at the point the frame shows it.</summary>
+    private static void Click(BlazorNativeHost host, UiView view, Element element)
+    {
+        Layout.LayoutRect frame = host.Page.View.Layout.BoxOf(view.Applier.Frame!), box = view.Applier.View!.Layout.BoxOf(element);
+        int x = (frame.X + box.X + box.Width / 2) / 64, y = (frame.Y + box.Y + box.Height / 2) / 64;
+        host.Page.Interaction.PointerMove(x, y);
+        host.Page.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        host.Page.Interaction.PointerUp(Interaction.PrimaryButton, x, y);
+    }
+
+    [Fact]
+    public void UiDemoAndATemplateAppAreViewsOfTheShellTitledFromTheirHeadsAndClosedByTheHost()
+    {
+        using BlazorNativeHost host = StartShell(builder =>
+        {
+            builder.Configuration["Apps:uidemo"] = Built("UiDemo", "uidemo");
+            builder.Configuration["Apps:counter"] = Built("Counter", "counter");
+        });
+        BlazorNativeViews views = Views(host);
+        Until(host, () => views["uidemo"]?.Title != null && views["counter"]?.Title != null, "both views' titles");
+        UiView uidemo = views["uidemo"], counter = views["counter"];
+
+        // Titles from the guests' heads: the template's PageTitle, UiDemo's window title (document.title in a view). The
+        // configuration lists the apps by name, so the template's tab is first and shown, UiDemo's hidden (display: none):
+        // its guest is told, and its edits are still applied.
+        Until(host, () => Tabs(host).SequenceEqual(["Counter: 0", "UI demo: Dashboard"]), "the tabs' titles");
+        Assert.True(counter.Visible);
+        Assert.False(uidemo.Visible);
+        Assert.Contains("page-dashboard", FeedReplica.Describe(uidemo.Applier.Document));
+
+        // The template's icon (its link rel="icon") reaches the host's tab through the guest's static web assets (ER18),
+        // as its sheet and its image reach its view.
+        Assert.Equal(BlazorNativeHost.Origin + "apps/counter/icon.svg", counter.Icon);
+        Element icon = Class(host.Page.Document, "icon").Single();
+        Until(host, () => host.Page.Images.TryGet(icon, out _, out _), "the tab's icon");
+        Element button = Class(counter.Applier.Document, "primary").Single();
+        Assert.Equal(0x2563EBFFu, button.Style!.BackgroundColor.Rgba);                  // wwwroot/app.css
+        Element image = Images(counter.Applier.Document).Single();
+        Until(host, () => counter.Applier.View!.Layout.Images!.TryGet(image, out _, out _), "the template's own image in its view");
+
+        // A click in the view runs the guest's handler; its PageTitle comes back to the tab.
+        Click(host, counter, button);
+        Until(host, () => Tabs(host).Contains("Counter: 1"), "the new title");
+
+        // The host's shortcuts are taken before the view, where the focus is: Ctrl+Tab shows UiDemo, Ctrl+Shift+Tab goes back.
+        host.Page.Interaction.KeyDown(UiKey.Tab, UiModifiers.Control, 0);
+        host.Page.Interaction.KeyUp(UiKey.Tab, UiModifiers.Control);
+        Until(host, () => uidemo.Visible && !counter.Visible, "the second tab shown");
+        host.Page.Interaction.KeyDown(UiKey.Tab, UiModifiers.Control | UiModifiers.Shift, 0);
+        host.Page.Interaction.KeyUp(UiKey.Tab, UiModifiers.Control | UiModifiers.Shift);
+        Until(host, () => counter.Visible && !uidemo.Visible, "the first tab shown again");
+        Assert.Equal("Counter: 1", counter.Title);
+
+        // Ctrl+W: the shown view closes from the host's side; its guest ends and its context unloads.
+        host.Page.Interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'w');
+        host.Page.Interaction.KeyUp(UiKey.Other, UiModifiers.Control);
+        Until(host, () => views["counter"] == null && Tabs(host).SequenceEqual(["UI demo: Dashboard"]), "the tab closed");
+        Assert.Equal(MirrorState.Closed, counter.State);
+        Assert.True(Ended(counter.Unloaded!), "the guest's thread did not end, or its context did not unload");
+        Until(host, () => uidemo.Visible, "the other tab shown");
+
+        // The close button of the last tab: the shell has none open, and offers both apps again.
+        Click(host, Class(host.Page.Document, "close").Single());
+        Until(host, () => views.Views.Count == 0 && Class(host.Page.Document, "open").Count() == 2, "every tab closed");
+        Assert.True(Ended(uidemo.Unloaded!));
+    }
+
+    private static void Click(BlazorNativeHost host, Element element)
+    {
+        Layout.LayoutRect box = host.Page.View.Layout.BoxOf(element);
+        int x = (box.X + box.Width / 2) / 64, y = (box.Y + box.Height / 2) / 64;
+        host.Page.Interaction.PointerMove(x, y);
+        host.Page.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        host.Page.Interaction.PointerUp(Interaction.PrimaryButton, x, y);
+    }
+
+    [Fact]
+    public void AViewWakesForWorkQueuedFromAnotherThreadAndClosesItself()
+    {
+        using BlazorNativeHost host = StartShell(builder => builder.Views.Add("closer", _ =>
+        {
+            BlazorNativeHostBuilder guest = BlazorNativeHostBuilder.CreateDefault();
+            guest.HostPageMarkup = "<!DOCTYPE html><html><head></head><body><div id=\"app\"></div></body></html>";
+            guest.RootComponents.Add<ViewCloser>("#app");
+            using BlazorNativeHost app = guest.Build();
+            return app.Run();
+        }));
+        BlazorNativeViews views = Views(host);
+        // The title after an await: its continuation is queued from a timer's thread and wakes the guest's loop, which no longer polls.
+        Until(host, () => Tabs(host).SequenceEqual(["Closer: done"]), "the title set after an await");
+        UiView closer = views["closer"];
+        Assert.Equal(BlazorNativeHost.Origin + "apps/closer/", closer.Applier.Location);
+
+        // UiWindow.Close in the guest: the view ends from its side and the tab goes.
+        Click(host, closer, closer.Applier.Document.GetElementById("close")!);
+        Until(host, () => views["closer"] == null && Tabs(host).Length == 0, "the view closed by its app");
+        Assert.Equal(MirrorState.Ended, closer.State);
+        Assert.Equal("the app closed its view", closer.Applier.EndReason);
+        Assert.True(Ended(closer.Unloaded!));
+    }
+
+    [Fact]
+    public void AViewsFontsImagesAndIconComeFromItsOwnStaticWebAssets()
+    {
+        string root = Directory.CreateTempSubdirectory("bn-view-assets-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "wwwroot", "fonts"));
+            File.Copy(Repository.ReferencePages("fa-solid-900.ttf"), Path.Combine(root, "wwwroot", "fonts", "icons.ttf"));
+            File.WriteAllText(Path.Combine(root, "wwwroot", "app.css"),
+                "@font-face { font-family: \"Icons\"; src: url(\"fonts/icons.ttf\") format(\"truetype\"); font-weight: 900; }\n.icon { font-family: \"Icons\"; font-weight: 900; font-size: 24px; }\n");
+            File.WriteAllText(Path.Combine(root, "wwwroot", "mark.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"#15803d\" /></svg>");
+            using BlazorNativeHost host = StartShell(builder => builder.Views.Add("assets", _ =>
+            {
+                BlazorNativeHostBuilder guest = BlazorNativeHostBuilder.CreateDefault();
+                guest.HostPageMarkup = """
+                    <!DOCTYPE html>
+                    <html><head><title>Own assets</title><link rel="stylesheet" href="app.css" /><link rel="icon" href="mark.svg" /></head>
+                    <body><span class="icon">&#xf015;</span><img src="mark.svg" alt="" /></body></html>
+                    """;
+                using BlazorNativeHost app = guest.Build();
+                return app.Run();
+            }, appName: "assets", appDirectory: root));
+            BlazorNativeViews views = Views(host);
+            Until(host, () => Tabs(host).SequenceEqual(["Own assets"]), "the view's title");
+            UiView view = views["assets"];
+            Assert.Equal(BlazorNativeHost.Origin + "apps/assets/mark.svg", view.Icon);
+            Element image = Images(view.Applier.Document).Single();
+            Until(host, () => view.Applier.View!.Layout.Images!.TryGet(image, out _, out _), "the view's image");
+            // Its @font-face face: the icon's glyph is the face's, not .notdef (no other face has it).
+            Assert.IsType<FontScope>(view.Applier.View!.Layout.Text);
+            Assert.NotEmpty(view.Applier.View.List.Glyphs);
+            Assert.All(view.Applier.View.List.Glyphs, glyph => Assert.NotEqual(0, glyph.Glyph & 0xFFFF));
+            Element icon = Class(host.Page.Document, "icon").Single();
+            Until(host, () => host.Page.Images.TryGet(icon, out _, out _), "the tab's icon");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ArrivalsAndWakesEndTheWaitsThatReplacedPolling()
+    {
+        (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
+        using var arrived = new ManualResetEventSlim();
+        using (host.OnArrival(arrived.Set))
+        {
+            guest.Send("BNMR\u0002\0\u0004\0\u0001"u8);
+            Assert.True(arrived.Wait(5_000), "the host was not told of the guest's message");
+            arrived.Reset();
+            guest.Close();
+            Assert.True(arrived.Wait(5_000), "the host was not told of the guest's close");
+        }
+
+        var waiting = Task.Run(() => host.Wait(Timeout.Infinite));
+        Thread.Sleep(20);
+        host.Wake();
+        Assert.True(Ended(waiting), "a wake did not end the channel's wait");
+
+        using var platform = new HeadlessPlatform();
+        var clock = Stopwatch.StartNew();
+        var idle = Task.Run(() => platform.Idle(30_000, platform.Stopping));
+        Thread.Sleep(20);
+        platform.Wake();
+        Assert.True(Ended(idle), "a wake did not end the host's idle wait");
+        Assert.True(clock.ElapsedMilliseconds < 10_000);
+    }
+}

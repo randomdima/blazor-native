@@ -5,6 +5,7 @@ using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Images;
 using BlazorNative.Layout;
+using BlazorNative.Paint;
 using BlazorNative.Style;
 
 namespace BlazorNative.Mirror
@@ -92,8 +93,12 @@ namespace BlazorNative.Mirror
 
         private readonly IResourcePort _resources;
         private readonly string _location;
+        private readonly ImageStore _images = new ImageStore();
+        private bool _visible = true, _visibleSent = true;
+        private float _sentScale = 1;
+        private string _titleText;
 
-        /// <summary>A port that reaches nothing: a view without the host's resources (ER18 is N6's).</summary>
+        /// <summary>A port that reaches nothing: a view without its guest's or the host's resources.</summary>
         private sealed class NoResources : IResourcePort
         {
             public static readonly NoResources Instance = new NoResources();
@@ -102,8 +107,11 @@ namespace BlazorNative.Mirror
         }
 
         /// <param name="channel">The host's end of the view's channel.</param>
-        /// <param name="text">The host's text port: the nested document lays out with the host's fonts (Mirror-Plan.md N1).</param>
-        /// <param name="resources">What the view's linked sheets are read through (a host's theme sheet, Mirror-Plan.md N3); none: only its style elements apply.</param>
+        /// <param name="text">The host's text port: the nested document lays out with the host's fonts (Mirror-Plan.md N1), and its own <c>@font-face</c> faces.</param>
+        /// <param name="resources">
+        /// What the view's linked sheets, images and fonts are read through: its guest's static web assets and the host's own
+        /// (a theme sheet, Mirror-Plan.md N3; Embedding-Requirements.md ER18); none: only its style elements apply.
+        /// </param>
         /// <param name="location">The view's URL, which its links resolve against (<c>/apps/{name}/</c>).</param>
         public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null, IResourcePort resources = null, string location = null)
         {
@@ -114,7 +122,27 @@ namespace BlazorNative.Mirror
             _onEvent = OnEvent;
             Document = new Document(new AtomTable());
             _nodes[MutationFeed.DocumentId] = Document;
+            // Empty now: every image is met later, decoded off the host's thread and placed at an Apply (TakeArrived).
+            _images.LoadAsync(Document, _location, _resources, _diagnostics, follow: true).GetAwaiter().GetResult();
         }
+
+        /// <summary>The view's URL, which its relative URLs resolve against.</summary>
+        public string Location => _location;
+
+        /// <summary>The view's title: the text of its head's last <c>title</c> (Blazor's <c>PageTitle</c>), stripped and collapsed as HTML's <c>document.title</c>; null for none.</summary>
+        public string Title { get; private set; }
+
+        /// <summary>The URL of the view's icon: its head's last <c>link</c> whose <c>rel</c> has <c>icon</c>, resolved against <see cref="Location"/>; null for none.</summary>
+        public string Icon { get; private set; }
+
+        /// <summary>Raised on the host's thread after an <see cref="Apply"/> that changed <see cref="Title"/> or <see cref="Icon"/>.</summary>
+        public event Action<MirrorApplier> HeadChanged;
+
+        /// <summary>
+        /// Whether the host showed the view in its last update (a frame element it painted; not <c>display: none</c>, detached
+        /// or culled): the guest is told (Embedding-Requirements.md ER8), and its frame callbacks wait while it is not.
+        /// </summary>
+        public bool Visible => _visible;
 
         /// <summary>The nested document, built from the guest's batches; null once the view is closed or ended.</summary>
         public Document Document { get; private set; }
@@ -167,8 +195,11 @@ namespace BlazorNative.Mirror
         /// <summary>What the last <see cref="Apply"/> that applied something took.</summary>
         public double LastApplyMilliseconds { get; private set; }
 
-        /// <summary>Something waits to be applied, or a frame message to be sent: the host should draw a frame.</summary>
-        public bool WantsFrame => State == MirrorState.Open && (_queue.Count > 0 || _frameWanted || _calls.Count > 0);
+        /// <summary>
+        /// Something waits to be applied, a frame message to be sent or an image to be placed: the host should draw a frame.
+        /// A hidden view's guest waits for a frame without asking the host for one.
+        /// </summary>
+        public bool WantsFrame => State == MirrorState.Open && (_queue.Count > 0 || _frameWanted && _visible || _calls.Count > 0 || _images.Pending > 0);
 
         /// <summary>The ids the applier maps, the document's own among them.</summary>
         public int KnownNodes => _ids.Count + (Document != null ? 1 : 0) + _texts;
@@ -236,7 +267,10 @@ namespace BlazorNative.Mirror
                     MakeView();
                 Listen();
                 LastApplyMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                if (ReadHead())
+                    HeadChanged?.Invoke(this);
             }
+            applied |= _images.TakeArrived();
             if (_queue.Count == 0 && _channel.PeerClosed)
             {
                 End("the guest's end closed");
@@ -244,6 +278,61 @@ namespace BlazorNative.Mirror
             }
             Watch();
             return applied;
+        }
+
+        /// <summary><see cref="Title"/> and <see cref="Icon"/> from the head as it is now; whether either changed.</summary>
+        private bool ReadHead()
+        {
+            Element title = null, icon = null;
+            for (Element head = Document.DocumentElement?.FirstElementChild; head != null; head = head.NextElementSibling)
+            {
+                if (head.Tag != KnownAtoms.Head)
+                    continue;
+                // The last of each: HeadOutlet's title follows the host page's, which its script would have removed.
+                for (Element e = head.FirstElementChild; e != null; e = e.NextElementSibling)
+                {
+                    if (e.Tag == KnownAtoms.Title)
+                        title = e;
+                    else if (e.Tag == KnownAtoms.Link && IsIcon(e.GetAttribute(KnownAtoms.Rel)) && !string.IsNullOrEmpty(e.GetAttribute(KnownAtoms.Href)))
+                        icon = e;
+                }
+                break;
+            }
+            bool changed = false;
+            string text = title == null ? null : title.FirstChild is TextNode { NextSibling: null } only ? only.Data : title.TextContent;
+            if (text != _titleText)
+            {
+                _titleText = text;
+                Title = text == null ? null : string.Join(' ', text.Split([' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries));
+                changed = true;
+            }
+            string href = icon?.GetAttribute(KnownAtoms.Href);
+            string resolved = href == null ? null : Locate(href);
+            if (resolved != Icon)
+            {
+                Icon = resolved;
+                changed = true;
+            }
+            return changed;
+
+            static bool IsIcon(string rel)
+            {
+                foreach (string token in (rel ?? "").Split([' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (token.Equals("icon", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        private string _iconHref, _iconLocated;
+
+        private string Locate(string href)
+        {
+            if (href != _iconHref)
+                (_iconHref, _iconLocated) = (href, _resources.Locate(href, _location));
+            return _iconLocated;
         }
 
         private void Watch()
@@ -496,7 +585,9 @@ namespace BlazorNative.Mirror
         private void MakeView()
         {
             var sheets = new DocumentSheets(Document, _location, "(view)", _resources, _diagnostics);
-            View = new DocumentView(Document, new StyleEngine(Document.Atoms, sheets.List, 300, 150, _diagnostics), new LayoutEngine(_text, _diagnostics)) { Sheets = sheets };
+            // Its own @font-face faces, read as a framed document's are (Hosting-Model-Plan.md HM7); a face in a sheet the guest adds later is not (Tech-Debt S99).
+            ITextPort text = _text.ForDocument(sheets.List, _location, _resources, _diagnostics);
+            View = new DocumentView(Document, new StyleEngine(Document.Atoms, sheets.List, 300, 150, _diagnostics), new LayoutEngine(text, _diagnostics) { Images = _images }) { Sheets = sheets };
             if (Frame != null)
                 _host?.Frames.Close(Frame);                          // shown before it had a view: resolved again at the next update
         }
@@ -601,12 +692,30 @@ namespace BlazorNative.Mirror
         /// After the host's update: the guest's calls that need the nested document laid out (focus, blur, scrolling into
         /// view) are made, and the guest is told a frame was shown (its frame callbacks wait for it) with the viewport and
         /// the rects it asked for (ER14), when a batch was applied, it asked for a frame, or what it measures moved. Nothing
-        /// when nothing changed.
+        /// when nothing changed. A view the host did not paint is hidden (ER8): the guest is told once, and hears of frames
+        /// again when it is shown.
         /// </summary>
         public void Shown()
         {
             if (State != MirrorState.Open || View == null)
                 return;
+            _visible = IsPainted();
+            if (!_visible)
+            {
+                // Hidden (ER8): its edits are applied, but no frame is shown; the guest hears only that it is hidden, once.
+                if (_visibleSent)
+                {
+                    _out.Begin(MirrorMessage.Frame);
+                    _out.UInt(_applied);
+                    _out.Float(_sentWidth < 0 ? 0 : _sentWidth);
+                    _out.Float(_sentHeight < 0 ? 0 : _sentHeight);
+                    _out.Float(_sentScale);
+                    _out.Byte(0);
+                    _channel.Send(_out.Message);
+                    _visibleSent = false;
+                }
+                return;
+            }
             if (_calls.Count > 0 && Interaction is { } interaction)
             {
                 foreach ((MirrorOp op, int id, bool flag) in _calls)
@@ -624,12 +733,14 @@ namespace BlazorNative.Mirror
             }
             float scale = View.DeviceScale, width = View.Layout.ViewportWidth / (float)LayoutUnits.PerPixel / scale, height = View.Layout.ViewportHeight / (float)LayoutUnits.PerPixel / scale;
             bool moved = View.List.Painted != _painted || _measureNew;
-            if (!_frameWanted && !_batchApplied && !moved && width == _sentWidth && height == _sentHeight)
+            if (!_frameWanted && !_batchApplied && !moved && width == _sentWidth && height == _sentHeight && scale == _sentScale && _visibleSent)
                 return;
             _out.Begin(MirrorMessage.Frame);
             _out.UInt(_applied);
             _out.Float(width);
             _out.Float(height);
+            _out.Float(scale);
+            _out.Byte(1);
             if (moved)
             {
                 foreach (int id in _measuredIds)
@@ -649,7 +760,20 @@ namespace BlazorNative.Mirror
                 }
             }
             _channel.Send(_out.Message);
-            (_painted, _measureNew, _frameWanted, _batchApplied, _sentWidth, _sentHeight) = (View.List.Painted, false, false, false, width, height);
+            (_painted, _measureNew, _frameWanted, _batchApplied, _sentWidth, _sentHeight, _sentScale, _visibleSent) = (View.List.Painted, false, false, false, width, height, scale, true);
+        }
+
+        /// <summary>Whether the host's last update painted the frame element showing the view.</summary>
+        private bool IsPainted()
+        {
+            if (Frame == null || _host == null)
+                return false;
+            foreach (DisplayFrame frame in _host.List.Frames)
+            {
+                if (frame.Element == Frame)
+                    return true;
+            }
+            return false;
         }
 
         // ---- lifecycle ----

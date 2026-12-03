@@ -368,6 +368,33 @@ public abstract class UiPlatform : IDisposable
         WakeWait();
     }
 
+    private readonly ManualResetEventSlim _woken = new ManualResetEventSlim();
+    private WaitHandle[] _idleHandles;
+    private CancellationToken _idleStopping;
+
+    /// <summary>
+    /// Ends the host's wait at once, or its next one, from any thread: work was queued for the UI thread (a component's
+    /// continuation, a view's batch, Mirror-Plan.md N6). Ends a <see cref="Wait"/> in progress (<see cref="WakeWait"/>), and the
+    /// host's <see cref="Idle"/> on a platform with nothing to wait on.
+    /// </summary>
+    public void Wake()
+    {
+        _woken.Set();
+        WakeWait();
+    }
+
+    /// <summary>
+    /// What the host waits on when <see cref="Wait"/> has nothing to wait on (no input comes: the headless platform): up to
+    /// <paramref name="milliseconds"/>, until <paramref name="stopping"/> or <see cref="Wake"/>.
+    /// </summary>
+    public void Idle(int milliseconds, CancellationToken stopping)
+    {
+        if (_idleHandles == null || stopping != _idleStopping)
+            (_idleHandles, _idleStopping) = ([stopping.WaitHandle, _woken.WaitHandle], stopping);
+        WaitHandle.WaitAny(_idleHandles, milliseconds);
+        _woken.Reset();                                         // what woke it was queued before: the pass that follows finds it
+    }
+
     /// <summary>
     /// Ends a <see cref="Wait"/> in progress at once; called from any thread (a signal's). Without it a stop is seen at the
     /// wait's timeout.
@@ -391,6 +418,6 @@ public abstract class UiPlatform : IDisposable
     {
         foreach (PosixSignalRegistration signal in _signals)
             signal.Dispose();
-        _stop.Dispose();
+        _stop.Dispose();                                        // not _woken: Wake may still come from another thread
     }
 }

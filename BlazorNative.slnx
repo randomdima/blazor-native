@@ -23,6 +23,8 @@
     <Project Path="4-apps/htmlview/HtmlView/HtmlView.csproj" />
     <Project Path="4-apps/settings/RazorSettings/RazorSettings.csproj" />
     <Project Path="4-apps/settings/Settings/Settings.csproj" />
+    <Project Path="4-apps/shell/Counter/Counter.csproj" />
+    <Project Path="4-apps/shell/Shell/Shell.csproj" />
     <Project Path="4-apps/tasks/RazorTasks/RazorTasks.csproj" />
     <Project Path="4-apps/tasks/TaskList/TaskList.csproj" />
     <Project Path="4-apps/uidemo/UiDemo/UiDemo.csproj" />

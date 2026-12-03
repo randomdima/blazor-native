@@ -70,21 +70,68 @@ namespace BlazorNative.Mirror
         public bool Apply()
         {
             bool changed = false;
-            foreach (MirrorApplier applier in _appliers)
-                changed |= applier.Apply();
+            for (int i = _appliers.Count - 1; i >= 0; i--)          // backwards: an applier whose guest ended may be removed meanwhile
+            {
+                if (i < _appliers.Count)
+                    changed |= _appliers[i].Apply();
+            }
             return changed;
         }
 
         /// <summary>After the host's update: each view's calls and frame message (<see cref="MirrorApplier.Shown"/>).</summary>
         public void Shown()
         {
-            foreach (MirrorApplier applier in _appliers)
-                applier.Shown();
+            for (int i = _appliers.Count - 1; i >= 0; i--)
+            {
+                if (i < _appliers.Count)
+                    _appliers[i].Shown();
+            }
+        }
+
+        /// <summary>
+        /// Called with a frame's source that no view holds, before the resolver that was there before: a host that starts
+        /// its views when a frame first shows them <see cref="Add"/>s one here (Mirror-Plan.md N6), which then shows.
+        /// </summary>
+        public Action<string> Opening { get; set; }
+
+        /// <summary>
+        /// The view a frame's <c>src</c> names: the one added under it, else the one added under the longest source ending in
+        /// <c>/</c> it lies under (<c>/apps/{name}/</c> holds <c>/apps/{name}/counter</c>). An absolute URL is matched by its
+        /// path, a fragment or query left out.
+        /// </summary>
+        public MirrorApplier Find(string source)
+        {
+            if (_views.TryGetValue(source, out MirrorApplier exact))
+                return exact;
+            string path = PathOf(source);
+            if (_views.TryGetValue(path, out exact))
+                return exact;
+            MirrorApplier found = null;
+            int longest = 0;
+            foreach ((string key, MirrorApplier applier) in _views)
+            {
+                if (key.Length > longest && key.EndsWith('/') && (path.StartsWith(key, StringComparison.Ordinal) || path.Length == key.Length - 1 && key.StartsWith(path, StringComparison.Ordinal)))
+                    (found, longest) = (applier, key.Length);
+            }
+            return found;
+        }
+
+        private static string PathOf(string source)
+        {
+            int end = source.AsSpan().IndexOfAny('#', '?');
+            string url = end >= 0 ? source[..end] : source;
+            return Uri.TryCreate(url, UriKind.Absolute, out Uri absolute) && absolute.Scheme != "file" ? absolute.AbsolutePath : url;
         }
 
         private DocumentView Resolve(Element frame, string source)
         {
-            if (!_views.TryGetValue(source, out MirrorApplier applier))
+            MirrorApplier applier = Find(source);
+            if (applier == null && Opening != null)
+            {
+                Opening(PathOf(source));
+                applier = Find(source);
+            }
+            if (applier == null)
                 return _otherwise?.Invoke(frame, source);
             return applier.State == MirrorState.Open ? applier.Show(_host, frame) : null;
         }

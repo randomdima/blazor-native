@@ -30,7 +30,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | document, CSS, layout, paint, interaction | `common/` | | | |
 | text, fonts | `text/` | | | |
 | rendering | `vulkan/` | `common/` (surfaces, pacing) | | |
-| views of other apps (mirror) | `mirror/` | | `components/` (a Razor app headless, `BlazorNativeHost.StartMirrored`) | |
+| views of other apps (mirror) | `mirror/` | | `components/` (a Razor app headless, `BlazorNativeHost.StartMirrored`; the view seam, `UiViewConnection`, `BlazorNativeViews`) | `shell/` (the sample shell) |
 | platform seam | | `common/` | | |
 | Wayland, Win32, X11 | | `wayland/`, `win32/`, `x11/` | | |
 | no window (headless) | | `headless/` | | |
@@ -38,7 +38,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | UI host | | | `common/` | |
 | Razor | | | `components/` | |
 | SDK | | | `sdk/` | |
-| samples | | | | `uidemo/`, `htmlview/`, `settings/`, `tasks/` |
+| samples | | | | `uidemo/`, `htmlview/`, `settings/`, `tasks/`, `shell/` (6 slices with `android/`: the folder limit) |
 
 - **A new file goes in the slice of its feature, in the lowest layer that can hold it.**
 - **A slice never references a sibling slice (enforced).** What two slices need moves to the layer's `common/`. A layer's root projects compose its slices and may reference any of them: `4-apps/BlazorNative.Samples.csproj` packs every sample.

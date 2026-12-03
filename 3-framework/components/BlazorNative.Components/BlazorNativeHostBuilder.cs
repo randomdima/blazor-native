@@ -25,12 +25,15 @@ public sealed class BlazorNativeHostBuilder
 {
     private BlazorNativeHostBuilder(string[] args)
     {
-        HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), BlazorNativeHost.Origin);
+        View = UiViewConnection.Current;
+        if (View?.AppName is { } viewApp)
+            AppName = viewApp;
+        HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), View?.BaseAddress ?? BlazorNativeHost.Origin);
         Configuration = new ConfigurationManager();
         // As Server reads the content root's settings, and WebAssembly its static web assets' (wwwroot): both, the environment's after.
         foreach (string name in (string[])["appsettings.json", $"appsettings.{HostEnvironment.Environment}.json"])
         {
-            Configuration.AddJsonFile(Path.Combine(UiHost.AppDirectory, name), optional: true, reloadOnChange: false);
+            Configuration.AddJsonFile(Path.Combine(AppDirectory, name), optional: true, reloadOnChange: false);
             if (StaticWebAssets.FindFile(HostEnvironment.BaseAddress + name) is { } file)
                 Configuration.AddJsonFile(file, optional: true, reloadOnChange: false);
         }
@@ -56,8 +59,23 @@ public sealed class BlazorNativeHostBuilder
 
     public BlazorNativeHostEnvironment HostEnvironment { get; }
 
-    /// <summary>The app's name in the window and its messages: the entry assembly's, unless set.</summary>
+    /// <summary>The app's name in the window and its messages: the entry assembly's (a view's: its connection's), unless set.</summary>
     public string AppName { get; set; } = Assembly.GetEntryAssembly()?.GetName().Name ?? "app";
+
+    /// <summary>
+    /// The view this app starts as, in place of a window (Mirror-Plan.md N6): the runtime's choice when the builder was made
+    /// (<see cref="UiViewConnection.Current"/>), unless set; null for a window. The app's base is then the view's,
+    /// <c>/apps/{name}/</c>.
+    /// </summary>
+    public UiViewConnection View { get; set; }
+
+    /// <summary>Where the app's files are: a view's, else <see cref="UiHost.AppDirectory"/>.</summary>
+    private string AppDirectory => View?.AppDirectory ?? UiHost.AppDirectory;
+
+    /// <summary>The host's views of other apps, for a host app that shows them (Mirror-Plan.md N6): made on first use, and registered as a service.</summary>
+    public BlazorNativeViews Views => _views ??= new BlazorNativeViews();
+
+    private BlazorNativeViews _views;
 
     /// <summary>
     /// The host page the root components are mounted in by selector: its URL relative to the app's base, read through its
@@ -75,7 +93,7 @@ public sealed class BlazorNativeHostBuilder
     /// </summary>
     public StaticWebAssets StaticWebAssets
     {
-        get => _assets ??= StaticWebAssets.Find(UiHost.AppDirectory, AppName, HostEnvironment.BaseAddress);
+        get => _assets ??= StaticWebAssets.Find(AppDirectory, AppName, HostEnvironment.BaseAddress);
         set => _assets = value;
     }
 
@@ -93,10 +111,11 @@ public sealed class BlazorNativeHostBuilder
         Services.TryAddSingleton<IConfiguration>(Configuration);
         Services.TryAddSingleton(HostEnvironment);
         Services.TryAddSingleton(StaticWebAssets);
+        Services.TryAddSingleton(Views);
         AddResourcePreloading(Services);
         ServeAssetsToHttpClients(Services, StaticWebAssets);
         ServiceProvider provider = Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = HostEnvironment.IsDevelopment() });
-        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup, StaticWebAssets);
+        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup, StaticWebAssets, View, _views);
     }
 
     /// <summary>

@@ -92,10 +92,7 @@ public class FrameTests(ITestOutputHelper output)
         Assert.DoesNotContain(view.FrameList.Commands, c => c.Kind == DisplayCommandKind.Frame);
         // 50vw of the frame's viewport; the nested transform moved with it.
         Assert.Equal(100 * 64, nested.Layout.BoxOf(nested.Document.GetElementById("box")!).Width);
-        Affine turned = nested.List.Transforms[0].Matrix;
-        Affine composed = view.FrameList.Transforms[^1].Matrix;
-        Assert.Equal(turned.E + x, composed.E, 3);
-        Assert.Equal(turned.F + y, composed.F, 3);
+        AssertMovedWith(nested.List.Transforms[0].Matrix, view.FrameList.Transforms[^1].Matrix, x, y);
         // Hit testing stays per document (N2): over the frame, the host finds the frame element.
         Assert.Same(frame, view.List.HitTest(x + 10, y + 5).Element);
     }
@@ -242,10 +239,26 @@ public class FrameTests(ITestOutputHelper output)
         int canvas = list.Commands.FindIndex(c => c.Kind == DisplayCommandKind.Rect && c.Color == 0xFDF6E3FFu);
         int pop = list.Commands.FindIndex(c => c.Kind == DisplayCommandKind.PopTransform);
         Assert.True(push < canvas && canvas < pop, DisplayListDump.Write(list, TextPorts.Vendored));
-        Affine turned = list.Transforms[^1].Matrix;
         DocumentView nested = view.Frames.ViewOf(Frame(document))!;
         LayoutRect frame = view.Layout.BoxOf(Frame(document));
-        Assert.Equal(nested.List.Transforms[0].Matrix.E + 40 + frame.X / 64, turned.E, 3);
+        AssertMovedWith(nested.List.Transforms[0].Matrix, list.Transforms[^1].Matrix, frame.X / 64, frame.Y / 64, shiftX: 40);
+    }
+
+    /// <summary>
+    /// A nested matrix composed: a nested point, moved to the frame at (<paramref name="x"/>, <paramref name="y"/>) as its
+    /// commands are, lands where <paramref name="own"/> put it, moved too (and by the host's transform's shift). Before
+    /// Mirror-Plan N6 the composed matrix was taken about the nested origin, which a frame away from the host's origin drew
+    /// rotated and scaled content off its place (UiDemo's meters in a view: clipped away by their tracks).
+    /// </summary>
+    private static void AssertMovedWith(Affine own, Affine composed, float x, float y, float shiftX = 0)
+    {
+        foreach ((float px, float py) in new[] { (0f, 0f), (10f, 7f), (-3f, 25f) })
+        {
+            (float ex, float ey) = own.Apply(px, py);
+            (float ax, float ay) = composed.Apply(px + x, py + y);
+            Assert.Equal(ex + x + shiftX, ax, 3);
+            Assert.Equal(ey + y, ay, 3);
+        }
     }
 
     /// <summary>

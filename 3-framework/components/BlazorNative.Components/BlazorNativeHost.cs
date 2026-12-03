@@ -46,9 +46,13 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     private string _titleText;
     private bool _failed, _reloadReported, _disposed;
 
+    private readonly UiViewConnection _view;
+    private readonly BlazorNativeViews _views;
+
     internal BlazorNativeHost(ServiceProvider provider, IConfiguration configuration, UiNavigationManager navigation, UiRootComponents roots, string app,
-        string hostPage, string hostPageMarkup, StaticWebAssets assets)
+        string hostPage, string hostPageMarkup, StaticWebAssets assets, UiViewConnection view, BlazorNativeViews views)
     {
+        (_view, _views) = (view, views);
         _provider = provider;
         // The app's one scope, as a WebAssembly app's or a Blazor Server circuit's: scoped services live as long as the app.
         _scope = provider.CreateAsyncScope();
@@ -86,6 +90,8 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     /// </summary>
     public int Run(int seconds = 0)
     {
+        if (_view != null)
+            return RunAsView(seconds);
         UiStartup.Mark("runtime");
         UiSystemCheck.Begin();
         (TextPort text, GlyphCache glyphs) = UiHost.LoadText();
@@ -106,6 +112,19 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The app as the view its builder was given (Mirror-Plan.md N6): its static web assets registered with the host, then
+    /// headless over the view's channel until either side closes it, or for <paramref name="seconds"/> when above 0.
+    /// </summary>
+    private int RunAsView(int seconds)
+    {
+        _view.Register(StaticWebAssets);
+        Console.WriteLine($"{_app}: a view at {_view.BaseAddress}, no window");
+        using var timeout = seconds > 0 ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds)) : null;
+        RunMirrored(_view.Channel, timeout?.Token ?? default);
+        return 0;
+    }
+
     /// <summary><see cref="Run"/> until the window is closed, its exit code the process's: <c>await builder.Build().RunAsync()</c>, as WebAssembly's.</summary>
     public Task RunAsync()
     {
@@ -124,11 +143,13 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("the host has started");
         var rendered = new List<Task>();
         Document document = NewDocument(out string location, rendered, channel: null);
-        var page = new UiPage(location, document, StaticWebAssets, text, glyphs);
+        var page = new UiPage(location, document, _views?.Resources(StaticWebAssets) ?? StaticWebAssets, text, glyphs);
+        _views?.Attach(page, text);
+        Renderer.UiDispatcher.Queued = page.Wake;
         Renderer.Interaction = page.Interaction;
         Renderer.Window.Page = page;
         Mount(rendered);
-        page.WantsFrame = () => Renderer.Window.FrameRequested;
+        page.WantsFrame = _views != null ? () => Renderer.Window.FrameRequested || _views.WantsFrame : () => Renderer.Window.FrameRequested;
         page.BeforeFrame = Pump;
         page.WhileSuspended = Renderer.RunQueued;
         Page = page;
@@ -149,6 +170,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("the host has started");
         var rendered = new List<Task>();
         NewDocument(out _, rendered, channel);
+        Renderer.UiDispatcher.Queued = channel.Wake;            // RunMirrored's wait ends for work queued from other threads
         Mirror = Renderer.Mirror;
         Mount(rendered);
         Follow();
@@ -179,19 +201,22 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Runs a mirrored app on the calling thread until the host closes its view, or <paramref name="stop"/> is
-    /// cancelled: <see cref="PumpMirrored"/> whenever the host sends something, and at least every
-    /// <paramref name="pollMilliseconds"/> for the components' queued work. Then the mirror closes and the app is disposed.
+    /// Runs a mirrored app on the calling thread until its view is closed, by the host or the app
+    /// (<see cref="UiWindow.Close"/>), or <paramref name="stop"/> is cancelled: <see cref="PumpMirrored"/> whenever the host
+    /// sends something or work is queued for the components from another thread, which signal the channel's wait; an idle
+    /// guest does not wake. Then the mirror closes and the app is disposed.
     /// </summary>
-    public void RunMirrored(MirrorChannel channel, CancellationToken stop = default, int pollMilliseconds = 10)
+    public void RunMirrored(MirrorChannel channel, CancellationToken stop = default)
     {
         try
         {
             StartMirrored(channel);
+            using CancellationTokenRegistration stopping = stop.Register(channel.Wake);
             while (!Mirror.Closed && !stop.IsCancellationRequested)
             {
                 PumpMirrored();
-                channel.Wait(pollMilliseconds);
+                if (!Mirror.Closed)
+                    channel.Wait(Timeout.Infinite);
             }
         }
         finally
@@ -457,6 +482,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _views?.Dispose();
         _listened?.RemoveEventListener(UiEventType.Click, _onClick);
         _listened = null;
         if (Renderer != null)

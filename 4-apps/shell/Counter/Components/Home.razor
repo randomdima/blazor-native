@@ -1,0 +1,13 @@
+@page "/"
+
+<PageTitle>Counter: @count</PageTitle>
+
+<main>
+    <h1><img src="icon.svg" alt="" /> Counter</h1>
+    <p role="status">Current count: <strong>@count</strong></p>
+    <button class="primary" @onclick="() => count++">Click me</button>
+</main>
+
+@code {
+    private int count;
+}

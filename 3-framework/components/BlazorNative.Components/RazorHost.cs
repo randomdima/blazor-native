@@ -19,6 +19,8 @@ public static class RazorHost
     public static int Run<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string app, string shell, int seconds, string containerId = "app", Action<IServiceCollection> configureServices = null,
         Action<UiPage> started = null) where T : IComponent
     {
+        if (UiViewConnection.Current != null)
+            return RunAsView<T>(app, shell, seconds, containerId, configureServices);
         UiPage page = UiHost.LoadAppPage(app, shell);
         long start = Stopwatch.GetTimestamp(), allocated = GC.GetAllocatedBytesForCurrentThread();
         // Disposed at the end: the renderer is referenced from Components' statics until then, which would keep the app loaded.
@@ -44,5 +46,22 @@ public static class RazorHost
         if (PerformanceDiagnostics.Enabled)
             Console.WriteLine($"{app}: last event {renderer.LastEventMilliseconds:F3} ms, {renderer.LastEventAllocated} B allocated (handler, re-render, diff, DOM edits)");
         return code;
+    }
+
+    /// <summary>
+    /// The same app as the view its runtime chose (<see cref="UiViewConnection.Current"/>, Mirror-Plan.md N6): the shell as
+    /// the host page and <typeparamref name="T"/> mounted at <paramref name="containerId"/>, through
+    /// <see cref="BlazorNativeHostBuilder"/>, which runs it headless until its view closes. <c>started</c> has no page to see.
+    /// </summary>
+    private static int RunAsView<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string app, string shell, int seconds, string containerId,
+        Action<IServiceCollection> configureServices) where T : IComponent
+    {
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        builder.AppName = builder.View.AppName ?? app;
+        builder.HostPageMarkup = shell;
+        builder.RootComponents.Add<T>("#" + containerId);
+        configureServices?.Invoke(builder.Services);
+        using BlazorNativeHost host = builder.Build();
+        return host.Run(seconds);
     }
 }

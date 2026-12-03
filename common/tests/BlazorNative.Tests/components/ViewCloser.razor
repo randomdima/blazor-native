@@ -1,0 +1,19 @@
+@* A view that changes its title after an await (work queued from another thread, which must wake its loop) and closes
+   itself, as a window's close (ViewSeamTests). *@
+@using BlazorNative.Components
+@inject UiWindow Window
+
+<p id="late">@late</p>
+<button id="close" @onclick="() => Window.Close()">Close</button>
+
+@code {
+    private string late = "waiting";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Window.Title = "Closer: waiting";
+        await Task.Delay(30);
+        late = "done";
+        Window.Title = "Closer: done";
+    }
+}
