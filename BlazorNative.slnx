@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/2-platforms/">
     <Project Path="2-platforms/common/BlazorNative.Platform/BlazorNative.Platform.csproj" />
+    <Project Path="2-platforms/headless/BlazorNative.Platform.Headless/BlazorNative.Platform.Headless.csproj" />
     <Project Path="2-platforms/wayland/BlazorNative.Platform.Wayland/BlazorNative.Platform.Wayland.csproj" />
     <Project Path="2-platforms/win32/BlazorNative.Platform.Win32/BlazorNative.Platform.Win32.csproj" />
     <Project Path="2-platforms/x11/BlazorNative.Platform.X11/BlazorNative.Platform.X11.csproj" />

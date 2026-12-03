@@ -150,6 +150,7 @@ public static class UiHost
             case "Win32": return Type.GetType("BlazorNative.Platform.Win32.Win32Platform, BlazorNative.Platform.Win32", throwOnError: false);
             case "Android": return Type.GetType("BlazorNative.Platform.Android.AndroidPlatform, BlazorNative.Platform.Android", throwOnError: false);
             case "OsNet": return Type.GetType("BlazorNative.Platform.OsNet.OsNetPlatform, BlazorNative.Platform.OsNet", throwOnError: false);
+            case "Headless": return Type.GetType("BlazorNative.Platform.Headless.HeadlessPlatform, BlazorNative.Platform.Headless", throwOnError: false);
             default:
                 known = false;
                 return null;
@@ -161,7 +162,7 @@ public static class UiHost
 
     /// <summary>
     /// The desktop platform's name: Win32 on Windows; Android there; on Linux Wayland in a Wayland session, else X11 with an X
-    /// server; else null. BLAZOR_NATIVE_PLATFORM names one instead (X11 under a Wayland session's XWayland).
+    /// server; else null. BLAZOR_NATIVE_PLATFORM names one instead (X11 under a Wayland session's XWayland; Headless, no window).
     /// </summary>
     internal static string DesktopPlatform
         => Environment.GetEnvironmentVariable("BLAZOR_NATIVE_PLATFORM") is { Length: > 0 } chosen ? chosen
@@ -352,9 +353,11 @@ public static class UiHost
         bool waitsForShown = pacing == UiPacing.PresentWait;
         if (platform.Display is { } display)
             Console.WriteLine($"{app}: the display {display.Describe()}{RatioSource(platform, display)}");
-        Console.WriteLine($"{app}: {width}x{height}{(page.DeviceScale != 1 ? $" at ratio {Ratio(page.DeviceScale)}" : "")} on {device.Name}, on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}" +
+        bool offscreen = platform.Surface.Kind == UiSurfaceKind.Offscreen;
+        Console.WriteLine($"{app}: {width}x{height}{(page.DeviceScale != 1 ? $" at ratio {Ratio(page.DeviceScale)}" : "")} on {device.Name}, " +
+            (offscreen ? $"off screen ({platform.Name})" : $"on the {(platform.Surface.SizedBySurface ? "screen" : platform.Name + " window")}") +
             (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : "") +
-            (pacing == UiPacing.Display ? ", paced by the display" : waitsForShown ? ", each frame drawn once the last is shown" : ""));
+            (pacing == UiPacing.Display ? (offscreen ? ", paced by the platform's timer" : ", paced by the display") : waitsForShown ? ", each frame drawn once the last is shown" : ""));
         frame?.Render(renderer);
         int reported = page.Diagnostics.Count;                  // those before were printed with the page
         page.Render(renderer, width, height, app);

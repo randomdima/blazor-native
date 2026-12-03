@@ -21,7 +21,13 @@ namespace BlazorNative.Vulkan
 
         /// <summary>VK_KHR_android_surface: an <c>ANativeWindow</c>.</summary>
         Android,
+
+        /// <summary>No surface: frames are drawn into an image off the screen and never shown (the headless platform).</summary>
+        Offscreen,
     }
+
+    /// <summary>A frame read back: words of <see cref="UiDevice.Format"/>'s bytes, <paramref name="width"/> per row.</summary>
+    public delegate void UiFrameSink(ReadOnlySpan<uint> pixels, int width, int height);
 
     /// <summary>
     /// The surface a screen presents to (Cross-Platform-Plan.md §4): a kind and the platform's native handles, which the
@@ -51,6 +57,12 @@ namespace BlazorNative.Vulkan
 
         public static UiSurface Android(nint nativeWindow) => new UiSurface(UiSurfaceKind.Android, 0, nativeWindow);
 
+        /// <summary>No surface: a screen of the window's size off the screen; <paramref name="lastFrame"/>, if any, gets its last frame as the screen is disposed.</summary>
+        public static UiSurface Offscreen(UiFrameSink lastFrame = null) => new UiSurface(UiSurfaceKind.Offscreen, 0, 0) { LastFrame = lastFrame };
+
+        /// <summary>What an <see cref="UiSurfaceKind.Offscreen"/> screen gives its last frame to as it is disposed; null for none.</summary>
+        public UiFrameSink LastFrame { get; private init; }
+
         /// <summary>Whether the swapchain's extent follows the surface (a display's mode) rather than the window's size.</summary>
         public bool SizedBySurface => Kind == UiSurfaceKind.Display;
 
@@ -60,8 +72,11 @@ namespace BlazorNative.Vulkan
             UiSurfaceKind.Win32 => ["VK_KHR_surface", "VK_KHR_win32_surface"],
             UiSurfaceKind.Xcb => ["VK_KHR_surface", "VK_KHR_xcb_surface"],
             UiSurfaceKind.Android => ["VK_KHR_surface", "VK_KHR_android_surface"],
+            UiSurfaceKind.Offscreen => [],
             _ => ScreenPresenter.InstanceExtensions,
         };
+
+        internal string[] DeviceExtensions => Kind == UiSurfaceKind.Offscreen ? null : ScreenPresenter.DeviceExtensions;
 
         /// <summary>
         /// The Vulkan surface; null, with the reason, when there is none to present to. <paramref name="display"/>: the

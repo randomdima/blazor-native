@@ -42,7 +42,7 @@ namespace BlazorNative.Vulkan
         {
             try
             {
-                return new UiDevice(new Gpu(application, surface?.InstanceExtensions, surface != null ? ScreenPresenter.DeviceExtensions : null, preferredDevice, vulkan13), surface);
+                return new UiDevice(new Gpu(application, surface?.InstanceExtensions, surface?.DeviceExtensions, preferredDevice, vulkan13), surface);
             }
             catch (VulkanFailure e)
             {
@@ -105,17 +105,18 @@ namespace BlazorNative.Vulkan
     }
 
     /// <summary>
-    /// The screen: a surface (VK_KHR_display's display, or a window's) through a swapchain (UI-Engine-Plan.md §4.9). A frame
-    /// is presented only when asked, so an unchanged page costs no submission; a new screen size shows as <see cref="Resized"/>.
+    /// The screen: a surface (VK_KHR_display's display, or a window's) through a swapchain (UI-Engine-Plan.md §4.9), or with
+    /// <see cref="UiSurfaceKind.Offscreen"/> an image that is drawn and never shown. A frame is presented only when asked, so
+    /// an unchanged page costs no submission; a new screen size shows as <see cref="Resized"/>.
     /// </summary>
     public sealed class UiScreen : IDisposable
     {
         private readonly Gpu _gpu;
-        private readonly ScreenPresenter _presenter;
+        private readonly IPresenter _presenter;
         private readonly UiRenderer _renderer;
         private GpuBuffer _readBack;
 
-        private UiScreen(Gpu gpu, ScreenPresenter presenter, UiRenderer renderer)
+        private UiScreen(Gpu gpu, IPresenter presenter, UiRenderer renderer)
         {
             _gpu = gpu;
             _presenter = presenter;
@@ -136,6 +137,11 @@ namespace BlazorNative.Vulkan
             }
             try
             {
+                if (surface.Kind == UiSurfaceKind.Offscreen)
+                {
+                    reason = null;
+                    return new UiScreen(device.Gpu, new OffscreenPresenter(device.Gpu, UiDevice.Format, new VkExtent2D(width, height), surface.LastFrame), renderer);
+                }
                 VkSurfaceKHR handle = surface.Create(device.Gpu, out reason, out UiDisplay display);
                 if (handle == VkSurfaceKHR.Null)
                     return null;

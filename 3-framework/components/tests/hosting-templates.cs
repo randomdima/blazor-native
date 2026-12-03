@@ -10,9 +10,10 @@
 //            template's builder line under #if BLAZOR_NATIVE, a Web App's startup replaced by AddDocument<App>), is built
 //            and published with -p:BlazorNative=true, and its outputs must hold the executable, the engine, the fonts and
 //            the static web asset manifests, framework-dependent; the published one also wwwroot/. With --run, the native
-//            build and the published app each run in a window until 2 s after their first frame, are stopped by SIGTERM
-//            and must exit 0; what they reported about their stylesheets, images and host page is printed, the whole
-//            output kept in build/templates/{Name}-{build|publish}.log.
+//            build and the published app each run headless (BLAZOR_NATIVE_PLATFORM=Headless: no window, frames drawn
+//            off screen through Vulkan) until 2 s after their first frame, are stopped by SIGTERM and must exit 0; what
+//            they reported about their stylesheets, images and host page is printed, the whole output kept in
+//            build/templates/{Name}-{build|publish}.log.
 //
 //   3-framework/components/tests/hosting-templates.cs --packages DIR --version VERSION [--run]
 // (`dotnet build BlazorNative.proj -t:Templates` packs first and runs this.)
@@ -130,13 +131,15 @@ int Check(Template template)
     return 0;
 }
 
-// Runs a native app until 2 s after its first frame, then stops it as a window's close does (SIGTERM); null when it ran
-// and exited 0, else what went wrong. Prints what it said about its resources.
+// Runs a native app headless until 2 s after its first frame, then stops it as a window's close does (SIGTERM); null
+// when it ran headless and exited 0, else what went wrong. Prints what it said about its resources.
 string RunNative(Template template, string kind, string app)
 {
     var output = new List<string>();
     using var firstFrame = new ManualResetEventSlim();
-    using var process = Process.Start(new ProcessStartInfo(app) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(app) });
+    var start = new ProcessStartInfo(app) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(app) };
+    start.Environment["BLAZOR_NATIVE_PLATFORM"] = "Headless";
+    using var process = Process.Start(start);
     DataReceivedEventHandler line = (_, e) =>
     {
         if (e.Data is null)
@@ -171,6 +174,11 @@ string RunNative(Template template, string kind, string app)
         return $"the native {kind} {(shown ? "did not stop within 30 s of SIGTERM" : "showed no frame within 60 s")} ({Path.GetRelativePath(Repository.Root, log)})";
     if (process.ExitCode != 0)
         return $"the native {kind} exited with {process.ExitCode} ({Path.GetRelativePath(Repository.Root, log)})";
+    lock (output)
+    {
+        if (!output.Any(text => text.Contains(": headless: ", StringComparison.Ordinal)))
+            return $"the native {kind} did not run headless ({Path.GetRelativePath(Repository.Root, log)})";
+    }
     Console.WriteLine($"{template.Name}: native {kind} ran ({Path.GetRelativePath(Repository.Root, log)})");
     return null;
 }
@@ -197,7 +205,7 @@ string Missing(string output, string name)
     string[] required =
     [
         name + executable, name + ".dll", name + ".runtimeconfig.json", name + ".staticwebassets.endpoints.json",
-        "BlazorNative.dll", "BlazorNative.Components.dll", "BlazorNative.Platform.dll", "fonts/LICENSE",
+        "BlazorNative.dll", "BlazorNative.Components.dll", "BlazorNative.Platform.dll", "BlazorNative.Platform.Headless.dll", "fonts/LICENSE",
     ];
     string absent = required.FirstOrDefault(file => !File.Exists(Path.Combine(output, file)));
     if (absent is not null)

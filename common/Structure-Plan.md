@@ -18,7 +18,7 @@ Four layers, each depending only on the ones below it, and a root `common/` for 
 
 - **Dependencies point down only (enforced).** A project in layer N references layers up to N, and never the root `common/`, which only references into the layers.
 - **The seam is a contract.** `BlazorNative.Platform` (2-platforms/common) is what the engine's users see of a platform; a platform is found by name at startup (`UiHost.PlatformName`), so nothing above layer 2 names a platform type.
-- **The composition point** is `BlazorNative.App` (3-framework/common): it references the desktop platforms so that they are copied beside every app. Android's is `AndroidHost` (4-apps/android), which packs one app with the Android platform.
+- **The composition point** is `BlazorNative.App` (3-framework/common): it references the desktop platforms and the headless one so that they are copied beside every app. Android's is `AndroidHost` (4-apps/android), which packs one app with the Android platform.
 - **Portable code names nothing platform-specific.** Layers 1 and 3 run on any .NET 11 runtime with a Vulkan driver; per-OS code lives in layer 2 (Design.md §1, CLAUDE.md "No runtime is special").
 
 ## 2. Slices
@@ -32,6 +32,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | rendering | `vulkan/` | `common/` (surfaces, pacing) | | |
 | platform seam | | `common/` | | |
 | Wayland, Win32, X11 | | `wayland/`, `win32/`, `x11/` | | |
+| no window (headless) | | `headless/` | | |
 | Android | | `android/` (the platform) | | `android/` (the APK host) |
 | UI host | | | `common/` | |
 | Razor | | | `components/` | |

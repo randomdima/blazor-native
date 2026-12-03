@@ -209,7 +209,7 @@ internal sealed class OffscreenTarget : IDisposable
 /// semaphore; a render-done semaphore per image. Recreates the swapchain when it is suboptimal or out of date (the window
 /// was resized). A window's surface leaves the extent to the swapchain: then it is <see cref="RequestedExtent"/>.
 /// </summary>
-internal sealed unsafe class ScreenPresenter : IDisposable
+internal sealed unsafe class ScreenPresenter : IPresenter
 {
     private const int FramesInFlight = 2;
 

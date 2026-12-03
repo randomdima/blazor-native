@@ -35,7 +35,7 @@
   </Target>
 
   <!-- Blazor's templates built natively by BlazorNative.Sdk and still as web apps (Hosting-Model-Plan.md HM1), from the
-       packages, packed first; in build/templates. -p:TemplatesRun=true also runs each native build in a window for 2 s. -->
+       packages, packed first; in build/templates. -p:TemplatesRun=true also runs each native build headless (no window) for 2 s. -->
   <Target Name="Templates" DependsOnTargets="Pack">
     <PropertyGroup>
       <_TemplatesRun Condition="'$(TemplatesRun)' == 'true'">--run</_TemplatesRun>

@@ -11,10 +11,11 @@ It runs on any .NET 11 runtime with a Vulkan driver:
 | Windows | `BlazorNative.Platform.Win32` | Built; never run (W1). |
 | Android | `BlazorNative.Platform.Android` | An APK; run by hand on an Android 10 and an Android 13+ phone, not here (W22). |
 | os.net | `BlazorNative.Platform.OsNet`, in os.net | Full screen, os.net's input service. |
+| Any, no window | `BlazorNative.Platform.Headless` | Frames drawn off screen through Vulkan, no input: tests and gates (`BLAZOR_NATIVE_PLATFORM=Headless`). |
 
 Pages are drawn at the display's native resolution, a CSS px as large as the desktop's scale makes it: on Wayland at the output's scale, fractional ones included, and on a display without a compositor at a ratio from its physical size; `BLAZOR_NATIVE_RATIO` forces one ([HiDPI-Plan.md](common/HiDPI-Plan.md)). Windows, X11 and Android draw at ratio 1 (Tech-Debt W4).
 
-The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.net where its kernel sets the AppContext data `OsNet.System`, else Windows, Android, Wayland (`WAYLAND_DISPLAY`) or X11 (`DISPLAY`); `BLAZOR_NATIVE_PLATFORM` names one instead. A platform is an assembly beside the app; a runtime brings its own the same way os.net does.
+The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.net where its kernel sets the AppContext data `OsNet.System`, else Windows, Android, Wayland (`WAYLAND_DISPLAY`) or X11 (`DISPLAY`); `BLAZOR_NATIVE_PLATFORM` names one instead (`Headless` for none). A platform is an assembly beside the app; a runtime brings its own the same way os.net does.
 
 The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([common/Design.md](common/Design.md)). os.net consumes it as packages.
 
@@ -25,7 +26,7 @@ Four layers, each depending only on the ones below it, split into feature slices
 | Folder | Holds | Docs |
 |---|---|---|
 | [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md) |
-| [2-platforms/](2-platforms/README.md) | The platform seam (`BlazorNative.Platform`) and the platforms: Wayland, Win32, X11, Android | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
+| [2-platforms/](2-platforms/README.md) | The platform seam (`BlazorNative.Platform`) and the platforms: Wayland, Win32, X11, Android, headless | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
 | [3-framework/](3-framework/README.md) | The UI host (`BlazorNative.App`), Razor on the engine (`BlazorNative.Components`), the zip SDK | [Components-Plan.md](3-framework/Components-Plan.md) |
 | [4-apps/](4-apps/README.md) | The samples, the Android APK host, the samples' package | |
 | [common/](common/README.md) | The build's targets, `tree-check.cs` and `perf.cs`, `BlazorNative.Tests`, the benchmarks | [Design.md](common/Design.md) (the foundations: options, rules, licences), [Structure-Plan.md](common/Structure-Plan.md) (the layout and its rules), [Performance-Plan.md](common/Performance-Plan.md), [HiDPI-Plan.md](common/HiDPI-Plan.md), [Tooling-Plan.md](common/Tooling-Plan.md), [Hosting-Model-Plan.md](common/Hosting-Model-Plan.md), [Mirror-Plan.md](common/Mirror-Plan.md) with [Embedding-Requirements.md](common/Embedding-Requirements.md), [Review-Plan.md](common/Review-Plan.md), [Tech-Debt.md](common/Tech-Debt.md), [Engineering-Notes.md](common/Engineering-Notes.md) (gotchas, oracles, tools) |
@@ -51,11 +52,12 @@ The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `Bl
 | `dotnet build BlazorNative.proj` | Builds everything but Android, in Release (`-c Debug` for Debug). |
 | `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart, the folder, layer and project rules) and `BlazorNative.Tests`, in Release (`-c Debug` for Debug); results in `build/test-results`. |
 | `dotnet run --project 4-apps/uidemo/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
+| `BLAZOR_NATIVE_PLATFORM=Headless dotnet run --project 4-apps/uidemo/UiDemo -c Release -- 5` | Runs it headless for 5 s: no window, every frame drawn off screen through Vulkan at 1280×800 CSS px, at most 60 a second, no input; it stops on its time or SIGTERM and exits as from a window. `BLAZOR_NATIVE_HEADLESS_SIZE=WxH` (CSS px) and `BLAZOR_NATIVE_RATIO` set the size and ratio; `BLAZOR_NATIVE_HEADLESS_PNG=FILE` writes the last frame there. |
 | `dotnet build BlazorNative.proj -t:Release -p:App=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `Rid` (linux-x64; `-p:Rid=any`: IL for Linux and Windows). |
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |
 | `dotnet build BlazorNative.proj -t:Android -p:App=UiDemo` | An APK of one app (needs the android workload and SDK). |
 | `dotnet build BlazorNative.proj -t:Pack` | The packages, in `build/packages`. |
-| `dotnet build BlazorNative.proj -t:Templates` | Packs, then builds Blazor's templates (`blazorwasm`, `blazor` on WebAssembly and on Server) as web apps with and without `BlazorNative.Sdk`, and natively; in `build/templates` (`-p:TemplatesRun=true` also runs each in a window). |
+| `dotnet build BlazorNative.proj -t:Templates` | Packs, then builds Blazor's templates (`blazorwasm`, `blazor` on WebAssembly and on Server) as web apps with and without `BlazorNative.Sdk`, and natively; in `build/templates` (`-p:TemplatesRun=true` also runs each headless). |
 | `dotnet build BlazorNative.proj -t:UiReference`, `-t:UiReferenceCheck` | Renders the reference pages in Chromium, or checks them for drift; some also at device pixel ratios 2 and 1.5 (`-p:Ratio="2 1.5"` for those alone, `-p:Pages="02-text 08-states"` for some pages). |
 | `dotnet build BlazorNative.proj -t:Perf` | The Performance plan's measurements on lavapipe, kept in `.tmp/perf` (`-p:PerfDiagnostics=0` without the engine's diagnostics). |
 | `dotnet clean BlazorNative.proj` | Deletes `build/`. |
