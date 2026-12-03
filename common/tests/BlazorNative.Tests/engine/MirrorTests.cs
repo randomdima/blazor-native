@@ -306,6 +306,18 @@ public class MirrorTests
     }
 
     [Fact]
+    public void AStyleTheGuestAddsLaterRestylesTheView()
+    {
+        (MirrorHost host, Listening guest) = Open();
+        Element head = guest.Document.DocumentElement.FirstElementChild;
+        Element style = guest.Document.CreateElement("style");
+        style.AppendChild(guest.Document.CreateText("#log { width: 77px; }"));
+        head.AppendChild(style);
+        host.Settle(guest.Pump);
+        Assert.Equal(77 * 64, host.Applier.View.Layout.BoxOf(host.NestedDocument.GetElementById("log")).Width);
+    }
+
+    [Fact]
     public void FocusAndMeasurementsGoThroughTheHost()
     {
         (MirrorHost host, Listening guest) = Open();

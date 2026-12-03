@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Images;
 using BlazorNative.Layout;
 using BlazorNative.Style;
 
@@ -52,7 +53,7 @@ namespace BlazorNative.Mirror
     /// Flow control (ER16): each <see cref="Apply"/> applies whole batches up to <see cref="MaxBytesPerFrame"/> (at least
     /// one), so batches that come faster than frames are coalesced into one update and the rest wait; a guest whose
     /// queue stays over <see cref="FloodBytes"/> is reported, and the host may <see cref="Close"/> it. The view is made
-    /// with the first batch: its sheets are the head's style elements then (Tech-Debt E16).
+    /// with the first batch and follows its head's sheets as the guest changes them (<see cref="DocumentSheets"/>).
     /// </para>
     /// <para>On the host's UI thread only.</para>
     /// </remarks>
@@ -89,13 +90,27 @@ namespace BlazorNative.Mirror
             public uint Listen, Prevent, Stop;
         }
 
+        private readonly IResourcePort _resources;
+        private readonly string _location;
+
+        /// <summary>A port that reaches nothing: a view without the host's resources (ER18 is N6's).</summary>
+        private sealed class NoResources : IResourcePort
+        {
+            public static readonly NoResources Instance = new NoResources();
+
+            public byte[] Load(string url, string documentLocation) => throw new System.IO.FileNotFoundException($"{url}: no resources reach this view");
+        }
+
         /// <param name="channel">The host's end of the view's channel.</param>
         /// <param name="text">The host's text port: the nested document lays out with the host's fonts (Mirror-Plan.md N1).</param>
-        public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null)
+        /// <param name="resources">What the view's linked sheets are read through (a host's theme sheet, Mirror-Plan.md N3); none: only its style elements apply.</param>
+        /// <param name="location">The view's URL, which its links resolve against (<c>/apps/{name}/</c>).</param>
+        public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null, IResourcePort resources = null, string location = null)
         {
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _text = text ?? throw new ArgumentNullException(nameof(text));
             _diagnostics = diagnostics ?? new Diagnostics();
+            (_resources, _location) = (resources ?? NoResources.Instance, location);
             _onEvent = OnEvent;
             Document = new Document(new AtomTable());
             _nodes[MutationFeed.DocumentId] = Document;
@@ -474,18 +489,14 @@ namespace BlazorNative.Mirror
                 : value.Length - suffix;
         }
 
-        /// <summary>The nested document's view, made once the first batch has given it its head: the user agent's sheet and the head's style elements.</summary>
+        /// <summary>
+        /// The nested document's view, made once the first batch has given it its head: its sheets followed as the guest
+        /// changes them (<see cref="DocumentSheets"/>), linked ones read through the host's port relative to the view's location.
+        /// </summary>
         private void MakeView()
         {
-            AtomTable atoms = Document.Atoms;
-            var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, _diagnostics) };
-            Element head = Document.DocumentElement?.FirstElementChild;
-            for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
-            {
-                if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                    sheets.Add(CssStyleSheet.Parse(css.Data, "(view)", CssOrigin.Author, atoms, _diagnostics));
-            }
-            View = new DocumentView(Document, new StyleEngine(atoms, sheets, 300, 150, _diagnostics), new LayoutEngine(_text, _diagnostics));
+            var sheets = new DocumentSheets(Document, _location, "(view)", _resources, _diagnostics);
+            View = new DocumentView(Document, new StyleEngine(Document.Atoms, sheets.List, 300, 150, _diagnostics), new LayoutEngine(_text, _diagnostics)) { Sheets = sheets };
             if (Frame != null)
                 _host?.Frames.Close(Frame);                          // shown before it had a view: resolved again at the next update
         }
