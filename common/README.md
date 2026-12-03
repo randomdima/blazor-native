@@ -2,7 +2,7 @@
 
 | | Holds |
 | --- | --- |
-| Docs | [Design.md](Design.md) (the foundations: goals, rules, licences), [Structure-Plan.md](Structure-Plan.md) (layout and its rules), [Performance-Plan.md](Performance-Plan.md), [HiDPI-Plan.md](HiDPI-Plan.md), [Tooling-Plan.md](Tooling-Plan.md), [Mirror-Plan.md](Mirror-Plan.md) (a document mirrored as data, U5.8–U5.9), [Review-Plan.md](Review-Plan.md) (fixes from the review of 2026-12-02), [Tech-Debt.md](Tech-Debt.md), [Engineering-Notes.md](Engineering-Notes.md) (gotchas, oracles, tools) |
+| Docs | [Design.md](Design.md) (the foundations: goals, rules, licences), [Structure-Plan.md](Structure-Plan.md) (layout and its rules), [Performance-Plan.md](Performance-Plan.md), [HiDPI-Plan.md](HiDPI-Plan.md), [Tooling-Plan.md](Tooling-Plan.md), [Hosting-Model-Plan.md](Hosting-Model-Plan.md) (Blazor Native as a Blazor hosting model, HM0–HM9), [Mirror-Plan.md](Mirror-Plan.md) (apps shown inside another app's page, N1–N6) with [Embedding-Requirements.md](Embedding-Requirements.md), [Review-Plan.md](Review-Plan.md) (fixes from the review of 2026-12-02), [Tech-Debt.md](Tech-Debt.md), [Engineering-Notes.md](Engineering-Notes.md) (gotchas, oracles, tools) |
 | [build/](build/) | The targets `BlazorNative.proj` imports: `Release.targets` (Release, Sdk, SdkAot, Android, Pack), `Tests.targets` (Test, UiReference, UiReferenceCheck, Perf) |
 | [tools/](tools/) | `tree-check.cs` (links, host code apart, folder and layer rules), `perf.cs` (the Performance plan's measurements) |
 | [tests/](tests/) | `BlazorNative.Tests` (the tests of every layer, one runner); `perf/` (the benchmarks `Perf` runs, with the U1 spike) |

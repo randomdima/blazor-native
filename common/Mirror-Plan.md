@@ -1,97 +1,94 @@
-# Mirror plan: a document mirrored as data, and scoped style sheets
+# Mirror plan: apps shown inside another app's page
 
-An app renders part of its UI into a private document, and a mirror streams that document's changes as plain data to another document, owned by someone else, which applies them and sends events back. That is how an app shows a panel inside another app's page without either holding the other's objects.
+One app (the host) shows pages of other apps (views) inside its own page, as nested documents in `iframe`s, drawn as one frame. Each guest app renders into a private document; a mirror streams that document's changes as plain data to the host, which applies them to the nested document and sends events back. Neither side holds the other's objects.
 
-os.net needs it first: its desktop shows panels from other apps (os.net's Panels-Plan.md, System-UI-Plan U5.7–U5.12). There, this plan's work is stages **U5.8** (the engine) and **U5.9** (the mirror and the applier). os.net keeps the contracts that carry the data between its apps, the desktop's panel area and the panel apps. Everything here is portable and tested on stock .NET.
+os.net needs it first: its desktop shows apps' views as tabs beside a sidebar of widgets (os.net's `4-apps/ui/Desktop-Plan.md`), and later web pages in tabs (its U6). The requirements this plan meets are in [Embedding-Requirements.md](Embedding-Requirements.md) (ER IDs). It builds on [Hosting-Model-Plan.md](Hosting-Model-Plan.md): a guest is a stock Blazor app, a view is a URL, and the host is itself an app under that plan's contract. Everything here is portable and tested on stock .NET.
 
-Moved from os.net's Panels-Plan.md on 2026-11-29, when the engine moved here. It sits in the root `common/` since 2026-12-03 (Review-Plan Q8), as its stages span layers 1 and 3 (Structure-Plan §6).
+Moved from os.net's Panels-Plan.md on 2026-11-29 (then stages U5.8–U5.9: a mutation feed and scoped style sheets, mirroring into a subtree of the host's document). Rewritten on 2026-12-03 for nested documents (§3.1); its stages are N1–N6 since, and os.net's plans cite those.
 
-**Status (2026-12-03): not started.** U5.8 and U5.9 wait for os.net's panels (its Panels-Plan U5.8–U5.12), the first user.
+**Status (2026-12-03): not started.**
 
 ## 1. Starting point
 
-- **The DOM cannot simply be shared** between two apps. On os.net each app loads the engine into its own load context, so one app's `Element` is a different type from another's. Even within one context, a host holding a guest's elements, or the guest holding the host's delegates, keeps the guest alive and calls into it on the wrong thread.
-- **A `RenderBatch` cannot cross as it is:** it refers to component instances and delegates.
-- **What there is to build on:**
-  - `DomRenderer` renders Razor into any `Document`;
-  - `Interaction` dispatches events to elements;
-  - form controls keep their state on the element (`FormControl`);
-  - `Document` already reports state changes to an observer (`StateObserver`), but not tree or attribute changes.
+- **A `UiPage` holds one `Document`** (`3-framework/common/BlazorNative.App/Hosting.cs`); nothing composes, hit-tests or moves focus across two. The engine has no `iframe`.
+- **The DOM cannot simply be shared** between apps: on os.net each app loads the engine into its own load context, so one app's `Element` is another type from another's; a host holding a guest's objects would keep it alive and call into it on the wrong thread.
+- **A Razor `RenderBatch` cannot cross as it is:** it refers to component instances and delegates.
+- **What there is to build on:** `DomRenderer` renders Razor into any `Document`; `Interaction` dispatches events to elements; form controls keep their state on the element (`FormControl`); `Document` reports state changes to an observer (`StateObserver`), not tree or attribute changes.
+- **A headless document has no layout,** so focus, scrolling and measuring do nothing useful in a guest that only renders.
+- **Layout is from scratch** (Tech-Debt S51): in one document a widget's tick lays out everything, a view included.
 
 ## 2. Goal and success criteria
 
-- **A document mirrors into another.** A component rendered headless into a private document appears, edit by edit, in a subtree of another document, styled by its own sheet, and updates as it changes.
-- **Interaction works as on any element of the receiving document:** pointer, keys and focus, and typing into fields with caret and selection drawn by the receiver. The sender's Razor handlers run on the sender's thread and see the values typed; `@bind` works unchanged.
-- **Only data crosses:** edits and events are plain values (ids, names, strings, numbers). Neither side holds the other's objects, so a host's contracts can carry them, between apps or through a copying proxy, without referencing the engine's types.
-- **Costs:** the feed costs nothing measurable when no mirror subscribes; a typical change (tens of edits) is turned into a batch and applied in well under 1 ms.
+- **An `iframe` shows a nested document** with its own sheets, viewport, root scrolling and canvas, inside the host's frame and paint order; input, focus and selection cross frames as in Chromium (ER1–ER4, ER9).
+- **A guest app is unchanged:** a stock Blazor app becomes a view by its startup, its title from `PageTitle`, its icon from its `link rel="icon"` (ER15).
+- **Only data crosses:** edits and events are plain values in a versioned encoding, so a runtime's contracts carry them between apps or through a copying proxy without naming the engine's types (ER11).
+- **Interaction feels local:** default actions (typing, caret, checking, focus, scrolling) happen in the host at once; a guest handler's changes arrive a batch later (ER13).
+- **Costs:** a widget tick in the host does not grow with the views open; a hidden view costs nothing per frame; a typical batch is encoded and applied in under 1 ms (ER7, ER8, ER32–ER35).
 
 ## 3. Options considered
 
-### 3.1 What crosses
+### 3.1 Where a view lives in the host
 
-- **A. Shared DOM.** Put the engine in a shared context and hand the guest a proxy to a subtree of the host's document.
-  - For: no new format.
-  - Against: every DOM call becomes a cross-app call on the wrong thread; object identity crosses; a guest could hold the host's elements past its end; isolated guests could not take part at all.
-- **B. Razor render batches as data.** Serialize Blazor's `RenderBatch`, as Blazor Server does over SignalR, and apply the batch with a data-driven twin of `DomRenderer`. Events go back by handler id.
-  - For: a proven model; the batch is already a minimal diff.
-  - Against: it ties the format to Razor's frame model, which can change between releases (the RenderTree types carry an analyser warning, BL0006); Blazor Server's writer is internal, so it would be rewritten; content not written in Razor would have to fake frames.
-- **C. DOM edits as data (recommended).** The guest renders into a private, detached document (its `DomRenderer`, unchanged). A mirror turns that document's changes into an edit stream: insert element or text, remove, set or remove an attribute, set text. The receiver applies the stream to a subtree it owns. Events go back as data (target node id, event kind, arguments, the control's value), and the mirror dispatches them on the private document's element, so Razor's handlers, `@bind` and default actions run as they do today.
-  - For: the format is the DOM's, which the engine owns, so it outlives Razor changes; any authoring model works; it is data only; `DomRenderer` and `Interaction` are reused as they are.
-  - Against: a mutation feed is new engine work; the guest keeps a second, unpainted copy of its DOM, which costs memory, not frames.
+- **A. A scoped subtree** (this plan before 2026-12-03). The view's elements are children of a host element, its sheet scoped to them. One document and one layout pass, but no viewport of its own: `vh`, `position: fixed`, `@media`, root rules and root scrolling resolve against the host, isolation is a new selector rule with leaks to pin, and every view's change lays out the host.
+- **B. A nested document in an `iframe` (chosen).** Viewport units, fixed positioning, media queries, root rules, scrolling and backgrounds work as in a window, unchanged; isolation comes from being a separate document; the frame is a layout boundary; it is the standard element, so the host app also runs on the web (Hosting-Model-Plan), and web pages later need exactly this. Against: composing documents, and hit testing, focus and selection across them, are new engine work. Chromium's `iframe` is the oracle.
 
-**Recommendation: C.** B is the fallback if the feed proves expensive.
+### 3.2 What crosses
 
-### 3.2 Scoped style sheets
-
-A mirrored subtree brings a style sheet. It must not restyle the receiving document, and the receiver's rules should reach into it only through what the receiver sets on the subtree's container: inherited properties such as colour and font, and custom properties.
-
-- **Recommended:** the engine parses a sheet scoped to a container. Every selector matches only inside it, and `:root`/`html`/`body` selectors map to the container. This is the engine's own rule, not a text rewrite, so diagnostics keep the sheet's source positions.
-- **Alternative:** prefix the selectors in text before parsing: cheaper, but fragile with lists, `:root` and complex selectors.
+- **A. Shared DOM:** every DOM call becomes a cross-app call on the wrong thread; identity crosses; isolated guests cannot take part.
+- **B. Razor render batches as data:** a proven model (Blazor Server), but tied to Razor's frame model, whose types carry an analyser warning (BL0006) and whose writer is internal; non-Razor content would fake frames.
+- **C. DOM edits as data (chosen).** The guest renders into a private document (`DomRenderer`, unchanged); a mirror turns its changes into edits (insert, remove, set or remove an attribute, set text, control state); the host's applier applies them to the nested document. Events go back as data and are dispatched on the guest's own element, so Razor's handlers, `@bind` and default actions run as today. The format is the DOM's, which the engine owns. B is the fallback if the feed proves expensive.
 
 ## 4. Key design decisions and constraints
 
-- **The receiver owns the elements; the sender owns the logic.** The applier never calls sender code; events go back as data.
-- **Edits are batched per sender frame.** The sender's renderer settles, and the mirror emits one batch. The applier applies a batch at its document's next frame, all at once, so bursts coalesce.
-- **Node identity is the sender's.** Each mirrored node has an id the mirror assigns, stable for the node's life. The applier maps ids to its elements in a table it drops with the subtree.
-- **Control state flows both ways:** typing happens in the receiver's control, and input and change events carry the value back; the sender setting a value sends an edit; when both change at once, the newer change wins, as in a browser with Blazor.
-- **Focus and keys stay with the receiver's `Interaction`.** Mirrored elements take part in its Tab order as its own elements would.
-- **The feed is off unless a mirror subscribes,** with one branch on the hot path when off.
-- **Resources:** text and boxes first. Images and fonts are an open decision (§7). Links inside a mirrored subtree do not navigate the receiver.
+- **A view is a URL:** `iframe src` names a path on the shared origin, `/apps/{name}/` and the guest's route (Hosting-Model-Plan §4), resolved by the host to a guest's view. On the web the same URL is a real one; the mapping from names to apps is configuration.
+- **The mirror is internal.** Apps never see it: a guest's components are stock Blazor, the host's components use `iframe`. Its code sits in the lowest layer that holds it: the feed, the encoding, the mirror and the applier work on documents alone, so they belong in layer 1; running a guest headless and the view seam belong in layer 3.
+- **The host owns the elements; the guest owns the logic.** The applier never calls guest code. Node ids are the guest's, assigned by the mirror, stable for a node's life; the applier maps them to its elements and drops the map with the view.
+- **Batches per settled render,** applied at the host's next frame, all at once; bursts coalesce, and the applier's work per frame is bounded (ER16).
+- **Control state flows both ways:** typing happens in the host's control and events carry the value back; the guest setting a value sends an edit; when both change at once, the newer wins, without moving the caret the person is typing at.
+- **Declarative `:preventDefault` and `:stopPropagation` cross as attributes;** the engine offers components no imperative form (Hosting-Model-Plan).
+- **The encoding is versioned with a range:** an applier accepts the versions it lists and rejects others with a clear error, since apps on os.net may load different engine versions.
+- **The host's own needs** (keys before a view, a view's title and close requests, the theme) are engine API that the host app reaches through its own DI services, never from its components; on the web the same services are the host app's JS over same-origin frames. Theme reaches a guest by standard means: media features set per nested document (`prefers-color-scheme`, `prefers-reduced-motion`) and a theme sheet the guest links, served by the host.
+- **A frame is a layout boundary,** sized by the host; frames sized by their content are a Could.
+- **The feed is off unless a mirror subscribes,** one branch on the hot path when off.
 
 ## 5. Stages
 
 | Stage | Content | Proof |
 |---|---|---|
-| U5.8 | Engine: a DOM mutation feed (tree, attributes, text, control state) and style sheets scoped to an element | Tests on stock .NET: a document replayed from its feed equals the original after random edit sequences; a scoped sheet matches only inside its container, with `:root` mapped; costs per edit measured |
-| U5.9 | Framework: a mirror that runs a component headless and emits batches, and an applier that keeps a subtree, in `BlazorNative.Components` | Tests over in-process fakes: a Razor component mirrored into a second document, events back, `@bind` values round-trip, the subtree removed on request |
+| N1 | Nested documents: `iframe` whose `src` the host resolves to a document; its own sheets, viewport, root scrolling and canvas; painted in the host's display list, clipped, in paint order; a layout boundary; a hidden frame costs nothing (ER1, ER2, ER7, ER8) | Reference pages with `iframe`s against Chromium (viewport units, fixed and sticky boxes, media queries at the frame's width, scrolling, canvas, at ratios 1, 1.5, 2); costs measured as ER7 and ER8 state |
+| N2 | Input and focus across frames: hit testing, hover, cursor, wheel, keys to the focused document, Tab order through frames, `focus` and `blur` in each document; the host's key filter; selection in one document at a time (ER3–ER5, ER9) | Interaction and focus-order tests against an `iframe` reference |
+| N3 | Theme into views: media features per nested document, host-served sheets changed live (ER6); needs HM3's resolver | A host's theme change restyles every view at the next frame; a view's own rules win |
+| N4 | The mutation feed: tree, attributes, text, control state, off unless subscribed (ER10) | A document replayed from its feed equals the original after random edits; the feed's cost when off not measurable on the Perf scenarios |
+| N5 | The mirror and the applier over an in-process transport: the encoding, events back, default actions in the host, layout-dependent calls forwarded, flow control, lifecycle (ER11–ER14, ER16, ER17, ER19) | A Razor app mirrored in process: every UiDemo tab works in a frame as in a window; `@bind` round-trips; stale events dropped; a flooding guest does not move the host's frame times; a guest in a collectible load context unloads after its view closes |
+| N6 | The view seam and a sample shell: a stock Blazor app started as a view by its startup; title, icon, close both ways, visibility, size and ratio; resources through the resolver (ER15, ER18) | UiDemo and a template app as views of a sample shell in `4-apps`, titles shown, closed from either side |
 
-os.net's Panels-Plan.md U5.9 adds its contracts over these, and U5.10–U5.12 the desktop's side.
+**Order.** N1 and N4 are independent and start first; N2 follows N1; N3 follows N1 and HM3; N5 follows N4 (its applier targets a nested document from N1 for the full proof); N6 follows N5 and Hosting-Model-Plan HM2–HM3.
 
-## 6. Risks and failure modes
+## 6. Risks
 
-- **The mutation feed costs every app,** mirrored or not. Mitigation: off unless subscribed (§4); measured in U5.8 against U1's and U3's numbers.
-- **Large subtrees resend much.** A list re-rendered by `@key`-less Razor turns into many edits. Mitigation: the stream is Razor's diff applied to the DOM, so it is no larger than what `DomRenderer` does today; batches are measured.
-- **Event round trips feel slow.** A handler's result comes back one batch later. Mitigation: default actions (checking a box, typing, focus) happen in the receiver at once; only the handler's own changes wait.
-- **Stale ids.** Events for nodes the sender has since removed are dropped by the mirror, not dispatched.
-- **Style leaks.** Inherited properties and `!important` cross the scope as CSS says they do. Tests pin what leaks.
-- **Layout from scratch (Tech-Debt S51).** A mirrored change lays out the whole receiving page. Receivers that show many mirrored subtrees make S51 more pressing.
+- **Composition is the largest new piece** (N1, N2): hit testing, focus and selection across documents touch `Interaction`'s core. Mitigation: Chromium's `iframe` as the oracle, reference pages first.
+- **Two copies of every view's DOM** (private and nested): S61's cost per element doubles for views; measured (ER36).
+- **Layout-dependent calls are a batch late** (ER14): code that reads a rect right after a change sees the previous layout. Documented and pinned by tests.
+- **Large re-renders resend much:** a list re-rendered without `@key` turns into many edits; no larger than what `DomRenderer` does today, and measured.
+- **Stale ids:** events for nodes the guest has removed are dropped by the mirror.
 
 ## 7. Open decisions
 
-- **The batch encoding:** records or a packed buffer; whatever a host's contracts and copying proxies carry cheaply, without referencing engine types.
-- **Images and fonts in mirrored subtrees:** none at first; later bytes in the batch, or paths the receiver reads.
+- The encoding in detail (records or a packed buffer), and whether layout results flow back with every frame or on request (N5).
+- Whether the feed, mirror and applier form a slice of their own in `1-engine` (N4, N5).
+- How the host resolves `src` below the framework: a resolver the page supplies, shared with HM3 (N1).
+- Frames sized by their content (a Could).
 
 ## 8. Test intentions
 
-On stock .NET:
+On stock .NET, through lavapipe where frames are drawn:
 
+- reference pages with `iframe`s against Chromium, at ratios;
+- interaction across frames: edges, hover in and out, the innermost scroller, Tab order, the host's key filter;
 - the feed replays to an equal document under random edits;
-- scoped sheets match only within their container;
-- a mirrored Razor component equals its private document after every event;
-- `@bind` values typed in the receiver reach the sender;
-- events for removed nodes are dropped;
-- removing the subtree leaves the receiver's other elements, focus and Tab order untouched;
-- measured: feed cost off and on, batch size, apply time.
+- a mirrored app equals its private document after every event; `@bind` values typed in the host reach the guest; stale events dropped;
+- closing a view leaves the host's other elements, focus and Tab order untouched; a guest's code unloads;
+- measured: feed cost off and on, batch size, apply time, frame costs with hidden views.
 
 ## 9. Results
 

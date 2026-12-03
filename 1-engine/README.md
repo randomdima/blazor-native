@@ -8,4 +8,4 @@ The portable engine: it parses HTML and CSS, styles, lays out and paints a docum
 | [text/](text/) | `BlazorNative.Text` (fonts, shaping, line breaking, glyphs); `fonts/` (Liberation, vendored); `tests/` (the text references and their harness); `tools/` (the Unicode snapshot) |
 | [vulkan/](vulkan/) | `BlazorNative.Vulkan` (the renderer: `renderer/`, its device glue `glue/`, `shaders/`); `tools/Shaders.targets` (GLSL to SPIR-V) |
 
-Plans: [UI-Engine-Plan.md](UI-Engine-Plan.md) (U1, static HTML on screen), [Interaction-Plan.md](Interaction-Plan.md) (U3, interactive HTML without script). The engine's half of [Mirror-Plan.md](../common/Mirror-Plan.md) (U5.8) will land here; the plan sits in `common/`, as it spans layers 1 and 3.
+Plans: [UI-Engine-Plan.md](UI-Engine-Plan.md) (U1, static HTML on screen), [Interaction-Plan.md](Interaction-Plan.md) (U3, interactive HTML without script). The engine's halves of [Mirror-Plan.md](../common/Mirror-Plan.md) (nested documents, the feed, the mirror and the applier: N1–N5) and [Hosting-Model-Plan.md](../common/Hosting-Model-Plan.md) (HM4–HM7) land here; both plans sit in `common/`, as they span layers.

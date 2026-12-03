@@ -1,6 +1,6 @@
 # Blazor Native — design
 
-The engine's foundations: what it is built from, the rules it is built to, and why. The plans build on it, each in the layer it is about or in `common/` when it spans layers ([README.md](../README.md), Layout): UI-Engine-Plan U1 and Interaction-Plan U3 in `1-engine/`, Cross-Platform-Plan X0–X5 in `2-platforms/`, Components-Plan U4 in `3-framework/`, Mirror-Plan U5.8–U5.9 and the project-wide ones here.
+The engine's foundations: what it is built from, the rules it is built to, and why. The plans build on it, each in the layer it is about or in `common/` when it spans layers ([README.md](../README.md), Layout): UI-Engine-Plan U1 and Interaction-Plan U3 in `1-engine/`, Cross-Platform-Plan X0–X5 in `2-platforms/`, Components-Plan U4 in `3-framework/`, Hosting-Model-Plan HM0–HM9, Mirror-Plan N1–N6 and the project-wide ones here.
 
 This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine was designed for os.net's own UI, and moved here with the engine on 2026-11-29. The phases U1–U4 keep their names. os.net's UI-Plan keeps os.net's side: the phases as a whole, input devices (U2), the system UI (U5) and the browser (U6). Where a rule below cites os.net's costs, it is because they shaped the engine. The engine is portable .NET and runs on any runtime with a Vulkan driver.
 
@@ -10,8 +10,9 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 - **Vulkan is the platform.** The engine draws only through Vulkan, on whatever device the runtime offers. Without a working Vulkan device an app has no UI: os.net shows its text console, a desktop app reports why (`UiSystemCheck`). There is no CPU or software fallback renderer (Tech-Debt S42).
 - **No work when nothing changes,** and no allocations per frame once warm. Style, layout and display-list building run on change, never every frame.
 - **Engine logic tested on stock .NET,** the Vulkan backend included, through lavapipe.
+- **A Blazor hosting model, beside Server, WebAssembly and Hybrid** (the user, 2026-12-03; [Hosting-Model-Plan.md](Hosting-Model-Plan.md)). A stock Blazor app builds natively by changing its startup and DI registrations only; its components, pages and services reference nothing of Blazor Native. Components get what a browser gives them, minus JS, plus nothing: Blazor's .NET API and HTML and CSS as Chromium renders them, so what runs natively runs in a browser. The engine's own API serves startup and DI code and apps written against the C# DOM API, never components.
 
-**Not goals:** a window system or compositor (an app is one document), a fallback renderer without Vulkan, conformance to the full web platform, accessibility trees and screen readers (later), right-to-left and complex-script UI before a stage needs it (§2.3), printing.
+**Not goals:** JavaScript and the browser's own APIs, in any form (Blazor's two focus calls apart, Hosting-Model-Plan §3.3); a window system or compositor (an app's page may nest other documents in `iframe`s, [Mirror-Plan.md](Mirror-Plan.md), but the app draws one frame), a fallback renderer without Vulkan, conformance to the full web platform, accessibility trees and screen readers (later), right-to-left and complex-script UI before a stage needs it (§2.3), printing.
 
 ## 2. Options considered
 

@@ -90,7 +90,7 @@ What exists as of U3's close (2026-11-29):
 - **Edits map one to one onto DOM calls:** insert, remove, set attribute, remove attribute, update text, move (`PermutationList`).
 - **Element and component references** live in arrays indexed by the renderer's frame ids, not dictionaries keyed by objects.
 - **Event handler ids** map to the renderer's dispatch; `@bind` uses the engine's `input` and `change` events and a control's value.
-- **Components' web parts** (JS interop, navigation, `HeadOutlet`) are stubbed or left out; a sample that needs one says so.
+- **Components' web parts** (JS interop, navigation, `HeadOutlet`) are stubbed or left out; a sample that needs one says so. Superseded (2026-12-03): navigation, the head and Blazor's hosting services come with [Hosting-Model-Plan.md](../common/Hosting-Model-Plan.md) HM2.
 
 ### 4.5 Packaging
 

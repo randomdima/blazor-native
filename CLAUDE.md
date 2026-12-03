@@ -9,7 +9,7 @@ Put what you learn where the next person will look, not in an agent's private me
 | What | Where |
 |---|---|
 | A design choice, rule or decision | [common/Design.md](common/Design.md), or the section of the plan it belongs to |
-| A stage's result and measurements | the plan's results section (UI-Engine-Plan §11, Interaction-Plan §9, Components-Plan §9, Cross-Platform-Plan §9, Performance-Plan §9, HiDPI-Plan §9, Tooling-Plan §9, Structure-Plan §8, Review-Plan §9) |
+| A stage's result and measurements | the plan's results section (UI-Engine-Plan §11, Interaction-Plan §9, Components-Plan §9, Cross-Platform-Plan §9, Performance-Plan §9, HiDPI-Plan §9, Tooling-Plan §9, Structure-Plan §8, Review-Plan §9, Hosting-Model-Plan §9, Mirror-Plan §9) |
 | A defect, gap or cleanup | [common/Tech-Debt.md](common/Tech-Debt.md), under its rules |
 | A gotcha, oracle finding, tool or environment fact | [common/Engineering-Notes.md](common/Engineering-Notes.md) |
 | Where a file goes | [common/Structure-Plan.md](common/Structure-Plan.md): its layer, its slice, the folder rules |
@@ -19,7 +19,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 ## How work is done
 
-- **By stages.** Each plan has stages (U1.x, U3.x, U4.x and U5.8–U5.9, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P22, H1–H5, T1–T5, R1–R6, Q1–Q8). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
+- **By stages.** Each plan has stages (U1.x, U3.x and U4.x, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P22, H1–H5, T1–T5, R1–R6, Q1–Q8, HM0–HM9, N1–N6). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **The build** is `BlazorNative.proj` (targets in `common/build/`; README.md, Building): `dotnet build BlazorNative.proj -t:TARGET`. Name the file: `BlazorNative.slnx` beside it, kept for the IDE, makes a bare `dotnet build` fail with MSB1011. Results dated before Tooling-Plan T4 say `make test`, `make pack`, `make perf` and the like: the targets of the same names (`make window` is `dotnet run`).
 - **Before a commit:**

@@ -121,6 +121,8 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
 
 ### 3.2 Replacing JS interop for components
 
+**Superseded (2026-12-03) by [Hosting-Model-Plan.md](../common/Hosting-Model-Plan.md) §3.1:** components use Blazor's API and HTML and CSS only, so they also run in a browser; the typed API below stays, for startup and DI code and the C# DOM API.
+
 - **A. A typed engine API for components (recommended).** An injectable service, per renderer and page, works on the element behind an `ElementReference`:
   - focus, scroll into view, measure;
   - a control's value and selection;
