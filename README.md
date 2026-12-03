@@ -55,6 +55,7 @@ The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `Bl
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |
 | `dotnet build BlazorNative.proj -t:Android -p:App=UiDemo` | An APK of one app (needs the android workload and SDK). |
 | `dotnet build BlazorNative.proj -t:Pack` | The packages, in `build/packages`. |
+| `dotnet build BlazorNative.proj -t:Templates` | Packs, then builds Blazor's templates (`blazorwasm`, `blazor` on WebAssembly and on Server) as web apps with and without `BlazorNative.Sdk`, and natively; in `build/templates` (`-p:TemplatesRun=true` also runs each in a window). |
 | `dotnet build BlazorNative.proj -t:UiReference`, `-t:UiReferenceCheck` | Renders the reference pages in Chromium, or checks them for drift; some also at device pixel ratios 2 and 1.5 (`-p:Ratio="2 1.5"` for those alone, `-p:Pages="02-text 08-states"` for some pages). |
 | `dotnet build BlazorNative.proj -t:Perf` | The Performance plan's measurements on lavapipe, kept in `.tmp/perf` (`-p:PerfDiagnostics=0` without the engine's diagnostics). |
 | `dotnet clean BlazorNative.proj` | Deletes `build/`. |
@@ -75,6 +76,7 @@ How to work here (stages, gates, rules, where knowledge goes): [CLAUDE.md](CLAUD
 - `BlazorNative.Platform` and `BlazorNative.Platform.Wayland`, `.Win32`, `.X11`: the seam and the desktop platforms;
 - `BlazorNative.App`: the UI host, with the fonts, which its build targets copy beside the app;
 - `BlazorNative.Components`: Razor components on the engine; what a Razor app references;
+- `BlazorNative.Sdk`: an MSBuild project SDK that builds a stock Blazor app natively. The app's project adds `<Sdk Name="BlazorNative.Sdk" Version="…" />` beside its own SDK and builds with `-p:BlazorNative=true`, which defines `BLAZOR_NATIVE` for its startup code; without the property its web build is unchanged ([Hosting-Model-Plan.md](common/Hosting-Model-Plan.md) §9, HM1);
 - `BlazorNative.Samples`: the sample apps, published, and the reference pages, for a runtime that tests itself with them (os.net's image).
 
 An app adds `build/packages` as a package source and references `BlazorNative.Components` (Razor) or `BlazorNative.App` (the C# DOM API). Packing a version again drops it from the NuGet cache, so consumers restore the new contents.

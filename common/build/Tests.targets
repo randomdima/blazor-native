@@ -1,5 +1,5 @@
 <Project>
-  <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Perf. -->
+  <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Templates, Perf. -->
 
   <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the tree check (links, host code apart, folders, layers,
        projects); BlazorNative.Tests in Configuration (Release, as it ships: the allocation tests measure that build), which
@@ -32,6 +32,16 @@
 
   <Target Name="UiReferenceCheck" DependsOnTargets="_ReferenceOptions">
     <Exec Command="$(RunFile) 1-engine/common/tests/harness/ui-reference.cs -- check $(_ReferenceOptions)" StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+
+  <!-- Blazor's templates built natively by BlazorNative.Sdk and still as web apps (Hosting-Model-Plan.md HM1), from the
+       packages, packed first; in build/templates. -p:TemplatesRun=true also runs each native build in a window for 2 s. -->
+  <Target Name="Templates" DependsOnTargets="Pack">
+    <PropertyGroup>
+      <_TemplatesRun Condition="'$(TemplatesRun)' == 'true'">--run</_TemplatesRun>
+    </PropertyGroup>
+    <Exec Command="$(RunFile) 3-framework/components/tests/hosting-templates.cs -- --packages &quot;$(BuildDir)packages&quot; --version $(PackageVersion) $(_TemplatesRun)"
+          StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />
   </Target>
 
   <!-- The Performance plan's measurements (Performance-Plan.md P0), in Release: the solution and the U1 spike built, htmlview

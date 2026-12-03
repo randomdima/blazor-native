@@ -4,7 +4,7 @@ Blazor Native becomes one more way to host a Blazor app, beside Blazor Server, W
 
 Decided with the user on 2026-12-03, with the nested apps that build on it ([Mirror-Plan.md](Mirror-Plan.md), stages N1–N6; requirements in [Embedding-Requirements.md](Embedding-Requirements.md)). It spans layers 1 to 4, so it sits in the root `common/` (Structure-Plan §6).
 
-**Status (2026-12-03): HM0 done** (this plan, Design.md §1, the reversed decisions marked); HM1–HM9 not started.
+**Status (2026-12-03): HM0 and HM1 done** (this plan, Design.md §1, the reversed decisions marked; the native build by property, `BlazorNative.Sdk`, §9); HM2–HM9 not started.
 
 ## 1. Starting point
 
@@ -55,7 +55,7 @@ Verified against the code and the templates of SDK 11.0.100 on 2026-12-03.
 
 ### 3.2 How native is chosen
 
-- **A. A build property with a compile-time constant (chosen).** The package's build targets switch the output to a native executable when the property is set.
+- **A. A build property with a compile-time constant (chosen).** The package's build targets switch the output to a native executable when the property is set. HM1 built it as an MSBuild project SDK beside the app's own (§9).
 - **B. A custom runtime identifier or target framework.** Closer to how .NET names platforms, but needs SDK-level work for little gain.
 - The WebAssembly SDK targets the browser throughout; if it cannot be switched by a property, a small native host project referencing the app is the fallback (HM1).
 
@@ -106,7 +106,7 @@ Verified against the code and the templates of SDK 11.0.100 on 2026-12-03.
 ## 7. Open decisions
 
 - The native entry point's API, and the origin's scheme and name (HM2).
-- Whether the package's targets live in `BlazorNative.Components`' package or a package of their own (HM1).
+- ~~Whether the package's targets live in `BlazorNative.Components`' package or a package of their own~~: an MSBuild project SDK of their own, `BlazorNative.Sdk` (HM1, §9).
 - Where the URL resolver sits: the UI host (`BlazorNative.App`) or the engine, since `iframe` (N1) needs it below the framework (HM3, with N1).
 - Whether external links open through the platform (a seam addition) or do nothing at first.
 - One binary for both modes, for web-SDK apps: after HM9, if cheap.
@@ -125,3 +125,47 @@ Each stage's result is added here when it is done.
 ### HM0 (2026-12-03)
 
 This plan; Design.md §1 states the hosting model and its limits; Cross-Platform-Plan §3.2 and Components-Plan §4.4 are marked as superseded here; Mirror-Plan is rewritten for nested apps and [Embedding-Requirements.md](Embedding-Requirements.md) revised to match; the Tech-Debt rows the stages close name them.
+
+### HM1 (2026-12-03)
+
+**How an app builds natively.** The app's project gains one line beside its own SDK, and the native build is a property:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">   <!-- or Microsoft.NET.Sdk.Web -->
+  <Sdk Name="BlazorNative.Sdk" Version="0.1.0-dev" />
+```
+
+`dotnet build -p:BlazorNative=true` (also `run`, `publish`) builds `bin/<configuration>/net11.0/<rid>/{App}`, an apphost for the host's portable RID, framework-dependent on CoreCLR, with `BLAZOR_NATIVE` defined, `BlazorNative.Components` referenced (and through it the engine, the desktop platforms and the fonts, as `BlazorNative.App`'s package already brought them), server GC off, and `dotnet run` starting the app itself. Without the property the SDK sets nothing. A package source is added beside nuget.org for `build/packages`, as for the other packages; the version can sit in `global.json`'s `msbuild-sdks` instead of each `Sdk` element.
+
+**Where the targets live: a package of their own, an MSBuild project SDK** (`3-framework/components/BlazorNative.Sdk`, no assembly: `Sdk/Sdk.props`, `Sdk/Sdk.targets` and the version written at pack). Not `build/` files in `BlazorNative.Components`' package, for three reasons found here:
+
+- A package reference to `BlazorNative.Components` breaks a `blazorwasm` app's web build: its framework reference, `Microsoft.AspNetCore.App`, has no browser-wasm runtime pack (NETSDK1082, seen on the template). So the reference must exist only in the native build, and a conditional reference in the app's project is more than "add the package".
+- A package's `build/` props are imported through `obj/*.nuget.g.props`, which restore writes: they cannot set what restore must already see (the runtime, the reference above) on a clean checkout. An SDK is resolved and imported while the project is evaluated, before restore.
+- The WebAssembly SDK's runtime can only be changed from a file imported after it (below), which an SDK's `Sdk.props` is: after the app's SDK's props, before its project file, so the project still overrides it.
+
+**The WebAssembly SDK's case: a property switches it; no host project is needed.** `-r linux-x64` alone does nothing (the build stays browser-wasm: Engineering-Notes.md, Blazor's SDKs). The SDK's `Sdk.props` declares `TreatAsLocalProperty` for the runtime as the Blazor SDK does, sets the host's portable RID (`NETCoreSdkPortableRuntimeIdentifier`; the plain one names the distribution on a source-built SDK), `UseMonoRuntime`, `SelfContained` and `PublishTrimmed` false, `UsingMicrosoftNETSdkWebAssembly` false (which keeps the WebAssembly pack, its browser targets and its runtimeconfig out of restore and the build), `StaticWebAssetBasePath` `/` (the pack's, else assets publish under `_content/{App}/`), compression off, and the runtime's own defaults where the Blazor targets would default them for a download (`UseSystemResourceKeys`, `UseSizeOptimizedLinq`, `DebuggerSupport`, `EventSourceSupport`, HTTP/3, activity propagation). `Sdk.targets` repeats `SelfContained` (the Blazor targets set it again), defines the constant, adds the package reference and resets `RunCommand` from the gateway package's dev server to the app. The native `blazorwasm` output is 20 files plus the fonts (an earlier try, before `SelfContained` was repeated, copied the whole runtime: 350 files).
+
+**Proof** (`dotnet build BlazorNative.proj -t:Templates`, packing first; `3-framework/components/tests/hosting-templates.cs`): `dotnet new blazorwasm`, `blazor --interactivity WebAssembly` and `blazor` (Server) are generated by SDK 11.0.100 into `build/templates/` and each:
+
+- builds as a web app, then again with the SDK line added, and the two outputs are the same bytes (222, 30 and 10 files) but for the static web asset manifests, which differ between any two builds of one project (Engineering-Notes.md). An unconditional property planted in the SDK fails all three;
+- with a stand-in `#if BLAZOR_NATIVE` block in `Program.cs` builds and publishes natively, and the outputs hold the executable, the engine, the platform seam, the fonts and the manifests, framework-dependent; with `-p:TemplatesRun=true` each ran 2 s in a Wayland window and exited 0 (`dotnet run -p:BlazorNative=true` too, by hand). The stand-in is not the hosting model: it calls today's `RazorHost.Run<T>` with one of the template's pages (`Counter` in `blazorwasm`, which has no render mode; `Home` in the others) in a bare page. HM2 replaces it.
+- In the Web App on WebAssembly, the SDK goes on the server project only: the property reaches the client, which builds for the browser as before; with the SDK on the client too, both projects referenced the shared framework and its generator made both `Program` classes public (CS0436). The client's WebAssembly build still runs in a native build (Tech-Debt W28).
+
+**Static web assets for a native run** (what HM3's resolver reads; seen on the three templates and a Razor class library `RazorLib` referenced by the Server app). Nothing is copied by the SDK: the build already lays out both forms, and the resolver chooses by which is present.
+
+- *Development* (`build`, `run`): `{App}.staticwebassets.runtime.json` beside the executable (the Web SDK copies it; natively the WebAssembly SDK does too). Its `ContentRoots` is an array of absolute folders: the project's `wwwroot/`, `obj/…/<rid>/scopedcss/bundle/` (the `{App}.styles.css` bundle), `obj/…/staticwebassets/htmlassetplaceholders/build/` (the WebAssembly host page with its placeholders filled, named by a hash), the framework's assets in the NuGet cache (`microsoft.aspnetcore.app.internal.assets/11.0.0/staticwebassets/` for `_framework/blazor.web.js`), each library project's `wwwroot/` and `scopedcss/projectbundle/`, and the project folder itself. `Root` is a tree by URL segment: `{"Children": {"css": {"Children": {"app.css": {"Children": null, "Asset": {"ContentRootIndex": 0, "SubPath": "css/app.css"}, "Patterns": null}}}}}`; a library's folder (`_content/RazorLib`) also has `"Patterns": [{"ContentRootIndex": 6, "Pattern": "**", "Depth": 2}]`, its files found under the root by glob. A `SubPath` may differ from the URL (`index.html` is `to0ytz72y2.html`; a library bundle's fingerprinted URL maps to `RazorLib.bundle.scp.css`).
+- *Published*: `wwwroot/` beside the executable, files under their plain names (`css/app.css`, `_content/RazorLib/background.png`), but scoped CSS bundles of libraries, whose file names carry the fingerprint (`_content/RazorLib/RazorLib.8ymdjkwkqb.bundle.scp.css`); no runtime manifest. The app's assets have no `.gz` or `.br` beside them natively (compression off); a library's still do (it builds without the SDK).
+- *Both*: `{App}.staticwebassets.endpoints.json` beside the executable, `{"Version": 1, "ManifestType": "Build" | "Publish", "Endpoints": [...]}`. Each endpoint has `Route` (the URL path, no leading `/`), `AssetFile` (the path in the web root: resolved through the runtime manifest in development, under `wwwroot/` when published), `Selectors` (a `Content-Encoding` selector marks a compressed variant: skip those), `ResponseHeaders` and `EndpointProperties`. A fingerprinted route (`app.k0efxlh1wi.css` → `AssetFile` `app.css`) has the properties `fingerprint` and `label`, the label being the plain path (`app.css`): label → route is the map behind `@Assets["app.css"]`, and route → file what the resolver serves. In the publish manifest a library bundle's plain route points at its fingerprinted file. The development and publish fingerprints of one file agree; the routes also exist unfingerprinted.
+- Scoped CSS: `{App}.styles.css` begins `@import '_content/RazorLib/RazorLib.8ymdjkwkqb.bundle.scp.css';`, by the fingerprinted name, in both forms.
+- The WebAssembly host page: the source `wwwroot/index.html` has placeholders (`_framework/blazor.webassembly#[.{fingerprint}].js`, an empty `<script type="importmap">`); the build's copy has them filled, so the resolver reads `index.html` through the manifests, never from the project. `appsettings.json` is in `wwwroot/` for WebAssembly apps, beside the executable for Web SDK apps.
+- `_framework/blazor.*.js`, the components' `.razor.js` modules and, in the Web App on WebAssembly, the client's whole browser runtime are listed too; natively they are never loaded.
+- `Renderer.Assets` is a protected virtual `ResourceAssetCollection`; Blazor's default, `ResourceAssetCollection.Empty`, maps `["app.css"]` to `app.css` (probed), so `@Assets[...]` already yields a plain URL that resolves, before the renderer is given the collection from the endpoints manifest.
+
+**What HM2's entry point must fit.**
+
+- `Program.cs` is top-level statements; the native start sits in `#if BLAZOR_NATIVE … #else` after the usings, and `return`s an exit code or `await`s. The SDK adds only `BlazorNative.Components`, so the entry point is in that package; a global using for its namespace in the native build is the SDK's to add if HM2 wants one.
+- Natively a WebAssembly app still references `Microsoft.AspNetCore.Components.WebAssembly` (`WebAssemblyHostBuilder`, `IWebAssemblyHostEnvironment` compile) and gains the whole shared framework; a Web SDK app keeps `WebApplication`. A builder that mirrors `WebAssemblyHostBuilder` (`RootComponents.Add<App>("#app")`, `Add<HeadOutlet>("head::after")`, `Services`, `Configuration`, `HostEnvironment.BaseAddress`) lets the template's `HttpClient` line be shared by both branches.
+- The Server template's `App.razor` renders `ResourcePreloader`, which injects `ResourcePreloadService` (Microsoft.AspNetCore.Components.Endpoints), and `ImportMap`, which takes a cascading `HttpContext` or an `ImportMapDefinition`: the native start must register or supply them.
+- `args` reach it (`dotnet run -p:BlazorNative=true -- ARGS`); launch profiles still set `ASPNETCORE_ENVIRONMENT`.
+
+**Open:** never run on Windows (W26); `-r` cannot choose the runtime for a WebAssembly project (W27); NativeAOT by property untried and its trim settings only in the zip SDK (W29). The consumer build in os.net after `Pack` is owed (CLAUDE.md): this stage added a package and changed no existing one.

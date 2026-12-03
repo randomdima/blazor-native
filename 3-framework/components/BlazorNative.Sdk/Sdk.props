@@ -1,0 +1,48 @@
+<!-- Imported after the app's own SDK's props and before its project file, so the project still overrides what is set here.
+     Without BlazorNative=true nothing here applies.
+
+     TreatAsLocalProperty: the WebAssembly SDK sets RuntimeIdentifier to browser-wasm in a file that treats it as local,
+     overriding even a global -r; only another such file can set it back. -->
+<Project TreatAsLocalProperty="RuntimeIdentifier;RuntimeIdentifiers">
+  <!-- Written when packed (BlazorNative.Sdk.csproj); absent in the source tree. -->
+  <Import Project="Version.props" Condition="Exists('$(MSBuildThisFileDirectory)Version.props')" />
+
+  <PropertyGroup Condition="'$(BlazorNative)' == 'true'">
+    <!-- The portable RID: NETCoreSdkRuntimeIdentifier names the distribution on a source-built SDK (fedora.45-x64), for
+         which no runtime or apphost pack exists. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'browser-wasm'">$(NETCoreSdkPortableRuntimeIdentifier)</RuntimeIdentifier>
+    <RuntimeIdentifiers>$(RuntimeIdentifier)</RuntimeIdentifiers>
+    <!-- The native build beside the web one: bin/<configuration>/<tfm>/<rid>/, obj likewise. -->
+    <AppendRuntimeIdentifierToOutputPath>true</AppendRuntimeIdentifierToOutputPath>
+    <UseAppHost>true</UseAppHost>
+    <!-- Framework-dependent on CoreCLR, as BlazorNative.App's apps are. Sdk.targets repeats SelfContained: the Blazor
+         WebAssembly SDK's targets set it again. -->
+    <UseMonoRuntime>false</UseMonoRuntime>
+    <SelfContained>false</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Keeps the WebAssembly SDK's pack out of restore (the SDK adds it as a package when this is true), and with it the
+         browser's build targets and runtimeconfig (threads off, the browser host). -->
+    <UsingMicrosoftNETSdkWebAssembly>false</UsingMicrosoftNETSdkWebAssembly>
+    <!-- The browser's hot reload agent, which the WebAssembly SDK copies beside a Debug build. -->
+    <WasmEnableHotReload>false</WasmEnableHotReload>
+    <!-- The app's own assets at the root of its origin, as the WebAssembly SDK's pack would have set (else they would be
+         published to _content/{App}/). -->
+    <StaticWebAssetBasePath Condition="'$(StaticWebAssetBasePath)' == '' and '$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true'">/</StaticWebAssetBasePath>
+    <!-- Files are read from disk, not served: no .gz and .br beside each asset. -->
+    <CompressionEnabled Condition="'$(CompressionEnabled)' == ''">false</CompressionEnabled>
+    <!-- A desktop app, not a server: the web SDKs default to server GC, a heap and a thread per core. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <!-- The runtime's own defaults, set before the Blazor WebAssembly SDK's targets default them for a download-sized
+       browser app (exception messages as resource keys, size-optimised LINQ, no debugger support in Release). Only there:
+       elsewhere they stay unset, as NativeAOT has its own defaults for some. -->
+  <PropertyGroup Condition="'$(BlazorNative)' == 'true' and '$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true'">
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <UseSizeOptimizedLinq>false</UseSizeOptimizedLinq>
+    <EventSourceSupport>true</EventSourceSupport>
+    <DebuggerSupport>true</DebuggerSupport>
+    <Http3Support>true</Http3Support>
+    <HttpActivityPropagationSupport>true</HttpActivityPropagationSupport>
+  </PropertyGroup>
+</Project>

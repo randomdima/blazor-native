@@ -1,0 +1,15 @@
+<!-- Imported after the app's own SDK's targets. Without BlazorNative=true nothing here applies. -->
+<Project>
+  <PropertyGroup Condition="'$(BlazorNative)' == 'true'">
+    <DefineConstants>$(DefineConstants);BLAZOR_NATIVE</DefineConstants>
+    <SelfContained>false</SelfContained>
+    <!-- dotnet run starts the app itself: the Blazor WebAssembly template's gateway package sets them to its dev server. -->
+    <RunCommand>$(TargetDir)$(AssemblyName)$(_NativeExecutableExtension)</RunCommand>
+    <RunArguments>$(StartArguments)</RunArguments>
+  </PropertyGroup>
+  <!-- Evaluated before restore, as an SDK is: a package's own build files could not add it. Its framework reference
+       (Microsoft.AspNetCore.App) has no browser-wasm runtime pack, so it must not reach the web build (NETSDK1082). -->
+  <ItemGroup Condition="'$(BlazorNative)' == 'true'">
+    <PackageReference Include="BlazorNative.Components" Version="$(BlazorNativeVersion)" />
+  </ItemGroup>
+</Project>

@@ -26,7 +26,8 @@ Update the doc in the same commit as the change that taught it. A doc that has g
   - always `dotnet build BlazorNative.proj -t:Test`: the tree check (the docs' links, host code apart, the folder, layer and project rules), `BlazorNative.Tests` (the renderer on lavapipe);
   - pages, CSS or text changed: `-t:UiReferenceCheck` (needs Chromium); new references only through `-t:UiReference`, looked at before committing;
   - a platform or the UI host changed: run an app in a window (`dotnet run --project 4-apps/uidemo/UiDemo -c Release`) and say what was tried by hand;
-  - packaging changed: `-t:Pack`, and build a consumer (os.net, below).
+  - packaging changed: `-t:Pack`, and build a consumer (os.net, below);
+  - `BlazorNative.Sdk` changed: `-t:Templates` (it packs first).
 - **os.net is a consumer.** Its checkout, when present, is `../os.net`. After `dotnet build BlazorNative.proj -t:Pack` here, `dotnet build -t:Unit` and `dotnet build -t:VenusTest` there (under the lock its QEMU tiers share, Engineering-Notes "This machine") (its test tiers are MSBuild targets since its Build-Plan M3; older docs here say `make unit` and `make venus-test`) exercise the engine in its guest. A new version is pinned there (`BlazorNativeVersion` in its `Directory.Packages.props`); packing the same version again replaces it.
 
 ## Rules

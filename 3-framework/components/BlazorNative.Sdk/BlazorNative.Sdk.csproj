@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- An MSBuild project SDK (Hosting-Model-Plan.md HM1): a stock Blazor app adds `<Sdk Name="BlazorNative.Sdk" />` and
+       builds natively with -p:BlazorNative=true. A project SDK rather than build/ files in BlazorNative.Components'
+       package, since only an SDK is imported before restore: it switches the WebAssembly SDK's runtime and adds the
+       package reference, and without the property it adds nothing, so the web build stays as it was. No assembly. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageType>MSBuildSdk</PackageType>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <Description>Builds a Blazor app natively on Blazor Native with -p:BlazorNative=true: an MSBuild project SDK, added beside the app's own SDK.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="Sdk.props;Sdk.targets" Pack="true" PackagePath="Sdk/" />
+  </ItemGroup>
+  <!-- The package's own version, for the BlazorNative.Components reference the SDK adds. -->
+  <Target Name="BlazorNativeSdkVersion" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_VersionProps>$(IntermediateOutputPath)Version.props</_VersionProps>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_VersionProps)" Overwrite="true" WriteOnlyWhenDifferent="true"
+        Lines="&lt;Project&gt;&lt;PropertyGroup&gt;&lt;BlazorNativeVersion&gt;$(PackageVersion)&lt;/BlazorNativeVersion&gt;&lt;/PropertyGroup&gt;&lt;/Project&gt;" />
+    <ItemGroup>
+      <None Include="$(_VersionProps)" Pack="true" PackagePath="Sdk/" />
+      <FileWrites Include="$(_VersionProps)" />
+    </ItemGroup>
+  </Target>
+</Project>
