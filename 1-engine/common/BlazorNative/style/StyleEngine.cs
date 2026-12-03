@@ -307,6 +307,20 @@ namespace BlazorNative.Style
                 document.DocumentElement.MarkDirty(NodeFlags.StyleDirty);
         }
 
+        /// <summary>
+        /// The list of sheets the engine was made with changed (a stylesheet added to the document or taken out of it,
+        /// Hosting-Model-Plan.md HM3): the rules come anew and the whole document is restyled. Not a per-frame path.
+        /// </summary>
+        public void SheetsChanged(Document document)
+        {
+            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
+            _mediaMatched = MediaMatched();
+            _keyframesFlipped = KeyframesInMedia();
+            Attach(document);
+            ClearCache();
+            document.DocumentElement?.MarkDirty(NodeFlags.StyleDirty);
+        }
+
         /// <summary>Empties the shared-style cache and marks the whole document for restyle (a bench's pass without hits).</summary>
         public void RestyleAll(Document document)
         {

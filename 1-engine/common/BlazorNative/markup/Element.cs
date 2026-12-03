@@ -268,6 +268,8 @@ namespace BlazorNative.Dom
                 FormControl.Retype(this);
                 MarkDirty(NodeFlags.LayoutDirty);
             }
+            else if (name == KnownAtoms.Src && Tag == KnownAtoms.Img)
+                MarkDirty(NodeFlags.LayoutDirty);           // its image store loads the new source when layout asks
         }
 
         /// <summary>The class list: names separated by ASCII white space, repeats dropped.</summary>

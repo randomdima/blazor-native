@@ -355,8 +355,10 @@ public static class UiHost
             (frame != null ? $", in a frame the app draws{(screen.Translucent ? " with a shadow" : "")}" : "") +
             (pacing == UiPacing.Display ? ", paced by the display" : waitsForShown ? ", each frame drawn once the last is shown" : ""));
         frame?.Render(renderer);
+        int reported = page.Diagnostics.Count;                  // those before were printed with the page
         page.Render(renderer, width, height, app);
-        Fit(platform, frame, screen, page);                     // the page is styled now: its first present takes its opaque region
+        ReportDiagnostics();
+        Fit(platform, frame, screen, page);                    // the page is styled now: its first present takes its opaque region
         pointer.Settle();
         UiStartup.Mark("update");
         double cost = Present(platform, pacing, screen, readBack);
@@ -384,7 +386,7 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true, renderer.SettleMilliseconds);
+                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true || page.Loading, renderer.SettleMilliseconds);
                 if (!pointer.Process(wait))
                     stopping.WaitHandle.WaitOne(wait);
                 pointer.Tick();
@@ -398,6 +400,7 @@ public static class UiHost
                     page = next;
                     renderer.SetImages(page.Images);
                     pointer.SetPage(page);
+                    reported = page.Diagnostics.Count;
                 }
                 if (FollowRatio(platform, page, frame))
                     Console.WriteLine($"{app}: the device pixel ratio is now {Ratio(page.DeviceScale)}: styled and laid out again");
@@ -414,6 +417,7 @@ public static class UiHost
                 bool changed = page.Render(renderer, width, height, resized ? app : null);
                 if (resized && pointer.RevealFocus())
                     changed |= page.Render(renderer, width, height);
+                ReportDiagnostics();
                 changed |= renderer.Settle();
                 if (!changed && !frameChanged)
                 {
@@ -438,6 +442,13 @@ public static class UiHost
         {
             pointer.Detach();
             Report(app, clock, frames, loopAllocated, warmFrames, timings);
+        }
+
+        // What the page found since it was built: stylesheets and images it gained later (UiPage.Refresh).
+        void ReportDiagnostics()
+        {
+            for (; reported < page.Diagnostics.Count; reported++)
+                Console.WriteLine($"{app}: {page.Diagnostics[reported]}");
         }
 
         void ReportLeftOut()

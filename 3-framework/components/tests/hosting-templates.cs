@@ -6,10 +6,13 @@
 //   web:     is built as generated, then again with `<Sdk Name="BlazorNative.Sdk" />` added; both outputs must be the
 //            same bytes, but for the static web asset manifests, which differ between two builds of one project (their
 //            development .gz files and Last-Modified headers);
-//   native:  gets a stand-in start in Program.cs (RazorHost.Run of one of its pages, until HM2's entry point), is built
+//   native:  gets the native start in Program.cs as the SDK's README writes it (BlazorNativeHostBuilder: the WebAssembly
+//            template's builder line under #if BLAZOR_NATIVE, a Web App's startup replaced by AddDocument<App>), is built
 //            and published with -p:BlazorNative=true, and its outputs must hold the executable, the engine, the fonts and
-//            the static web asset manifests, framework-dependent; the published one also wwwroot/. With --run, each native
-//            build runs in a window for 2 s and must exit 0.
+//            the static web asset manifests, framework-dependent; the published one also wwwroot/. With --run, the native
+//            build and the published app each run in a window until 2 s after their first frame, are stopped by SIGTERM
+//            and must exit 0; what they reported about their stylesheets, images and host page is printed, the whole
+//            output kept in build/templates/{Name}-{build|publish}.log.
 //
 //   3-framework/components/tests/hosting-templates.cs --packages DIR --version VERSION [--run]
 // (`dotnet build BlazorNative.proj -t:Templates` packs first and runs this.)
@@ -61,9 +64,9 @@ File.WriteAllText(Path.Combine(root, "nuget.config"), $"""
 
 Template[] templates =
 [
-    new("WasmApp", ["blazorwasm"], "WasmApp", "WasmApp.Pages.Counter"),
-    new("WebWasmApp", ["blazor", "--interactivity", "WebAssembly"], "WebWasmApp/WebWasmApp", "WebWasmApp.Components.Pages.Home"),
-    new("ServerApp", ["blazor"], "ServerApp", "ServerApp.Components.Pages.Home"),
+    new("WasmApp", ["blazorwasm"], "WasmApp", null),
+    new("WebWasmApp", ["blazor", "--interactivity", "WebAssembly"], "WebWasmApp/WebWasmApp", "WebWasmApp.Components.App"),
+    new("ServerApp", ["blazor"], "ServerApp", "ServerApp.Components.App"),
 ];
 int failures = 0;
 foreach (Template template in templates)
@@ -95,7 +98,7 @@ int Check(Template template)
         return Fail(template, $"the web build changed with BlazorNative.Sdk added: {string.Join(", ", changed.Take(10))}");
     Console.WriteLine($"{template.Name}: web build unchanged with BlazorNative.Sdk ({withSdk.Count} files)");
 
-    AddStandIn(Path.Combine(projectFolder, "Program.cs"), template.StandIn);
+    AddNativeStart(Path.Combine(projectFolder, "Program.cs"), template.Document);
     string nativeOutput = Path.Combine(webOutput, rid);
     if (!Dotnet(["build", project, "-p:BlazorNative=true", .. buildOptions]))
         return Fail(template, "the native build failed");
@@ -118,21 +121,74 @@ int Check(Template template)
 
     if (run)
     {
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(nativeOutput, name + executable), "2") { RedirectStandardOutput = true, RedirectStandardError = true });
-        process.OutputDataReceived += (_, _) => { };
-        process.ErrorDataReceived += (_, _) => { };
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        if (!process.WaitForExit(TimeSpan.FromSeconds(60)))
+        foreach ((string kind, string output) in (ReadOnlySpan<(string, string)>)[("build", nativeOutput), ("publish", published)])
         {
-            process.Kill(true);
-            return Fail(template, "the native app did not exit within 60 s");
+            if (RunNative(template, kind, Path.Combine(output, name + executable)) is { } failure)
+                return Fail(template, failure);
         }
-        if (process.ExitCode != 0)
-            return Fail(template, $"the native app exited with {process.ExitCode}");
-        Console.WriteLine($"{template.Name}: native app ran");
     }
     return 0;
+}
+
+// Runs a native app until 2 s after its first frame, then stops it as a window's close does (SIGTERM); null when it ran
+// and exited 0, else what went wrong. Prints what it said about its resources.
+string RunNative(Template template, string kind, string app)
+{
+    var output = new List<string>();
+    using var firstFrame = new ManualResetEventSlim();
+    using var process = Process.Start(new ProcessStartInfo(app) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(app) });
+    DataReceivedEventHandler line = (_, e) =>
+    {
+        if (e.Data is null)
+            return;
+        lock (output)
+            output.Add(e.Data);
+        if (e.Data.Contains("first frame presented", StringComparison.Ordinal))
+            firstFrame.Set();
+    };
+    process.OutputDataReceived += line;
+    process.ErrorDataReceived += line;
+    process.BeginOutputReadLine();
+    process.BeginErrorReadLine();
+    bool shown = firstFrame.Wait(TimeSpan.FromSeconds(60)) || process.HasExited;
+    if (shown && !process.HasExited)
+    {
+        Thread.Sleep(2000);
+        Stop(process);
+    }
+    bool exited = process.WaitForExit(TimeSpan.FromSeconds(30));
+    if (!exited)
+        process.Kill(true);
+    process.WaitForExit();
+    string log = Path.Combine(root, $"{template.Name}-{kind}.log");
+    lock (output)
+    {
+        File.WriteAllLines(log, output);
+        foreach (string reported in output.Where(IsAboutResources))
+            Console.WriteLine($"{template.Name} ({kind}):   {reported}");
+    }
+    if (!shown || !exited)
+        return $"the native {kind} {(shown ? "did not stop within 30 s of SIGTERM" : "showed no frame within 60 s")} ({Path.GetRelativePath(Repository.Root, log)})";
+    if (process.ExitCode != 0)
+        return $"the native {kind} exited with {process.ExitCode} ({Path.GetRelativePath(Repository.Root, log)})";
+    Console.WriteLine($"{template.Name}: native {kind} ran ({Path.GetRelativePath(Repository.Root, log)})");
+    return null;
+}
+
+// The lines in which an app reports a resource it could not load, its host page, or an unhandled error.
+static bool IsAboutResources(string line) =>
+    line.Contains("static web assets", StringComparison.Ordinal) || line.Contains("resources are local", StringComparison.Ordinal)
+    || line.Contains("host page", StringComparison.Ordinal) || line.Contains(": image ", StringComparison.Ordinal)
+    || line.Contains("@import", StringComparison.Ordinal)
+    || line.StartsWith("razor: ", StringComparison.Ordinal) && !line.StartsWith("razor: JavaScript does not run here", StringComparison.Ordinal);
+
+// SIGTERM, which the platform takes as a close (UiPlatform.StopOnSignals); Windows has none to send (W26: never run there).
+static void Stop(Process process)
+{
+    if (OperatingSystem.IsWindows())
+        process.Kill(true);
+    else
+        _ = Posix.kill(process.Id, Posix.SIGTERM);
 }
 
 // The files a native run needs, or the first missing; a runtimeconfig that includes the frameworks is self-contained.
@@ -162,20 +218,34 @@ void AddSdk(string project)
     Directory.Delete(Path.Combine(Path.GetDirectoryName(project), "obj"), true);
 }
 
-// HM1's stand-in for the native entry point: after the usings, a native branch that renders one of the template's pages
-// into a bare page; the template's own start in the other.
-static void AddStandIn(string program, string page)
+// The native start as the SDK's README gives it (Hosting-Model-Plan.md HM2, HM3). A WebAssembly app's builder line becomes
+// BlazorNativeHostBuilder's under #if BLAZOR_NATIVE, the rest unchanged (its HttpClient line included); a Web App's
+// startup gets a native branch after its usings that renders its App as the whole document.
+static void AddNativeStart(string program, string document)
 {
     List<string> lines = [.. File.ReadAllLines(program)];
-    int start = lines.FindLastIndex(line => line.StartsWith("using ", StringComparison.Ordinal)) + 1;
-    lines.InsertRange(start,
-    [
-        "",
-        "#if BLAZOR_NATIVE",
-        $"return BlazorNative.Components.RazorHost.Run<{page}>(\"{page}\", \"<!DOCTYPE html><html><body><div id=\\\"app\\\"></div></body></html>\", args.Length > 0 ? int.Parse(args[0]) : 0);",
-        "#else",
-    ]);
-    lines.Add("#endif");
+    if (document is null)
+    {
+        int builder = lines.FindIndex(line => line.StartsWith("var builder = WebAssemblyHostBuilder.CreateDefault(args);", StringComparison.Ordinal));
+        if (builder < 0)
+            throw new InvalidOperationException($"{program} has no WebAssemblyHostBuilder line");
+        lines.InsertRange(builder + 1, ["#endif"]);
+        lines.InsertRange(builder, ["#if BLAZOR_NATIVE", "var builder = BlazorNative.Components.BlazorNativeHostBuilder.CreateDefault(args);", "#else"]);
+    }
+    else
+    {
+        int start = lines.FindLastIndex(line => line.StartsWith("using ", StringComparison.Ordinal)) + 1;
+        lines.InsertRange(start,
+        [
+            "",
+            "#if BLAZOR_NATIVE",
+            "var builder = BlazorNative.Components.BlazorNativeHostBuilder.CreateDefault(args);",
+            $"builder.RootComponents.AddDocument<{document}>();",
+            "await builder.Build().RunAsync();",
+            "#else",
+        ]);
+        lines.Add("#endif");
+    }
     File.WriteAllLines(program, lines);
 }
 
@@ -227,5 +297,13 @@ static int Usage()
 }
 
 // A template: its folder's name, its `dotnet new` arguments, the app's project folder under build/templates, and the
-// page the stand-in renders.
-sealed record Template(string Name, string[] NewArguments, string Project, string StandIn);
+// component that renders its whole document (null: a WebAssembly app's host page with its root components by selector).
+sealed record Template(string Name, string[] NewArguments, string Project, string Document);
+
+static class Posix
+{
+    public const int SIGTERM = 15;
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    public static extern int kill(int pid, int signal);
+}

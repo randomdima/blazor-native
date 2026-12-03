@@ -27,11 +27,12 @@ public sealed class BlazorNativeHostBuilder
     {
         HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), BlazorNativeHost.Origin);
         Configuration = new ConfigurationManager();
-        // As WebAssembly reads wwwroot's settings, and Server the content root's: both, the environment's after.
-        foreach (string folder in (string[])[UiHost.AppDirectory, Path.Combine(UiHost.AppDirectory, "wwwroot")])
+        // As Server reads the content root's settings, and WebAssembly its static web assets' (wwwroot): both, the environment's after.
+        foreach (string name in (string[])["appsettings.json", $"appsettings.{HostEnvironment.Environment}.json"])
         {
-            Configuration.AddJsonFile(Path.Combine(folder, "appsettings.json"), optional: true, reloadOnChange: false);
-            Configuration.AddJsonFile(Path.Combine(folder, $"appsettings.{HostEnvironment.Environment}.json"), optional: true, reloadOnChange: false);
+            Configuration.AddJsonFile(Path.Combine(UiHost.AppDirectory, name), optional: true, reloadOnChange: false);
+            if (StaticWebAssets.FindFile(HostEnvironment.BaseAddress + name) is { } file)
+                Configuration.AddJsonFile(file, optional: true, reloadOnChange: false);
         }
         Configuration.AddCommandLine(args);
         Services = new ServiceCollection();
@@ -59,13 +60,26 @@ public sealed class BlazorNativeHostBuilder
     public string AppName { get; set; } = Assembly.GetEntryAssembly()?.GetName().Name ?? "app";
 
     /// <summary>
-    /// The host page the root components are mounted in by selector, relative to the app's directory: <c>wwwroot/index.html</c>,
-    /// as WebAssembly's. Its stylesheets and images resolve beside it; so do a whole document's.
+    /// The host page the root components are mounted in by selector: its URL relative to the app's base, read through its
+    /// static web assets: <c>index.html</c>, the build's copy with its placeholders filled, as WebAssembly's.
     /// </summary>
-    public string HostPage { get; set; } = "wwwroot/index.html";
+    public string HostPage { get; set; } = "index.html";
 
     /// <summary>The host page's markup, in place of reading <see cref="HostPage"/> (which still places it).</summary>
     public string HostPageMarkup { get; set; }
+
+    /// <summary>
+    /// What URLs on the app's base resolve to (Hosting-Model-Plan.md HM3): its static web assets as its build laid them out
+    /// beside it (<see cref="StaticWebAssets.Find"/>, by <see cref="AppName"/>), unless set. The page's stylesheets, images
+    /// and frames, <c>@Assets[...]</c> and the app's <c>HttpClient</c>s read through it.
+    /// </summary>
+    public StaticWebAssets StaticWebAssets
+    {
+        get => _assets ??= StaticWebAssets.Find(UiHost.AppDirectory, AppName, HostEnvironment.BaseAddress);
+        set => _assets = value;
+    }
+
+    private StaticWebAssets _assets;
 
     /// <summary>The host: the services built, with Blazor's hosting services that the app has not registered itself.</summary>
     public BlazorNativeHost Build()
@@ -78,10 +92,34 @@ public sealed class BlazorNativeHostBuilder
         Services.TryAddSingleton<IScrollToLocationHash>(navigation);
         Services.TryAddSingleton<IConfiguration>(Configuration);
         Services.TryAddSingleton(HostEnvironment);
+        Services.TryAddSingleton(StaticWebAssets);
         AddResourcePreloading(Services);
+        ServeAssetsToHttpClients(Services, StaticWebAssets);
         ServiceProvider provider = Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = HostEnvironment.IsDevelopment() });
-        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup);
+        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup, StaticWebAssets);
     }
+
+    /// <summary>
+    /// Every <see cref="HttpClient"/> the app registered, however (a factory, an instance, the type), served through
+    /// <see cref="StaticWebAssetsHandler"/>: requests on the app's base read its files, others go out through the client the
+    /// registration makes, so the WebAssembly template's line works unchanged.
+    /// </summary>
+    /// <remarks>Clients from <c>IHttpClientFactory</c> (<c>AddHttpClient</c>) are not served so (Tech-Debt W33).</remarks>
+    private static void ServeAssetsToHttpClients(IServiceCollection services, StaticWebAssets assets)
+    {
+        for (int i = 0; i < services.Count; i++)
+        {
+            ServiceDescriptor registered = services[i];
+            if (registered.ServiceType != typeof(HttpClient) || registered.IsKeyedService)
+                continue;
+            Func<IServiceProvider, object> make = registered.ImplementationFactory
+                ?? (registered.ImplementationInstance is HttpClient instance ? _ => instance : MakeClient(registered.ImplementationType));
+            services[i] = new ServiceDescriptor(typeof(HttpClient), provider => StaticWebAssetsHandler.Wrap((HttpClient)make(provider), assets), registered.Lifetime);
+        }
+    }
+
+    private static Func<IServiceProvider, object> MakeClient([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type)
+        => type == typeof(HttpClient) ? _ => new HttpClient() : provider => ActivatorUtilities.CreateInstance(provider, type);
 
     /// <summary>
     /// The service <c>ResourcePreloader</c> (in the web template's <c>App.razor</c>) injects, internal to ASP.NET Core and

@@ -122,6 +122,15 @@ public sealed class DomRenderer : Renderer
     /// <summary>Interactive, as Blazor Server's, WebAssembly's and Hybrid's renderers are; named for this host.</summary>
     protected override RendererInfo RendererInfo { get; } = new RendererInfo("Native", isInteractive: true);
 
+    /// <summary>
+    /// What components' <c>@Assets["css/app.css"]</c> maps (<see cref="ComponentBase.Assets"/>): labels to fingerprinted
+    /// routes, from the app's endpoints manifest (Hosting-Model-Plan.md HM3); null, Blazor's empty collection, which gives
+    /// each label back as it is.
+    /// </summary>
+    public ResourceAssetCollection ResourceAssets { get; set; }
+
+    protected override ResourceAssetCollection Assets => ResourceAssets ?? base.Assets;
+
     /// <summary>A node of the logical tree: an element or text with its DOM node; or a component or markup (no DOM node of its own).</summary>
     private sealed class Logical
     {

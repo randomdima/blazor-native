@@ -31,7 +31,8 @@ public sealed class UiPage
     /// A document from <paramref name="markup"/> (an app's UI written in code), as if it were the file <paramref name="path"/>:
     /// linked stylesheets and images resolve beside it.
     /// </summary>
-    public UiPage(string path, string markup, TextPort textPort, GlyphCache glyphs) : this(path, Parse(markup, path, out Diagnostics diagnostics), diagnostics, textPort, glyphs)
+    public UiPage(string path, string markup, TextPort textPort, GlyphCache glyphs)
+        : this(path, Parse(markup, path, out Diagnostics diagnostics), diagnostics, new FileResources(), textPort, glyphs)
     {
     }
 
@@ -39,51 +40,146 @@ public sealed class UiPage
     /// A document already built (a Razor component that renders the whole document), as if it were the file
     /// <paramref name="path"/>: the stylesheets and images it holds now are loaded, beside that file.
     /// </summary>
-    public UiPage(string path, Document document, TextPort textPort, GlyphCache glyphs) : this(path, document, new Diagnostics(), textPort, glyphs)
+    public UiPage(string path, Document document, TextPort textPort, GlyphCache glyphs) : this(path, document, new Diagnostics(), new FileResources(), textPort, glyphs)
+    {
+    }
+
+    /// <summary>
+    /// A document already built, at <paramref name="location"/> (a URL on an app's origin, Hosting-Model-Plan.md HM3):
+    /// its stylesheets (with their <c>@import</c>s), images and frames load through <paramref name="resources"/>, relative
+    /// to its <c>base</c> element's URL, else to <paramref name="location"/>.
+    /// </summary>
+    public UiPage(string location, Document document, IResourcePort resources, TextPort textPort, GlyphCache glyphs)
+        : this(location, document, new Diagnostics(), resources, textPort, glyphs)
     {
     }
 
     private static Document Parse(string markup, string path, out Diagnostics diagnostics)
         => MarkupParser.Parse(markup, System.IO.Path.GetFileName(path), new AtomTable(), diagnostics = new Diagnostics());
 
-    private UiPage(string path, Document document, Diagnostics diagnostics, TextPort textPort, GlyphCache glyphs)
+    private UiPage(string path, Document document, Diagnostics diagnostics, IResourcePort resources, TextPort textPort, GlyphCache glyphs)
     {
         Path = path;
+        Resources = resources;
         var atoms = _atoms = document.Atoms;
         Diagnostics = diagnostics;
-        string name = System.IO.Path.GetFileName(path);
         _document = document;
-        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, Diagnostics) };
-        Element head = _document.DocumentElement?.FirstElementChild;
-        for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
+        _sheets = [UserAgentStyleSheet.Parse(atoms, Diagnostics)];
+        Element head = Head;
+        BaseLocation = path;
+        for (Element element = head?.FirstElementChild; element != null; element = element.NextElementSibling)
         {
-            if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, Diagnostics, path));
-            if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href)
-            {
-                // Linked stylesheets load beside the document (Interaction-Plan.md §4.5), in order with the style elements.
-                string sheet = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", Uri.UnescapeDataString(href));
-                if (File.Exists(sheet))
-                    sheets.Add(CssStyleSheet.Parse(File.ReadAllText(sheet), System.IO.Path.GetFileName(sheet), CssOrigin.Author, atoms, Diagnostics, sheet));
-                else
-                    Console.WriteLine($"{name}: no stylesheet {href}");
-            }
+            if (element.Tag == KnownAtoms.Base && element.GetAttribute(KnownAtoms.Href) is { } href && BaseLocation == path)
+                BaseLocation = resources.Locate(href, path);
             if (element.Tag == KnownAtoms.Meta && element.GetAttribute(KnownAtoms.Name) == "bn-viewport")
                 Viewport = ParseSize(element.GetAttribute(KnownAtoms.Content));
         }
+        // Linked stylesheets load relative to the document (Interaction-Plan.md §4.5), in order with the style elements.
+        ReadSheets();
         Glyphs = glyphs;
         Text = textPort;
-        var style = new StyleEngine(atoms, sheets, 1280, 800, Diagnostics);
-        // U1's pages are static: every image is decoded (off this thread) before the first layout.
-        var resources = new FileResources();
-        Images.LoadAsync(_document, path, resources, Diagnostics).GetAwaiter().GetResult();
-        _layout = new LayoutEngine(FontScope.Load(textPort, sheets, path, resources, Diagnostics), Diagnostics) { Images = Images };
+        var style = new StyleEngine(atoms, _sheets, 1280, 800, Diagnostics);
+        // The images the document holds are decoded (off this thread) before the first layout; those it gains later as they come.
+        Images.LoadAsync(_document, BaseLocation, resources, Diagnostics, follow: true).GetAwaiter().GetResult();
+        _layout = new LayoutEngine(FontScope.Load(textPort, _sheets, BaseLocation, resources, Diagnostics), Diagnostics) { Images = Images };
         _view = new DocumentView(_document, style, _layout);
-        _view.Frames.Resolver = DocumentLoader.Resolver(path, textPort, new FileResources(), Diagnostics);    // its iframes' documents load beside it (Mirror-Plan.md N1)
+        _view.Frames.Resolver = DocumentLoader.Resolver(BaseLocation, textPort, resources, Diagnostics);    // its iframes' documents load beside it (Mirror-Plan.md N1)
         Interaction = new Interaction(_view, style);
     }
 
+    /// <summary>The file the page was loaded from, or its URL (<see cref="UiPage(string, Document, IResourcePort, TextPort, GlyphCache)"/>).</summary>
     public string Path { get; }
+
+    /// <summary>What the page's resources are read through: files beside it, or an app's static web assets.</summary>
+    public IResourcePort Resources { get; }
+
+    /// <summary>What the page's relative URLs resolve against: its <c>base</c> element's URL, else <see cref="Path"/>.</summary>
+    public string BaseLocation { get; }
+
+    // ---- the head's stylesheets, followed (Tech-Debt E16) ----
+
+    private readonly List<CssStyleSheet> _sheets;                           // the style engine's: the user agent's, then the head's
+    private readonly List<HeadSheet> _head = new List<HeadSheet>();         // the head's style and link elements as last read
+
+    /// <summary>A <c>style</c> or <c>link rel="stylesheet"</c> of the head: its text or URL when read, and the sheets it gave (imports first).</summary>
+    private sealed class HeadSheet(Element element, string key, CssStyleSheet[] sheets)
+    {
+        public readonly Element Element = element;
+        public readonly string Key = key;
+        public readonly CssStyleSheet[] Sheets = sheets;
+    }
+
+    private Element Head => _document.DocumentElement?.FirstElementChild is { Tag: KnownAtoms.Head } head ? head : null;
+
+    /// <summary>A sheet element's key, its text or its URL; null for an element that gives no sheet.</summary>
+    private static string SheetKey(Element element)
+    {
+        if (element.Tag == KnownAtoms.Style)
+            return element.FirstChild is TextNode { NextSibling: null } only ? only.Data : element.TextContent;
+        return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
+    }
+
+    /// <summary>Whether the head's sheet elements differ from those last read; allocates nothing while they do not.</summary>
+    private bool HeadChanged()
+    {
+        int seen = 0;
+        for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
+        {
+            if (SheetKey(element) is not { } key)
+                continue;
+            if (seen >= _head.Count || _head[seen].Element != element || _head[seen].Key != key)
+                return true;
+            seen++;
+        }
+        return seen != _head.Count;
+    }
+
+    /// <summary>The head's sheets read again: those of elements unchanged since kept, the others loaded.</summary>
+    private void ReadSheets()
+    {
+        HeadSheet[] previous = [.. _head];
+        _head.Clear();
+        _sheets.RemoveRange(1, _sheets.Count - 1);
+        var loaded = new List<CssStyleSheet>();
+        for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
+        {
+            if (SheetKey(element) is not { } key)
+                continue;
+            HeadSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key);
+            if (sheet == null)
+            {
+                loaded.Clear();
+                if (element.Tag == KnownAtoms.Style)
+                    DocumentLoader.AddSheet(CssStyleSheet.Parse(key, SourceName, CssOrigin.Author, _atoms, Diagnostics, BaseLocation), Resources, _atoms, Diagnostics, loaded);
+                else
+                    DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, Diagnostics, loaded);
+                sheet = new HeadSheet(element, key, [.. loaded]);
+            }
+            _head.Add(sheet);
+            _sheets.AddRange(sheet.Sheets);
+        }
+    }
+
+    /// <summary>The name the page's own diagnostics give: its file's name, else its location.</summary>
+    private string SourceName => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
+
+    /// <summary>
+    /// Before an update (<see cref="Render"/> calls it): the head's stylesheets followed, a sheet added, changed or taken
+    /// out restyling the page (Tech-Debt E16), and the images begun since the page was built placed as they arrive;
+    /// whether anything changed. New diagnostics are in <see cref="Diagnostics"/>.
+    /// </summary>
+    public bool Refresh()
+    {
+        bool changed = Images.TakeArrived();
+        if (!HeadChanged())
+            return changed;
+        ReadSheets();
+        _view.Style.SheetsChanged(_document);
+        return true;
+    }
+
+    /// <summary>Whether images are still being loaded: the host keeps drawing frames until they arrive.</summary>
+    public bool Loading => Images.Pending > 0;
 
     /// <summary>
     /// Whether the page's canvas is drawn opaque, as of its last update (Performance-Plan.md P16): its background (the
@@ -167,6 +263,7 @@ public sealed class UiPage
     /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)
     {
+        Refresh();
         ViewChange change = _view.Update(width, height);
         if (change == ViewChange.None && renderer == _renderer)
             return false;

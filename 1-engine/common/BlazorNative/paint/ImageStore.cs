@@ -36,12 +36,27 @@ namespace BlazorNative.Images
     /// Hosting-Model-Plan.md HM5). Layout reads an image's intrinsic size through its element; paint and the renderer refer
     /// to it by id, never by object, and the renderer draws a vector image through <see cref="SizedFor"/>.
     /// </summary>
+    /// <remarks>
+    /// Loaded with <c>follow</c>, the store follows the document (Hosting-Model-Plan.md HM3, Tech-Debt E16): an <c>img</c>
+    /// layout asks for that it has not seen, or whose <c>src</c> changed, is loaded through the same port, and
+    /// <see cref="TakeArrived"/> places it once decoded. Ids only grow, so the renderer's textures stay valid.
+    /// </remarks>
     public sealed class ImageStore
     {
+        /// <summary>An element's id while its image is decoded.</summary>
+        private const int Loading = -2;
+
         private readonly List<DecodedImage> _images = new List<DecodedImage>();
         private readonly Dictionary<Element, int> _ids = new Dictionary<Element, int>();
         private readonly Dictionary<string, int> _bySource = new Dictionary<string, int>();
         private Dictionary<(ImageStore Store, int Id), int> _adopted;
+        private readonly Dictionary<Element, string> _sourceOf = new Dictionary<Element, string>();     // the src each element's id is for
+        private readonly List<(Element Element, string Source, Task<DecodedImage> Decoding)> _loading = new List<(Element, string, Task<DecodedImage>)>();
+        private readonly Dictionary<string, Task<DecodedImage>> _decoding = new Dictionary<string, Task<DecodedImage>>();
+        private IResourcePort _resources;                   // set while following the document
+        private string _location;
+        private Diagnostics _diagnostics;
+        private int _pruneAt = 64;
 
         public int Count => _images.Count;
 
@@ -70,8 +85,11 @@ namespace BlazorNative.Images
         }
 
         /// <summary>The image <paramref name="element"/> shows, decoded: its id; false when it has none (no source, still loading, or broken).</summary>
+        /// <remarks>While the store follows the document, an element not seen, or whose <c>src</c> changed, begins loading here.</remarks>
         public bool TryGet(Element element, out int id, out DecodedImage image)
         {
+            if (element != null && _resources != null && (!_sourceOf.TryGetValue(element, out string loaded) || loaded != element.GetAttribute(KnownAtoms.Src)))
+                Begin(element);
             if (element != null && _ids.TryGetValue(element, out id) && id >= 0)
             {
                 image = _images[id];
@@ -79,6 +97,79 @@ namespace BlazorNative.Images
             }
             (id, image) = (-1, null);
             return false;
+        }
+
+        /// <summary>Images begun since the load and not yet placed (<see cref="TakeArrived"/>).</summary>
+        public int Pending => _loading.Count;
+
+        /// <summary>
+        /// On the UI thread, before an update: places the images begun since the load whose decoding ended, each element
+        /// marked for layout (a broken one reported); whether any was.
+        /// </summary>
+        public bool TakeArrived()
+        {
+            bool placed = false;
+            for (int i = _loading.Count - 1; i >= 0; i--)
+            {
+                (Element element, string source, Task<DecodedImage> decoding) = _loading[i];
+                if (!decoding.IsCompleted)
+                    continue;
+                _loading.RemoveAt(i);
+                if (_decoding.TryGetValue(source, out Task<DecodedImage> shared) && shared == decoding)
+                    _decoding.Remove(source);
+                if (!_sourceOf.TryGetValue(element, out string current) || current != source)
+                    continue;                                       // its src changed meanwhile: that load places it
+                if (decoding.IsCompletedSuccessfully)
+                    _ids[element] = Add(source, decoding.Result);
+                else
+                {
+                    _ids[element] = -1;
+                    _diagnostics?.Warn(new SourceLocation(_location ?? "(document)", 0, 0), $"image {Shorten(source)}: {decoding.Exception?.InnerException?.Message}");
+                }
+                element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                placed = true;
+            }
+            return placed;
+        }
+
+        /// <summary>Begins loading <paramref name="element"/>'s source; one decoded already is taken at once.</summary>
+        private void Begin(Element element)
+        {
+            if (_ids.Count >= _pruneAt)
+                Prune();
+            string source = element.GetAttribute(KnownAtoms.Src);
+            _sourceOf[element] = source;
+            if (string.IsNullOrEmpty(source))
+                _ids[element] = -1;
+            else if (_bySource.TryGetValue(source, out int id))
+                _ids[element] = id;
+            else
+            {
+                if (!_decoding.TryGetValue(source, out Task<DecodedImage> decoding))
+                {
+                    (IResourcePort resources, string location) = (_resources, _location);
+                    _decoding[source] = decoding = Task.Run(() => Load(source, location, resources));
+                }
+                _ids[element] = Loading;
+                _loading.Add((element, source, decoding));
+            }
+        }
+
+        /// <summary>Forgets the elements no longer in a document, so removed images do not keep their elements alive.</summary>
+        private void Prune()
+        {
+            var gone = new List<Element>();
+            foreach ((Element element, int id) in _ids)
+            {
+                if (id != Loading && !element.IsConnected)
+                    gone.Add(element);
+            }
+            foreach (Element element in gone)
+            {
+                _ids.Remove(element);
+                _sourceOf.Remove(element);
+            }
+            _pruneAt = Math.Max(64, 2 * _ids.Count);
         }
 
         /// <summary>
@@ -102,13 +193,15 @@ namespace BlazorNative.Images
         /// are done, each image's problem reported in <paramref name="diagnostics"/>. The store and the diagnostics are
         /// not to be read until it has (U1 waits for it before the first layout).
         /// </summary>
-        public async Task LoadAsync(Document document, string location, IResourcePort resources, Diagnostics diagnostics)
+        /// <param name="follow">Whether images met later load too, through <paramref name="resources"/> (the class's remarks).</param>
+        public async Task LoadAsync(Document document, string location, IResourcePort resources, Diagnostics diagnostics, bool follow = false)
         {
             var pending = new List<(Element Element, string Source, Task<DecodedImage> Decoding)>();
             var sources = new Dictionary<string, Task<DecodedImage>>();
             Collect(document.DocumentElement);
             foreach ((Element element, string source, Task<DecodedImage> decoding) in pending)
             {
+                _sourceOf[element] = source;
                 try
                 {
                     DecodedImage image = await decoding.ConfigureAwait(false);
@@ -125,6 +218,8 @@ namespace BlazorNative.Images
                     diagnostics.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(source)}: {e.Message}");
                 }
             }
+            if (follow)
+                (_resources, _location, _diagnostics) = (resources, location, diagnostics);
 
             void Collect(Element element)
             {

@@ -131,6 +131,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
   - fonts, `@font-face` (family, `src` with `url()`, `format()` and `local()`, weight or a weight range, style; TrueType outlines from local URLs, Hosting-Model-Plan HM7), text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
   - images: PNG, and SVG as an image (`img`, files and `data:` URLs) in a subset for icons, rasterised on the CPU at the drawn size in device px: `svg` with `viewBox`, `width`, `height` and `preserveAspectRatio`; `path` (the whole grammar), `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; `g` and `a` with `transform`; fill and stroke in solid colours and `currentColor` (black in an image), `fill-rule`, stroke width, caps, joins and miter limit, `opacity`, `fill-opacity`, `stroke-opacity`; presentation attributes and `style` attributes. Other SVG elements and properties are skipped with a diagnostic (Hosting-Model-Plan.md HM5, Tech-Debt E13 for what is left); inline `svg` is parsed, not drawn;
+  - stylesheets from `link` and `style` in the head, and `@import` at a sheet's start without conditions (Hosting-Model-Plan HM3), each URL relative to its sheet;
   - frames: `iframe` shows a nested document in its content box, resolved from its `src` by the host ([Mirror-Plan.md](Mirror-Plan.md) N1); `srcdoc`, `sandbox` and script are not read;
   - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).
 
@@ -138,7 +139,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 
 ### 3.5 Markup files are strict
 
-- The engine loads markup that apps write. The parser accepts well-formed HTML and rejects the rest with a location, not HTML5's error recovery.
+- The engine loads markup that apps write. The parser accepts well-formed HTML and rejects the rest with a location, not HTML5's error recovery. Inside `svg` and `math` any element may close itself (`<circle />`), as in HTML's foreign content.
 - A browser would bring the spec parser for the web. Both feed the same DOM.
 
 ### 3.6 Device pixels: the ratio is zoom at style

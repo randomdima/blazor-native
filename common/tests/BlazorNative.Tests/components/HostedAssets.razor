@@ -1,0 +1,22 @@
+@* A whole document as the web template's App.razor writes it, its stylesheets and image static web assets (Hosting-Model-Plan.md HM3). *@
+@using Microsoft.AspNetCore.Components.Web
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <BasePath />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["css/app.css"]" />
+    <link rel="stylesheet" href="@Assets["TestApp.styles.css"]" />
+    <ImportMap />
+    <HeadOutlet />
+</head>
+
+<body>
+    <img id="background" src="@Assets["_content/RazorLib/background.png"]" />
+    <p id="library">From the library's bundle</p>
+    <HostedRoutes />
+</body>
+
+</html>

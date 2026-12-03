@@ -36,10 +36,9 @@ namespace BlazorNative
             for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
             {
                 if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                    sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, diagnostics, location));
-                else if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href
-                    && Text(resources, href, location, diagnostics) is { } sheet)
-                    sheets.Add(CssStyleSheet.Parse(sheet, Path.GetFileName(resources.Locate(href, location)), CssOrigin.Author, atoms, diagnostics, resources.Locate(href, location)));
+                    AddSheet(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, diagnostics, location), resources, atoms, diagnostics, sheets);
+                else if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href)
+                    LoadSheet(href, location, resources, atoms, diagnostics, sheets);
             }
             var images = new ImageStore();
             images.LoadAsync(document, location, resources, diagnostics).GetAwaiter().GetResult();
@@ -66,11 +65,52 @@ namespace BlazorNative
                 return Load(resources.Locate(url, location), markup, text, resources, diagnostics);
             };
 
+        /// <summary>
+        /// The stylesheet <paramref name="href"/> names relative to <paramref name="location"/>, read through
+        /// <paramref name="resources"/>, added to <paramref name="sheets"/> after the sheets it imports (<see cref="AddSheet"/>);
+        /// its <see cref="CssStyleSheet.Location"/> is where it was read. One that cannot be read is reported and left out.
+        /// </summary>
+        public static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets)
+            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0);
+
+        /// <summary>
+        /// <paramref name="sheet"/> added to <paramref name="sheets"/> after the sheets its <c>@import</c>s name, relative to its
+        /// <see cref="CssStyleSheet.Location"/>, in order, each loaded with its own imports first (CSS Cascade 4 §2), as the
+        /// scoped CSS bundle of a Blazor app imports its libraries' (Hosting-Model-Plan.md HM3).
+        /// </summary>
+        public static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets)
+            => AddSheet(sheet, resources, atoms, diagnostics, sheets, 0);
+
+        // Imports nested deeper are a cycle, which CSS leaves out: deeper ones are reported and ignored.
+        private const int MaxImportDepth = 16;
+
+        private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth)
+        {
+            if (Text(resources, href, location, diagnostics) is not { } text)
+                return;
+            string at = resources.Locate(href, location);
+            CssStyleSheet sheet = CssStyleSheet.Parse(text, Path.GetFileName(at), CssOrigin.Author, atoms, diagnostics, at);
+            AddSheet(sheet, resources, atoms, diagnostics, sheets, depth);
+        }
+
+        private static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth)
+        {
+            foreach (string import in sheet.Imports)
+            {
+                if (depth < MaxImportDepth)
+                    LoadSheet(import, sheet.Location, resources, atoms, diagnostics, sheets, depth + 1);
+                else
+                    diagnostics.Warn(new SourceLocation(sheet.Location ?? sheet.Source, 0, 0), $"@import {import}: imports nested {MaxImportDepth} deep (a cycle?); ignored");
+            }
+            sheets.Add(sheet);
+        }
+
         private static string Text(IResourcePort resources, string url, string location, Diagnostics diagnostics)
         {
             try
             {
-                return Encoding.UTF8.GetString(resources.Load(url, location));
+                string text = Encoding.UTF8.GetString(resources.Load(url, location));
+                return text.StartsWith('﻿') ? text[1..] : text;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or UriFormatException or ArgumentException or NotSupportedException)
             {

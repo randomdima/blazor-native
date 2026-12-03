@@ -53,7 +53,7 @@ namespace BlazorNative.Css
     public sealed class CssStyleSheet
     {
         private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, CssFontFace[] fontFaces, string location,
-            bool usesViewportUnits = false)
+            string[] imports, bool usesViewportUnits = false)
         {
             UsesViewportUnits = usesViewportUnits;
             Source = source;
@@ -63,9 +63,18 @@ namespace BlazorNative.Css
             Media = media;
             FontFaces = fontFaces;
             Location = location;
+            Imports = imports;
         }
 
         public string Source { get; }
+
+        /// <summary>
+        /// The URLs of the sheet's <c>@import</c> rules, in order, as written, relative to <see cref="Location"/>: their sheets
+        /// come before this one in the cascade, and its loader puts them there (CSS Cascade 4 §2). Only those before every
+        /// other rule count, as CSS says; one with conditions (media queries, <c>supports()</c>, <c>layer</c>) is reported
+        /// and left out.
+        /// </summary>
+        public string[] Imports { get; }
 
         /// <summary>Where the sheet's relative URLs resolve from: its file, or for a style element its document's; null for the document's.</summary>
         public string Location { get; }
@@ -93,13 +102,26 @@ namespace BlazorNative.Css
             var keyframes = new List<Keyframes>();
             var media = new List<CssMedia>();
             var fontFaces = new List<CssFontFace>();
+            var imports = new List<string>();
+            bool importsEnded = false;
             void Add(CssRuleSyntax[] list, CssMedia within)
             {
                 foreach (CssRuleSyntax rule in list)
                 {
+                    ReadOnlySpan<char> name = rule.IsAtRule ? syntax.Value(rule.AtKeyword) : default;
+                    if (name.Equals("import", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (importsEnded || within != null)
+                            diagnostics.Warn(syntax.Locate(rule.AtKeyword), "@import after other rules is ignored, as CSS ignores it");
+                        else if (ImportUrl(syntax, rule) is { } url)
+                            imports.Add(url);
+                        else
+                            diagnostics.Warn(syntax.Locate(rule.AtKeyword), "@import with conditions (media queries, supports(), layer) or without a URL is not supported; ignored");
+                        continue;
+                    }
+                    importsEnded |= !name.Equals("charset", StringComparison.OrdinalIgnoreCase);
                     if (rule.IsAtRule)
                     {
-                        ReadOnlySpan<char> name = syntax.Value(rule.AtKeyword);
                         if (name.Equals("keyframes", StringComparison.OrdinalIgnoreCase))
                         {
                             if (ParseKeyframes(syntax, values, rule, within, atoms, diagnostics) is { } parsed)
@@ -128,7 +150,40 @@ namespace BlazorNative.Css
                 }
             }
             Add(syntax.Rules, null);
-            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, syntax.HasViewportUnits());
+            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, imports.ToArray(),
+                syntax.HasViewportUnits());
+        }
+
+        /// <summary><c>@import</c>'s URL (a string, or <c>url()</c> with or without quotes), when nothing follows it; else null.</summary>
+        private static string ImportUrl(CssSyntax syntax, CssRuleSyntax rule)
+        {
+            int i = Skip(rule.PreludeStart);
+            if (i >= rule.PreludeEnd)
+                return null;
+            string url;
+            CssToken token = syntax.Tokens[i];
+            if (token.Kind is CssTokenKind.String or CssTokenKind.Url)
+                url = syntax.Value(i).ToString();
+            else if (token.Kind == CssTokenKind.Function && syntax.Value(i).Equals("url", StringComparison.OrdinalIgnoreCase))
+            {
+                i = Skip(i + 1);
+                if (i >= rule.PreludeEnd || syntax.Tokens[i].Kind != CssTokenKind.String)
+                    return null;
+                url = syntax.Value(i).ToString();
+                i = Skip(i + 1);
+                if (i >= rule.PreludeEnd || syntax.Tokens[i].Kind != CssTokenKind.RightParenthesis)
+                    return null;
+            }
+            else
+                return null;
+            return Skip(i + 1) >= rule.PreludeEnd && rule.BlockStart < 0 ? url : null;
+
+            int Skip(int at)
+            {
+                while (at < rule.PreludeEnd && syntax.Tokens[at].Kind == CssTokenKind.Whitespace)
+                    at++;
+                return at;
+            }
         }
 
         /// <summary>

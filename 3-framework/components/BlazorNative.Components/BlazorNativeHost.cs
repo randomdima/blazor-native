@@ -46,16 +46,25 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     private bool _failed, _reloadReported, _disposed;
 
     internal BlazorNativeHost(ServiceProvider provider, IConfiguration configuration, UiNavigationManager navigation, UiRootComponents roots, string app,
-        string hostPage, string hostPageMarkup)
+        string hostPage, string hostPageMarkup, StaticWebAssets assets)
     {
         _provider = provider;
         // The app's one scope, as a WebAssembly app's or a Blazor Server circuit's: scoped services live as long as the app.
         _scope = provider.CreateAsyncScope();
         Configuration = configuration;
         Navigation = navigation;
+        StaticWebAssets = assets;
         (_roots, _app, _hostPage, _hostPageMarkup) = (roots, app, hostPage, hostPageMarkup);
         _onClick = OnClick;
+        if (assets.Labels.Count > 0)
+            _resourceAssets = new ResourceAssetCollection([.. assets.Labels.Select(asset => new ResourceAsset(asset.Route,
+                [new ResourceAssetProperty("label", asset.Label), new ResourceAssetProperty("integrity", asset.Integrity ?? "")]))]);
     }
+
+    private readonly ResourceAssetCollection _resourceAssets;
+
+    /// <summary>What URLs on the app's base resolve to: the page's resources, <c>@Assets[...]</c>, the app's <c>HttpClient</c>s.</summary>
+    public StaticWebAssets StaticWebAssets { get; }
 
     /// <summary>The app's services, from its scope.</summary>
     public IServiceProvider Services => _scope.ServiceProvider;
@@ -112,26 +121,28 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     {
         if (Page != null)
             throw new InvalidOperationException("the host has started");
-        string path = Path.Combine(UiHost.AppDirectory, _hostPage);
+        string location;
         var rendered = new List<Task>();
         Document document;
         if (_roots.Document is { } whole)
         {
+            location = Navigation.BaseUri;
             document = new Document(new AtomTable());
             Renderer = NewRenderer(document);
             rendered.Add(Renderer.AddComponentAsync(whole.ComponentType, document, whole.Parameters));
         }
         else
         {
+            location = StaticWebAssets.Locate(_hostPage, Navigation.BaseUri);
             var diagnostics = new Diagnostics();
-            document = MarkupParser.Parse(_hostPageMarkup ?? HostPage(path), Path.GetFileName(path), new AtomTable(), diagnostics);
+            document = MarkupParser.Parse(_hostPageMarkup ?? HostPage(location), Path.GetFileName(location), new AtomTable(), diagnostics);
             foreach (Diagnostic diagnostic in diagnostics)
                 Console.WriteLine($"{_app}: {diagnostic}");
             if (document == null)
-                throw new InvalidOperationException($"the host page {path} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
+                throw new InvalidOperationException($"the host page {location} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
             Renderer = NewRenderer(document);
         }
-        var page = new UiPage(path, document, text, glyphs);
+        var page = new UiPage(location, document, StaticWebAssets, text, glyphs);
         Renderer.Interaction = page.Interaction;
         Renderer.Window.Page = page;
         foreach (UiRootComponent root in _roots)
@@ -157,18 +168,25 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     private DomRenderer NewRenderer(Document document)
     {
-        var renderer = new DomRenderer(document, Services);
+        var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets };
         renderer.UnhandledException += OnUnhandledException;
         Navigation.Attach(renderer);
         return renderer;
     }
 
-    private string HostPage(string path)
+    /// <summary>The host page read through the static web assets: the build's copy, its placeholders filled (Hosting-Model-Plan.md §9, HM1).</summary>
+    private string HostPage(string location)
     {
-        if (File.Exists(path))
-            return File.ReadAllText(path);
-        Console.WriteLine($"{_app}: no host page {path}: the root components have an empty page");
-        return "<!DOCTYPE html><html><head></head><body></body></html>";
+        try
+        {
+            string markup = Encoding.UTF8.GetString(StaticWebAssets.Load(location, null));
+            return markup.StartsWith('﻿') ? markup[1..] : markup;
+        }
+        catch (IOException e)
+        {
+            Console.WriteLine($"{_app}: no host page: {e.Message}: the root components have an empty page");
+            return "<!DOCTYPE html><html><head></head><body></body></html>";
+        }
     }
 
     /// <summary>Renders <paramref name="root"/> into the first element its selector matches; null, reported, when none does.</summary>

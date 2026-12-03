@@ -116,6 +116,8 @@ await builder.Build().RunAsync();
 #endif
 ```
 
+URLs on the app's address are its static web assets, as the build lays them out: in a `dotnet build` or `run`, the files the development manifest names (`wwwroot`, the scoped CSS bundle, `_content/{Library}/` from referenced libraries); in a `dotnet publish`, the `wwwroot/` beside the app. Stylesheets (with their `@import`s), images and `iframe`s load through them, those a component renders later too; `@Assets["css/app.css"]` gives the fingerprinted name; the WebAssembly host page is the build's copy of `wwwroot/index.html`; and every `HttpClient` the app registers reads the app's own files on its address (the template's `sample-data/weather.json`) and goes to the network for any other host. Nothing from another origin loads into the page.
+
 Natively every component is interactive in the app's process, whatever its `@rendermode` (`[StreamRendering]` too); scoped services live as long as the app. The app's address is `https://blazor-native.invalid/`, one origin for every native app: `NavigationManager`, `Router`, `NavLink`, `FocusOnNavigate` and a not-found page work, and a click on a link within the app navigates in place. `PageTitle` sets the window's title (`HeadOutlet`, `HeadContent`), an unhandled error shows `#blazor-error-ui`, and an `AuthenticationStateProvider` registered at startup is what `AuthorizeView` sees.
 
 ## What works, and what does not
@@ -128,7 +130,7 @@ Not available:
 
 - JavaScript: there is no script engine. `IJSRuntime` is there, but every call completes at once with its result's default value and is reported once by name; only Blazor's own focus calls (`FocusAsync`, `FocusOnNavigate`) are answered.
 - Images other than PNG.
-- Yet: static web assets (`wwwroot` as the build lays it out, `_content/`, `@Assets[...]`, `ImportMap`) and an `HttpClient` that reads the app's own files. `@Assets["x"]` gives `x` unchanged, `ImportMap` and `ResourcePreloader` render nothing.
+- `ImportMap` and `ResourcePreloader` render nothing (there is no script to import or preload for); a page's `link rel="icon"` does not become the window's icon; clients from `IHttpClientFactory` (`AddHttpClient`) do not read the app's own files.
 - Yet: links leaving the app, or opening another window (`target="_blank"`), and the error UI's Reload do nothing (reported once); there is no back and forward.
 
 What every app that builds natively accepts:
@@ -140,7 +142,7 @@ What every app that builds natively accepts:
 - Resources are local: a stylesheet, font or image from another origin does not load.
 - Only the engine's CSS subset renders; what it lacks is dropped with a diagnostic. This limit shrinks; the others stay.
 
-Style sheets (`<link rel="stylesheet" href="app.css">` in the page's `<head>`) and images (`<img src="logo.png">`) load from files next to the app. Add them to your project with `CopyToOutputDirectory="PreserveNewest"` so that they land there.
+In an app started by `RazorHost.Run`, style sheets (`<link rel="stylesheet" href="app.css">` in the page's `<head>`) and images (`<img src="logo.png">`) load from files next to the app. Add them to your project with `CopyToOutputDirectory="PreserveNewest"` so that they land there. An app started by `BlazorNativeHostBuilder` reads its static web assets instead (above).
 
 Known limitations:
 
