@@ -1,0 +1,29 @@
+@* One of FeedProbe's items: attributes on and off, text, markup, a field, a checkbox and a select bound to it, and a list of its own. *@
+<section class="@Item.Class" data-flag="@Item.Flag">
+    <span>@Item.Text</span>
+    @if (Item.Flag)
+    {
+        <em>flagged</em>
+    }
+    @if (Item.Markup)
+    {
+        @((MarkupString)$"<b>{Item.Text}</b> <i>markup</i>")
+    }
+    <input @bind="Item.Value" />
+    <input type="checkbox" @bind="Item.Checked" />
+    <select @bind="Item.Choice">
+        <option value="a">A</option>
+        <option value="b">B</option>
+        <option value="c">C</option>
+    </select>
+    <ul>
+        @foreach (string child in Item.Children)
+        {
+            <li>@child</li>
+        }
+    </ul>
+</section>
+
+@code {
+    [Parameter] public FeedProbe.Item Item { get; set; }
+}

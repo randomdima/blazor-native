@@ -77,6 +77,8 @@ namespace BlazorNative.Dom
                 _value = value ?? "";
                 Anchor = Focus = _value.Length;
                 Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                if (Element.FeedId != 0)
+                    Element.Document.Feed.ValueSet(Element, _value);
             }
         }
 
@@ -108,6 +110,8 @@ namespace BlazorNative.Dom
                 return;
             element.Document.StateChanged(element, ElementState.Checked);
             element.MarkDirty(NodeFlags.PaintDirty);                 // its mark, whatever the selectors say
+            if (element.FeedId != 0)
+                element.Document.Feed.CheckedSet(element, on);
         }
 
         // ---- editing (Interaction-Plan.md §4.7, U3.5): a selection from an anchor to a focus, in UTF-16 positions ----
@@ -155,6 +159,8 @@ namespace BlazorNative.Dom
             _value = string.Concat(_value.AsSpan(0, start), text, _value.AsSpan(SelectionEnd));
             Anchor = Focus = start + text.Length;
             Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if (Element.FeedId != 0)
+                Element.Document.Feed.ValueSet(Element, _value);
             Changed();
         }
 
@@ -241,6 +247,8 @@ namespace BlazorNative.Dom
             CaretVisible = true;
             RevealCaret = true;
             Element.MarkDirty(NodeFlags.PaintDirty);
+            if (Element.FeedId != 0)
+                Element.Document.Feed.SelectionSet(Element, Anchor, Focus);
         }
 
         public bool IsText => Kind is ControlKind.TextField or ControlKind.TextArea;
@@ -289,6 +297,9 @@ namespace BlazorNative.Dom
 
         private Element _chosen, _highlight;
         private string _requested;
+
+        /// <summary>What <see cref="SelectedOption"/> starts from: the value asked for (<see cref="Value"/>), else the option chosen; both null to derive it from the options.</summary>
+        internal (string Requested, Element Chosen) Choice => (_requested, _chosen);
 
         /// <summary>The select's options in tree order: its option children and those of its optgroup children, walked as enumerated.</summary>
         public OptionList Options() => new OptionList(this);
@@ -422,6 +433,8 @@ namespace BlazorNative.Dom
         {
             (_chosen, _requested) = (option, null);
             Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if (Element.FeedId != 0)
+                Element.Document.Feed.OptionChosen(Element, option);
         }
 
         private void ChooseValue(string value)
@@ -429,6 +442,8 @@ namespace BlazorNative.Dom
             _chosen = null;
             _requested = value;
             Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            if (Element.FeedId != 0)
+                Element.Document.Feed.ValueSet(Element, value);
         }
 
         /// <summary>An option's value: its <c>value</c> attribute, else its label.</summary>
@@ -559,7 +574,12 @@ namespace BlazorNative.Dom
             if (element.ControlState != null)
                 return element.ControlState;
             ControlKind kind = KindOf(element);
-            return kind == ControlKind.None ? null : element.ControlState = new FormControl(element, kind, previous: null);
+            if (kind == ControlKind.None)
+                return null;
+            var control = element.ControlState = new FormControl(element, kind, previous: null);
+            if (element.FeedId != 0)
+                element.Document.Feed.ControlMade(control);
+            return control;
         }
 
         /// <summary>The element's <c>type</c> changed: its control is made anew, keeping the value between text types and the checkedness between checkable ones.</summary>

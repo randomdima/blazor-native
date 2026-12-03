@@ -55,6 +55,9 @@ namespace BlazorNative.Dom
 
         internal Action<Element, ElementState> StateObserver { get; set; }
 
+        /// <summary>The feed reporting the document's changes; null while none is subscribed (<see cref="MutationFeed.Subscribe"/>).</summary>
+        internal MutationFeed Feed { get; set; }
+
         /// <summary>
         /// The elements with one of <see cref="Element.TransientStates"/>, kept by <see cref="Element.SetState"/>: the
         /// candidates of a <c>~</c> whose left compound needs one (Performance-Plan.md P20), instead of every earlier sibling.

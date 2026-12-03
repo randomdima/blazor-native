@@ -6,7 +6,7 @@ os.net needs it first: its desktop shows apps' views as tabs beside a sidebar of
 
 Moved from os.net's Panels-Plan.md on 2026-11-29 (then stages U5.8–U5.9: a mutation feed and scoped style sheets, mirroring into a subtree of the host's document). Rewritten on 2026-12-03 for nested documents (§3.1); its stages are N1–N6 since, and os.net's plans cite those.
 
-**Status (2026-12-03): not started.**
+**Status (2026-12-03): N4 done (§9): the mutation feed.**
 
 ## 1. Starting point
 
@@ -75,7 +75,7 @@ Moved from os.net's Panels-Plan.md on 2026-11-29 (then stages U5.8–U5.9: a mut
 ## 7. Open decisions
 
 - The encoding in detail (records or a packed buffer), and whether layout results flow back with every frame or on request (N5).
-- Whether the feed, mirror and applier form a slice of their own in `1-engine` (N4, N5).
+- Whether the mirror and the applier form a slice of their own in `1-engine` (N5). The feed is in `1-engine/common` (§9, N4).
 - How the host resolves `src` below the framework: a resolver the page supplies, shared with HM3 (N1).
 - Frames sized by their content (a Could).
 
@@ -92,4 +92,26 @@ On stock .NET, through lavapipe where frames are drawn:
 
 ## 9. Results
 
-Each stage's result is added here when it is done. None yet.
+Each stage's result is added here when it is done.
+
+### N4: the mutation feed (2026-12-03)
+
+**What it is.** `MutationFeed` (`1-engine/common/BlazorNative/markup/MutationFeed.cs`): `MutationFeed.Subscribe(document)` starts it, `Take()` hands out the records since the last take, `Dispose()` stops it. A record (`Mutation`) is a struct of plain values: a kind, node ids, an attribute's or tag's atom, a string, and a selection's two positions; no engine object. The kinds: elements, text nodes and comments created; a node inserted before a sibling (or at the end) and removed; an attribute set and removed; a text set; a control's value set, a checkbox or radio checked or unchecked, a text control's selection, a select's option chosen; a node released. Only the tree, attributes, text and control state are reported; what interaction keeps (hover, focus, `:target`, an open select's list, the caret's blink, a field's scroll), listeners and the doctype are not, as the host owns them (ER13) or Razor's events cross as N5's data.
+
+**How nodes are named.** The feed gives ids, the document 1, and keeps them on the node (`Node.FeedId`, an int that fits beside `Flags` in the padding: an element is still 216 B and a text node 64 B) and in a table for `NodeOf(id)`, which N5's events coming back need. A node is known from the subscription (its first records describe the document's tree as created and inserted nodes, so a subscriber starts from an empty document and the records alone) or from being inserted into a known node, its subtree reported with it. Every change to a known node is reported, also while it is out of the tree, so a moved node, which the DOM removes and inserts again, keeps its id and its content is not sent again. At a take, removed nodes still out of the tree are released, with their subtrees, one record a node; their ids are reused from the next take on. A subscriber that tags the events it sends back with the take they saw can drop those that name an id released since (§6, stale ids).
+
+**Batches.** The feed does not batch: the subscriber takes at settled points, which is where N5 makes a batch. `DomRenderer` moves keyed rows by removing all of them and inserting them again, so a take in the middle of a render batch would release and resend them; N5 takes after a batch (`DomRenderer.ProcessPendingRender` returning to depth 0, or the host's frame). The span `Take` returns is the feed's own array, read before the document changes again; N5 encodes from it. Names are atoms of the guest's table, which N5's encoding turns into strings (the tests' replica, a document with an atom table of its own, does the same).
+
+**Off.** Each mutation point (`ParentNode.InsertBefore`, `RemoveChild`, `TextNode.Data`, `Element.SetAttribute`, `RemoveAttribute`, and `FormControl`'s value, checkedness, selection, choice and creation) tests `FeedId` of the node it changes, and calls the feed only when it is not 0: one field read and one branch, with no feed in sight. The parser's appends do not report and only ever build nodes no feed knows.
+
+**Where it lives.** In `1-engine/common`, beside the DOM: its hooks are at the DOM's mutation points and read an internal field, and a feed outside the assembly would need a public hook on every mutation point, a call through an interface or delegate when on and a public way to set ids. Its public surface (records, `IdOf`, `NodeOf`, `Take`) is all N5's mirror and applier need besides the DOM's own API, so they can form a slice of their own (`1-engine/mirror/`) that references `1-engine/common`, if N5 finds they want one.
+
+**Control state.** A control's state is the element's from when the control is made (`FormControl.Of`, on first ask; with a view the style engine asks at its first visit), so it is reported then: a text control's value and selection, a checkable's value and checkedness, a select's value asked for or option chosen (after its options, which it names). A known element's control made later reports itself the same way; until then its attributes are its state. Found while writing it: Razor sets a new select's value before its options exist, and the feed first reported nothing for a select made before it was known, so the replica chose the first option; the Razor test caught it. A select's value asked for is resolved to an option when first read, at each side's own time, which can differ between the two documents with duplicate option values (Tech-Debt S94, before N5's proof).
+
+**Tests** (stock .NET): `MutationFeedTests` replays 200 seeds of 400 random edits each through the DOM's API (nodes made, inserted, moved, removed and kept, changed while out of the tree, put back inside a new subtree; attributes including `type`, `value`, `checked` and `name`; text; controls typed into, selected in, checked, chosen, given values before they are in the tree), a third subscribed from the start and the rest after up to 60 edits, taking at random points: the replica, a document rebuilt from the records alone with its own atom table, equals the original after each take, tags, attributes in order, text, comments and every control's value, checkedness, selection and option, and the feed knows exactly the document's nodes. Unsubscribing clears every id, records nothing more, and a new subscription replays again; ids stay with moved nodes and go with removed ones; the feed allocates nothing per edit once its arrays have grown (attribute, text, move, selection, take). `MutationFeedRazorTests` renders a page of keyed components with bound fields, checkboxes and selects, markup and an unkeyed list through `DomRenderer`, changed at random over 300 renders for 8 seeds (half subscribed after the first render), with controls typed into and checked between renders: equal after every render. Breaking one hook (checkedness) fails both.
+
+**Cost off** (the `Perf` target, three runs at the base commit and two with the feed, alternating in one session): within the runs' spread. The rows bench's edits per row: Razor at 10,000 rows, keyed prepend 1.19–1.32 µs without and 1.21–1.23 with; a component a row 2.84–3.34 and 2.81–3.06 µs; direct API append 0.04–0.08 and 0.04–0.06 µs; one row of 1,000 changed through Razor 0.053–0.058 and 0.056 ms; pointerbench's 100,000 inline-style edits applied 8.1–10.0 and 8.2 ms a move. Bytes are equal but for the ones that vary between runs of one build (Engineering-Notes, Measuring).
+
+**Cost on** (a probe in `.tmp/n4`: the rows bench's list as Razor rows `<li class title>text <span>` and their direct-API equals, 1,000 and 10,000 rows, a new feed each round so its arrays grow from empty, off and on alternating in one process, medians of 7, two runs): a text set +0.003–0.025 µs, an attribute set +0.00–0.02 µs, a keyed move (2 records) +0.00–0.05 µs, a removal +0.00–0.03 µs and its release at the take 0.02–0.21 µs (5–6 records), a new row (11 records direct, 13 through Razor) +0.04–0.35 µs and 0.07–1.4 KB, nearly all of it the fresh feed's arrays growing (40 B a record, 8 B an id), up to +0.73 µs in one run of the direct appends. Through Razor a text, attribute or move costs 0–13% more than without, a removal 11–17%, a new row 10–100% on a fresh feed. Subscribing to a list of 20,000 rows (80,000–100,000 nodes) took 3.8–4.6 ms.
+
+**For N5.** Take after a settled render; encode atoms as names; keep a map from ids to the host's elements, and drop an id at its release; tag events with the take they saw; when an event from the host sets a guest control's value, the feed reports it back as a record, which the mirror must recognise as the host's own (ER12's newer-wins rule); S94 first.

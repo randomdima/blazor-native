@@ -59,6 +59,10 @@ namespace BlazorNative.Dom
         public Node NextSibling { get; internal set; }
         public NodeFlags Flags { get; internal set; }
 
+        /// <summary>The node's id in its document's <see cref="MutationFeed"/>; 0 when the feed is off or does not know it.</summary>
+        /// <remarks>The mutation points test it, and only it, before reporting: one branch when the feed is off.</remarks>
+        internal int FeedId;
+
         /// <summary>Whether a document holds the node, as the DOM's <c>isConnected</c>.</summary>
         public bool IsConnected
         {
@@ -205,6 +209,8 @@ namespace BlazorNative.Dom
                 OwnerDocument.LastInserted = (Element)child;
             }
             EmptinessChanged(empty);
+            if (FeedId != 0)
+                OwnerDocument.Feed.Inserted(this, child, reference);
         }
 
         /// <summary>Whether inserting or removing <paramref name="child"/> can change how its siblings match: selectors test siblings, and it is an element's element.</summary>
@@ -348,6 +354,8 @@ namespace BlazorNative.Dom
             if (siblings)
                 SiblingsChanged(after, before);
             EmptinessChanged(wasEmpty);
+            if (FeedId != 0)
+                OwnerDocument.Feed.Removed(child);
         }
 
         private void Unlink(Node child)
@@ -388,6 +396,8 @@ namespace BlazorNative.Dom
                 Parent?.MarkDirty(NodeFlags.LayoutDirty);
                 if (flips)
                     Parent?.EmptinessChanged(parentWasEmpty);
+                if (FeedId != 0)
+                    Document.Feed.TextSet(this);
             }
         }
     }

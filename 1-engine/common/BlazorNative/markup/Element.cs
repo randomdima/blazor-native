@@ -210,6 +210,8 @@ namespace BlazorNative.Dom
             (int[] classes, int id) = (Classes, Id);
             Reflect(name, value);
             AttributeChanged(name, classes, id);
+            if (FeedId != 0)
+                Document.Feed.AttributeSet(this, name, value);
         }
 
         /// <summary>The parser's attribute: not set yet (the parser checked), and the element is new, so already dirty.</summary>
@@ -237,6 +239,8 @@ namespace BlazorNative.Dom
             (int[] classes, int id) = (Classes, Id);
             Reflect(name, null);
             AttributeChanged(name, classes, id);
+            if (FeedId != 0)
+                Document.Feed.AttributeRemoved(this, name);
             return true;
         }
 

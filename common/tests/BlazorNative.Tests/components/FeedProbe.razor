@@ -1,0 +1,37 @@
+@* The mutation feed's Razor page (MutationFeedRazorTests): a model the test changes at random, as keyed components with bound controls and markup, and again as an unkeyed list. *@
+<div id="probe" class="@Class" title="@Title">
+    <h2>@Title</h2>
+    @foreach (Item item in Items)
+    {
+        <FeedItem @key="item" Item="item" />
+    }
+    <ol>
+        @foreach (Item item in Items)
+        {
+            <li class="@item.Class">@item.Text</li>
+        }
+    </ol>
+</div>
+
+@code {
+    public sealed class Item
+    {
+        public string Text = "", Class, Value = "", Choice = "a";
+        public bool Flag, Checked, Markup;
+        public List<string> Children = [];
+    }
+
+    [Parameter] public Action<FeedProbe> Ready { get; set; }
+
+    public string Class, Title = "";
+    public List<Item> Items = [];
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+            Ready?.Invoke(this);
+    }
+
+    /// <summary>Renders the model as it is now.</summary>
+    public Task Show() => InvokeAsync(StateHasChanged);
+}
