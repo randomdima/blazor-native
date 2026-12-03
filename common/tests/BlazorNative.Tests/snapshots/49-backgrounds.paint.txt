@@ -1,0 +1,65 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+gradient 12,12 250x232 line 137,12 to 137,244 stops #052767ff 0, #3a0647ff 0.7
+rect 28,68 218x48 #ffffff5e radii 4
+glyphs 60,84 37x16 font Liberation Sans 400 14px #ffffffff baseline 97: 43@60 82@70 80@78 72@89.50
+glyphs 60,140 50x16 font Liberation Sans 400 14px #d7d7d7ff baseline 153: 38@60 82@70 88@78 81@85.75 87@93.50 72@97.25 85@105.25
+glyphs 60,196 53x16 font Liberation Sans 400 14px #d7d7d7ff baseline 209: 58@60 72@73 68@80.75 87@88.50 75@92.50 72@100.25 85@108
+rect 12,12 250x56 #00000066
+rect 188,20 58x42 #ffffff1a
+tiles 203,27 28x28 #0 tile 203,27 28x28 step 0,0
+border 188,20 58x42 1 #ffffff1a solid
+tiles 28,81 20x20 #1 tile 28,81 20x20 step 20,20
+tiles 28,137 20x20 #2 tile 28,137 20x20 step 20,20
+tiles 28,193 20x20 #3 tile 28,193 20x20 step 20,20
+rect 278,12 340x50 #b32121ff
+tiles 294,24 29x25 #4 tile 294,24 29x25 step 0,0
+glyphs 337,28 159x17 font Liberation Sans 400 16px #ffffffff baseline 41: 36@337.25 81@347.75 3@356.75 72@361.25 85@370 85@375.50 82@380.75 85@389.75 3@395 75@399.50 68@408.25 86@417.25 3@425.25 82@429.75 70@438.50 70@446.50 88@454.50 85@463.50 85@468.75 72@474.25 71@483 17@492
+rect 278,76 340x38 #ffffffff radii 6
+clip 278,76 340x38 radii 6
+  tiles 589,89 16x12 #5 tile 589,89 16x12 step 0,0
+end clip
+border 278,76 340x38 1 #dee2e6ff solid radii 6
+glyphs 291,86 113x17 font Liberation Sans 400 16px #212529ff baseline 99: 50@291 83@303.50 72@312.25 81@321.25 3@330.25 87@334.50 75@339 76@348 86@351.50 3@359.50 80@364 72@377.25 81@386.25 88@395
+rect 278,143 18x18 #ffffffff radii 4
+border 278,143 18x18 1 #dee2e6ff solid radii 4
+rect 306,143 18x18 #0d6efdff radii 4
+clip 306,143 18x18 radii 4
+  tiles 307,144 16x16 #6 tile 307,144 16x16 step 0,0
+end clip
+border 306,143 18x18 1 #0d6efdff solid radii 4
+rect 334,135 34x34 #0d6efdff radii 8
+clip 334,135 34x34 radii 8
+  tiles 335,136 32x32 #6 tile 335,136 32x32 step 0,0
+end clip
+border 334,135 34x34 1 #0d6efdff solid radii 8
+layer 0.5
+  clip 378,140 24x24 radii 6
+    tiles 382,144 16x16 #7 tile 382,144 16x16 step 0,0
+  end clip
+end layer
+layer 0.5
+  clip 412,128 48x48 radii 6
+    tiles 420,136 32x32 #7 tile 420,136 32x32 step 0,0
+  end clip
+end layer
+rect 278,190 340x16 #e9ecefff radii 6
+clip 278,190 340x16 radii 6
+  rect 278,190 204x16 #0d6efdff
+  gradient 278,190 16x16 line 278,206 to 294,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 294,190 16x16 line 294,206 to 310,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 310,190 16x16 line 310,206 to 326,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 326,190 16x16 line 326,206 to 342,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 342,190 16x16 line 342,206 to 358,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 358,190 16x16 line 358,206 to 374,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 374,190 16x16 line 374,206 to 390,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 390,190 16x16 line 390,206 to 406,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 406,190 16x16 line 406,206 to 422,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 422,190 16x16 line 422,206 to 438,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 438,190 16x16 line 438,206 to 454,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 454,190 16x16 line 454,206 to 470,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+  gradient 470,190 12x16 line 470,206 to 486,190 stops #ffffff26 0.25, #00000000 0.25, #00000000 0.5, #ffffff26 0.5, #ffffff26 0.75, #00000000 0.75, #00000000 1
+end clip
+partition 0 html [0,61)
+partition 1 div [34,39)
+partition 2 div [39,44)

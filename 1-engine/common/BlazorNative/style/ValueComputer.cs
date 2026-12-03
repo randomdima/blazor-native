@@ -111,9 +111,12 @@ namespace BlazorNative.Style
                     break;
                 case CssValueKind.LinearGradient:
                 case CssValueKind.Transform:
-                case CssValueKind.List when property is CssProperty.TransformOrigin or CssProperty.ObjectPosition:
+                case CssValueKind.List when property is CssProperty.TransformOrigin or CssProperty.ObjectPosition or CssProperty.BackgroundPositionX
+                    or CssProperty.BackgroundPositionY or CssProperty.BackgroundSize:
                 case CssValueKind.Shadow:
                     return Absolute(value, context);
+                case CssValueKind.List when property == CssProperty.BackgroundImage:
+                    return Layers(value, context);
             }
             switch (property)
             {
@@ -145,6 +148,33 @@ namespace BlazorNative.Style
             if (!context.Zoomed.TryGet(value.Data, context.Zoom, out CssValue zoomed))
                 context.Zoomed.Add(value.Data, zoomed = Resolve(value, context));
             return zoomed;
+        }
+
+        /// <summary>
+        /// Background image layers with their gradients' stops resolved: the list itself when none changes, else one list
+        /// kept per declared list when only the zoom changes it, as <see cref="Absolute"/> keeps a gradient.
+        /// </summary>
+        private static CssValue Layers(CssValue value, ValueContext context)
+        {
+            CssValue[] items = ((ValueList)value.Data).Items;
+            bool zoomedOnly = context.Zoom != 1 && context.Zoomed != null;
+            foreach (CssValue item in items)
+                zoomedOnly &= item.Kind != CssValueKind.LinearGradient || !Array.Exists(((LinearGradient)item.Data).Stops, s => IsRelative(s.Position, 1));
+            if (zoomedOnly && context.Zoomed.TryGet(value.Data, context.Zoom, out CssValue zoomed))
+                return zoomed;
+            CssValue[] resolved = null;
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (items[i].Kind != CssValueKind.LinearGradient)
+                    continue;
+                CssValue layer = Absolute(items[i], context);
+                if (!ReferenceEquals(layer.Data, items[i].Data))
+                    (resolved ??= (CssValue[])items.Clone())[i] = layer;
+            }
+            CssValue result = resolved == null ? value : CssValue.List(new ValueList(resolved));
+            if (zoomedOnly)
+                context.Zoomed.Add(value.Data, result);
+            return result;
         }
 
         /// <summary>Whether the zoom changes the value and nothing else of the context does: its lengths are px, and it has one.</summary>

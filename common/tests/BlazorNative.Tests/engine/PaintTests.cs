@@ -70,6 +70,9 @@ public class PaintTests
             CssValue background = box.Style[CssProperty.BackgroundColor];
             if (background.Kind != CssValueKind.Color || (background.Rgba & 0xFF) == 0)
                 continue;
+            // The colour fills the bottom layer's clip box (CSS Backgrounds 3 §3.10): only a border box is Chromium's box.
+            if (!((ValueList)box.Style[CssProperty.BackgroundClip].Data!).Items[^1].IsKeyword(CssKeywords.BorderBox))
+                continue;
             double[] b = chromium[path];
             int left = Round(b[0]), top = Round(b[1]);
             var expected = new PixelRect(left, top, Round(b[0] + b[2]) - left, Round(b[1] + b[3]) - top);
@@ -79,6 +82,52 @@ public class PaintTests
         }
         Assert.True(missing.Count == 0, string.Join("\n", missing));
         Assert.True(checkedCount > 0 || page == "02-text", "the page has backgrounds to check");
+    }
+
+    /// <summary>
+    /// A repeated background image is one command however many tiles it has, its tile rasterised from SVG at its size, and
+    /// painting it again allocates nothing (Hosting-Model-Plan.md HM4).
+    /// </summary>
+    [Fact]
+    public void ARepeatedBackgroundIsOneCommandAndRepaintsWithoutAllocating()
+    {
+        (_, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; }
+            div { width: 600px; height: 400px; border: 4px solid rgba(0, 0, 0, 0.5);
+                  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3C/svg%3E") 3px 5px; }
+            </style></head><body><div></div></body></html>
+            """);
+        DisplayCommand command = Assert.Single(view.List.Commands, c => c.Kind == DisplayCommandKind.Tiles);
+        Assert.Equal(new PixelRect(0, 0, 608, 408), command.Rect);
+        ImageTiling tiling = view.List.Tilings[command.Index];
+        Assert.Equal((7f, 9f, 16f, 16f, 16f, 16f), (tiling.X, tiling.Y, tiling.Width, tiling.Height, tiling.StepX, tiling.StepY));
+        var painter = new Painter(view.Layout);
+        var list = new DisplayList();
+        painter.Paint(list);
+        painter.Paint(list);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        painter.Paint(list);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>
+    /// A gradient layer smaller than its box is a fill per tile, clipped to the box; one tile covering the painting area
+    /// is a single fill with the box's radii, as before backgrounds had sizes.
+    /// </summary>
+    [Fact]
+    public void GradientLayersAreAFillPerTile()
+    {
+        (_, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; }
+            #a { width: 100px; height: 40px; background: linear-gradient(red, blue) 0 0 / 20px 20px; }
+            #b { width: 100px; height: 40px; border-radius: 8px; background: linear-gradient(red, blue); }
+            </style></head><body><div id="a"></div><div id="b"></div></body></html>
+            """);
+        List<DisplayCommand> fills = view.List.Commands.Where(c => c.Kind == DisplayCommandKind.Gradient).ToList();
+        Assert.Equal(11, fills.Count);
+        Assert.All(fills.Take(10), f => Assert.Equal((20, 20), (f.Rect.Width, f.Rect.Height)));
+        Assert.Equal(new PixelRect(0, 40, 100, 40), fills[10].Rect);
+        Assert.False(fills[10].Radii.IsZero);
     }
 
     /// <summary>An unpositioned stop before a positioned one takes its share between its neighbours (CSS Images 3 §3.4.3); it threw before P1.</summary>
@@ -128,7 +177,9 @@ public class PaintTests
             <!DOCTYPE html><html><head><style>html { background: #ffffff linear-gradient(#ff0000, #0000ff); } body { margin: 0; height: 50px; }</style></head>
             <body></body></html>
             """);
-        Assert.Contains(view.List.Commands, c => c.Kind == DisplayCommandKind.Gradient && c.Rect == new PixelRect(0, 0, 400, 300));
+        // The root's box is the body's 50 px: its gradient repeats down the canvas as Chromium's does (Hosting-Model-Plan HM4).
+        List<PixelRect> fills = view.List.Commands.Where(c => c.Kind == DisplayCommandKind.Gradient).Select(c => c.Rect).ToList();
+        Assert.Equal(Enumerable.Range(0, 6).Select(i => new PixelRect(0, 50 * i, 400, 50)), fills);
     }
 
     /// <summary>The ellipsis follows the text kept on an indented first line; until Review-Plan Q5 it was placed as if the line had no indent.</summary>

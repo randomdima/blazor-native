@@ -2,14 +2,34 @@ size 640x400
 rect 0,0 640x400 #ffffffff
 glyphs 16,16 28x16 font Liberation Sans 400 14px #111827ff baseline 29: 41@16 85@24.50 88@29.25 76@37 87@40
 rect 16,36 87x26 #ffffffff radii 6
-gradient 16,36 87x26 line 59.5,36 to 59.5,62 stops #ffffffff 0, #f1f5f9ff 1 radii 6
+clip 16,36 87x26 radii 6
+  gradient 16,36 1x1 line -25.5,13 to -25.5,37 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,36 85x1 line 59.5,13 to 59.5,37 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 102,36 1x1 line 144.5,13 to 144.5,37 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,37 1x24 line -25.5,37 to -25.5,61 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,37 85x24 line 59.5,37 to 59.5,61 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 102,37 1x24 line 144.5,37 to 144.5,61 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,61 1x1 line -25.5,61 to -25.5,85 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,61 85x1 line 59.5,61 to 59.5,85 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 102,61 1x1 line 144.5,61 to 144.5,85 stops #ffffffff 0, #f1f5f9ff 1
+end clip
 border 16,36 87x26 1 #94a3b8ff solid radii 6
 clip 17,37 85x24 radii 5
   glyphs 25,41 36x16 font Liberation Sans 400 14px #111827ff baseline 54: 36@25 83@34.25 83@42 79@50 72@53
 end clip
 glyphs 16,74 27x16 font Liberation Sans 400 14px #111827ff baseline 87: 54@16 76@25.25 93@28.50 72@35.50
 rect 16,94 171x26 #ffffffff radii 6
-gradient 16,94 171x26 line 101.5,94 to 101.5,120 stops #ffffffff 0, #f1f5f9ff 1 radii 6
+clip 16,94 171x26 radii 6
+  gradient 16,94 1x1 line -67.5,71 to -67.5,95 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,94 169x1 line 101.5,71 to 101.5,95 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 186,94 1x1 line 270.5,71 to 270.5,95 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,95 1x24 line -67.5,95 to -67.5,119 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,95 169x24 line 101.5,95 to 101.5,119 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 186,95 1x24 line 270.5,95 to 270.5,119 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,119 1x1 line -67.5,119 to -67.5,143 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,119 169x1 line 101.5,119 to 101.5,143 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 186,119 1x1 line 270.5,119 to 270.5,143 stops #ffffffff 0, #f1f5f9ff 1
+end clip
 border 16,94 171x26 1 #94a3b8ff solid radii 6
 clip 17,95 169x24 radii 5
   glyphs 25,99 50x16 font Liberation Sans 400 14px #111827ff baseline 112: 48@25 72@36.75 71@44.50 76@52.25 88@55.25 80@63.25
@@ -17,7 +37,17 @@ end clip
 glyphs 16,132 54x16 font Liberation Sans 400 14px #111827ff baseline 145: 39@16 76@26 86@29.25 68@36.25 69@44 79@51.75 72@55 71@62.75
 glyphs 16,190 45x16 font Liberation Sans 400 14px #111827ff baseline 203: 49@16 68@26 85@34 85@38.50 82@43.25 90@51
 rect 16,210 120x26 #ffffffff radii 6
-gradient 16,210 120x26 line 76,210 to 76,236 stops #ffffffff 0, #f1f5f9ff 1 radii 6
+clip 16,210 120x26 radii 6
+  gradient 16,210 1x1 line -42,187 to -42,211 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,210 118x1 line 76,187 to 76,211 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 135,210 1x1 line 194,187 to 194,211 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,211 1x24 line -42,211 to -42,235 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,211 118x24 line 76,211 to 76,235 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 135,211 1x24 line 194,211 to 194,235 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 16,235 1x1 line -42,235 to -42,259 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 17,235 118x1 line 76,235 to 76,259 stops #ffffffff 0, #f1f5f9ff 1
+  gradient 135,235 1x1 line 194,235 to 194,259 stops #ffffffff 0, #f1f5f9ff 1
+end clip
 border 16,210 120x26 1 #94a3b8ff solid radii 6
 clip 17,211 118x24 radii 5
   glyphs 25,215 203x16 font Liberation Sans 400 14px #111827ff baseline 228: 36@25 81@34.25 3@42 82@46 83@53.75 87@61.50 76@65.50 82@68.50 81@76.25 3@84.25 73@88 68@92 85@99.75 3@104.50 87@108.25 82@112.25 82@120 3@127.75 79@131.75 82@134.75 81@142.50 74@150.25 3@158 73@162 82@166 85@173.75 3@178.25 87@182.25 75@186 72@194 3@201.75 69@205.50 82@213.25 91@221.25
@@ -29,5 +59,5 @@ layer 0.7
     glyphs 25,157 113x16 font Liberation Sans 400 14px #94a3b8ff baseline 170: 49@25 82@35 87@43 75@46.75 76@54.50 81@57.75 74@65.50 3@73.25 87@77.25 82@81 3@88.75 70@92.75 75@99.75 82@107.50 82@115.25 86@123 72@130
   end clip
 end layer
-partition 0 html [0,30)
-partition 1 select [23,30) in 0
+partition 0 html [0,60)
+partition 1 select [53,60) in 0

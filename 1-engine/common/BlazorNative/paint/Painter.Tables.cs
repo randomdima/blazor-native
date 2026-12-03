@@ -24,7 +24,7 @@ namespace BlazorNative.Paint
                     if ((box.PaintFlags & Decorated) != 0)
                     {
                         bool canvas = box == layout.Root || box == _canvasSource;
-                        Decorate(box.Style, x, y + grid.GridTop, box.Width, grid.GridHeight, background: !canvas, borders: !grid.Collapsed);
+                        Decorate(box, x, y + grid.GridTop, box.Width, grid.GridHeight, background: !canvas, borders: !grid.Collapsed);
                     }
                     PaintColumnBackgrounds(box, x, y);
                     return true;
@@ -43,7 +43,7 @@ namespace BlazorNative.Paint
                     if (!table.Collapsed && box.Children.Count == 0 && box.Style.EmptyCells.Keyword == CssKeywords.Hide)
                         return true;
                     if ((box.PaintFlags & Decorated) != 0)
-                        Decorate(box.Style, x, y, box.Width, box.Height, background: true, borders: !table.Collapsed);
+                        Decorate(box, x, y, box.Width, box.Height, background: true, borders: !table.Collapsed);
                     return true;
                 default:
                     return false;

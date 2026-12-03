@@ -1,0 +1,50 @@
+size 640x480
+rect 0,0 640x480 #f8fafcff
+rect 10,10 120x84 #e2e8f0ff
+tiles 10,10 120x84 #0 tile 16,16 16x16 step 16,16
+border 10,10 120x84 6 #0f172a80 dashed
+rect 138,10 120x84 #e2e8f0ff
+tiles 182,36 32x32 #1 tile 182,36 32x32 step 0,0
+rect 266,10 120x84 #e2e8f0ff
+tiles 344,57 32x32 #1 tile 344,57 32x32 step 0,0
+rect 394,10 120x84 #e2e8f0ff
+tiles 394,44 120x16 #0 tile 394,44 16x16 step 16,0
+rect 10,102 120x84 #e2e8f0ff
+tiles 36,102 16x84 #0 tile 36,102 16x16 step 0,16
+rect 138,102 120x84 #e2e8f0ff
+tiles 138,102 120x84 #1 tile 138,102 32x32 step 44,52
+rect 266,102 120x84 #e2e8f0ff
+tiles 266,102 120x84 #1 tile 266,102 30x28 step 30,28
+rect 394,102 120x84 #e2e8f0ff
+tiles 394,102 120x84 #0 tile 394,102 20x21 step 20,21
+rect 10,194 120x84 #e2e8f0ff
+tiles 10,194 120x84 #2 tile 10,194 168x84 step 0,0
+rect 138,194 120x84 #e2e8f0ff
+tiles 138,206 120x60 #2 tile 138,206 120x60 step 0,0
+rect 266,194 120x84 #e2e8f0ff
+tiles 266,194 120x84 #2 tile 266,194 60x30 step 60,30
+rect 394,194 120x84 #e2e8f0ff
+tiles 394,194 120x84 #0 tile 394,194 20x20 step 20,20
+rect 10,286 120x84 #e2e8f0ff
+tiles 10,286 120x84 #0 tile 10,286 16x16 step 16,16
+tiles 54,312 32x32 #1 tile 54,312 32x32 step 0,0
+rect 138,286 120x84 #e2e8f0ff radii 24
+clip 138,286 120x84 radii 24
+  tiles 138,286 120x84 #0 tile 138,286 16x16 step 16,16
+end clip
+rect 278,298 96x60 #e2e8f0ff
+tiles 278,298 96x60 #0 tile 278,298 16x16 step 16,16
+border 266,286 120x84 2 #334155ff solid
+rect 402,294 104x68 #e2e8f0ff
+tiles 402,294 104x68 #1 tile 402,294 32x32 step 32,32
+border 394,286 120x84 8 #0f766e80 solid
+rect 10,378 120x84 #e2e8f0ff
+tiles 10,378 32x32 #1 tile 10,378 32x32 step 0,0
+border 10,378 120x84 10 #dc262666 solid
+rect 138,378 120x84 #e2e8f0ff
+tiles 138,378 120x84 #3 tile 138,378 10x10 step 10,10
+rect 266,378 120x84 #e2e8f0ff
+tiles 266,378 120x84 #4 tile 269,381 18x18 step 18,18
+rect 10,470 620x50 #e2e8f0ff
+tiles 10,470 620x50 #0 tile 0,0 16x16 step 16,16
+partition 0 html [0,48)

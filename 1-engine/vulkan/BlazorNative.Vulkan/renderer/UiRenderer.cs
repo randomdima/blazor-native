@@ -43,7 +43,7 @@ namespace BlazorNative.Vulkan
         public int ClipX0, ClipY0, ClipX1, ClipY1;
     }
 
-    /// <summary>image.frag's instance (ui.glsl's Picture): a vec4, then two ivec4s.</summary>
+    /// <summary>image.frag's instance (ui.glsl's Picture): a vec4, two ivec4s, then two vec4s: a tile and the steps between tiles.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct ImageInstance
     {
@@ -51,6 +51,8 @@ namespace BlazorNative.Vulkan
         public int ClipX0, ClipY0, ClipX1, ClipY1;
         public float Opacity;
         public int Transform, RoundedClip, Unused;
+        public float TileX, TileY, TileWidth, TileHeight;
+        public float StepX, StepY, Unused1, Unused2;
     }
 
     /// <summary>
@@ -776,6 +778,27 @@ namespace BlazorNative.Vulkan
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
+                            TileX = r.X, TileY = r.Y, TileWidth = r.Width, TileHeight = r.Height,
+                        });
+                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, texture);
+                        break;
+                    }
+                    case DisplayCommandKind.Tiles:
+                    {
+                        // A background's tiles: one instance however many tiles, image.frag finding each pixel's (Hosting-Model-Plan.md HM4).
+                        ImageTiling t = list.Tilings[command.Index];
+                        if (_images == null || t.Image < 0 || t.Image >= _images.Count || !Draws(DisplayCommandKind.Image)
+                            || r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || r.Width <= 0 || r.Height <= 0)
+                            break;
+                        int texture = _images.SizedFor(t.Image, (int)MathF.Round(t.Width), (int)MathF.Round(t.Height));
+                        if (texture < 0)
+                            break;
+                        _imageInstances.Add(new ImageInstance
+                        {
+                            X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
+                            ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
+                            Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
+                            TileX = t.X, TileY = t.Y, TileWidth = t.Width, TileHeight = t.Height, StepX = t.StepX, StepY = t.StepY,
                         });
                         Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, texture);
                         break;

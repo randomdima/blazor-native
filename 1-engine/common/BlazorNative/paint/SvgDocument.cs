@@ -79,6 +79,22 @@ namespace BlazorNative.Images
             }
         }
 
+        /// <summary>
+        /// Its natural dimensions in CSS px and ratio as CSS Images 3 §5.2 sizes a background with them: NaN where it has
+        /// none (a width alone and a viewBox give a height through the ratio; a viewBox alone gives only the ratio).
+        /// </summary>
+        public (float Width, float Height, float Ratio) Intrinsic
+        {
+            get
+            {
+                float ratio = ViewBox is var (_, _, w, h) && w > 0 && h > 0 ? w / h
+                    : !float.IsNaN(Width) && !float.IsNaN(Height) && Width > 0 && Height > 0 ? Width / Height : float.NaN;
+                float width = float.IsNaN(Width) && !float.IsNaN(Height) ? Height * ratio : Width;
+                float height = float.IsNaN(Height) && !float.IsNaN(Width) ? Width / ratio : Height;
+                return (width, height, ratio);
+            }
+        }
+
         private const float DefaultWidth = 300, DefaultHeight = 150;
 
         private static int Clamp(float px) => (int)MathF.Round(Math.Clamp(px, 0, 1 << 16));

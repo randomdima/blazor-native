@@ -13,7 +13,9 @@
 #   box4: one to four values, top right bottom left (corners: top-left top-right bottom-right bottom-left);
 #   pair: one or two values; any-order: each value to the first longhand whose grammar takes it, the rest initial;
 #   border: any-order over width, style and colour, set on every side; flex, font: their own grammars;
-#   transition, animation: comma-separated items, each any-order, into the longhands' lists (CSS Transitions §2.5, Animations §3.10).
+#   transition, animation: comma-separated items, each any-order, into the longhands' lists (CSS Transitions §2.5, Animations §3.10);
+#   background: comma-separated layers, the last with the colour, into the layer lists (CSS Backgrounds 3 §3.10);
+#   background-position: comma-separated positions of one to four values, into the x and y lists.
 # Keywords:    keywords: K...   (atoms that grammars use besides the keyword lists)
 
 # ---- box
@@ -45,7 +47,17 @@ border-top-left-radius border-top-right-radius border-bottom-right-radius border
 
 # ---- background and visual effects
 background-color | not | background | color | transparent | paint
+# Background layers (CSS Backgrounds 3 §3, Hosting-Model-Plan.md HM4): comma-separated lists, one item per image layer;
+# a list shorter than the images repeats, a longer one is cut (§3.1). background-image is none, url() or linear-gradient().
 background-image | not | background | image | none | paint
+background-position-x | not | background | position-x-list | 0% | paint
+background-position-y | not | background | position-y-list | 0% | paint
+background-size | not | background | size-list | auto | paint
+background-repeat | not | background | repeat-list | repeat | paint
+background-attachment | not | background | attachment-list | scroll | paint
+background-origin | not | background | box-list | padding-box | paint
+background-clip | not | background | box-list | border-box | paint
+keywords: repeat no-repeat repeat-x repeat-y space round scroll local padding-box
 opacity | not | visual | alpha | 1 | paint
 # What a ::before or ::after generates (CSS Generated Content 3 §1): none or normal generate nothing, on an element too.
 content | not | visual | content | normal
@@ -155,7 +167,8 @@ gap = row-gap column-gap | pair
 border-spacing = -webkit-border-horizontal-spacing -webkit-border-vertical-spacing | pair
 flex-flow = flex-direction flex-wrap | any-order
 flex = flex-grow flex-shrink flex-basis | flex
-background = background-color background-image | any-order
+background = background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip | background
+background-position = background-position-x background-position-y | background-position
 text-decoration = text-decoration-line text-decoration-color | any-order
 outline = outline-width outline-style outline-color | any-order
 transition = transition-property transition-duration transition-timing-function transition-delay | transition

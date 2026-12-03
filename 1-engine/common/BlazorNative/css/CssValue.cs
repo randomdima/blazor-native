@@ -47,6 +47,18 @@ namespace BlazorNative.Css
         /// <see cref="CssValue.Percent"/>% of the property's basis, added at layout.
         /// </summary>
         Sum,
+
+        /// <summary>An image by URL (<c>url()</c>, Hosting-Model-Plan.md HM4): a <see cref="CssUrl"/> in <see cref="CssValue.Data"/>.</summary>
+        Url,
+    }
+
+    /// <summary>
+    /// A <c>url()</c> as written, and where it resolves from: its sheet's location (null for the document's, as for a
+    /// style attribute or a value substituted from a custom property). Loaded through the resource port when painted.
+    /// </summary>
+    public sealed record CssUrl(string Url, string Base)
+    {
+        public override string ToString() => $"url({Url})";
     }
 
     /// <summary>One part of <c>content</c>: a string, or <c>attr()</c> of the attribute whose atom is <see cref="Attribute"/>.</summary>
@@ -216,6 +228,7 @@ namespace BlazorNative.Css
         public static CssValue Contents(ContentList content) => new CssValue(CssValueKind.Content, data: content);
         public static CssValue Expression(CalcNode node) => new CssValue(CssValueKind.Calc, data: node);
         public static CssValue Sum(float pixels, float percent) => new CssValue(CssValueKind.Sum, pixels, rgba: BitConverter.SingleToUInt32Bits(percent));
+        public static CssValue Image(CssUrl url) => new CssValue(CssValueKind.Url, data: url);
 
         /// <summary>A <see cref="CssValueKind.Sum"/>'s percentage.</summary>
         public float Percent => Kind == CssValueKind.Sum ? BitConverter.UInt32BitsToSingle(Rgba) : 0;

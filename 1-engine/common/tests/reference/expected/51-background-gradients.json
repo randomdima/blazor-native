@@ -1,0 +1,21 @@
+{
+  "page": "51-background-gradients",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,120]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[12,12,616,190]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[12,12,616,190]},
+    {"path":"html:0>body:0>div:0>div:0","tag":"div","box":[12,12,140,90]},
+    {"path":"html:0>body:0>div:0>div:1","tag":"div","box":[162,12,140,90]},
+    {"path":"html:0>body:0>div:0>div:2","tag":"div","box":[312,12,140,90]},
+    {"path":"html:0>body:0>div:0>div:3","tag":"div","box":[462,12,140,90]},
+    {"path":"html:0>body:0>div:0>div:4","tag":"div","box":[12,112,140,90]},
+    {"path":"html:0>body:0>div:0>div:5","tag":"div","box":[162,112,140,90]},
+    {"path":"html:0>body:0>div:0>div:6","tag":"div","box":[312,112,140,90]},
+    {"path":"html:0>body:0>div:0>div:7","tag":"div","box":[462,112,140,90]}
+  ]
+}

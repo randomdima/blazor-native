@@ -113,13 +113,45 @@ public class CssValueTests
     [InlineData("animation: \"spin\" 1s -0.5s",
                 "animation-name=spin animation-duration=1s animation-timing-function=ease animation-delay=-0.5s animation-iteration-count=1 animation-direction=normal animation-fill-mode=none")]
     [InlineData("flex-flow: wrap column", "flex-direction=column flex-wrap=wrap")]
-    [InlineData("background: linear-gradient(red, blue) #fff", "background-color=#ffffffff background-image=lg(180deg|#ff0000ff|#0000ffff)")]
+    [InlineData("background: linear-gradient(red, blue) #fff", "background-color=#ffffffff background-image=lg(180deg|#ff0000ff|#0000ffff) " + InitialLayer)]
+    [InlineData("background: url(x.png) no-repeat 1rem/1.8rem, #b32121",
+                "background-color=#b32121ff background-image=url(x.png) none background-position-x=1rem 0% background-position-y=50% 0% "
+                + "background-size=1.8rem auto auto auto background-repeat=no-repeat no-repeat repeat repeat background-attachment=scroll scroll "
+                + "background-origin=padding-box padding-box background-clip=border-box border-box")]
+    [InlineData("background: transparent url(\"a.svg\") center/1em auto no-repeat",
+                "background-color=#00000000 background-image=url(a.svg) background-position-x=50% background-position-y=50% background-size=1em auto "
+                + "background-repeat=no-repeat no-repeat background-attachment=scroll background-origin=padding-box background-clip=border-box")]
+    [InlineData("background: linear-gradient(red, blue) 0 0 / 50% 50% padding-box content-box, url(b.png) right 10px top fixed repeat-y",
+                "background-color=initial background-image=lg(180deg|#ff0000ff|#0000ffff) url(b.png) background-position-x=0px -10px+100% background-position-y=0px 0% "
+                + "background-size=50% 50% auto auto background-repeat=repeat repeat no-repeat repeat background-attachment=scroll fixed "
+                + "background-origin=padding-box padding-box background-clip=content-box border-box")]
+    [InlineData("background-position: right 10px bottom 30%, center, left top 4px", "background-position-x=-10px+100% 50% 0% background-position-y=70% 50% 4px")]
+    [InlineData("background-repeat: repeat-x, space round; background-size: cover, 20px; background-position-x: right 1em",
+                "background-repeat=repeat no-repeat space round background-size=cover auto 20px auto background-position-x=calc")]
     [InlineData("text-decoration: underline red", "text-decoration-line=1 text-decoration-color=#ff0000ff")]
     [InlineData("text-decoration: overline red underline", "text-decoration-line=3 text-decoration-color=#ff0000ff")]
     [InlineData("font: italic bold 14px/1.5 \"Liberation Mono\", monospace",
                 "font-style=italic font-weight=bold font-size=14px line-height=1.5 font-family=Liberation Mono,<monospace>")]
     [InlineData("font: 12px sans-serif", "font-style=initial font-weight=initial font-size=12px line-height=initial font-family=<sans-serif>")]
     public void ShorthandsExpandIntoTheirLonghands(string css, string expected) => Assert.Equal(expected, Values(css));
+
+    /// <summary>What the background shorthand sets a layer's lists to when it names only an image and a colour.</summary>
+    private const string InitialLayer = "background-position-x=0% background-position-y=0% background-size=auto auto background-repeat=repeat repeat "
+                                        + "background-attachment=scroll background-origin=padding-box background-clip=border-box";
+
+    /// <summary>A background's colour belongs to its last layer; a layer has one image and one position (CSS Backgrounds 3 §3.10).</summary>
+    [Theory]
+    [InlineData("background: red, url(a.png)")]
+    [InlineData("background: url(a.png) url(b.png)")]
+    [InlineData("background: url(a.png) / 10px")]
+    [InlineData("background-position: left 10px top 5px 3px")]
+    [InlineData("background-size: cover 10px")]
+    public void InvalidBackgroundsAreDropped(string css)
+    {
+        (CssDeclaration[] declarations, Diagnostics diagnostics) = Declarations(css);
+        Assert.Empty(declarations);
+        Assert.Equal(1, diagnostics.Count);
+    }
 
     [Fact]
     public void BorderSetsEverySide()

@@ -42,9 +42,11 @@ layout(std430, set = 0, binding = 0) readonly buffer Quads { QuadEntry quads[]; 
 layout(std430, set = 0, binding = 1) readonly buffer Stops { uvec2 stops[]; };     // offset (float bits), colour
 struct Picture
 {
-    vec4 dest;      // x, y, width, height
+    vec4 dest;      // x, y, width, height: what it covers
     ivec4 clip;
     uvec4 paint;    // opacity (float bits), transform, rounded clip
+    vec4 tile;      // one tile, x, y, width, height: the dest for an image, a background's tile for its tiles
+    vec4 step;      // from a tile to the next in x and y, 0 along an axis that does not repeat; z, w unused
 };
 
 

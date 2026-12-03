@@ -97,7 +97,7 @@ namespace BlazorNative.Css
         public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics, string location = null)
         {
             CssSyntax syntax = CssSyntax.ParseStyleSheet(text, source, diagnostics);
-            var values = new CssValueParser(syntax, atoms);
+            var values = new CssValueParser(syntax, atoms) { Location = location };
             var rules = new List<CssStyleRule>();
             var keyframes = new List<Keyframes>();
             var media = new List<CssMedia>();

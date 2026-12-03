@@ -66,15 +66,31 @@ glyphs 162,249 69x17 font Liberation Sans 400 16px #111827ff baseline 262: 83@16
 rect 312,168 110x108 #f8fafcff
 glyphs 312,177 12x17 font Liberation Sans 400 16px #111827ff baseline 190: 91@312 3@320
 shadow 313,160 102x57 shape 323,170 227x37 radii 15 0 0 15 sigma 3 #00000080 cut 324,168 225x35 radii 14 0 0 14
-gradient 324,168 91x35 line 324,185.5 to 549,185.5 stops #fef9c3ff 0, #fbcfe8ff 1 radii 14 0 0 14
+clip 324,168 91x35 radii 14 0 0 14
+  gradient 324,168 3x3 line 108,156.5 to 327,156.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 327,168 88x3 line 327,156.5 to 546,156.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 324,171 3x29 line 108,185.5 to 327,185.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 327,171 88x29 line 327,185.5 to 546,185.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 324,200 3x3 line 108,214.5 to 327,214.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 327,200 88x3 line 327,214.5 to 546,214.5 stops #fef9c3ff 0, #fbcfe8ff 1
+end clip
 inset shadow 327,171 88x29 shape 319,171 219x29 radii 11 0 0 11 sigma 2 #be185dff cut 327,171 219x29 radii 11 0 0 11
 border 324,168 91x35 3/0/3/3 #9d174dff solid radii 14 0 0 14
 shadow 312,196 99x57 shape 221,206 226x37 sigma 3 #00000080 cut 222,204 224x35
-gradient 312,204 99x35 line 222,221.5 to 446,221.5 stops #fef9c3ff 0, #fbcfe8ff 1
+gradient 312,204 99x3 line 225,192.5 to 443,192.5 stops #fef9c3ff 0, #fbcfe8ff 1
+gradient 312,207 99x29 line 225,221.5 to 443,221.5 stops #fef9c3ff 0, #fbcfe8ff 1
+gradient 312,236 99x3 line 225,250.5 to 443,250.5 stops #fef9c3ff 0, #fbcfe8ff 1
 inset shadow 312,207 99x29 shape 217,207 218x29 sigma 2 #be185dff cut 225,207 218x29
 border 312,204 99x35 3/0/3/0 #9d174dff solid
 shadow 312,232 46x57 shape 122,242 226x37 radii 0 15 15 0 sigma 3 #00000080 cut 123,240 224x35 radii 0 14 14 0
-gradient 312,240 35x35 line 123,257.5 to 347,257.5 stops #fef9c3ff 0, #fbcfe8ff 1 radii 0 14 14 0
+clip 312,240 35x35 radii 0 14 14 0
+  gradient 312,240 32x3 line 126,228.5 to 344,228.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 344,240 3x3 line 344,228.5 to 562,228.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 312,243 32x29 line 126,257.5 to 344,257.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 344,243 3x29 line 344,257.5 to 562,257.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 312,272 32x3 line 126,286.5 to 344,286.5 stops #fef9c3ff 0, #fbcfe8ff 1
+  gradient 344,272 3x3 line 344,286.5 to 562,286.5 stops #fef9c3ff 0, #fbcfe8ff 1
+end clip
 inset shadow 312,243 32x29 shape 118,243 218x29 radii 0 11 11 0 sigma 2 #be185dff cut 126,243 218x29 radii 0 11 11 0
 border 312,240 35x35 3/3/3/0 #9d174dff solid radii 0 14 14 0
 glyphs 337,177 78x17 font Liberation Sans 400 16px #111827ff baseline 190: 68@337.50 79@346.25 79@350 3@353.50 68@358 87@366.75 3@371.25 82@375.75 81@384.50 70@393.50 72@401.50 15@410.50
@@ -86,4 +102,4 @@ shadow 457,202 101x43 shape 464,209 87x29 radii 6 sigma 2 #475569ff cut 462,207 
 gradient 462,207 87x29 line 462,221.5 to 549,221.5 stops #1d4ed8ff 0, #f59e0bff 1 radii 6
 glyphs 472,213 67x17 font Liberation Sans 400 16px #111827ff baseline 226: 88@472 81@481 69@489.75 85@498.75 82@504 78@513 72@521 81@529.75
 glyphs 462,249 37x17 font Liberation Sans 400 16px #111827ff baseline 262: 86@462 87@470 68@474.50 92@483.25 86@491.25
-partition 0 html [0,87)
+partition 0 html [0,103)

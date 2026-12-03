@@ -205,6 +205,7 @@ namespace BlazorNative.Images
         /// <param name="follow">Whether images met later load too, through <paramref name="resources"/> (the class's remarks).</param>
         public async Task LoadAsync(Document document, string location, IResourcePort resources, Diagnostics diagnostics, bool follow = false)
         {
+            _backgroundsFrom = (resources, location, diagnostics);
             var pending = new List<(Element Element, string Source, Task<DecodedImage> Decoding)>();
             var sources = new Dictionary<string, Task<DecodedImage>>();
             Collect(document.DocumentElement);
@@ -244,6 +245,44 @@ namespace BlazorNative.Images
                     Collect(element.FirstElementChild);
                 }
             }
+        }
+
+        // What background images load through, whether or not the store follows its document: the resource port and location
+        // LoadAsync was given, and where their problems go.
+        private (IResourcePort Resources, string Location, Diagnostics Diagnostics) _backgroundsFrom;
+        private Dictionary<(string Url, string Base), int> _backgrounds;
+
+        /// <summary>
+        /// The id of the image a background's <c>url()</c> names (Hosting-Model-Plan.md HM4), relative to
+        /// <paramref name="baseLocation"/> (its sheet's), else to the document's: loaded through the resource port
+        /// <see cref="LoadAsync"/> was given and decoded the first time it is asked for, on the caller's thread, then kept.
+        /// -1 when it does not load, reported once; a store never given a port loads only <c>data:</c> URLs.
+        /// </summary>
+        public int Background(string url, string baseLocation)
+        {
+            _backgrounds ??= new Dictionary<(string, string), int>();
+            if (_backgrounds.TryGetValue((url, baseLocation), out int id))
+                return id;
+            (IResourcePort resources, string documentLocation, Diagnostics diagnostics) = _backgroundsFrom;
+            string location = baseLocation ?? documentLocation;
+            try
+            {
+                if (!DataUrl.Is(url) && resources == null)
+                    throw new IOException("no resource port to load it through");
+                string source = DataUrl.Is(url) ? url : resources.Locate(url, location);
+                bool known = _bySource.ContainsKey(source);
+                DecodedImage image = known ? null : Load(url, location, resources);
+                foreach (string skipped in image?.Vector?.Skipped ?? [])
+                    diagnostics?.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(url)}: SVG {skipped} not drawn (outside the engine's subset)");
+                id = known ? _bySource[source] : Add(source, image);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or UriFormatException)
+            {
+                id = -1;
+                diagnostics?.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"background image {Shorten(url)}: {e.Message}");
+            }
+            _backgrounds[(url, baseLocation)] = id;
+            return id;
         }
 
         /// <summary>A source as a diagnostic names it: a data: URL cut short.</summary>

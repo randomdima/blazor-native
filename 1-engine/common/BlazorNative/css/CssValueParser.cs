@@ -32,6 +32,9 @@ namespace BlazorNative.Css
             _atoms = atoms;
         }
 
+        /// <summary>Where the <c>url()</c>s parsed resolve from: the sheet's location; null for the document's.</summary>
+        public string Location { get; init; }
+
         /// <summary>Why the last parse failed, and at which token.</summary>
         public string Error { get; private set; }
         public int ErrorToken { get; private set; }
@@ -133,6 +136,8 @@ namespace BlazorNative.Css
                 CssExpansion.Border => Border(longhands, components, values),
                 CssExpansion.Flex => Flex(components, values),
                 CssExpansion.Transition or CssExpansion.Animation => Motion(CssProperties.Expansion(shorthand) == CssExpansion.Animation, components, values),
+                CssExpansion.Background => Background(components, values),
+                CssExpansion.BackgroundPosition => BackgroundPositions(components, values),
                 _ => Font(components, values),
             };
             if (!ok)
@@ -227,6 +232,9 @@ namespace BlazorNative.Css
             if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.DelayList or CssGrammar.TimingList or CssGrammar.NameList
                 or CssGrammar.CountList or CssGrammar.DirectionList or CssGrammar.FillList)
                 return ListOf(grammar, components, out value);
+            if (grammar is CssGrammar.Image or CssGrammar.PositionXList or CssGrammar.PositionYList or CssGrammar.SizeList or CssGrammar.RepeatList
+                or CssGrammar.AttachmentList or CssGrammar.BoxList)
+                return Layers(grammar, components, out value);
             if (components.Count != 1)
                 return Fail(components.Count > 1 ? components[1].Start : components[0].Start, $"'{name}' takes one value here");
             (int start, int end) = components[0];
@@ -242,7 +250,6 @@ namespace BlazorNative.Css
                 CssGrammar.VerticalAlign => KeywordOf(start, VerticalAlignKeywords, out value) || LengthPercentage(start, negative: true, out value),
                 CssGrammar.BorderWidth => KeywordOf(start, BorderWidthKeywords, out value) || Length(start, negative: false, out value),
                 CssGrammar.Color => Color(start, end, out value),
-                CssGrammar.Image => KeywordOr(start, CssKeywords.None, out value) || Gradient(start, end, out value),
                 CssGrammar.Alpha => Alpha(start, out value),
                 CssGrammar.FontSize => KeywordOf(start, FontSizeKeywords, out value) || LengthPercentage(start, negative: false, out value),
                 CssGrammar.FontWeight => FontWeight(start, out value),
@@ -1501,7 +1508,7 @@ namespace BlazorNative.Css
         {
             value = default;
             if (!_tokens[function].Is(CssTokenKind.Function, _syntax.Text, "linear-gradient"))
-                return Fail(function, "an image is none or linear-gradient()");
+                return Fail(function, "an image is none, url() or linear-gradient()");
             Split(function + 1, end - 1);
             var arguments = new List<List<(int, int)>> { new List<(int, int)>() };
             foreach ((int start, int stop) in _components)
@@ -1579,6 +1586,396 @@ namespace BlazorNative.Css
                 angle = vertical == CssKeywords.Top ? 0 : horizontal == CssKeywords.Right ? 90 : vertical == CssKeywords.Bottom ? 180 : 270;
             return true;
         }
+
+        // ---- backgrounds (CSS Backgrounds 3 §3, Hosting-Model-Plan.md HM4) ----
+
+        private static readonly int[] RepeatKeywords = [CssKeywords.Repeat, CssKeywords.NoRepeat, CssKeywords.Space, CssKeywords.Round];
+        private static readonly int[] AttachmentKeywords = [CssKeywords.Scroll, CssKeywords.Fixed, CssKeywords.Local];
+        private static readonly int[] BoxKeywords = [CssKeywords.BorderBox, CssKeywords.PaddingBox, CssKeywords.ContentBox];
+
+        /// <summary>
+        /// A background layer list: comma-separated items of <paramref name="grammar"/> as a list, positions one value an
+        /// item, sizes and repeats two (x, then y); a single image is the image itself.
+        /// </summary>
+        private bool Layers(CssGrammar grammar, List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            components = new List<(int Start, int End)>(components);       // a function's arguments are split into _components
+            var items = new List<CssValue>();
+            for (int from = 0; from <= components.Count;)
+            {
+                int to = LayerEnd(components, from);
+                if (to == from)
+                    return Fail(components[Math.Min(from, components.Count - 1)].Start, "a layer is missing before or after ','");
+                if (!Layer(grammar, components, from, to, items))
+                    return false;
+                from = to + 1;
+            }
+            value = grammar == CssGrammar.Image && items.Count == 1 ? items[0] : CssValue.List(new ValueList(items.ToArray()));
+            return true;
+        }
+
+        /// <summary>Where the layer starting at component <paramref name="from"/> ends: the next comma, or the end.</summary>
+        private int LayerEnd(List<(int Start, int End)> components, int from)
+        {
+            while (from < components.Count && _tokens[components[from].Start].Kind != CssTokenKind.Comma)
+                from++;
+            return from;
+        }
+
+        private bool Layer(CssGrammar grammar, List<(int Start, int End)> components, int from, int to, List<CssValue> items)
+        {
+            CssValue item;
+            switch (grammar)
+            {
+                case CssGrammar.Image:
+                    if (to - from != 1)
+                        return Fail(components[from + 1].Start, "a layer has one image");
+                    if (!BackgroundImage(components[from].Start, components[from].End, out item))
+                        return false;
+                    break;
+                case CssGrammar.PositionXList or CssGrammar.PositionYList:
+                    if (!AxisPosition(components, from, to, grammar == CssGrammar.PositionXList, out item))
+                        return false;
+                    break;
+                case CssGrammar.SizeList:
+                    return BackgroundSize(components, from, to, items);
+                case CssGrammar.RepeatList:
+                    return Repeat(components, from, to, items);
+                default:
+                    if (to - from != 1)
+                        return Fail(components[from + 1].Start, "a layer takes one keyword here");
+                    if (!KeywordOf(components[from].Start, grammar == CssGrammar.AttachmentList ? AttachmentKeywords : BoxKeywords, out item))
+                        return false;
+                    break;
+            }
+            items.Add(item);
+            return true;
+        }
+
+        /// <summary>A background image: none, <c>url()</c> or <c>linear-gradient()</c>.</summary>
+        private bool BackgroundImage(int start, int end, out CssValue value)
+        {
+            if (KeywordOr(start, CssKeywords.None, out value))
+                return true;
+            if (Url(start, end) is { } url)
+            {
+                value = CssValue.Image(new CssUrl(url, Location));
+                return true;
+            }
+            return Gradient(start, end, out value);
+        }
+
+        /// <summary>A <c>url()</c> token, or <c>url("…")</c> as a function with one string; null for anything else.</summary>
+        private string Url(int start, int end)
+        {
+            if (_tokens[start].Kind == CssTokenKind.Url)
+                return _syntax.Value(start).ToString();
+            if (!_tokens[start].Is(CssTokenKind.Function, _syntax.Text, "url") || _tokens[end - 1].Kind != CssTokenKind.RightParenthesis)
+                return null;
+            int argument = start + 1, close = end - 1;
+            SkipSpaces(ref argument, close);
+            int after = argument + 1;
+            SkipSpaces(ref after, close);
+            return argument < close && _tokens[argument].Kind == CssTokenKind.String && after == close ? _syntax.Value(argument).ToString() : null;
+        }
+
+        /// <summary>
+        /// One layer's position on one axis (background-position-x or -y, CSS Backgrounds 4 §2.3): center, an edge, a length
+        /// or percentage, or an edge and an offset from it; as a length, a percentage, a sum of both (right 10px is
+        /// calc(100% - 10px)) or an expression.
+        /// </summary>
+        private bool AxisPosition(List<(int Start, int End)> components, int from, int to, bool x, out CssValue value)
+        {
+            value = default;
+            int start = components[from].Start, keyword = Keyword(start);
+            int near = x ? CssKeywords.Left : CssKeywords.Top, far = x ? CssKeywords.Right : CssKeywords.Bottom;
+            string expected = x ? "a position is center, left or right, an offset, or left or right and an offset"
+                                : "a position is center, top or bottom, an offset, or top or bottom and an offset";
+            if (to - from > 2)
+                return Fail(components[from + 2].Start, expected);
+            if (keyword == CssKeywords.Center && to - from == 1)
+            {
+                value = CssValue.Percentage(50);
+                return true;
+            }
+            if (keyword != near && keyword != far)
+                return to - from == 1 && _tokens[start].Kind != CssTokenKind.Ident ? LengthPercentage(start, negative: true, out value) : Fail(start, expected);
+            if (to - from == 1)
+            {
+                value = CssValue.Percentage(keyword == near ? 0 : 100);
+                return true;
+            }
+            if (_tokens[components[from + 1].Start].Kind == CssTokenKind.Ident || !LengthPercentage(components[from + 1].Start, negative: true, out CssValue offset))
+                return Fail(components[from + 1].Start, expected);
+            value = FromEdge(keyword == far, offset);
+            return true;
+        }
+
+        /// <summary>An offset from the near edge as it is; from the far edge, 100% less it.</summary>
+        private CssValue FromEdge(bool far, CssValue offset)
+        {
+            if (!far)
+                return offset;
+            switch (offset.Kind)
+            {
+                case CssValueKind.Percentage:
+                    return CssValue.Percentage(100 - offset.Number);
+                case CssValueKind.Sum:
+                    return CssValue.Sum(-offset.Number, 100 - offset.Percent);
+                case CssValueKind.Length when offset.Unit == CssUnit.Px:
+                    return CssValue.Sum(-offset.Number, 100);
+            }
+            // A relative length or an expression: 100% less it once computed. A template's hole cannot be wrapped.
+            if (offset.Kind == CssValueKind.Calc && _slots != null)
+                _holeRefused = true;
+            CalcNode subtrahend = offset.Kind == CssValueKind.Calc ? (CalcNode)offset.Data : new CalcNode(CalcOp.Value, offset, null);
+            return CssValue.Expression(new CalcNode(CalcOp.Subtract, default, [new CalcNode(CalcOp.Value, CssValue.Percentage(100), null), subtrahend]));
+        }
+
+        /// <summary>
+        /// A layer's <c>&lt;bg-position&gt;</c> (CSS Backgrounds 3 §3.6) as x and y: one or two values as transform-origin
+        /// takes them, or three or four as edges with offsets (<c>right 10px top</c>, <c>left 4px bottom 20%</c>).
+        /// </summary>
+        private bool LayerPosition(List<(int Start, int End)> components, int from, int to, out CssValue x, out CssValue y)
+        {
+            (x, y) = (default, default);
+            int count = to - from;
+            if (count is 1 or 2)
+            {
+                if (!Position(components[from].Start, out CssValue first, out PositionAxis firstAxis))
+                    return false;
+                if (count == 1)
+                {
+                    (x, y) = firstAxis == PositionAxis.Y ? (CssValue.Percentage(50), first) : (first, CssValue.Percentage(50));
+                    return true;
+                }
+                int token = components[from + 1].Start;
+                if (!Position(token, out CssValue second, out PositionAxis secondAxis))
+                    return false;
+                bool swapped = firstAxis == PositionAxis.Y || secondAxis == PositionAxis.X;
+                bool valid = swapped ? (firstAxis is PositionAxis.Y or PositionAxis.Either) && (secondAxis is PositionAxis.X or PositionAxis.Either)
+                                     : firstAxis != PositionAxis.Y && secondAxis != PositionAxis.X;
+                if (!valid)
+                    return Fail(token, "two positions are x then y, or keywords of both axes in either order");
+                (x, y) = swapped ? (second, first) : (first, second);
+                return true;
+            }
+            if (count is not (3 or 4))
+                return Fail(components[from + Math.Min(count - 1, 4)].Start, "a position has one to four values");
+            const string Edges = "three or four values are edges, each but center with an offset after it (right 10px top)";
+            for (int c = from; c < to;)
+            {
+                int keyword = Keyword(components[c].Start);
+                bool horizontal = keyword is CssKeywords.Left or CssKeywords.Right, vertical = keyword is CssKeywords.Top or CssKeywords.Bottom;
+                if (!horizontal && !vertical && keyword != CssKeywords.Center)
+                    return Fail(components[c].Start, Edges);
+                CssValue value = CssValue.Percentage(keyword is CssKeywords.Left or CssKeywords.Top ? 0 : keyword == CssKeywords.Center ? 50 : 100);
+                if (++c < to && _tokens[components[c].Start].Kind != CssTokenKind.Ident)
+                {
+                    if (keyword == CssKeywords.Center || !LengthPercentage(components[c].Start, negative: true, out CssValue offset))
+                        return Fail(components[c].Start, Edges);
+                    value = FromEdge(keyword is CssKeywords.Right or CssKeywords.Bottom, offset);
+                    c++;
+                }
+                // center takes whichever axis the other edge leaves.
+                bool toX = horizontal || (keyword == CssKeywords.Center && x.Kind == CssValueKind.None && !(c < to && Keyword(components[c].Start) is CssKeywords.Left or CssKeywords.Right));
+                if (toX ? x.Kind != CssValueKind.None : y.Kind != CssValueKind.None)
+                    return Fail(components[c - 1].Start, Edges);
+                if (toX)
+                    x = value;
+                else
+                    y = value;
+            }
+            return x.Kind != CssValueKind.None && y.Kind != CssValueKind.None || Fail(components[from].Start, Edges);
+        }
+
+        /// <summary>A layer's size: cover, contain, or one or two of auto and non-negative lengths and percentages, as two items (height auto when one is given).</summary>
+        private bool BackgroundSize(List<(int Start, int End)> components, int from, int to, List<CssValue> items)
+        {
+            int keyword = Keyword(components[from].Start);
+            if (keyword is CssKeywords.Cover or CssKeywords.Contain)
+            {
+                if (to - from != 1)
+                    return Fail(components[from + 1].Start, "cover and contain stand alone");
+                items.Add(CssValue.FromKeyword(keyword));
+                items.Add(CssValue.FromKeyword(CssKeywords.Auto));
+                return true;
+            }
+            if (to - from > 2)
+                return Fail(components[from + 2].Start, "a size is cover, contain, or a width and a height");
+            for (int c = from; c < to; c++)
+            {
+                if (!KeywordOr(components[c].Start, CssKeywords.Auto, out CssValue size) && !LengthPercentage(components[c].Start, negative: false, out size))
+                    return false;
+                items.Add(size);
+            }
+            if (to - from == 1)
+                items.Add(CssValue.FromKeyword(CssKeywords.Auto));
+            return true;
+        }
+
+        /// <summary>A layer's repeat as two items, x then y: repeat-x, repeat-y, or one or two of repeat, space, round and no-repeat.</summary>
+        private bool Repeat(List<(int Start, int End)> components, int from, int to, List<CssValue> items)
+        {
+            int keyword = Keyword(components[from].Start);
+            if (keyword is CssKeywords.RepeatX or CssKeywords.RepeatY)
+            {
+                if (to - from != 1)
+                    return Fail(components[from + 1].Start, "repeat-x and repeat-y stand alone");
+                items.Add(CssValue.FromKeyword(keyword == CssKeywords.RepeatX ? CssKeywords.Repeat : CssKeywords.NoRepeat));
+                items.Add(CssValue.FromKeyword(keyword == CssKeywords.RepeatX ? CssKeywords.NoRepeat : CssKeywords.Repeat));
+                return true;
+            }
+            if (to - from > 2)
+                return Fail(components[from + 2].Start, "a repeat is one or two keywords");
+            for (int c = from; c < to; c++)
+            {
+                if (!KeywordOf(components[c].Start, RepeatKeywords, out CssValue repeat))
+                    return false;
+                items.Add(repeat);
+            }
+            if (to - from == 1)
+                items.Add(items[^1]);
+            return true;
+        }
+
+        /// <summary>background-position: comma-separated positions of one to four values, into the x and y lists.</summary>
+        private bool BackgroundPositions(List<(int Start, int End)> components, CssValue[] values)
+        {
+            components = new List<(int Start, int End)>(components);
+            var xs = new List<CssValue>();
+            var ys = new List<CssValue>();
+            for (int from = 0; from <= components.Count;)
+            {
+                int to = LayerEnd(components, from);
+                if (to == from)
+                    return Fail(components[Math.Min(from, components.Count - 1)].Start, "a position is missing before or after ','");
+                if (!LayerPosition(components, from, to, out CssValue x, out CssValue y))
+                    return false;
+                xs.Add(x);
+                ys.Add(y);
+                from = to + 1;
+            }
+            values[0] = CssValue.List(new ValueList(xs.ToArray()));
+            values[1] = CssValue.List(new ValueList(ys.ToArray()));
+            return true;
+        }
+
+        /// <summary>
+        /// background (CSS Backgrounds 3 §3.10): comma-separated layers, each an image, a position with an optional '/' and
+        /// size, a repeat, an attachment and one or two boxes (origin, then clip; one is both) in any order, the last layer
+        /// also a colour; what a layer leaves out is initial. Values go to the longhands in properties.txt's order.
+        /// </summary>
+        private bool Background(List<(int Start, int End)> components, CssValue[] values)
+        {
+            components = new List<(int Start, int End)>(components);       // a function's arguments are split into _components
+            var lists = new List<CssValue>[8];
+            for (int i = 0; i < lists.Length; i++)
+                lists[i] = new List<CssValue>();
+            const int Image = 0, X = 1, Y = 2, Size = 3, Repeats = 4, Attachment = 5, Origin = 6, Clip = 7;
+            CssValue color = default;
+            for (int from = 0; from <= components.Count;)
+            {
+                int to = LayerEnd(components, from);
+                if (to == from)
+                    return Fail(components[Math.Min(from, components.Count - 1)].Start, "a layer is missing before or after ','");
+                bool last = to == components.Count;
+                CssValue image = default, x = default, y = default, attachment = default, origin = default, clip = default;
+                int sizes = lists[Size].Count, repeats = lists[Repeats].Count;
+                for (int c = from; c < to;)
+                {
+                    (int start, int end) = components[c];
+                    int keyword = Keyword(start);
+                    if (image.Kind == CssValueKind.None && (keyword == CssKeywords.None || IsImage(start)))
+                    {
+                        if (!BackgroundImage(start, end, out image))
+                            return false;
+                        c++;
+                    }
+                    else if (x.Kind == CssValueKind.None && IsPositionPart(start))
+                    {
+                        int run = c;
+                        while (run < to && run - c < 4 && IsPositionPart(components[run].Start))
+                            run++;
+                        if (!LayerPosition(components, c, run, out x, out y))
+                            return false;
+                        c = run;
+                        if (c < to && _tokens[components[c].Start].Kind == CssTokenKind.Delim && _tokens[components[c].Start].Delim == '/')
+                        {
+                            int size = c + 1;
+                            while (size < to && size - c <= 2 && IsSizePart(components[size].Start))
+                                size++;
+                            if (size == c + 1)
+                                return Fail(components[c].Start, "'/' is followed by a size");
+                            if (!BackgroundSize(components, c + 1, size, lists[Size]))
+                                return false;
+                            c = size;
+                        }
+                    }
+                    else if (lists[Repeats].Count == repeats && (Array.IndexOf(RepeatKeywords, keyword) >= 0 || keyword is CssKeywords.RepeatX or CssKeywords.RepeatY))
+                    {
+                        int run = c + 1;
+                        if (keyword is not (CssKeywords.RepeatX or CssKeywords.RepeatY) && run < to && Array.IndexOf(RepeatKeywords, Keyword(components[run].Start)) >= 0)
+                            run++;
+                        if (!Repeat(components, c, run, lists[Repeats]))
+                            return false;
+                        c = run;
+                    }
+                    else if (attachment.Kind == CssValueKind.None && Array.IndexOf(AttachmentKeywords, keyword) >= 0)
+                    {
+                        attachment = CssValue.FromKeyword(keyword);
+                        c++;
+                    }
+                    else if (Array.IndexOf(BoxKeywords, keyword) >= 0 && clip.Kind == CssValueKind.None)
+                    {
+                        if (origin.Kind == CssValueKind.None)
+                            origin = CssValue.FromKeyword(keyword);
+                        else
+                            clip = CssValue.FromKeyword(keyword);
+                        c++;
+                    }
+                    else if (last && color.Kind == CssValueKind.None && Color(start, end, out color))
+                        c++;
+                    else
+                        return Fail(start, $"'{Text(start, end)}' is not part of a background layer, or is given twice (a colour only in the last layer)");
+                }
+                lists[Image].Add(image.Kind != CssValueKind.None ? image : CssValue.FromKeyword(CssKeywords.None));
+                lists[X].Add(x.Kind != CssValueKind.None ? x : CssValue.Percentage(0));
+                lists[Y].Add(y.Kind != CssValueKind.None ? y : CssValue.Percentage(0));
+                if (lists[Size].Count == sizes)
+                {
+                    lists[Size].Add(CssValue.FromKeyword(CssKeywords.Auto));
+                    lists[Size].Add(CssValue.FromKeyword(CssKeywords.Auto));
+                }
+                if (lists[Repeats].Count == repeats)
+                {
+                    lists[Repeats].Add(CssValue.FromKeyword(CssKeywords.Repeat));
+                    lists[Repeats].Add(CssValue.FromKeyword(CssKeywords.Repeat));
+                }
+                lists[Attachment].Add(attachment.Kind != CssValueKind.None ? attachment : CssValue.FromKeyword(CssKeywords.Scroll));
+                lists[Origin].Add(origin.Kind != CssValueKind.None ? origin : CssValue.FromKeyword(CssKeywords.PaddingBox));
+                lists[Clip].Add(clip.Kind != CssValueKind.None ? clip : origin.Kind != CssValueKind.None ? origin : CssValue.FromKeyword(CssKeywords.BorderBox));
+                from = to + 1;
+            }
+            values[0] = color;
+            values[1] = lists[Image].Count == 1 ? lists[Image][0] : CssValue.List(new ValueList(lists[Image].ToArray()));
+            for (int i = 1; i < lists.Length; i++)
+                values[i + 1] = CssValue.List(new ValueList(lists[i].ToArray()));
+            return true;
+        }
+
+        private bool IsImage(int token)
+            => _tokens[token].Kind == CssTokenKind.Url || _tokens[token].Is(CssTokenKind.Function, _syntax.Text, "url")
+               || _tokens[token].Is(CssTokenKind.Function, _syntax.Text, "linear-gradient");
+
+        private bool IsPositionPart(int token)
+            => Keyword(token) is CssKeywords.Left or CssKeywords.Right or CssKeywords.Top or CssKeywords.Bottom or CssKeywords.Center
+               || _tokens[token].Kind is CssTokenKind.Number or CssTokenKind.Dimension or CssTokenKind.Percentage || IsMathFunction(token);
+
+        private bool IsSizePart(int token)
+            => Keyword(token) is CssKeywords.Auto or CssKeywords.Cover or CssKeywords.Contain
+               || _tokens[token].Kind is CssTokenKind.Number or CssTokenKind.Dimension or CssTokenKind.Percentage || IsMathFunction(token);
 
         // ---- shorthands ----
 

@@ -101,6 +101,22 @@ internal static class ChromiumFormat
             case CssProperty.TransitionProperty:
                 // Property ids as their names.
                 return string.Join(", ", ((ValueList)value.Data!).Items.Select(i => i.Kind == CssValueKind.Number ? CssProperties.Name((CssProperty)(int)i.Number) : atoms.Name(i.Keyword)));
+            // Background layer lists: one item per image, repeated or cut to their count (CSS Backgrounds 3 §3.1).
+            case CssProperty.BackgroundImage:
+                return string.Join(", ", Layers(value).Select(i => i.Kind == CssValueKind.Url ? Url((CssUrl)i.Data!) : Value(i, style, atoms)));
+            case CssProperty.BackgroundPositionX or CssProperty.BackgroundPositionY or CssProperty.BackgroundAttachment or CssProperty.BackgroundOrigin
+                or CssProperty.BackgroundClip:
+                return string.Join(", ", PerLayer(value, style, 1).Select(i => Value(i[0], style, atoms)));
+            case CssProperty.BackgroundSize:
+                return string.Join(", ", PerLayer(value, style, 2).Select(i =>
+                    i[0].Keyword is CssKeywords.Cover or CssKeywords.Contain || (i[0].IsKeyword(CssKeywords.Auto) && i[1].IsKeyword(CssKeywords.Auto))
+                        ? atoms.Name(i[0].Keyword) : $"{Value(i[0], style, atoms)} {Value(i[1], style, atoms)}"));
+            case CssProperty.BackgroundRepeat:
+                return string.Join(", ", PerLayer(value, style, 2).Select(i =>
+                    i[0].Keyword == i[1].Keyword ? atoms.Name(i[0].Keyword)
+                    : i[0].IsKeyword(CssKeywords.Repeat) && i[1].IsKeyword(CssKeywords.NoRepeat) ? "repeat-x"
+                    : i[0].IsKeyword(CssKeywords.NoRepeat) && i[1].IsKeyword(CssKeywords.Repeat) ? "repeat-y"
+                    : $"{atoms.Name(i[0].Keyword)} {atoms.Name(i[1].Keyword)}"));
             case CssProperty.TextDecorationLine:
                 if (value.Kind == CssValueKind.Keyword)
                     return "none";
@@ -110,6 +126,19 @@ internal static class ChromiumFormat
         }
         return Value(value, style, atoms);
     }
+
+    private static CssValue[] Layers(CssValue images) => images.Kind == CssValueKind.List ? ((ValueList)images.Data!).Items : [images];
+
+    /// <summary>A layer list's items, <paramref name="stride"/> a layer, for as many layers as the style has images.</summary>
+    private static IEnumerable<CssValue[]> PerLayer(CssValue list, ComputedStyle style, int stride)
+    {
+        CssValue[] items = ((ValueList)list.Data!).Items;
+        int layers = Layers(style[CssProperty.BackgroundImage]).Length, given = items.Length / stride;
+        return Enumerable.Range(0, layers).Select(l => items.Skip(l % given * stride).Take(stride).ToArray());
+    }
+
+    /// <summary>A URL as written, quoted: the reference tool makes the pages' own files relative again, as the pages write them.</summary>
+    private static string Url(CssUrl url) => $"url(\"{url.Url.Replace("\\", "\\\\").Replace("\"", "\\\"")}\")";
 
     /// <summary>getComputedStyle writes currentcolor as the colour it stands for.</summary>
     private static string Value(CssValue value, ComputedStyle style, AtomTable atoms) => value.Kind switch

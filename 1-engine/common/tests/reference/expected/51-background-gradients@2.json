@@ -1,0 +1,23 @@
+{
+  "page": "51-background-gradients",
+  "viewport": [640,400],
+  "ratio": 2,
+  "geometry_viewport": [1280,800],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,1280,240]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[24,24,1232,380]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[24,24,1232,380]},
+    {"path":"html:0>body:0>div:0>div:0","tag":"div","box":[24,24,280,180]},
+    {"path":"html:0>body:0>div:0>div:1","tag":"div","box":[324,24,280,180]},
+    {"path":"html:0>body:0>div:0>div:2","tag":"div","box":[624,24,280,180]},
+    {"path":"html:0>body:0>div:0>div:3","tag":"div","box":[924,24,280,180]},
+    {"path":"html:0>body:0>div:0>div:4","tag":"div","box":[24,224,280,180]},
+    {"path":"html:0>body:0>div:0>div:5","tag":"div","box":[324,224,280,180]},
+    {"path":"html:0>body:0>div:0>div:6","tag":"div","box":[624,224,280,180]},
+    {"path":"html:0>body:0>div:0>div:7","tag":"div","box":[924,224,280,180]}
+  ]
+}

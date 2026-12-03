@@ -120,12 +120,13 @@ static class UiReference
     // transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
     // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio;
     // since Hosting-Model-Plan HM7 an icon font through @font-face (ER20: sharp at any ratio); since HM5 SVG images,
-    // rasterised at the ratio. Form controls are left out: the pages style them with appearance: none, so neither draws
-    // its own parts.
+    // rasterised at the ratio; since HM4 background images and gradients as tiles. Form controls are left out: the pages
+    // style them with appearance: none, so neither draws its own parts.
     private static readonly Dictionary<string, double[]> Ratios = new[]
     {
         "01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles", "18-calc", "21-lists", "25-triangles",
         "32-inline-radii", "34-inline-slice", "39-frames", "40-font-face", "42-svg-images",
+        "49-backgrounds", "50-background-tiles", "51-background-gradients",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
     // Chromium's font preferences, set to the engine's defaults: unstyled text is Liberation Sans, and monospace text has
@@ -507,7 +508,10 @@ static class UiReference
         Match match = Regex.Match(stdout, $"<script type=\"application/json\" id=\"{GeometryId}\">(.*?)</script>", RegexOptions.Singleline);
         if (!match.Success)
             throw new InvalidOperationException($"{name}: the DOM dump has no geometry: {Tail(stderr)}");
-        JsonObject dumped = JsonNode.Parse(match.Groups[1].Value).AsObject();     // a script's text is serialised raw, unescaped
+        // A script's text is serialised raw, unescaped. Computed url()s are absolute: those of the pages' own files are made
+        // relative again, so the references do not depend on where the repository is (a background-image's url("disc.png")).
+        string pagesUrl = new Uri(pagesCopy + Path.DirectorySeparatorChar).AbsoluteUri;
+        JsonObject dumped = JsonNode.Parse(match.Groups[1].Value.Replace(pagesUrl, "", StringComparison.Ordinal)).AsObject();
         var viewport = new JsonArray(size.Width, size.Height);
         string pngSha256 = Sha256(File.ReadAllBytes(shot));
         if (ratio != 1)

@@ -278,6 +278,7 @@ namespace BlazorNative
             target.Gradients.AddRange(host.Gradients);
             target.Shadows.AddRange(host.Shadows);
             target.Stops.AddRange(host.Stops);
+            target.Tilings.AddRange(host.Tilings);
             target.Runs.AddRange(host.Runs);
             target.Glyphs.AddRange(host.Glyphs);
             target.Transforms.AddRange(host.Transforms);
@@ -320,7 +321,7 @@ namespace BlazorNative
         {
             DisplayList target = _composed;
             int borders = target.Borders.Count, gradients = target.Gradients.Count, shadows = target.Shadows.Count, stops = target.Stops.Count;
-            int runs = target.Runs.Count, glyphs = target.Glyphs.Count, transforms = target.Transforms.Count;
+            int runs = target.Runs.Count, glyphs = target.Glyphs.Count, transforms = target.Transforms.Count, tilings = target.Tilings.Count;
             var source = new Source
             {
                 List = list, Painted = list.Painted, Rewritten = list.TransformsRewritten, Transforms = transforms, X = x, Y = y,
@@ -335,6 +336,8 @@ namespace BlazorNative
                 target.Shadows.Add(s with { X = s.X + x, Y = s.Y + y, Cut = Moved(s.Cut, x, y) });
             foreach (GlyphRun run in list.Runs)
                 target.Runs.Add(run with { FirstGlyph = run.FirstGlyph + glyphs });
+            foreach (ImageTiling t in list.Tilings)
+                target.Tilings.Add(t with { Image = images.Adopt(own, t.Image), X = t.X + x, Y = t.Y + y });
             foreach (PlacedGlyph glyph in list.Glyphs)
                 target.Glyphs.Add(glyph with { PenX = glyph.PenX + x, PenY = glyph.PenY + y });
             // A transform's clip is the target's: inside a host transform only the host's is known there.
@@ -361,6 +364,9 @@ namespace BlazorNative
                         break;
                     case DisplayCommandKind.Image:
                         moved.Index = images.Adopt(own, command.Index);
+                        break;
+                    case DisplayCommandKind.Tiles:
+                        moved.Index += tilings;
                         break;
                     case DisplayCommandKind.PushTransform:
                         moved.Index += transforms;

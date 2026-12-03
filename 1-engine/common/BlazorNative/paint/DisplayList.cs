@@ -46,6 +46,13 @@ namespace BlazorNative.Paint
     public readonly record struct ShadowFill(float X, float Y, float Width, float Height, CornerRadii ShapeRadii, float Sigma, uint Color, bool Inset,
                                              PixelRect Cut, CornerRadii CutRadii);
 
+    /// <summary>
+    /// An image as a background's tiles (CSS Backgrounds 3 §3.4, Hosting-Model-Plan.md HM4): its <see cref="Images.ImageStore"/>
+    /// id, one tile's place and size in px (fractional), and the step from a tile to the next along each axis, the tile and
+    /// the space after it; 0 along an axis it does not repeat on.
+    /// </summary>
+    public readonly record struct ImageTiling(int Image, float X, float Y, float Width, float Height, float StepX, float StepY);
+
     /// <summary>A linear gradient's line in page px and its stops (CSS Images 3 §3.1.1), resolved for the box it fills.</summary>
     public readonly record struct GradientFill(float StartX, float StartY, float EndX, float EndY, int FirstStop, int StopCount);
 
@@ -105,6 +112,9 @@ namespace BlazorNative.Paint
         /// </summary>
         PushTransform,
         PopTransform,
+
+        /// <summary>The tiles of <see cref="DisplayList.Tilings"/>[Index] that fall in the rect, each its image scaled into it, sampled smoothly.</summary>
+        Tiles,
 
         /// <summary>
         /// The nested document of frame <see cref="DisplayList.Frames"/>[Index] (Mirror-Plan.md N1), its viewport's origin at
@@ -182,6 +192,7 @@ namespace BlazorNative.Paint
         public List<GradientFill> Gradients { get; } = new List<GradientFill>();
         public List<ShadowFill> Shadows { get; } = new List<ShadowFill>();
         public List<GradientStop> Stops { get; } = new List<GradientStop>();
+        public List<ImageTiling> Tilings { get; } = new List<ImageTiling>();
         public List<GlyphRun> Runs { get; } = new List<GlyphRun>();
         public List<PlacedGlyph> Glyphs { get; } = new List<PlacedGlyph>();
         public List<HitRegion> HitRegions { get; } = new List<HitRegion>();
@@ -222,6 +233,7 @@ namespace BlazorNative.Paint
             Gradients.Clear();
             Shadows.Clear();
             Stops.Clear();
+            Tilings.Clear();
             Runs.Clear();
             Glyphs.Clear();
             HitRegions.Clear();
@@ -343,6 +355,13 @@ namespace BlazorNative.Paint
         }
 
         public void DrawImage(PixelRect rect, int image) => Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Image, Rect = rect, Index = image });
+
+        /// <summary>The tiles of <paramref name="tiling"/> that fall in <paramref name="rect"/>.</summary>
+        public void DrawTiles(PixelRect rect, ImageTiling tiling)
+        {
+            Tilings.Add(tiling);
+            Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Tiles, Rect = rect, Index = Tilings.Count - 1 });
+        }
 
         /// <summary>The place of <paramref name="frame"/>'s nested document, its viewport <paramref name="content"/>.</summary>
         public void DrawFrame(PixelRect content, Element frame)

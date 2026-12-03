@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Images;
 using BlazorNative.Layout;
 using BlazorNative.Style;
 
@@ -134,7 +135,7 @@ namespace BlazorNative.Paint
             (int viewportX, int viewportY) = scroll?.Offset(root.Element) ?? default;
             int rootX = root.X + root.RelativeX - viewportX * LayoutUnits.PerPixel, rootY = root.Y + root.RelativeY - viewportY * LayoutUnits.PerPixel;
             if (_canvasSource != null)
-                CanvasGradient(root, rootX, rootY);
+                CanvasBackground(root, rootX, rootY);
             _openList = null;
             PaintContext(root, rootX, rootY, partition, stackingContext: false);
             if (_openList is { } open)
@@ -256,23 +257,22 @@ namespace BlazorNative.Paint
             }
             return null;
 
-            static bool HasBackground(ComputedStyle style)
-                => Alpha(ColorOf(style, style.BackgroundColor)) != 0 || style.BackgroundImage.Kind == CssValueKind.LinearGradient;
+            static bool HasBackground(ComputedStyle style) => Alpha(ColorOf(style, style.BackgroundColor)) != 0 || HasImages(style);
         }
 
+        /// <summary>Whether a background-image names any image: a gradient, a URL, or layers (CSS Backgrounds 3 §3.1).</summary>
+        private static bool HasImages(ComputedStyle style) => style.BackgroundImage.Kind is CssValueKind.LinearGradient or CssValueKind.Url or CssValueKind.List;
+
         /// <summary>
-        /// The canvas source's gradient over the whole canvas, its line from the root's border box at
-        /// (<paramref name="rootX"/>, <paramref name="rootY"/>), as the root's background positioning area places it.
+        /// The canvas source's image layers over the whole canvas (CSS Backgrounds 3 §2.11.2), placed in the root's boxes,
+        /// its border box at (<paramref name="rootX"/>, <paramref name="rootY"/>), as the root's own background would be, and
+        /// repeated past them as their repeats say.
         /// </summary>
-        /// <remarks>Chromium repeats the image past the root's box (background-repeat), where the engine runs its ends on.</remarks>
-        private void CanvasGradient(LayoutBox root, int rootX, int rootY)
+        private void CanvasBackground(LayoutBox root, int rootX, int rootY)
         {
-            ComputedStyle style = _canvasSource.Style;
-            CssValue image = style.BackgroundImage;
-            if (image.Kind != CssValueKind.LinearGradient)
-                return;
-            GradientFill gradient = Gradient(style, (LinearGradient)image.Data, PixelRect.Snap(rootX, rootY, root.Width, root.Height));
-            _list.FillGradient(new PixelRect(0, 0, _list.Width, _list.Height), default, gradient);
+            var placed = new BackgroundBox(rootX, rootY, root.Width, root.Height, root.BorderTop, root.BorderRight, root.BorderBottom, root.BorderLeft,
+                root.PaddingTop, root.PaddingRight, root.PaddingBottom, root.PaddingLeft);
+            Background(_canvasSource.Style, placed, placed, default, canvas: new PixelRect(0, 0, _list.Width, _list.Height));
         }
 
         // ---- stacking contexts and layers ----
@@ -390,7 +390,7 @@ namespace BlazorNative.Paint
                 }
                 if (box.Kind == BoxKind.InlineBlock || flexItem)
                     flags |= Atomic;
-                if (MayShow(style.BackgroundColor) || style.BackgroundImage.Kind == CssValueKind.LinearGradient
+                if (MayShow(style.BackgroundColor) || HasImages(style)
                     || style.BoxShadow.Kind == CssValueKind.Shadow
                     || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0)
                     flags |= Decorated;
@@ -883,7 +883,7 @@ namespace BlazorNative.Paint
                             }
                             Outline(child.Style, PixelRect.Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                             if ((child.PaintFlags & Decorated) != 0)
-                                Decorate(child.Style, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges, before, stitched);
+                                Decorate(child, x + rect.X, y + rect.Y, rect.Width, rect.Height, background: true, edges, before, stitched);
                             if (child.Generated == PseudoElement.Marker && BoxTreeBuilder.IsBullet(child.Style.ListStyleType.Keyword) && Visible(child.Style))
                                 Bullet(child.Style, PixelRect.Snap(x + rect.X, y + rect.Y, rect.Width, rect.Height));
                         }
@@ -1201,7 +1201,7 @@ namespace BlazorNative.Paint
             if ((box.PaintFlags & Decorated) == 0)
                 return;
             bool canvas = box == layout.Root || box == _canvasSource;
-            Decorate(box.Style, x, y, box.Width, box.Height, background: !canvas);
+            Decorate(box, x, y, box.Width, box.Height, background: !canvas);
             if (box.Control is ControlKind.Checkbox or ControlKind.Radio && (box.Element.State & ElementState.Checked) != 0
                 && box.Style.Appearance.Keyword == CssKeywords.Auto && Visible(box.Style))
                 Mark(box, PixelRect.Snap(x, y, box.Width, box.Height));
@@ -1226,17 +1226,19 @@ namespace BlazorNative.Paint
             => (piece == 0 ? Edges.Left : Edges.None) | (piece == count - 1 ? Edges.Right : Edges.None);
 
         /// <summary>
-        /// A box's background (colour, then gradient) and border over its border box, rounded by its radii; a piece without
-        /// an edge has neither that side's border nor its corners' radii.
+        /// A box's background and border over its border box (<paramref name="width"/> × <paramref name="height"/> at
+        /// <paramref name="x"/>, <paramref name="y"/>: the box's, or a piece's), rounded by its radii; a piece without an
+        /// edge has neither that side's border nor its corners' radii.
         /// </summary>
         /// <remarks>
-        /// A piece of a broken box takes its gradient and shadows from the stitched box (CSS Fragmentation 3 §5.4): the
-        /// pieces laid end to end, <paramref name="before"/> the widths of the pieces before this one and
+        /// A piece of a broken box takes its background's placement and its shadows from the stitched box (CSS Fragmentation
+        /// 3 §5.4): the pieces laid end to end, <paramref name="before"/> the widths of the pieces before this one and
         /// <paramref name="stitched"/> all of theirs, in layout units. Chromium cuts the shadows at the piece's open ends only.
         /// </remarks>
         /// <param name="borders">False for a part whose borders collapse into its table's, which paints them.</param>
-        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both, int before = 0, int stitched = 0, bool borders = true)
+        private void Decorate(LayoutBox box, int x, int y, int width, int height, bool background, Edges edges = Edges.Both, int before = 0, int stitched = 0, bool borders = true)
         {
+            ComputedStyle style = box.Style;
             if (!Visible(style))
                 return;
             PixelRect rect = PixelRect.Snap(x, y, width, height);
@@ -1254,12 +1256,12 @@ namespace BlazorNative.Paint
                 Shadows(style, shadows, whole, rect, edges, radii, inset: false);
             if (background)
             {
-                uint color = ColorOf(style, style.BackgroundColor);
-                if (Alpha(color) != 0)
-                    _list.FillRect(rect, radii, color);
-                CssValue image = style.BackgroundImage;
-                if (image.Kind == CssValueKind.LinearGradient)
-                    _list.FillGradient(rect, radii, Gradient(style, (LinearGradient)image.Data, whole));
+                bool left = (edges & Edges.Left) != 0, right = (edges & Edges.Right) != 0;
+                var placed = new BackgroundBox(edges == Edges.Both ? x : x - before, y, edges == Edges.Both ? width : stitched, height,
+                    box.BorderTop, box.BorderRight, box.BorderBottom, box.BorderLeft, box.PaddingTop, box.PaddingRight, box.PaddingBottom, box.PaddingLeft);
+                var painted = new BackgroundBox(x, y, width, height, box.BorderTop, right ? box.BorderRight : 0, box.BorderBottom, left ? box.BorderLeft : 0,
+                    box.PaddingTop, right ? box.PaddingRight : 0, box.PaddingBottom, left ? box.PaddingLeft : 0);
+                Background(style, placed, painted, radii);
             }
             if (shadows != null)
                 Shadows(style, shadows, whole, rect, edges, radii, inset: true);
@@ -1642,6 +1644,254 @@ namespace BlazorNative.Paint
             return new CornerRadii(tl, tr, br, bl);
 
             static float Fit(float f, float side, float sum) => sum > 0 ? Math.Min(f, side / sum) : f;
+        }
+
+        // ---- backgrounds (CSS Backgrounds 3 §3, Hosting-Model-Plan.md HM4) ----
+
+        /// <summary>A box a background is placed or painted in: its border box and its border and padding widths, in layout units.</summary>
+        private readonly record struct BackgroundBox(int X, int Y, int Width, int Height, int BorderTop, int BorderRight, int BorderBottom, int BorderLeft,
+                                                     int PaddingTop, int PaddingRight, int PaddingBottom, int PaddingLeft)
+        {
+            /// <summary>Its border, padding or content box, as <paramref name="keyword"/> names it, snapped.</summary>
+            public PixelRect Box(int keyword)
+            {
+                (int top, int right, int bottom, int left) = keyword switch
+                {
+                    CssKeywords.BorderBox => (0, 0, 0, 0),
+                    CssKeywords.ContentBox => (BorderTop + PaddingTop, BorderRight + PaddingRight, BorderBottom + PaddingBottom, BorderLeft + PaddingLeft),
+                    _ => (BorderTop, BorderRight, BorderBottom, BorderLeft),
+                };
+                return PixelRect.Snap(X + left, Y + top, Math.Max(0, Width - left - right), Math.Max(0, Height - top - bottom));
+            }
+
+            /// <summary>The radii of that box's edge, inside the border box's <paramref name="radii"/> (§5.2).</summary>
+            public CornerRadii Radii(int keyword, CornerRadii radii) => keyword switch
+            {
+                CssKeywords.BorderBox => radii,
+                CssKeywords.ContentBox => InnerRadii(radii, LayoutUnits.ToPixels(BorderTop + PaddingTop), LayoutUnits.ToPixels(BorderRight + PaddingRight),
+                    LayoutUnits.ToPixels(BorderBottom + PaddingBottom), LayoutUnits.ToPixels(BorderLeft + PaddingLeft)),
+                _ => InnerRadii(radii, LayoutUnits.ToPixels(BorderTop), LayoutUnits.ToPixels(BorderRight), LayoutUnits.ToPixels(BorderBottom), LayoutUnits.ToPixels(BorderLeft)),
+            };
+        }
+
+        /// <summary>
+        /// A background (CSS Backgrounds 3 §3): its colour over the bottom layer's clip box, then its image layers, the last
+        /// first, each placed in its origin box of <paramref name="placed"/> (the viewport for <c>fixed</c>) and painted in its
+        /// clip box of <paramref name="painted"/>, rounded as that box's edge is. A <paramref name="canvas"/> is painted whole,
+        /// its colour already there.
+        /// </summary>
+        private void Background(ComputedStyle style, BackgroundBox placed, BackgroundBox painted, CornerRadii radii, PixelRect? canvas = null)
+        {
+            CssValue images = style.BackgroundImage;
+            ReadOnlySpan<CssValue> layers = images.Kind == CssValueKind.List ? ((ValueList)images.Data).Items : new ReadOnlySpan<CssValue>(in images);
+            uint color = ColorOf(style, style.BackgroundColor);
+            if (canvas == null && Alpha(color) != 0)
+            {
+                int clip = Item(style.BackgroundClip, layers.Length - 1).Keyword;
+                _list.FillRect(painted.Box(clip), painted.Radii(clip, radii), color);
+            }
+            for (int i = layers.Length - 1; i >= 0; i--)
+            {
+                if (layers[i].Kind is not (CssValueKind.Url or CssValueKind.LinearGradient))
+                    continue;
+                int clip = Item(style.BackgroundClip, i).Keyword;
+                (PixelRect paint, CornerRadii paintRadii) = canvas is { } whole ? (whole, default) : (painted.Box(clip), painted.Radii(clip, radii));
+                PixelRect area = Item(style.BackgroundAttachment, i).IsKeyword(CssKeywords.Fixed)
+                    ? new PixelRect(0, 0, _list.Width, _list.Height) : placed.Box(Item(style.BackgroundOrigin, i).Keyword);
+                ImageLayer(style, layers[i], i, area, paint, paintRadii);
+            }
+        }
+
+        /// <summary>
+        /// Layer <paramref name="layer"/>'s item of a layer list, <paramref name="stride"/> items a layer: the list repeats
+        /// where it is shorter than the images (§3.1).
+        /// </summary>
+        private static CssValue Item(CssValue list, int layer, int stride = 1, int part = 0)
+        {
+            if (list.Data is not ValueList { Items: { Length: > 0 } items })
+                return list;
+            return items[layer % Math.Max(1, items.Length / stride) * stride + part];
+        }
+
+        /// <summary>
+        /// One image layer in its positioning <paramref name="area"/>: sized (§3.9), rounded (§3.4), positioned (§3.6) and
+        /// repeated over <paramref name="paint"/>, rounded by <paramref name="paintRadii"/>. An image is one command however
+        /// many tiles it has (the renderer repeats it); a gradient is a fill per tile.
+        /// </summary>
+        private void ImageLayer(ComputedStyle style, CssValue image, int layer, PixelRect area, PixelRect paint, CornerRadii paintRadii)
+        {
+            if (paint.Width <= 0 || paint.Height <= 0)
+                return;
+            int id = -1;
+            float naturalWidth = float.NaN, naturalHeight = float.NaN, ratio = float.NaN;
+            if (image.Kind == CssValueKind.Url)
+            {
+                var url = (CssUrl)image.Data;
+                ImageStore images = layout.Images ??= new ImageStore();
+                if ((id = images.Background(url.Url, url.Base)) < 0)
+                    return;
+                DecodedImage decoded = images[id];
+                (naturalWidth, naturalHeight, ratio) = decoded.Vector is { } vector ? vector.Intrinsic
+                    : (decoded.Width, decoded.Height, decoded.Height > 0 ? (float)decoded.Width / decoded.Height : float.NaN);
+                (naturalWidth, naturalHeight) = (naturalWidth * layout.DeviceScale, naturalHeight * layout.DeviceScale);
+            }
+            CssValue sizeX = Item(style.BackgroundSize, layer, 2, 0), sizeY = Item(style.BackgroundSize, layer, 2, 1);
+            int repeatX = Item(style.BackgroundRepeat, layer, 2, 0).Keyword, repeatY = Item(style.BackgroundRepeat, layer, 2, 1).Keyword;
+            (float width, float height) = TileSize(sizeX, sizeY, naturalWidth, naturalHeight, ratio, area.Width, area.Height);
+            bool fitted = sizeX.Keyword is CssKeywords.Cover or CssKeywords.Contain;
+            if (repeatX == CssKeywords.Round && width > 0)
+            {
+                float rounded = area.Width / Math.Max(1, MathF.Floor(area.Width / width + 0.5f));
+                if (repeatY != CssKeywords.Round && sizeY.IsKeyword(CssKeywords.Auto) && !fitted)
+                    height *= rounded / width;
+                width = rounded;
+            }
+            if (repeatY == CssKeywords.Round && height > 0)
+            {
+                float rounded = area.Height / Math.Max(1, MathF.Floor(area.Height / height + 0.5f));
+                if (repeatX != CssKeywords.Round && sizeX.IsKeyword(CssKeywords.Auto))
+                    width *= rounded / height;
+                height = rounded;
+            }
+            if (!(width > 0 && height > 0))
+                return;                                             // §3.9: a size of zero shows nothing
+            CssValue positionX = Item(style.BackgroundPositionX, layer), positionY = Item(style.BackgroundPositionY, layer);
+            if (!Tiling(repeatX, area.X, area.Width, ref width, Pixels(positionX.Kind, positionX.Number, positionX.Percent, area.Width - width), paint.X, paint.Right,
+                    out float x, out float stepX, out int left, out int right)
+                || !Tiling(repeatY, area.Y, area.Height, ref height, Pixels(positionY.Kind, positionY.Number, positionY.Percent, area.Height - height), paint.Y, paint.Bottom,
+                    out float y, out float stepY, out int top, out int bottom))
+                return;
+            var cover = new PixelRect(left, top, right - left, bottom - top);
+            if (id < 0)
+            {
+                GradientTiles(style, (LinearGradient)image.Data, cover, paint, paintRadii, x, y, width, height, stepX, stepY);
+                return;
+            }
+            bool clipped = !paintRadii.IsZero;
+            if (clipped)
+                _list.PushClip(paint, paintRadii);
+            _list.DrawTiles(cover, new ImageTiling(id, x, y, width, height, stepX, stepY));
+            if (clipped)
+                _list.PopClip();
+        }
+
+        /// <summary>
+        /// A layer's tile size in px (§3.9; CSS Images 3 §5.3's default sizing for auto), from background-size's
+        /// <paramref name="width"/> and <paramref name="height"/>, and the image's natural size and ratio (NaN where it has
+        /// none: a gradient has neither), in a positioning area of <paramref name="areaWidth"/> × <paramref name="areaHeight"/>.
+        /// </summary>
+        private static (float Width, float Height) TileSize(CssValue width, CssValue height, float naturalWidth, float naturalHeight, float ratio, float areaWidth, float areaHeight)
+        {
+            if (width.Keyword is CssKeywords.Cover or CssKeywords.Contain)
+            {
+                if (float.IsNaN(ratio))
+                    return (areaWidth, areaHeight);
+                // Fitted by the axis that sets the scale, which then has the area's size exactly.
+                bool byWidth = (width.Keyword == CssKeywords.Contain) == (areaWidth / ratio <= areaHeight);
+                return byWidth ? (areaWidth, areaWidth / ratio) : (areaHeight * ratio, areaHeight);
+            }
+            float w = width.IsKeyword(CssKeywords.Auto) ? float.NaN : Pixels(width.Kind, width.Number, width.Percent, areaWidth);
+            float h = height.IsKeyword(CssKeywords.Auto) ? float.NaN : Pixels(height.Kind, height.Number, height.Percent, areaHeight);
+            if (float.IsNaN(w) && float.IsNaN(h))
+            {
+                if (!float.IsNaN(naturalWidth) && !float.IsNaN(naturalHeight))
+                    return (naturalWidth, naturalHeight);
+                if (!float.IsNaN(naturalWidth))
+                    return (naturalWidth, float.IsNaN(ratio) ? areaHeight : naturalWidth / ratio);
+                if (!float.IsNaN(naturalHeight))
+                    return (float.IsNaN(ratio) ? areaWidth : naturalHeight * ratio, naturalHeight);
+                return TileSize(CssValue.FromKeyword(CssKeywords.Contain), height, naturalWidth, naturalHeight, ratio, areaWidth, areaHeight);
+            }
+            if (float.IsNaN(w))
+                w = !float.IsNaN(ratio) ? h * ratio : !float.IsNaN(naturalWidth) ? naturalWidth : areaWidth;
+            else if (float.IsNaN(h))
+                h = !float.IsNaN(ratio) ? w / ratio : !float.IsNaN(naturalHeight) ? naturalHeight : areaHeight;
+            return (w, h);
+        }
+
+        /// <summary>
+        /// One axis of a layer's tiles (§3.4, §3.6): where a tile starts (<paramref name="origin"/>), the step to the next (0
+        /// where it does not repeat: then the tile's edges are snapped to whole px, <paramref name="size"/> with them), and the span of the painting
+        /// area from <paramref name="paintStart"/> to <paramref name="paintEnd"/> its tiles cover; false when they cover none.
+        /// </summary>
+        private static bool Tiling(int repeat, int areaStart, int areaSize, ref float size, float offset, int paintStart, int paintEnd,
+            out float origin, out float step, out int start, out int end)
+        {
+            origin = areaStart + offset;
+            step = 0;
+            if (repeat == CssKeywords.Space)
+            {
+                // As many whole tiles as fit, the first and last at the area's edges; fewer than two place one by position.
+                int count = (int)MathF.Floor(areaSize / size);
+                if (count >= 2)
+                    (origin, step) = (areaStart, size + (areaSize - count * size) / (count - 1));
+            }
+            else if (repeat != CssKeywords.NoRepeat)
+                step = size;
+            if (step > 0)
+            {
+                (start, end) = (paintStart, paintEnd);
+                return end > start;
+            }
+            origin = MathF.Floor(origin + 0.5f);
+            float last = MathF.Floor(origin + size + 0.5f);
+            size = last - origin;
+            start = (int)Math.Max(paintStart, origin);
+            end = (int)Math.Min(paintEnd, last);
+            return end > start && size > 0;
+        }
+
+        /// <summary>Gradient tiles a layer has at most: past them (a tiny tile over a large area) the rest are not drawn.</summary>
+        private const int MostGradientTiles = 4096;
+
+        /// <summary>
+        /// A gradient layer's tiles over <paramref name="cover"/>, a fill of each, clipped to the painting area; one fill,
+        /// rounded as the area is, when a single tile covers it.
+        /// </summary>
+        private void GradientTiles(ComputedStyle style, LinearGradient gradient, PixelRect cover, PixelRect paint, CornerRadii radii,
+            float x, float y, float width, float height, float stepX, float stepY)
+        {
+            int firstX = stepX > 0 ? (int)MathF.Floor((cover.X - x) / stepX) : 0, firstY = stepY > 0 ? (int)MathF.Floor((cover.Y - y) / stepY) : 0;
+            PixelRect first = TileRect(firstX, firstY);
+            if (first.X <= paint.X && first.Y <= paint.Y && first.Right >= paint.Right && first.Bottom >= paint.Bottom)
+            {
+                _list.FillGradient(paint, radii, Gradient(style, gradient, first));
+                return;
+            }
+            bool clipped = !radii.IsZero;
+            if (clipped)
+                _list.PushClip(paint, radii);
+            int count = 0;
+            for (int row = firstY; count < MostGradientTiles; row++)
+            {
+                PixelRect start = TileRect(firstX, row);
+                if (start.Y >= cover.Bottom || (stepY == 0 && row != firstY))
+                    break;
+                for (int column = firstX; count < MostGradientTiles; column++, count++)
+                {
+                    PixelRect tile = TileRect(column, row);
+                    if (tile.X >= cover.Right || (stepX == 0 && column != firstX))
+                        break;
+                    PixelRect shown = Intersect(tile, cover);
+                    if (shown.Width > 0 && shown.Height > 0)
+                        _list.FillGradient(shown, default, Gradient(style, gradient, tile));
+                }
+            }
+            if (clipped)
+                _list.PopClip();
+
+            PixelRect TileRect(int column, int row)
+            {
+                float left = x + column * stepX, top = y + row * stepY;
+                int l = Round(left), t = Round(top);
+                return new PixelRect(l, t, Round(left + width) - l, Round(top + height) - t);
+            }
+        }
+
+        private static PixelRect Intersect(PixelRect a, PixelRect b)
+        {
+            int left = Math.Max(a.X, b.X), top = Math.Max(a.Y, b.Y);
+            return new PixelRect(left, top, Math.Max(0, Math.Min(a.Right, b.Right) - left), Math.Max(0, Math.Min(a.Bottom, b.Bottom) - top));
         }
 
         /// <summary>The gradient line through the box's centre (CSS Images 3 §3.1.1) and its stops, positions resolved and fixed up.</summary>

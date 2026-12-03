@@ -91,6 +91,13 @@ namespace BlazorNative.Paint
                     case DisplayCommandKind.Image:
                         dump.Append("image ").Append(Rect(command.Rect)).Append(" #").Append(command.Index);
                         break;
+                    case DisplayCommandKind.Tiles:
+                    {
+                        ImageTiling t = list.Tilings[command.Index];
+                        dump.Append("tiles ").Append(Rect(command.Rect)).Append(" #").Append(t.Image).Append(" tile ").Append(Number(t.X)).Append(',').Append(Number(t.Y))
+                            .Append(' ').Append(Number(t.Width)).Append('x').Append(Number(t.Height)).Append(" step ").Append(Number(t.StepX)).Append(',').Append(Number(t.StepY));
+                        break;
+                    }
                     case DisplayCommandKind.PushClip:
                         dump.Append("clip ").Append(Rect(command.Rect)).Append(Radii(command.Radii));
                         depth++;

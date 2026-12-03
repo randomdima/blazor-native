@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x480">
+<title>Background tiles</title>
+<style>
+/* Background images as tiles (Hosting-Model-Plan.md HM4): files and an SVG data: URL repeated, placed by keywords,
+   percentages, lengths and the four-value form, spaced and rounded, sized by lengths, percentages, cover and contain,
+   in layers, clipped to rounded corners and to the padding and content boxes, and fixed to the viewport. */
+body { margin: 10px; font-family: sans-serif; font-size: 12px; background: #f8fafc; }
+.grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.grid > div { width: 120px; height: 84px; background-color: #e2e8f0; }
+.border { border: 6px dashed rgba(15, 23, 42, 0.5); padding: 6px; width: 96px !important; height: 60px !important; }
+.repeat { background-image: url(palette.png); }
+.center { background: url(disc.png) no-repeat center; }
+.four { background: url(disc.png) no-repeat right 10px bottom 5px; }
+.repeat-x { background: url(palette.png) repeat-x 0 50%; }
+.repeat-y { background: url(palette.png) repeat-y 25% 0; }
+.space { background: url(disc.png) space; }
+.round { background: url(disc.png) round; }
+.space-round { background: url(palette.png) space round; background-size: 20px; }
+.cover { background: url(gradient.png) no-repeat; background-size: cover; }
+.contain { background: url(gradient.png) no-repeat center / contain #fde68a; }
+.half { background: url(gradient.png); background-size: 50% auto; }
+.height { background: url(palette.png); background-size: auto 20px; }
+.layers { background: url(disc.png) no-repeat center, url(palette.png) #93c5fd; }
+.rounded { border-radius: 24px; background-image: url(palette.png); }
+.content { background: url(palette.png) content-box #cbd5e1; padding: 10px; border: 2px solid #334155; width: 96px !important; height: 60px !important; }
+.padding { background: url(disc.png) padding-box; border: 8px solid rgba(15, 118, 110, 0.5); width: 104px !important; height: 68px !important; }
+.origin { background: url(disc.png) no-repeat border-box; border: 10px solid rgba(220, 38, 38, 0.4); width: 100px !important; height: 64px !important; }
+.svg { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M5 0L10 5L5 10L0 5Z' fill='%237c3aed'/%3E%3C/svg%3E"); }
+.svg-sized { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='4' fill='%23ea580c'/%3E%3C/svg%3E") 3px 3px / 18px; }
+.fixed { width: 620px !important; height: 50px !important; background: url(palette.png) fixed #e2e8f0; }
+</style>
+</head>
+<body>
+<div class="grid">
+<div class="repeat border"></div>
+<div class="center"></div>
+<div class="four"></div>
+<div class="repeat-x"></div>
+<div class="repeat-y"></div>
+<div class="space"></div>
+<div class="round"></div>
+<div class="space-round"></div>
+<div class="cover"></div>
+<div class="contain"></div>
+<div class="half"></div>
+<div class="height"></div>
+<div class="layers"></div>
+<div class="rounded"></div>
+<div class="content"></div>
+<div class="padding"></div>
+<div class="origin"></div>
+<div class="svg"></div>
+<div class="svg-sized"></div>
+<div class="fixed"></div>
+</div>
+</body>
+</html>

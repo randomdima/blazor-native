@@ -13,7 +13,16 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class IncrementalTests
 {
-    private static string Dump(DocumentView view) => DisplayListDump.Write(view.List, TextPorts.Vendored);
+    /// <remarks>
+    /// Background images join the store as they are first painted (Hosting-Model-Plan HM4), so their ids follow what each
+    /// view painted first: a tile's image is named by its size and kind instead.
+    /// </remarks>
+    private static string Dump(DocumentView view)
+        => System.Text.RegularExpressions.Regex.Replace(DisplayListDump.Write(view.List, TextPorts.Vendored), @"(tiles \S+ \S+) #(\d+)", m =>
+        {
+            Images.DecodedImage image = view.Layout.Images[int.Parse(m.Groups[2].Value)];
+            return $"{m.Groups[1].Value} {(image.Vector != null ? "svg" : "png")} {image.Width}x{image.Height}";
+        });
 
     /// <summary>
     /// The full-pass oracle: a view brought up to date incrementally paints what a fresh one does, and its box tree, which
