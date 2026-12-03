@@ -253,6 +253,7 @@ namespace BlazorNative.Css
                 CssGrammar.Spacing => KeywordOr(start, CssKeywords.Normal, out value) || Length(start, negative: true, out value),
                 CssGrammar.LengthPercentage => LengthPercentage(start, negative: true, out value),
                 CssGrammar.Length => Length(start, negative: true, out value),
+                CssGrammar.NonNegativeLength => Length(start, negative: false, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
         }

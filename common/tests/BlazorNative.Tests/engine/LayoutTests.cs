@@ -1,11 +1,12 @@
 using BlazorNative.Dom;
 using BlazorNative.Layout;
+using Xunit.Abstractions;
 
 namespace BlazorNative.Tests;
 
 /// <summary>Layout against Chromium's geometry of the reference pages (UI-Engine-Plan.md §9): every element's border box, exactly in 1/64 px.</summary>
 [Collection(TextPorts.Collection)]
-public class LayoutTests
+public class LayoutTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData("01-boxes")]
@@ -46,6 +47,10 @@ public class LayoutTests
     [InlineData("36-layout-fixes")]
     [InlineData("37-canvas-gradient")]
     [InlineData("38-gradient-alpha")]
+    [InlineData("44-tables")]
+    [InlineData("45-table-widths")]
+    [InlineData("46-table-collapse")]
+    [InlineData("48-bootstrap-tables")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);
@@ -282,6 +287,47 @@ public class LayoutTests
             Assert.Equal(ViewChange.LaidOut, change);
         }
         Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: style {view.StyleBytes} B, layout {view.LayoutBytes} B (box tree {view.Layout.Counters.BuildBytes} B, flow {view.Layout.Counters.FlowBytes} B), paint {view.PaintBytes} B");
+    }
+
+    /// <summary>
+    /// Hosting-Model-Plan HM6: a table of 1,000 rows of four cells, styled as Bootstrap's .table (collapsed borders, a
+    /// bottom border per cell), one cell's text changed and the view updated: the table lays out from scratch (Tech-Debt
+    /// S51) and allocates within the list bench's bound.
+    /// </summary>
+    [Fact]
+    public void ACellChangeInAThousandRowTableAllocatesWithinItsBound()
+    {
+        var rows = new System.Text.StringBuilder();
+        for (int i = 0; i < 1000; i++)
+            rows.Append("<tr><td>12/").Append(i % 28 + 1).Append("/2026</td><td>").Append(i % 50 - 10).Append("</td><td>").Append(i % 90 + 14).Append("</td><td>Mild</td></tr>");
+        (Document document, DocumentView view) = MarkupPage.Load($"""
+            <!DOCTYPE html><html><head><style>
+            body {"{"} margin: 0; font-family: sans-serif; {"}"} table {"{"} width: 100%; border-collapse: collapse; vertical-align: top; {"}"}
+            td {"{"} padding: 8px; border-bottom: 1px solid #dee2e6; {"}"}
+            </style></head><body><table><thead><tr><th>Date</th><th>Temp. (C)</th><th>Temp. (F)</th><th>Summary</th></tr></thead>
+            <tbody id="rows">{rows}</tbody></table></body></html>
+            """);
+        var cells = new List<TextNode>();
+        for (Element row = Tree.ById(document, "rows").FirstElementChild; row != null; row = row.NextElementSibling)
+            cells.Add((TextNode)row.FirstElementChild!.NextElementSibling!.NextElementSibling!.NextElementSibling!.FirstChild!);
+        string[] texts = ["Scorching", "Freezing"];
+        const int Warm = 3, Changes = 10;
+        long allocated = 0;
+        double layout = 0;
+        for (int i = 0; i < Warm + Changes; i++)
+        {
+            cells[i * 37 % 1000].Data = texts[i % 2];
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            ViewChange change = view.Update(1280, 800);
+            if (i >= Warm)
+            {
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                layout += view.LayoutMilliseconds;
+            }
+            Assert.Equal(ViewChange.LaidOut, change);
+        }
+        output.WriteLine($"{layout / Changes:F2} ms of layout, {allocated / Changes} B per change");
+        Assert.True(allocated / Changes <= RowChangeBytes, $"{allocated / Changes} B per change: style {view.StyleBytes} B, layout {view.LayoutBytes} B, paint {view.PaintBytes} B");
     }
 
     /// <summary>

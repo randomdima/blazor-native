@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x640">
+<title>Tables</title>
+<style>
+/* Tables in the separated borders model (Hosting-Model-Plan HM6): captions at the top and the bottom, the header and
+   footer groups placed around the bodies whatever their order, border-spacing on both axes, the table's border and
+   padding around the grid alone, spanning cells, vertical-align in cells (top, middle, bottom and baseline across
+   fonts), row, row group and column backgrounds painted under the cells, empty-cells: hide, anonymous tables, rows and
+   cells around loose parts, and an inline table on a line by its first row's baseline. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.grid { border: 3px solid #334155; padding: 4px; border-spacing: 6px 3px; background: #e2e8f0; margin-bottom: 8px; }
+.grid caption { background: #fde68a; padding: 2px; }
+.grid caption.below { caption-side: bottom; margin-top: 4px; }
+.grid td, .grid th { border: 1px solid #64748b; padding: 3px 5px; background: #ffffff; }
+.grid thead { background: #bfdbfe; }
+.grid thead th { background: transparent; }
+.grid tfoot td { background: #dcfce7; }
+.striped { background: #fef9c3; }
+.striped td { background: transparent; }
+
+.spans { border-spacing: 2px; background: #cbd5e1; margin-bottom: 8px; }
+.spans td { background: #f8fafc; padding: 2px 4px; }
+.spans .tall { background: #fecaca; }
+.spans .wide { background: #bbf7d0; }
+
+.align { border-spacing: 0; margin-bottom: 8px; }
+.align td { border: 1px solid #94a3b8; height: 36px; padding: 2px; }
+.align .big { font-size: 22px; }
+
+.anon { display: table; border-spacing: 4px; background: #ede9fe; margin-bottom: 8px; }
+.anon .cell { display: table-cell; background: #ddd6fe; padding: 2px; }
+.anon .row { display: table-row; }
+.loose { display: table-cell; background: #fbcfe8; padding: 3px; }
+
+.inline { display: inline-table; border: 1px solid #0f766e; border-spacing: 2px; vertical-align: baseline; }
+.inline td { background: #99f6e4; padding: 4px; }
+
+.hide { empty-cells: hide; border-spacing: 3px; background: #fee2e2; }
+.hide td { border: 1px solid #b91c1c; background: #fff7ed; padding: 4px; }
+.cols { border-spacing: 2px; background: #f1f5f9; }
+.cols td { padding: 3px 6px; }
+.cols .first { background: #fed7aa; }
+.cols .group { background: #c7d2fe; }
+</style>
+</head>
+<body>
+<table class="grid" id="grid">
+<caption id="cap">Quarterly figures</caption>
+<caption class="below" id="below">Figures in thousands</caption>
+<tfoot><tr><td>Total</td><td>51</td><td>62</td></tr></tfoot>
+<tbody>
+<tr class="striped"><td>North</td><td>12</td><td>20</td></tr>
+<tr><td>South</td><td>17</td><td>19</td></tr>
+<tr class="striped"><td>East and West together</td><td>22</td><td>23</td></tr>
+</tbody>
+<thead><tr><th>Region</th><th>Q1</th><th>Q2</th></tr></thead>
+</table>
+<table class="spans" id="spans">
+<tbody>
+<tr><td class="tall" rowspan="3">three rows</td><td class="wide" colspan="2">two columns wide</td><td>d</td></tr>
+<tr><td>e</td><td>f</td><td rowspan="2">two rows</td></tr>
+<tr><td colspan="2">wider still than the cells above it</td></tr>
+<tr><td>g</td><td>h</td><td>i</td><td>j</td></tr>
+</tbody>
+</table>
+<table class="align" id="align">
+<tbody>
+<tr><td style="vertical-align: top">top</td><td style="vertical-align: middle">middle</td><td style="vertical-align: bottom">bottom</td><td style="vertical-align: baseline">base</td><td class="big" style="vertical-align: baseline">Big</td><td style="vertical-align: baseline"><div style="height: 6px; background: #f59e0b"></div></td><td>inherited</td></tr>
+</tbody>
+</table>
+<div class="anon" id="anon">loose text <span class="cell">one</span><span class="cell">two</span><div class="row"><span class="cell">below</span></div>after</div>
+<div><span class="loose" id="loose1">a lone cell</span><span class="loose">and its neighbour</span></div>
+<div id="line">Text before <table class="inline" id="inline"><tbody><tr><td>inline</td><td>table</td></tr><tr><td>second</td><td>row</td></tr></tbody></table> and after.</div>
+<table class="hide" id="hide"><tbody><tr><td>full</td><td></td><td>full</td></tr><tr><td></td><td>x</td><td></td></tr></tbody></table>
+<table class="cols" id="cols">
+<colgroup><col class="first"><col span="2"></colgroup>
+<colgroup class="group" span="2"></colgroup>
+<tbody><tr><td>c1</td><td>c2</td><td>c3</td><td>c4</td><td>c5</td></tr><tr><td>c1</td><td>c2</td><td>c3</td><td>c4</td><td>c5</td></tr></tbody>
+</table>
+</body>
+</html>

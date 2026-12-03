@@ -43,6 +43,7 @@ namespace BlazorNative.Layout
             box.BorderRight = LayoutUnits.FromPixels(style.BorderRightWidth.Number);
             box.BorderBottom = LayoutUnits.FromPixels(style.BorderBottomWidth.Number);
             box.BorderLeft = LayoutUnits.FromPixels(style.BorderLeftWidth.Number);
+            TableLayout.ApplyCollapsedBorders(box);
         }
 
         public static bool BorderBox(ComputedStyle style) => style.BoxSizing.Keyword == CssKeywords.BorderBox;
@@ -59,6 +60,7 @@ namespace BlazorNative.Layout
         {
             ComputedStyle style = box.Style;
             return box.Parent == null || box.Kind == BoxKind.InlineBlock
+                   || box.TablePart is TablePart.Table or TablePart.Cell or TablePart.Caption
                    || ScrollContainer(box, style.OverflowX)
                    || style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed
                    || style.IsFlexContainer
@@ -86,6 +88,8 @@ namespace BlazorNative.Layout
         /// <remarks>The box model must be resolved first (<see cref="BoxModel"/>).</remarks>
         public int UsedWidth(LayoutBox box, int containingWidth, int available, int containingHeight, bool shrinkToFit, bool autoMargins)
         {
+            if (box.Grid != null)
+                return TableWidth(box, containingWidth, available, autoMargins);
             ComputedStyle style = box.Style;
             int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
             int? width = box.Element != null ? Resolve(style.Width, containingWidth) : null;
@@ -123,6 +127,97 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>
+        /// A table's width (<see cref="TableLayout.ContentWidth"/>): fit-content whatever the context, its auto margins
+        /// taking what is left; returns its content width.
+        /// </summary>
+        private int TableWidth(LayoutBox box, int containingWidth, int available, bool autoMargins)
+        {
+            TableLayout.ApplyCollapsedBorders(box);
+            ComputedStyle style = box.Style;
+            int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
+            bool autoLeft = autoMargins && box.Element != null && style.MarginLeft.IsKeyword(CssKeywords.Auto);
+            bool autoRight = autoMargins && box.Element != null && style.MarginRight.IsKeyword(CssKeywords.Auto);
+            int content = engine.Table.ContentWidth(box, containingWidth, available - (autoLeft ? 0 : box.MarginLeft) - (autoRight ? 0 : box.MarginRight));
+            int rest = available - content - horizontal - (autoLeft ? 0 : box.MarginLeft) - (autoRight ? 0 : box.MarginRight);
+            if (autoLeft && autoRight)
+            {
+                box.MarginLeft = Math.Max(0, rest / 2);
+                box.MarginRight = rest - box.MarginLeft;
+            }
+            else if (autoLeft)
+                box.MarginLeft = rest;
+            else if (autoRight)
+                box.MarginRight = rest;
+            box.Width = content + horizontal;
+            return content;
+        }
+
+        /// <summary>
+        /// Lays out a table cell's content at its border-box width (<see cref="TableLayout"/>, which set its box model) and
+        /// returns the content's height: a cell's own height is the row's to apply, not its block layout's (CSS 2.1 §17.5.3).
+        /// </summary>
+        internal int LayoutTableCell(LayoutBox cell, int width)
+        {
+            cell.Width = width;
+            int content = Math.Max(0, width - cell.BorderLeft - cell.PaddingLeft - cell.PaddingRight - cell.BorderRight);
+            cell.CollapsedTop = cell.CollapsedBottom = default;
+            return LayoutContent(cell, content, -1, sizing: false);
+        }
+
+        /// <summary>
+        /// Moves a laid-out box's content down by <paramref name="dy"/> (a table cell's vertical-align): its block children,
+        /// or its lines' fragments, pieces and atoms, and its baselines. The box's layout memo is dropped, since its subtree
+        /// no longer stands as its content layout left it.
+        /// </summary>
+        internal static void MoveContent(LayoutBox box, int dy)
+        {
+            bool inline = box.Kind == BoxKind.InlineContainer || box.InlineContent;
+            foreach (LayoutBox child in box.Children)
+            {
+                if (PositionedLayout.IsOutOfFlow(child))
+                    child.StaticY += dy;
+                else if (inline)
+                    MoveInline(child, dy);
+                else
+                    child.Y += dy;
+            }
+            if (box.HasEllipses)
+            {
+                foreach (ref TextFragment ellipsis in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(box.EllipsisList))
+                    ellipsis = ellipsis with { Rect = ellipsis.Rect with { Y = ellipsis.Rect.Y + dy } };
+            }
+            if (box.FirstBaseline >= 0)
+                box.FirstBaseline += dy;
+            if (box.LastBaseline >= 0)
+                box.LastBaseline += dy;
+            box.Memo.Last.Pass = box.Memo.Sizing.Pass = 0;
+
+            static void MoveInline(LayoutBox item, int dy)
+            {
+                if (item.Kind == BoxKind.Text)
+                {
+                    foreach (ref TextFragment fragment in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(item.FragmentList))
+                        fragment = fragment with { Rect = fragment.Rect with { Y = fragment.Rect.Y + dy } };
+                    return;
+                }
+                if (item.Kind != BoxKind.Inline)
+                {
+                    item.Y += dy;
+                    return;
+                }
+                foreach (ref LayoutRect piece in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(item.PieceList))
+                    piece = piece with { Y = piece.Y + dy };
+                foreach (LayoutBox child in item.Children)
+                {
+                    if (PositionedLayout.IsOutOfFlow(child))
+                        child.StaticY += dy;
+                    else
+                        MoveInline(child, dy);
+                }
+            }
+        }
+
+        /// <summary>
         /// Lays out the content of a box whose width is set, and sets its height: <paramref name="forcedHeight"/> (a border-box
         /// height) when not -1, else its own or its content's.
         /// </summary>
@@ -154,6 +249,12 @@ namespace BlazorNative.Layout
             int contentHeight = LayoutContent(box, content, definite, sizing);
             if (box.Control == ControlKind.TextArea)
                 contentHeight = ControlRows(box);
+            if (box.Grid != null)
+            {
+                // A table sizes its grid by its height itself, and its captions add to it (TableLayout.Layout).
+                box.Height = forcedHeight >= 0 ? forcedHeight : contentHeight + vertical;
+                return;
+            }
             if (forcedHeight >= 0)
             {
                 box.Height = forcedHeight;
@@ -176,6 +277,7 @@ namespace BlazorNative.Layout
         private enum ContentKind : byte
         {
             Replaced,
+            Table,
             Flex,
             Inline,
             Blocks,
@@ -194,12 +296,13 @@ namespace BlazorNative.Layout
         private int LayoutContent(LayoutBox box, int content, int definite, bool sizing)
         {
             ContentKind kind = box.Replaced ? ContentKind.Replaced
+                : box.Grid != null ? ContentKind.Table
                 : box.Element != null && box.Style.IsFlexContainer ? ContentKind.Flex
                 : box.Kind == BoxKind.InlineContainer || box.InlineContent ? ContentKind.Inline
                 : ContentKind.Blocks;
             // The height as the content sees it: a replaced box sees none; blocks and inline content only if one of them, or
             // the box's min-height, resolves against it.
-            int seen = kind == ContentKind.Flex || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
+            int seen = kind is ContentKind.Flex or ContentKind.Table || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
             int bottomEdge = box.PaddingBottom + box.BorderBottom;
             ref LayoutMemo memo = ref box.Memo;
             bool memoise = engine.UseMemoisation;
@@ -217,6 +320,7 @@ namespace BlazorNative.Layout
             int height = kind switch
             {
                 ContentKind.Replaced => ReplacedHeight(box, content),
+                ContentKind.Table => engine.Table.Layout(box, content, definite),
                 ContentKind.Flex => engine.Flex.Layout(box, content, definite),
                 ContentKind.Inline => engine.Inline.Layout(box, content, seen),
                 _ => LayoutChildren(box, content, definite, out top, out bottom),
@@ -515,6 +619,8 @@ namespace BlazorNative.Layout
                 int width = ReplacedWidth(box, -1);
                 return (width, width);
             }
+            if (box.Grid != null)
+                return engine.Table.IntrinsicWidths(box);
             if (box.Element != null && box.Style.IsFlexContainer)
                 return engine.Flex.IntrinsicWidths(box);
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
@@ -544,6 +650,8 @@ namespace BlazorNative.Layout
                 ComputedStyle style = box.Style;
                 horizontal = (Resolve(style.PaddingLeft, 0) ?? 0) + (Resolve(style.PaddingRight, 0) ?? 0)
                              + LayoutUnits.FromPixels(style.BorderLeftWidth.Number) + LayoutUnits.FromPixels(style.BorderRightWidth.Number);
+                if (box.Grid is { Collapsed: true } grid)
+                    horizontal = grid.BorderLeft + grid.BorderRight;
                 edges = (Resolve(style.MarginLeft, 0) ?? 0) + horizontal + (Resolve(style.MarginRight, 0) ?? 0);
             }
             int? fixedWidth = box.Element != null ? Resolve(box.Style.Width, -1) : null;

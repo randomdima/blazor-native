@@ -127,6 +127,8 @@ namespace BlazorNative.Style
                     return CssValue.Length(value.Number + context.FontSize * value.Percent / 100, CssUnit.Px);
                 case CssProperty.BorderTopWidth or CssProperty.BorderRightWidth or CssProperty.BorderBottomWidth or CssProperty.BorderLeftWidth or CssProperty.OutlineWidth:
                     return CssValue.Length(BorderWidth(value, context.Zoom), CssUnit.Px);
+                case CssProperty.TextAlign when value.Keyword is CssKeywords.WebkitMatchParent or CssKeywords.MatchParent or CssKeywords.InternalCenter:
+                    return CssValue.FromKeyword(TextAlign(value.Keyword, parent?[CssProperty.TextAlign].Keyword ?? CssKeywords.Start));
             }
             return value;
         }
@@ -274,6 +276,14 @@ namespace BlazorNative.Style
             _ => value,
         };
 
+        /// <summary>
+        /// match-parent: the parent's text-align, start and end made physical (left to right only, Design.md §1); Chromium's
+        /// -internal-center (th): center under a parent left at start, else the parent's (HTML §15.3.8).
+        /// </summary>
+        private static int TextAlign(int keyword, int parent) => keyword == CssKeywords.InternalCenter
+            ? parent == CssKeywords.Start ? CssKeywords.Center : parent
+            : parent switch { CssKeywords.Start => CssKeywords.Left, CssKeywords.End => CssKeywords.Right, _ => parent };
+
         /// <summary>bolder and lighter step from the parent's weight (CSS Fonts §2.2's table).</summary>
         private static float Weight(CssValue value, float parent)
         {
@@ -321,7 +331,7 @@ namespace BlazorNative.Style
                 computed[(int)CssProperty.OverflowY] = Paired(y);
             }
 
-            // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, and flex items.
+            // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, and flex items; a table's parts become blocks.
             int position = computed[(int)CssProperty.Position].Keyword;
             if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || parent is { IsFlexContainer: true })
             {
@@ -330,6 +340,9 @@ namespace BlazorNative.Style
                 {
                     CssKeywords.Inline or CssKeywords.InlineBlock => CssKeywords.Block,
                     CssKeywords.InlineFlex => CssKeywords.Flex,
+                    CssKeywords.InlineTable => CssKeywords.Table,
+                    CssKeywords.TableRowGroup or CssKeywords.TableHeaderGroup or CssKeywords.TableFooterGroup or CssKeywords.TableRow
+                        or CssKeywords.TableCell or CssKeywords.TableColumn or CssKeywords.TableColumnGroup or CssKeywords.TableCaption => CssKeywords.Block,
                     _ => display,
                 };
                 computed[(int)CssProperty.Display] = CssValue.FromKeyword(blockified);

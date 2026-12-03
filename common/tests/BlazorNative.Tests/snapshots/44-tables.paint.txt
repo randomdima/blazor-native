@@ -1,0 +1,142 @@
+size 640x640
+rect 0,0 640x640 #ffffffff
+rect 8,27 244x147 #e2e8f0ff
+border 8,27 244x147 3 #334155ff solid
+rect 8,8 244x19 #fde68aff
+rect 8,178 244x19 #fde68aff
+rect 21,141 148x23 #dcfce7ff
+border 21,141 148x23 1 #64748bff solid
+rect 175,141 29x23 #dcfce7ff
+border 175,141 29x23 1 #64748bff solid
+rect 210,141 29x23 #dcfce7ff
+border 210,141 29x23 1 #64748bff solid
+rect 21,63 148x23 #fef9c3ff
+rect 175,63 29x23 #fef9c3ff
+rect 210,63 29x23 #fef9c3ff
+border 21,63 148x23 1 #64748bff solid
+border 175,63 29x23 1 #64748bff solid
+border 210,63 29x23 1 #64748bff solid
+rect 21,89 148x23 #ffffffff
+border 21,89 148x23 1 #64748bff solid
+rect 175,89 29x23 #ffffffff
+border 175,89 29x23 1 #64748bff solid
+rect 210,89 29x23 #ffffffff
+border 210,89 29x23 1 #64748bff solid
+rect 21,115 148x23 #fef9c3ff
+rect 175,115 29x23 #fef9c3ff
+rect 210,115 29x23 #fef9c3ff
+border 21,115 148x23 1 #64748bff solid
+border 175,115 29x23 1 #64748bff solid
+border 210,115 29x23 1 #64748bff solid
+rect 21,37 148x23 #bfdbfeff
+rect 175,37 29x23 #bfdbfeff
+rect 210,37 29x23 #bfdbfeff
+border 21,37 148x23 1 #64748bff solid
+border 175,37 29x23 1 #64748bff solid
+border 210,37 29x23 1 #64748bff solid
+rect 8,205 327x86 #cbd5e1ff
+rect 10,207 69x61 #fecacaff
+rect 81,207 191x19 #bbf7d0ff
+rect 274,207 59x19 #f8fafcff
+rect 81,228 107x19 #f8fafcff
+rect 190,228 82x19 #f8fafcff
+rect 274,228 59x40 #f8fafcff
+rect 81,249 191x19 #f8fafcff
+rect 10,270 69x19 #f8fafcff
+rect 81,270 107x19 #f8fafcff
+rect 190,270 82x19 #f8fafcff
+rect 274,270 59x19 #f8fafcff
+border 8,299 24x42 1 #94a3b8ff solid
+border 32,299 44x42 1 #94a3b8ff solid
+border 76,299 46x42 1 #94a3b8ff solid
+border 122,299 34x42 1 #94a3b8ff solid
+border 156,299 38x42 1 #94a3b8ff solid
+border 194,299 6x42 1 #94a3b8ff solid
+rect 197,316 0x6 #f59e0bff
+border 200,299 56x42 1 #94a3b8ff solid
+rect 8,349 122x69 #ede9feff
+rect 72,353 25x19 #ddd6feff
+rect 101,353 25x19 #ddd6feff
+rect 12,376 56x19 #ddd6feff
+rect 8,426 65x21 #fbcfe8ff
+rect 73,426 105x21 #fbcfe8ff
+rect 8,501 82x59 #fee2e2ff
+rect 11,504 27x25 #fff7edff
+border 11,504 27x25 1 #b91c1cff solid
+rect 60,504 27x25 #fff7edff
+border 60,504 27x25 1 #b91c1cff solid
+rect 41,532 16x25 #fff7edff
+border 41,532 16x25 1 #b91c1cff solid
+rect 8,560 141x48 #f1f5f9ff
+rect 93,562 26x21 #c7d2feff
+rect 121,562 26x21 #c7d2feff
+rect 93,585 26x21 #c7d2feff
+rect 121,585 26x21 #c7d2feff
+rect 10,562 26x21 #fed7aaff
+rect 10,585 26x21 #fed7aaff
+glyphs 82,10 96x15 font Liberation Sans 400 13px #111827ff baseline 22: 52@82 88@92.25 68@99.50 85@106.75 87@111 72@114.50 85@121.75 79@126.25 92@129 3@135.50 73@139.25 76@142.75 74@145.75 88@153 85@160.25 72@164.50 86@171.75
+glyphs 70,180 121x15 font Liberation Sans 400 13px #111827ff baseline 192: 41@69.75 76@77.75 74@80.75 88@87.75 85@95 72@99.50 86@106.75 3@113.25 76@116.75 81@119.75 3@127 87@130.50 75@134 82@141.25 88@148.50 86@155.75 68@162.25 81@169.50 71@176.75 86@184
+glyphs 27,145 27x15 font Liberation Sans 400 13px #111827ff baseline 157: 55@27 82@33.50 87@40.75 68@44.25 79@51.50
+glyphs 181,145 14x15 font Liberation Sans 400 13px #111827ff baseline 157: 24@180.75 20@187.75
+glyphs 216,145 14x15 font Liberation Sans 400 13px #111827ff baseline 157: 25@216 21@223.25
+glyphs 27,67 32x15 font Liberation Sans 400 13px #111827ff baseline 79: 49@27 82@36.50 85@43.50 87@48 75@51.50
+glyphs 181,67 14x15 font Liberation Sans 400 13px #111827ff baseline 79: 20@180.75 21@187.75
+glyphs 216,67 14x15 font Liberation Sans 400 13px #111827ff baseline 79: 21@216 19@223.25
+glyphs 27,93 34x15 font Liberation Sans 400 13px #111827ff baseline 105: 54@27 82@35.75 88@43 87@50.25 75@53.75
+glyphs 181,93 14x15 font Liberation Sans 400 13px #111827ff baseline 105: 20@180.75 26@187.75
+glyphs 216,93 14x15 font Liberation Sans 400 13px #111827ff baseline 105: 20@216 28@223.25
+glyphs 27,119 136x15 font Liberation Sans 400 13px #111827ff baseline 131: 40@27 68@35.75 86@43 87@49.50 3@53 68@56.50 81@63.75 71@71 3@78.25 58@82 72@94 86@101.25 87@107.75 3@111.25 87@115 82@118.50 74@125.75 72@133 87@140.25 75@143.75 72@151 85@158.25
+glyphs 181,119 14x15 font Liberation Sans 400 13px #111827ff baseline 131: 21@180.75 21@187.75
+glyphs 216,119 14x15 font Liberation Sans 400 13px #111827ff baseline 131: 21@216 22@223.25
+glyphs 73,41 44x15 font Liberation Sans 700 13px #111827ff baseline 53: 53@72.75 72@82.25 74@89.50 76@97.25 82@101 81@109
+glyphs 181,41 17x15 font Liberation Sans 700 13px #111827ff baseline 53: 52@180.75 20@190.75
+glyphs 216,41 17x15 font Liberation Sans 700 13px #111827ff baseline 53: 52@216 21@226
+glyphs 14,230 61x15 font Liberation Sans 400 13px #111827ff baseline 242: 87@14 75@17.50 85@24.75 72@29.25 72@36.50 3@43.75 85@47.25 82@51.50 90@58.75 86@68.25
+glyphs 85,209 102x15 font Liberation Sans 400 13px #111827ff baseline 221: 87@84.75 90@88.25 82@97.75 3@105 70@108.50 82@115 79@122.25 88@125.25 80@132.50 81@143.25 86@150.50 3@157 90@160.50 76@170 71@172.75 72@180
+glyphs 278,209 7x15 font Liberation Sans 400 13px #111827ff baseline 221: 71@277.50
+glyphs 85,230 7x15 font Liberation Sans 400 13px #111827ff baseline 242: 72@84.75
+glyphs 194,230 3x15 font Liberation Sans 400 13px #111827ff baseline 242: 73@193.75
+glyphs 278,241 51x15 font Liberation Sans 400 13px #111827ff baseline 253: 87@277.50 90@281.25 82@290.50 3@297.75 85@301.25 82@305.75 90@313 86@322.25
+glyphs 85,251 183x15 font Liberation Sans 400 13px #111827ff baseline 263: 90@84.75 76@94 71@97 72@104.25 85@111.50 3@115.75 86@119.50 87@126 76@129.50 79@132.50 79@135.25 3@138.25 87@141.75 75@145.50 68@152.50 81@159.75 3@167 87@170.75 75@174.25 72@181.50 3@188.75 70@192.25 72@198.75 79@206 79@209 86@211.75 3@218.25 68@222 69@229.25 82@236.50 89@243.75 72@250.25 3@257.50 76@261 87@264
+glyphs 14,272 7x15 font Liberation Sans 400 13px #111827ff baseline 284: 74@14
+glyphs 85,272 7x15 font Liberation Sans 400 13px #111827ff baseline 284: 75@84.75
+glyphs 194,272 3x15 font Liberation Sans 400 13px #111827ff baseline 284: 76@193.75
+glyphs 278,272 2x15 font Liberation Sans 400 13px #111827ff baseline 284: 77@277.50
+glyphs 11,302 18x15 font Liberation Sans 400 13px #111827ff baseline 314: 87@11 82@14.50 83@21.75
+glyphs 35,313 38x15 font Liberation Sans 400 13px #111827ff baseline 325: 80@35 76@46 71@48.75 71@56 79@63.25 72@66.25
+glyphs 79,323 40x15 font Liberation Sans 400 13px #111827ff baseline 335: 69@79.50 82@86.50 87@93.75 87@97.50 82@101 80@108.25
+glyphs 125,310 28x15 font Liberation Sans 400 13px #111827ff baseline 322: 69@125.25 68@132.25 86@139.50 72@146
+glyphs 159,302 32x25 font Liberation Sans 400 22px #111827ff baseline 322: 37@159.25 76@174 74@179
+glyphs 203,313 50x15 font Liberation Sans 400 13px #111827ff baseline 325: 76@203.25 81@206 75@213.25 72@220.50 85@227.75 76@232 87@235 72@238.50 71@245.75
+glyphs 12,355 56x15 font Liberation Sans 400 13px #111827ff baseline 367: 79@12 82@15 82@22 86@29.25 72@35.75 3@43 87@46.75 72@50.25 91@57.50 87@64
+glyphs 74,355 21x15 font Liberation Sans 400 13px #111827ff baseline 367: 82@73.75 81@81 72@88
+glyphs 103,355 21x15 font Liberation Sans 400 13px #111827ff baseline 367: 87@103.25 90@107 82@116.25
+glyphs 14,378 34x15 font Liberation Sans 400 13px #111827ff baseline 390: 69@14 72@21.25 79@28.50 82@31.25 90@38.50
+glyphs 12,399 26x15 font Liberation Sans 400 13px #111827ff baseline 411: 68@12 73@19.25 87@22.75 72@26.50 85@33.75
+glyphs 11,429 59x15 font Liberation Sans 400 13px #111827ff baseline 441: 68@11 3@18.25 79@21.75 82@24.75 81@32 72@39.25 3@46.50 70@50 72@56.50 79@63.75 79@66.75
+glyphs 76,429 99x15 font Liberation Sans 400 13px #111827ff baseline 441: 68@75.50 81@82.75 71@90 3@97.25 76@100.75 87@103.75 86@107.25 3@113.75 81@117.50 72@124.75 76@132 74@134.75 75@142 69@149.25 82@156.50 88@163.75 85@171
+glyphs 8,457 68x15 font Liberation Sans 400 13px #111827ff baseline 469: 55@8 72@14.50 91@21.75 87@28.25 3@31.75 69@35.50 72@42.75 73@50 82@53.50 85@60.75 72@65 3@72.25
+border 76,447 94x54 1 #0f766eff solid
+rect 79,450 50x23 #99f6e4ff
+rect 131,450 36x23 #99f6e4ff
+rect 79,475 50x23 #99f6e4ff
+rect 131,475 36x23 #99f6e4ff
+glyphs 83,454 30x15 font Liberation Sans 400 13px #111827ff baseline 466: 76@83 81@85.75 79@93 76@96 81@98.75 72@106
+glyphs 135,454 28x15 font Liberation Sans 400 13px #111827ff baseline 466: 87@134.75 68@138.50 69@145.75 79@153 72@155.75
+glyphs 83,479 42x15 font Liberation Sans 400 13px #111827ff baseline 491: 86@83 72@89.50 70@96.75 82@103.25 81@110.50 71@117.75
+glyphs 135,479 21x15 font Liberation Sans 400 13px #111827ff baseline 491: 85@134.75 82@139.25 90@146.50
+glyphs 170,457 58x15 font Liberation Sans 400 13px #111827ff baseline 469: 3@170 68@173.75 81@181 71@188.25 3@195.25 68@199 73@206.25 87@209.75 72@213.50 85@220.75 17@224.25
+glyphs 16,509 17x15 font Liberation Sans 400 13px #111827ff baseline 521: 73@16 88@19.50 79@26.75 79@29.75
+glyphs 65,509 17x15 font Liberation Sans 400 13px #111827ff baseline 521: 73@65.25 88@68.75 79@76 79@78.75
+glyphs 46,537 6x15 font Liberation Sans 400 13px #111827ff baseline 549: 91@45.75
+glyphs 16,565 14x15 font Liberation Sans 400 13px #111827ff baseline 577: 70@16 20@22.50
+glyphs 44,565 13x15 font Liberation Sans 400 13px #111827ff baseline 577: 70@43.75 21@50.25
+glyphs 71,565 14x15 font Liberation Sans 400 13px #111827ff baseline 577: 70@71.50 22@78
+glyphs 99,565 14x15 font Liberation Sans 400 13px #111827ff baseline 577: 70@99.25 23@105.75
+glyphs 127,565 14x15 font Liberation Sans 400 13px #111827ff baseline 577: 70@127 24@133.50
+glyphs 16,588 14x15 font Liberation Sans 400 13px #111827ff baseline 600: 70@16 20@22.50
+glyphs 44,588 13x15 font Liberation Sans 400 13px #111827ff baseline 600: 70@43.75 21@50.25
+glyphs 71,588 14x15 font Liberation Sans 400 13px #111827ff baseline 600: 70@71.50 22@78
+glyphs 99,588 14x15 font Liberation Sans 400 13px #111827ff baseline 600: 70@99.25 23@105.75
+glyphs 127,588 14x15 font Liberation Sans 400 13px #111827ff baseline 600: 70@127 24@133.50
+partition 0 html [0,140)

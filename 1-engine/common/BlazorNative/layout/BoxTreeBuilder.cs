@@ -49,7 +49,9 @@ namespace BlazorNative.Layout
                 _described = _pool.Count;
             }
             _rented = 0;
+            _gridsRented = 0;
             LayoutBox box = Rent(BoxKind.Block, root, root.Style);
+            box.TablePart = PartOf(root.Style.Display.Keyword);
             counters.Adopted();
             AddChildren(box, root, 1);
             // A tree that shrank to a quarter gives back what it no longer needs, keeping twice its size for one that grows again.
@@ -59,7 +61,20 @@ namespace BlazorNative.Layout
             for (int i = _rented; i < Math.Min(_described, _pool.Count); i++)
                 _pool[i].Reset(BoxKind.Block, null, null, null);
             _described = _rented;
+            for (int i = _gridsRented; i < _grids.Count; i++)
+                _grids[i].Release();
             return box;
+        }
+
+        // Tables' structures, rented in build order as the boxes are (TableGrid).
+        private readonly List<TableGrid> _grids = new List<TableGrid>();
+        private int _gridsRented;
+
+        private TableGrid RentGrid()
+        {
+            if (_gridsRented == _grids.Count)
+                _grids.Add(new TableGrid());
+            return _grids[_gridsRented++];
         }
 
         private LayoutBox Rent(BoxKind kind, Element element, ComputedStyle style, TextNode text = null)
@@ -92,8 +107,21 @@ namespace BlazorNative.Layout
         private static BoxKind KindOf(int display, bool flexItem) => display switch
         {
             CssKeywords.Inline when !flexItem => BoxKind.Inline,
-            CssKeywords.InlineBlock or CssKeywords.InlineFlex => BoxKind.InlineBlock,
+            CssKeywords.InlineBlock or CssKeywords.InlineFlex or CssKeywords.InlineTable => BoxKind.InlineBlock,
             _ => BoxKind.Block,
+        };
+
+        /// <summary>What a display makes of a box in a table (CSS 2.1 §17.2).</summary>
+        private static TablePart PartOf(int display) => display switch
+        {
+            CssKeywords.Table or CssKeywords.InlineTable => TablePart.Table,
+            CssKeywords.TableCaption => TablePart.Caption,
+            CssKeywords.TableRowGroup or CssKeywords.TableHeaderGroup or CssKeywords.TableFooterGroup => TablePart.RowGroup,
+            CssKeywords.TableRow => TablePart.Row,
+            CssKeywords.TableCell => TablePart.Cell,
+            CssKeywords.TableColumn => TablePart.Column,
+            CssKeywords.TableColumnGroup => TablePart.ColumnGroup,
+            _ => TablePart.None,
         };
 
         /// <param name="ordinal">The element's number in its list, when it is a list item.</param>
@@ -134,7 +162,10 @@ namespace BlazorNative.Layout
                 else if (control != ControlKind.None)
                     Control(childBox, FormControl.Of(child));
                 else
+                {
+                    childBox.TablePart = PartOf(display);
                     AddChildren(childBox, child, lastOrdinal);
+                }
                 if (kind == BoxKind.Inline && (child.Flags & NodeFlags.BlockInInlineReported) == 0 && childBox.Children.Exists(IsInFlowBlock))
                 {
                     child.Flags |= NodeFlags.BlockInInlineReported;
@@ -155,6 +186,38 @@ namespace BlazorNative.Layout
         /// it stays a child of the block, positioned from where the next block would start.
         /// </summary>
         private void Arrange(LayoutBox box, List<LayoutBox> children, bool flexContainer)
+        {
+            switch (box.TablePart)
+            {
+                case TablePart.Table:
+                    ArrangeTable(box, children);
+                    return;
+                case TablePart.RowGroup:
+                    ArrangeParts(box, children, TablePart.Row);
+                    return;
+                case TablePart.Row:
+                    ArrangeParts(box, children, TablePart.Cell);
+                    return;
+                case TablePart.ColumnGroup or TablePart.Column:
+                    // A column group holds columns only; a column holds nothing (CSS 2.1 §17.2.1, rule 1).
+                    foreach (LayoutBox child in children)
+                    {
+                        if (box.TablePart == TablePart.ColumnGroup && child.TablePart == TablePart.Column)
+                            Adopt(box, child);
+                    }
+                    return;
+            }
+            if (HasLooseParts(children))
+            {
+                List<LayoutBox> wrapped = WrapLooseParts(box, children);
+                ArrangeFlow(box, wrapped, flexContainer);
+                _depth--;
+                return;
+            }
+            ArrangeFlow(box, children, flexContainer);
+        }
+
+        private void ArrangeFlow(LayoutBox box, List<LayoutBox> children, bool flexContainer)
         {
             if (box.Kind == BoxKind.Inline)
             {
@@ -194,6 +257,168 @@ namespace BlazorNative.Layout
                     run.Add(child);
             }
             Flush(box, run);
+        }
+
+        // ---- tables: anonymous table objects (CSS 2.1 §17.2.1) ----
+
+        /// <summary>A part that only a table, or a part of one, holds properly: anything of a table but a table itself.</summary>
+        private static bool IsInternal(LayoutBox box) => box.TablePart is not (TablePart.None or TablePart.Table);
+
+        private static bool HasLooseParts(List<LayoutBox> children)
+        {
+            foreach (LayoutBox child in children)
+            {
+                if (IsInternal(child))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The children with each run of table parts outside a table wrapped in an anonymous table (§17.2.1, rule 3), an
+        /// inline one in an inline box; white space between two parts goes. The list is rented: the caller gives its depth back.
+        /// </summary>
+        private List<LayoutBox> WrapLooseParts(LayoutBox box, List<LayoutBox> children)
+        {
+            List<LayoutBox> wrapped = RentChildren();
+            List<LayoutBox> run = RentChildren();
+            int spaceFrom = -1;         // white space after the run's last part, held in `wrapped` until a part or other content comes
+            foreach (LayoutBox child in children)
+            {
+                if (IsInternal(child))
+                {
+                    if (spaceFrom >= 0)
+                    {
+                        counters.Dropped(wrapped.Count - spaceFrom);
+                        wrapped.RemoveRange(spaceFrom, wrapped.Count - spaceFrom);
+                        spaceFrom = -1;
+                    }
+                    run.Add(child);
+                    continue;
+                }
+                if (run.Count > 0 && IsCollapsibleSpace(child))
+                {
+                    if (spaceFrom < 0)
+                        spaceFrom = wrapped.Count;
+                    wrapped.Add(child);
+                    continue;
+                }
+                CloseRun(box, run, wrapped, ref spaceFrom);
+                wrapped.Add(child);
+            }
+            CloseRun(box, run, wrapped, ref spaceFrom);
+            _depth--;
+            return wrapped;
+        }
+
+        /// <summary>A run of loose parts as an anonymous table, put before the white space held after it.</summary>
+        private void CloseRun(LayoutBox parent, List<LayoutBox> parts, List<LayoutBox> into, ref int spaceFrom)
+        {
+            if (parts.Count == 0)
+                return;
+            LayoutBox table = Rent(parent.Kind == BoxKind.Inline ? BoxKind.InlineBlock : BoxKind.Block, null, parent.Style);
+            table.TablePart = TablePart.Table;
+            ArrangeTable(table, parts);
+            parts.Clear();
+            if (spaceFrom >= 0)
+                into.Insert(spaceFrom, table);
+            else
+                into.Add(table);
+            spaceFrom = -1;
+        }
+
+        /// <summary>
+        /// A table's children: captions, column elements and row groups as they are, each run of anything else in an
+        /// anonymous row group (Chromium's anonymous tbody), out-of-flow boxes the table's own. Then its structure.
+        /// </summary>
+        private void ArrangeTable(LayoutBox table, List<LayoutBox> children)
+        {
+            List<LayoutBox> run = RentChildren();
+            foreach (LayoutBox child in children)
+            {
+                if (child.TablePart is TablePart.Caption or TablePart.ColumnGroup or TablePart.Column or TablePart.RowGroup)
+                {
+                    WrapRun(table, run, TablePart.RowGroup);
+                    Adopt(table, child);
+                }
+                else if (PositionedLayout.IsOutOfFlow(child))
+                    Adopt(table, child);
+                else
+                    run.Add(child);
+            }
+            WrapRun(table, run, TablePart.RowGroup);
+            _depth--;
+            TableGrid grid = RentGrid();
+            table.Grid = grid;
+            grid.Build(table);
+        }
+
+        /// <summary>A row group's rows, or a row's cells: each run of anything else in an anonymous row, or cell.</summary>
+        private void ArrangeParts(LayoutBox parent, List<LayoutBox> children, TablePart proper)
+        {
+            List<LayoutBox> run = RentChildren();
+            foreach (LayoutBox child in children)
+            {
+                if (child.TablePart == proper)
+                {
+                    WrapRun(parent, run, proper);
+                    Adopt(parent, child);
+                }
+                else if (PositionedLayout.IsOutOfFlow(child))
+                    Adopt(parent, child);
+                else
+                    run.Add(child);
+            }
+            WrapRun(parent, run, proper);
+            _depth--;
+        }
+
+        /// <summary>The run in an anonymous part of the kind given, arranged as one; a run of white space alone makes none.</summary>
+        private void WrapRun(LayoutBox parent, List<LayoutBox> run, TablePart part)
+        {
+            if (run.Count == 0)
+                return;
+            bool space = true;
+            foreach (LayoutBox box in run)
+                space &= IsCollapsibleSpace(box);
+            if (space)
+            {
+                counters.Dropped(run.Count);
+                run.Clear();
+                return;
+            }
+            LayoutBox anonymous = Rent(BoxKind.Block, null, parent.Style);
+            anonymous.TablePart = part;
+            switch (part)
+            {
+                case TablePart.RowGroup:
+                    ArrangeParts(anonymous, run, TablePart.Row);
+                    break;
+                case TablePart.Row:
+                    ArrangeParts(anonymous, run, TablePart.Cell);
+                    break;
+                default:
+                    Arrange(anonymous, run, flexContainer: false);
+                    break;
+            }
+            run.Clear();
+            Adopt(parent, anonymous);
+        }
+
+        /// <summary>A text run of spaces, tabs and line breaks only, in a white-space mode that collapses them.</summary>
+        private static bool IsCollapsibleSpace(LayoutBox box)
+        {
+            if (box.Kind != BoxKind.Text)
+                return false;
+            int whiteSpace = box.WhiteSpace;
+            if (whiteSpace is CssKeywords.Pre or CssKeywords.PreWrap or CssKeywords.BreakSpaces)
+                return false;
+            foreach (char c in box.Text.Data)
+            {
+                if (c is not (' ' or '\t' or '\n') || (c == '\n' && whiteSpace == CssKeywords.PreLine))
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>
@@ -273,6 +498,7 @@ namespace BlazorNative.Layout
         {
             LayoutBox box = Rent(KindOf(style.Display.Keyword, flexItem), element, style);
             box.Generated = which;
+            box.TablePart = PartOf(style.Display.Keyword);
             ContentPart[] parts = ((ContentList)style.Content.Data).Parts;
             GeneratedText cache = element.GeneratedText ??= new GeneratedText();
             ref TextNode text = ref which == PseudoElement.Before ? ref cache.Before : ref cache.After;

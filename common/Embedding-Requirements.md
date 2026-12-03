@@ -81,7 +81,7 @@ The shell can be built today only by workarounds that would be replaced later:
 | ER24 | Should | CSS grid: `grid-template-*`, `repeat()`, `fr`, `minmax()`, `auto-fill`/`auto-fit`, gaps, line placement and areas. | Reference pages against Chromium | E1 |
 | ER25 | Could | `contain: layout`, `paint` and `size` as boundaries inside one document. | Costs measured: a change inside a contained box does not grow with the page | Later |
 | ER26 | Could | Layout kept between passes, if ER7 and ER25 leave a page over budget. | Measured on the Perf scenarios | S51 |
-| ER27 | Should | Tables (`display: table` and its parts); stock apps use them through Bootstrap. | Reference pages against Chromium | HM6 (E1) |
+| ER27 | Should | Tables (`display: table` and its parts); stock apps use them through Bootstrap. | Reference pages against Chromium | HM6, done 2026-12-04 (Hosting-Model-Plan §9) |
 
 ### 4.5 Controls and interaction
 

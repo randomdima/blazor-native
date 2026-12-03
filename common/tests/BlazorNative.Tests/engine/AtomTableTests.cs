@@ -17,7 +17,7 @@ public class AtomTableTests
         Assert.True(KnownAtoms.IsKnownElement(KnownAtoms.Figcaption) && !KnownAtoms.IsKnownElement(KnownAtoms.Id));
         foreach (var field in typeof(Css.CssKeywords).GetFields().Where(f => f.IsLiteral))
         {
-            string name = string.Concat(atoms.Name((int)field.GetValue(null)!).Split('-').Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+            string name = string.Concat(atoms.Name((int)field.GetValue(null)!).Split('-', StringSplitOptions.RemoveEmptyEntries).Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
             Assert.Equal(field.Name, name);
         }
     }

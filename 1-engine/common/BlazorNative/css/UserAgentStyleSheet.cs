@@ -2,7 +2,9 @@ namespace BlazorNative.Css
 {
     /// <summary>
     /// The user-agent stylesheet (UI-Engine-Plan.md §4.4): the WHATWG HTML rendering section's rules (§15.3) for the
-    /// elements the engine knows, in its subset: list items with their markers, form controls (U3's), and frames (Mirror-Plan.md N1).
+    /// elements the engine knows, in its subset: list items with their markers, form controls (U3's), frames (Mirror-Plan.md N1),
+    /// and tables (Hosting-Model-Plan.md HM6) as Chromium's sheet gives them, a cell's 1 px padding being what Chromium's
+    /// <c>table</c> element adds to its cells without a <c>cellpadding</c>.
     /// </summary>
     public static class UserAgentStyleSheet
     {
@@ -60,6 +62,17 @@ namespace BlazorNative.Css
             hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; }
             img { overflow: clip; }
             iframe { border: 2px inset; overflow: clip; }
+            table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial; }
+            caption { display: table-caption; text-align: -webkit-center; }
+            colgroup { display: table-column-group; }
+            col { display: table-column; }
+            thead { display: table-header-group; vertical-align: middle; border-color: inherit; }
+            tbody { display: table-row-group; vertical-align: middle; border-color: inherit; }
+            tfoot { display: table-footer-group; vertical-align: middle; border-color: inherit; }
+            table > tr { vertical-align: middle; }
+            tr { display: table-row; vertical-align: inherit; border-color: inherit; }
+            td, th { display: table-cell; vertical-align: inherit; padding: 1px; }
+            th { font-weight: bold; text-align: -internal-center; }
             """;
 
         public static CssStyleSheet Parse(AtomTable atoms, Diagnostics diagnostics) => CssStyleSheet.Parse(Text, Source, CssOrigin.UserAgent, atoms, diagnostics);

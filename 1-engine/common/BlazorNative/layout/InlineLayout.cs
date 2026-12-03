@@ -1038,7 +1038,7 @@ namespace BlazorNative.Layout
             int free = Math.Max(0, available - lineWidth);
             return box.Style.TextAlign.Keyword switch
             {
-                CssKeywords.Center => free / 2,
+                CssKeywords.Center or CssKeywords.WebkitCenter => free / 2,
                 CssKeywords.Right or CssKeywords.End => free,
                 _ => 0,
             };

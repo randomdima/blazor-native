@@ -24,7 +24,7 @@ namespace BlazorNative.Paint
     /// block is outside a scroller still move with it here.
     /// </para>
     /// </remarks>
-    public sealed class Painter(LayoutEngine layout, ScrollState scroll = null)
+    public sealed partial class Painter(LayoutEngine layout, ScrollState scroll = null)
     {
         private readonly record struct Layer(LayoutBox Box, int X, int Y, int Z);
 
@@ -754,6 +754,8 @@ namespace BlazorNative.Paint
                 if (clipped)
                     PopOverflowClip();
             }
+            if (box.Grid is { Collapsed: true })
+                PaintCollapsedBorders(box, x, y);
         }
 
         /// <summary>Step 7: inline content, with atomic boxes painted whole where they occur.</summary>
@@ -1194,6 +1196,8 @@ namespace BlazorNative.Paint
                     : PixelRect.Snap(x + box.BorderLeft, y + box.BorderTop, box.Width - box.BorderLeft - box.BorderRight, box.Height - box.BorderTop - box.BorderBottom);
                 _thumbs.Add((box, padding));
             }
+            if (box.TablePart != TablePart.None && DecorateTablePart(box, x, y))
+                return;
             if ((box.PaintFlags & Decorated) == 0)
                 return;
             bool canvas = box == layout.Root || box == _canvasSource;
@@ -1230,7 +1234,8 @@ namespace BlazorNative.Paint
         /// pieces laid end to end, <paramref name="before"/> the widths of the pieces before this one and
         /// <paramref name="stitched"/> all of theirs, in layout units. Chromium cuts the shadows at the piece's open ends only.
         /// </remarks>
-        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both, int before = 0, int stitched = 0)
+        /// <param name="borders">False for a part whose borders collapse into its table's, which paints them.</param>
+        private void Decorate(ComputedStyle style, int x, int y, int width, int height, bool background, Edges edges = Edges.Both, int before = 0, int stitched = 0, bool borders = true)
         {
             if (!Visible(style))
                 return;
@@ -1258,7 +1263,7 @@ namespace BlazorNative.Paint
             }
             if (shadows != null)
                 Shadows(style, shadows, whole, rect, edges, radii, inset: true);
-            if (sides.Top + sides.Right + sides.Bottom + sides.Left > 0)
+            if (borders && sides.Top + sides.Right + sides.Bottom + sides.Left > 0)
                 _list.Border(rect, radii, sides);
         }
 

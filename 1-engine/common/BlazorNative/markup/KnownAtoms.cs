@@ -15,17 +15,19 @@ namespace BlazorNative
         public const int Small = 38, Sub = 39, Sup = 40, U = 41, S = 42, Mark = 43, Label = 44, Button = 45, Input = 46, Textarea = 47;
         public const int Area = 48, Col = 49, Embed = 50, Source = 51, Track = 52, Wbr = 53, Blockquote = 54, Figure = 55, Figcaption = 56;
         public const int Select = 57, Option = 58, Optgroup = 59, Iframe = 60;
+        public const int Table = 61, Caption = 62, Colgroup = 63, Thead = 64, Tbody = 65, Tfoot = 66, Tr = 67, Td = 68, Th = 69;
 
         /// <summary>The first atom that is not an element name.</summary>
-        public const int FirstAttribute = 61;
+        public const int FirstAttribute = 70;
 
-        // Attributes; the style attribute is the style element's atom, as one name is one atom.
-        public const int Id = 61, Class = 62, Href = 63, Src = 64, Rel = 65, Type = 66, Name = 67, Alt = 68;
-        public const int Width = 69, Height = 70, Content = 71, Value = 72, Checked = 73, Selected = 74, Disabled = 75;
-        public const int Placeholder = 76, Tabindex = 77, For = 78, Start = 79, Rows = 80, Cols = 81, Size = 82;
+        // Attributes; the style attribute is the style element's atom, and span the span element's, as one name is one atom.
+        public const int Id = 70, Class = 71, Href = 72, Src = 73, Rel = 74, Type = 75, Name = 76, Alt = 77;
+        public const int Width = 78, Height = 79, Content = 80, Value = 81, Checked = 82, Selected = 83, Disabled = 84;
+        public const int Placeholder = 85, Tabindex = 86, For = 87, Start = 88, Rows = 89, Cols = 90, Size = 91;
+        public const int Colspan = 92, Rowspan = 93;
 
         /// <summary>How many there are: <see cref="Css.CssKeywords"/> come next.</summary>
-        public const int Count = 83;
+        public const int Count = 94;
 
         public static readonly string[] Names =
         [
@@ -36,9 +38,11 @@ namespace BlazorNative
             "small", "sub", "sup", "u", "s", "mark", "label", "button", "input", "textarea",
             "area", "col", "embed", "source", "track", "wbr", "blockquote", "figure", "figcaption",
             "select", "option", "optgroup", "iframe",
+            "table", "caption", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th",
             "id", "class", "href", "src", "rel", "type", "name", "alt",
             "width", "height", "content", "value", "checked", "selected", "disabled",
             "placeholder", "tabindex", "for", "start", "rows", "cols", "size",
+            "colspan", "rowspan",
         ];
 
         public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute;

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x900">
+<title>Table widths</title>
+<style>
+/* Column widths (Hosting-Model-Plan HM6): the automatic table layout at its max-content width, at 100% (the excess to
+   auto columns by their maximum), squeezed between its columns' minimum and maximum, and narrower than its minimum;
+   percentage and fixed columns beside auto ones; spanning cells wider than the columns they span; col elements with
+   widths; table-layout: fixed from col elements and the first row, with a percentage; a table's own height over its
+   rows, row and section heights, a cell's height with border-box sizing; a centred table whose caption is wider than
+   its grid; a table in a cell, and a table as a flex item. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+table { border-spacing: 3px; background: #cbd5e1; margin-bottom: 6px; }
+td, th { background: #f8fafc; padding: 2px 4px; }
+.full { width: 100%; }
+.squeezed { width: 300px; }
+.narrow { width: 60px; }
+.mixed { width: 520px; }
+.pct { width: 25%; background: #fde68a; }
+.px { width: 90px; background: #bbf7d0; }
+.span { background: #fecaca; }
+.fixed { table-layout: fixed; width: 420px; }
+.fixed2 { table-layout: fixed; width: 50%; }
+.tall { height: 120px; }
+.rowh { height: 40px; }
+.secth { height: 70px; }
+.cellh { height: 30px; box-sizing: border-box; padding: 6px; }
+.center { margin: 0 auto 6px; }
+.center caption { background: #ede9fe; }
+.flex { display: flex; gap: 6px; margin-bottom: 6px; }
+.flex > div { background: #e0f2fe; }
+</style>
+</head>
+<body>
+<table id="auto"><tbody><tr><td>short</td><td>a longer cell with several words</td><td>x</td></tr><tr><td>row two</td><td>b</td><td>wide wide wide</td></tr></tbody></table>
+<table class="full" id="full"><tbody><tr><td>short</td><td>a longer cell with several words</td><td>x</td></tr></tbody></table>
+<table class="squeezed" id="squeezed"><tbody><tr><td>one two three four five</td><td>alpha beta gamma delta epsilon zeta eta</td><td>z</td></tr></tbody></table>
+<table class="narrow" id="narrow"><tbody><tr><td>longword</td><td>anotherword</td></tr></tbody></table>
+<table class="mixed" id="mixed"><tbody><tr><td class="pct">quarter</td><td class="px">ninety</td><td>auto</td><td>auto with more text</td></tr></tbody></table>
+<table class="full" id="pcts"><tbody><tr><td style="width: 30%">thirty</td><td style="width: 50%">fifty</td><td>rest</td></tr></tbody></table>
+<table id="spanning"><tbody><tr><td class="span" colspan="3">a spanning cell wider than the three cells below it together</td></tr><tr><td>a</td><td>bb</td><td>ccc</td></tr><tr><td colspan="2" class="span">two of three</td><td>d</td></tr></tbody></table>
+<table id="colwidths"><colgroup><col style="width: 80px"><col><col style="width: 40px"></colgroup><tbody><tr><td>c1</td><td>c2 grows</td><td>c3</td></tr></tbody></table>
+<table class="fixed" id="fixed"><colgroup><col style="width: 100px"><col></colgroup><tbody><tr><td>col</td><td style="width: 60px">first row</td><td>auto</td><td style="width: 20%">pct</td></tr><tr><td>a cell whose text is far too long for its column</td><td>b</td><td>c</td><td>d</td></tr></tbody></table>
+<table class="fixed2" id="fixed2"><tbody><tr><td>even</td><td>split</td><td>three</td></tr></tbody></table>
+<table class="tall" id="tall"><tbody><tr><td>grows</td><td>to fill</td></tr><tr class="rowh"><td>a row</td><td>forty high</td></tr></tbody><tbody class="secth"><tr><td>section</td><td>seventy</td></tr></tbody></table>
+<table id="cellh"><tbody><tr><td class="cellh">thirty, border-box</td><td style="height: 20px">twenty</td><td>auto</td></tr></tbody></table>
+<table class="center" id="center"><caption>a caption longer than the grid below it</caption><tbody><tr><td>c</td><td>d</td></tr></tbody></table>
+<table id="nested"><tbody><tr><td>outer</td><td><table id="inner"><tbody><tr><td>in</td><td>ner</td></tr><tr><td colspan="2">inner span</td></tr></tbody></table></td></tr></tbody></table>
+<div class="flex"><table id="item"><tbody><tr><td>a flex item</td><td>table</td></tr></tbody></table><div>beside it</div></div>
+</body>
+</html>

@@ -46,6 +46,19 @@ namespace BlazorNative.Layout
         Text,
     }
 
+    /// <summary>What a box is in a table (CSS 2.1 §17.2): from its display, or the anonymous part the box tree made (§17.2.1).</summary>
+    internal enum TablePart : byte
+    {
+        None,
+        Table,
+        Caption,
+        RowGroup,
+        Row,
+        Cell,
+        Column,
+        ColumnGroup,
+    }
+
     /// <summary>Margins that adjoin and collapse into one (CSS 2.1 §8.3.1): the largest positive and the most negative.</summary>
     public readonly record struct CollapsedMargin(int Positive, int Negative)
     {
@@ -149,6 +162,9 @@ namespace BlazorNative.Layout
             InkLeft = InkTop = InkRight = InkBottom = 0;
             TransformEntry = -1;
             RelativeX = RelativeY = 0;
+            TablePart = TablePart.None;
+            Grid = null;
+            TableIndex = -1;
             Memo = default;
         }
 
@@ -192,6 +208,9 @@ namespace BlazorNative.Layout
             InkLeft = InkTop = InkRight = InkBottom = Garbage;
             TransformEntry = Garbage;
             RelativeX = RelativeY = Garbage;
+            TablePart = TablePart.Column;
+            Grid = null;
+            TableIndex = Garbage;
             var content = new ContentLayout
             {
                 Pass = Garbage, Height = Garbage, FirstBaseline = Garbage, LastBaseline = Garbage,
@@ -357,6 +376,15 @@ namespace BlazorNative.Layout
 
         /// <summary>The offset relative positioning adds to where flow put the box.</summary>
         internal int RelativeX, RelativeY;
+
+        /// <summary>The box's part in a table, <see cref="TablePart.None"/> outside one.</summary>
+        internal TablePart TablePart;
+
+        /// <summary>A table's structure and the geometry its last layout gave its grid; null for any other box.</summary>
+        internal TableGrid Grid;
+
+        /// <summary>A cell's index in its table's cells, a row's in its rows: -1 for any other box.</summary>
+        internal int TableIndex = -1;
 
         /// <summary>What this pass already worked out for the box, so a repeat is not done again (<see cref="LayoutMemo"/>).</summary>
         internal LayoutMemo Memo;

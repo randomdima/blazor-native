@@ -17,7 +17,8 @@
 # Keywords:    keywords: K...   (atoms that grammars use besides the keyword lists)
 
 # ---- box
-display | not | box | keyword: block inline inline-block flex inline-flex list-item none | inline
+# Tables (CSS 2.1 §17, Hosting-Model-Plan HM6): table and inline-table, and the parts a table holds.
+display | not | box | keyword: block inline inline-block flex inline-flex list-item none table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
 position | not | box | keyword: static relative absolute fixed sticky | static
 top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto
@@ -33,6 +34,8 @@ overflow-x overflow-y | not | box | keyword: visible hidden clip scroll auto | v
 text-overflow | not | box | keyword: clip ellipsis | clip
 z-index | not | box | integer-or-auto | auto | paint
 vertical-align | not | box | vertical-align | baseline
+# Whether a table lays its columns out from its first row alone (CSS 2.1 §17.5.2.1): only with a width that is not auto.
+table-layout | not | box | keyword: auto fixed | auto
 
 # ---- border
 border-top-width border-right-width border-bottom-width border-left-width | not | border | border-width | medium
@@ -70,7 +73,9 @@ outline-offset | not | outline | length | 0 | paint
 
 # ---- text and fonts
 color | inherited | text | color | black | paint
-text-align | inherited | text | keyword: start end left right center justify | start
+# -webkit-center centres as center does (Chromium's caption default); match-parent computes to the parent's value with
+# start and end made physical; -internal-center (the th default, HTML §15.3.8) to center under a parent left at start.
+text-align | inherited | text | keyword: start end left right center justify -webkit-center -webkit-match-parent match-parent -internal-center | start
 white-space | inherited | text | keyword: normal pre nowrap pre-wrap pre-line break-spaces | normal
 # Text processing and spacing (CSS Text 3 §2.1, §8): change the glyphs or their advances, so layout.
 text-transform | inherited | text | keyword: none uppercase lowercase capitalize | none
@@ -90,6 +95,13 @@ font-size | inherited | font | font-size | medium
 font-weight | inherited | font | font-weight | normal
 font-style | inherited | font | keyword: normal italic oblique | normal
 line-height | inherited | font | line-height | normal
+
+# ---- tables (CSS 2.1 §17.4.1, §17.6): border-spacing is a shorthand of Chromium's two longhands, which
+# getComputedStyle reads; empty-cells only hides the decorations of empty cells, so paint.
+border-collapse | inherited | table | keyword: separate collapse | separate
+-webkit-border-horizontal-spacing -webkit-border-vertical-spacing | inherited | table | non-negative-length | 0
+caption-side | inherited | table | keyword: top bottom | top
+empty-cells | inherited | table | keyword: show hide | show | paint
 
 # ---- flex
 flex-direction | not | flex | keyword: row row-reverse column column-reverse | row
@@ -140,6 +152,7 @@ border-left = border-left-width border-left-style border-left-color | any-order
 border = border-top-width border-top-style border-top-color border-right-width border-right-style border-right-color border-bottom-width border-bottom-style border-bottom-color border-left-width border-left-style border-left-color | border
 overflow = overflow-x overflow-y | pair
 gap = row-gap column-gap | pair
+border-spacing = -webkit-border-horizontal-spacing -webkit-border-vertical-spacing | pair
 flex-flow = flex-direction flex-wrap | any-order
 flex = flex-grow flex-shrink flex-basis | flex
 background = background-color background-image | any-order

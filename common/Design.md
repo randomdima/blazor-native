@@ -127,6 +127,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - type, class, id, attribute, descendant and child selectors, and simple pseudo-classes;
   - the cascade, inheritance and custom properties;
   - the box model, `display` (block, inline, inline-block, none, flex);
+  - tables (Hosting-Model-Plan HM6): `display: table`, `inline-table` and their parts, anonymous table objects, captions, `colspan` and `rowspan`, `border-collapse` (separate with `border-spacing`, collapse with CSS 2.1's conflict resolution), `table-layout` (auto and fixed), `caption-side`, `empty-cells`, `vertical-align` in cells; laid out as Chromium's TableNG lays them out (Tech-Debt E19–E21 for what is left);
   - `position` (static, relative, absolute, fixed), `overflow` clipping;
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
   - fonts, `@font-face` (family, `src` with `url()`, `format()` and `local()`, weight or a weight range, style; TrueType outlines from local URLs, Hosting-Model-Plan HM7), text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
@@ -136,7 +137,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - `@media`: the types `all` and `screen`, `not`, `only` and `and`; `width`, `height` (with min-/max- and the range forms) and `orientation`; and the user preferences `prefers-color-scheme`, `prefers-reduced-motion` and `prefers-contrast`, with a value or alone (Mirror-Plan N3). Preferences are set per document: from the platform for a page, from the host for a nested one. The `color-scheme` property is not supported (Tech-Debt S99);
   - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).
 
-  Grid and filters come when a stage needs them; transforms came with U3.6 and `box-shadow` with Tech-Debt E5.
+  Grid, floats and filters come when a stage needs them; transforms came with U3.6 and `box-shadow` with Tech-Debt E5.
 
 ### 3.5 Markup files are strict
 

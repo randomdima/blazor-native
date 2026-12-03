@@ -62,6 +62,11 @@ public class PaintTests
             LayoutBox box = Find(engine.Root, element);
             if (box == null || box.Kind == BoxKind.Inline || box == engine.Root || element.Tag == KnownAtoms.Body)
                 continue;
+            // A table paints around its grid without its captions, and row groups, rows and columns into their cells (the frames check them).
+            if (box.TablePart is TablePart.Table or TablePart.RowGroup or TablePart.Row or TablePart.Column or TablePart.ColumnGroup)
+                continue;
+            if (box.TablePart == TablePart.Cell && box.Children.Count == 0 && box.Style[CssProperty.EmptyCells].Keyword == CssKeywords.Hide)
+                continue;
             CssValue background = box.Style[CssProperty.BackgroundColor];
             if (background.Kind != CssValueKind.Color || (background.Rgba & 0xFF) == 0)
                 continue;

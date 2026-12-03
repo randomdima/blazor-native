@@ -29,6 +29,7 @@ namespace BlazorNative.Layout
             Inline = new InlineLayout(this);
             Positioned = new PositionedLayout(this);
             Flex = new FlexLayout(this);
+            Table = new TableLayout(this);
             Builder = new BoxTreeBuilder(diagnostics, Counters);
         }
 
@@ -41,6 +42,7 @@ namespace BlazorNative.Layout
         internal InlineLayout Inline { get; }
         internal PositionedLayout Positioned { get; }
         internal FlexLayout Flex { get; }
+        internal TableLayout Table { get; }
         private BoxTreeBuilder Builder { get; }
 
         /// <summary>The box tree's root, valid until the next <see cref="Layout"/>, which recycles its boxes (<see cref="LayoutBox"/>).</summary>

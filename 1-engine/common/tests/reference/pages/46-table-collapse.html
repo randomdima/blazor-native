@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x420">
+<title>Collapsed borders</title>
+<style>
+/* border-collapse: collapse (Hosting-Model-Plan HM6, CSS 2.1 §17.6.2): every edge takes the widest border of the
+   cells, rows, row groups, columns and table around it (hidden beating all, then the cell before the row, the row
+   before its group, the group before the column, the column before the table); each cell and the table take half of
+   their edges into their border boxes, odd widths split as Chromium splits them; spanning cells; the joints where
+   edges cross won by the wider; cell backgrounds under the borders. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+table { border-collapse: collapse; margin-bottom: 10px; }
+td, th { padding: 4px 6px; }
+.plain { border: 3px solid #1e293b; }
+.plain td, .plain th { border: 1px solid #64748b; }
+.plain thead { border-bottom: 2px solid #0369a1; }
+.plain .thick { border-top: 5px solid #b91c1c; }
+.plain .none { border: none; }
+.plain .hidden { border-left-style: hidden; }
+.plain .bg { background: #fef3c7; }
+.plain tbody tr:nth-child(2) { border: 3px solid #15803d; }
+.spans { border: 1px solid #334155; }
+.spans td { border: 2px solid #7c3aed; background: #f5f3ff; }
+.spans .wide { border-color: #ea580c; }
+.cols { border: 2px solid #475569; }
+.cols col.marked { border: 4px solid #db2777; }
+.cols td { border: 1px solid #94a3b8; }
+.bottoms { width: 400px; }
+.bottoms td, .bottoms th { border-bottom: 1px solid #dee2e6; text-align: left; }
+.bottoms thead { vertical-align: bottom; }
+.bottoms tbody { vertical-align: top; }
+</style>
+</head>
+<body>
+<table class="plain" id="plain">
+<thead><tr><th>Name</th><th>Role</th><th>Since</th></tr></thead>
+<tbody>
+<tr><td>Jane Doe</td><td class="thick">Engineer</td><td class="bg">2019</td></tr>
+<tr><td>John Smith</td><td>Designer</td><td class="hidden">2021</td></tr>
+<tr><td class="none">Alex</td><td>Analyst</td><td>2023</td></tr>
+</tbody>
+</table>
+<table class="spans" id="spans">
+<tbody>
+<tr><td rowspan="2">two rows</td><td class="wide" colspan="2">two columns</td></tr>
+<tr><td>a</td><td>b</td></tr>
+<tr><td>c</td><td>d</td><td>e</td></tr>
+</tbody>
+</table>
+<table class="cols" id="cols">
+<colgroup><col><col class="marked"><col></colgroup>
+<tbody><tr><td>one</td><td>two</td><td>three</td></tr><tr><td>four</td><td>five</td><td>six</td></tr></tbody>
+</table>
+<table class="bottoms" id="bottoms">
+<thead><tr><th>Date</th><th>Temp. (C)</th><th>Summary</th></tr></thead>
+<tbody><tr><td>3/12/2026</td><td>21</td><td>Mild</td></tr><tr><td>4/12/2026</td><td>-3</td><td>Freezing</td></tr></tbody>
+</table>
+</body>
+</html>

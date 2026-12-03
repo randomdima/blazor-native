@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="1200x720">
+<meta name="bn-state" content="hover hover #hovered">
+<title>Bootstrap tables</title>
+<style>
+/* Bootstrap 5's tables as the stock Blazor template uses them (Hosting-Model-Plan HM6): the Weather page's .table, then
+   .table-striped with .table-hover (a row hovered through its first cell in the state), a caption, and .table-bordered with .table-sm.
+   The rules below are the subset of Bootstrap v5.3.8 these need, copied from the template's bootstrap.min.css with the
+   light theme's custom properties; -webkit-text-size-adjust and -webkit-tap-highlight-color are left out, as the
+   engine reports them. The template's app.css gives the font.
+
+   Bootstrap v5.3.8 (https://getbootstrap.com/), Copyright 2011-2025 The Bootstrap Authors, MIT licence:
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+   rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+   permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright
+   notice and this permission notice shall be included in all copies or substantial portions of the Software. THE
+   SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+:root{--bs-body-font-size:1rem;--bs-body-font-weight:400;--bs-body-line-height:1.5;--bs-body-color:#212529;--bs-body-bg:#fff;--bs-emphasis-color:#000;--bs-emphasis-color-rgb:0,0,0;--bs-secondary-color:rgba(33, 37, 41, 0.75);--bs-heading-color:inherit;--bs-border-width:1px;--bs-border-color:#dee2e6}
+*,::after,::before{box-sizing:border-box}
+body{margin:0;font-family:var(--bs-body-font-family);font-size:var(--bs-body-font-size);font-weight:var(--bs-body-font-weight);line-height:var(--bs-body-line-height);color:var(--bs-body-color);text-align:var(--bs-body-text-align);background-color:var(--bs-body-bg)}
+.h1,.h2,.h3,.h4,.h5,.h6,h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2;color:var(--bs-heading-color)}
+.h1,h1{font-size:calc(1.375rem + 1.5vw)}
+p{margin-top:0;margin-bottom:1rem}
+table{caption-side:bottom;border-collapse:collapse}
+caption{padding-top:.5rem;padding-bottom:.5rem;color:var(--bs-secondary-color);text-align:left}
+th{text-align:inherit;text-align:-webkit-match-parent}
+tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}
+.table{--bs-table-color-type:initial;--bs-table-bg-type:initial;--bs-table-color-state:initial;--bs-table-bg-state:initial;--bs-table-color:var(--bs-emphasis-color);--bs-table-bg:var(--bs-body-bg);--bs-table-border-color:var(--bs-border-color);--bs-table-accent-bg:transparent;--bs-table-striped-color:var(--bs-emphasis-color);--bs-table-striped-bg:rgba(var(--bs-emphasis-color-rgb), 0.05);--bs-table-active-color:var(--bs-emphasis-color);--bs-table-active-bg:rgba(var(--bs-emphasis-color-rgb), 0.1);--bs-table-hover-color:var(--bs-emphasis-color);--bs-table-hover-bg:rgba(var(--bs-emphasis-color-rgb), 0.075);width:100%;margin-bottom:1rem;vertical-align:top;border-color:var(--bs-table-border-color)}
+.table>:not(caption)>*>*{padding:.5rem .5rem;color:var(--bs-table-color-state,var(--bs-table-color-type,var(--bs-table-color)));background-color:var(--bs-table-bg);border-bottom-width:var(--bs-border-width);box-shadow:inset 0 0 0 9999px var(--bs-table-bg-state,var(--bs-table-bg-type,var(--bs-table-accent-bg)))}
+.table>tbody{vertical-align:inherit}
+.table>thead{vertical-align:bottom}
+.table-sm>:not(caption)>*>*{padding:.25rem .25rem}
+.table-bordered>:not(caption)>*{border-width:var(--bs-border-width) 0}
+.table-bordered>:not(caption)>*>*{border-width:0 var(--bs-border-width)}
+.table-striped>tbody>tr:nth-of-type(odd)>*{--bs-table-color-type:var(--bs-table-striped-color);--bs-table-bg-type:var(--bs-table-striped-bg)}
+.table-hover>tbody>tr:hover>*{--bs-table-color-state:var(--bs-table-hover-color);--bs-table-bg-state:var(--bs-table-hover-bg)}
+.px-4{padding-right:1.5rem!important;padding-left:1.5rem!important}
+/* The template's app.css. */
+html, body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+.content { padding-top: 1.1rem; }
+</style>
+</head>
+<body>
+<article class="content px-4" id="weather">
+<h1>Weather</h1>
+<p>This component demonstrates showing data.</p>
+<table class="table" id="forecasts">
+<thead>
+<tr>
+<th>Date</th>
+<th aria-label="Temperature in Celsius">Temp. (C)</th>
+<th aria-label="Temperature in Fahrenheit">Temp. (F)</th>
+<th>Summary</th>
+</tr>
+</thead>
+<tbody>
+<tr><td>12/4/2026</td><td>21</td><td>69</td><td>Mild</td></tr>
+<tr><td>12/5/2026</td><td>-4</td><td>25</td><td>Freezing</td></tr>
+<tr><td>12/6/2026</td><td>35</td><td>94</td><td>Hot</td></tr>
+<tr><td>12/7/2026</td><td>9</td><td>48</td><td>Chilly</td></tr>
+<tr><td>12/8/2026</td><td>52</td><td>125</td><td>Scorching</td></tr>
+</tbody>
+</table>
+<table class="table table-striped table-hover" id="striped">
+<caption>Striped rows, the second hovered in the state</caption>
+<thead><tr><th>#</th><th>First</th><th>Last</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Jane</td><td>Doe</td></tr>
+<tr><td id="hovered">2</td><td>John</td><td>Smith</td></tr>
+<tr><td>3</td><td>Alex</td><td>Example</td></tr>
+</tbody>
+</table>
+<table class="table table-bordered table-sm" id="bordered">
+<thead><tr><th>Key</th><th>Value</th></tr></thead>
+<tbody><tr><td>Bordered</td><td>and small</td></tr><tr><td>Second</td><td>row</td></tr></tbody>
+</table>
+</article>
+</body>
+</html>
