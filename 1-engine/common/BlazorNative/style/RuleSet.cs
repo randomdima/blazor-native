@@ -179,13 +179,13 @@ namespace BlazorNative.Style
     }
 
     /// <summary>
-    /// The rules of a set of stylesheets that apply at a viewport size (their <c>@media</c> matches): the element's own,
+    /// The rules of a set of stylesheets that apply at a viewport size and preferences (their <c>@media</c> matches): the element's own,
     /// its <c>::before</c>'s and its <c>::after</c>'s, each bucketed (<see cref="RuleBuckets"/>); and the invalidation
     /// index of the names and states their selectors test.
     /// </summary>
     internal sealed class RuleSet
     {
-        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight)
+        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, MediaPreferences preferences)
         {
             int entries = 0;
             var states = new List<StateTest>();
@@ -196,7 +196,7 @@ namespace BlazorNative.Style
             {
                 foreach (CssStyleRule rule in sheet.Rules)
                 {
-                    if (rule.Media != null && !rule.Media.Matches(viewportWidth, viewportHeight))
+                    if (rule.Media != null && !rule.Media.Matches(viewportWidth, viewportHeight, preferences))
                     {
                         order++;
                         continue;

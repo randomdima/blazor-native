@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Images;
 using BlazorNative.Paint;
@@ -111,6 +112,27 @@ namespace BlazorNative
         /// <summary>Forgets <paramref name="frame"/>'s nested document: shown again, its source is resolved anew. False when it had none.</summary>
         public bool Close(Element frame) => frame != null && _frames.Remove(frame);
 
+        private readonly Dictionary<Element, MediaPreferences> _preferences = new Dictionary<Element, MediaPreferences>();
+
+        /// <summary>
+        /// The preferences <paramref name="frame"/>'s nested document's media features see (Mirror-Plan.md N3): a host's
+        /// theme for one view; null, the host document's own (<see cref="DocumentView.Preferences"/>), which is the default.
+        /// Kept for the element across sources and <see cref="Close"/>; applied when the frame is next shown, restyling only
+        /// what a flipped <c>@media</c> reaches. For the host app's services, never its components.
+        /// </summary>
+        public void SetPreferences(Element frame, MediaPreferences? preferences)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            if (preferences is { } set)
+                _preferences[frame] = set;
+            else
+                _preferences.Remove(frame);
+        }
+
+        /// <summary>The preferences <paramref name="frame"/>'s nested document sees: its own (<see cref="SetPreferences"/>), else its host's.</summary>
+        public MediaPreferences PreferencesOf(Element frame)
+            => frame != null && _preferences.TryGetValue(frame, out MediaPreferences own) ? own : _host.Preferences;
+
         /// <summary>A shown nested document has something moving (<see cref="DocumentView.NeedsFrames"/>).</summary>
         public bool NeedsFrames
         {
@@ -161,6 +183,7 @@ namespace BlazorNative
                 if (view != null)
                 {
                     view.DeviceScale = _host.DeviceScale;
+                    view.Preferences = PreferencesOf(shown.Element);
                     view.Update(shown.Content.Width, shown.Content.Height);
                     if (frame.Fragment != null)
                     {

@@ -6,8 +6,10 @@ namespace BlazorNative.Css
     /// <summary>
     /// An <c>@media</c> rule's query list (Media Queries Level 4) in the engine's subset: the media types all and screen,
     /// <c>not</c> and <c>only</c>, features joined by <c>and</c>, and the features width, height (with min-/max- and the
-    /// range forms <c>&lt;</c> <c>&lt;=</c> <c>&gt;</c> <c>&gt;=</c> <c>=</c>) and orientation. A query outside the subset is
-    /// reported and matches nothing, as the spec has an unknown one.
+    /// range forms <c>&lt;</c> <c>&lt;=</c> <c>&gt;</c> <c>&gt;=</c> <c>=</c>) and orientation; and Level 5's user
+    /// preferences, <c>prefers-color-scheme</c>, <c>prefers-reduced-motion</c> and <c>prefers-contrast</c>, with a value
+    /// or alone (<see cref="MediaPreferences"/>). A query outside the subset is reported and matches nothing, as the spec
+    /// has an unknown one.
     /// </summary>
     public sealed class CssMedia
     {
@@ -16,6 +18,9 @@ namespace BlazorNative.Css
             Width,
             Height,
             Orientation,
+            ColorScheme,
+            ReducedMotion,
+            Contrast,
         }
 
         private enum Comparison : byte
@@ -27,7 +32,10 @@ namespace BlazorNative.Css
             Greater,
         }
 
-        /// <summary>A feature test; an orientation's value is 0 for portrait, 1 for landscape.</summary>
+        /// <summary>
+        /// A feature test; an orientation's value is 0 for portrait, 1 for landscape; a preference's is its enum's value
+        /// (reduced motion 1), so a feature alone, true for any value but no-preference, is "greater than 0".
+        /// </summary>
         private readonly record struct Test(Feature Feature, Comparison Comparison, float Value);
 
         /// <summary>A query: its tests all hold, unless <see cref="Never"/> (print, or outside the subset); negated by not.</summary>
@@ -47,39 +55,45 @@ namespace BlazorNative.Css
         /// <summary>The <c>@media</c> this one is nested in, which must match too; null at the top.</summary>
         public CssMedia Outer { get; }
 
-        /// <summary>Whether a viewport of this size in CSS pixels matches: any query of the list, and the outer rule's.</summary>
-        public bool Matches(float width, float height)
+        /// <summary>Whether a viewport of this size in CSS pixels matches with the default preferences.</summary>
+        public bool Matches(float width, float height) => Matches(width, height, default);
+
+        /// <summary>Whether a viewport of this size in CSS pixels matches with these preferences: any query of the list, and the outer rule's.</summary>
+        public bool Matches(float width, float height, MediaPreferences preferences)
         {
-            if (Outer != null && !Outer.Matches(width, height))
+            if (Outer != null && !Outer.Matches(width, height, preferences))
                 return false;
             if (_queries.Length == 0)
                 return true;                                    // an empty list is "all"
             foreach (Query query in _queries)
             {
-                if (Holds(query, width, height) != query.Not)
+                if (Holds(query, width, height, preferences) != query.Not)
                     return true;
             }
             return false;
         }
 
-        private static bool Holds(Query query, float width, float height)
+        private static bool Holds(Query query, float width, float height, MediaPreferences preferences)
         {
             if (query.Never)
                 return false;
             foreach (Test test in query.Tests)
             {
-                if (!Holds(test, width, height))
+                if (!Holds(test, width, height, preferences))
                     return false;
             }
             return true;
         }
 
-        private static bool Holds(Test test, float width, float height)
+        private static bool Holds(Test test, float width, float height, MediaPreferences preferences)
         {
             float actual = test.Feature switch
             {
                 Feature.Width => width,
                 Feature.Height => height,
+                Feature.ColorScheme => (float)preferences.ColorScheme,
+                Feature.ReducedMotion => preferences.ReducedMotion ? 1 : 0,
+                Feature.Contrast => (float)preferences.Contrast,
                 _ => width > height ? 1 : 0,                    // portrait when height >= width (§4.5)
             };
             return test.Comparison switch
@@ -151,7 +165,10 @@ namespace BlazorNative.Css
             return new Query(false, true, []);
         }
 
-        /// <summary>A parenthesised feature: <c>(name: value)</c>, <c>(name op value)</c> or <c>(value op name)</c>.</summary>
+        /// <summary>
+        /// A parenthesised feature: <c>(name: value)</c>, <c>(name op value)</c> or <c>(value op name)</c>; a preference
+        /// also alone, <c>(name)</c>.
+        /// </summary>
         private static bool ParseFeature(CssSyntax syntax, int open, int close, List<Test> tests)
         {
             var parts = new List<int>();
@@ -159,6 +176,12 @@ namespace BlazorNative.Css
             {
                 if (syntax.Tokens[i].Kind != CssTokenKind.Whitespace)
                     parts.Add(i);
+            }
+            if (parts.Count == 1 && syntax.Tokens[parts[0]].Kind == CssTokenKind.Ident && Preference(syntax.Value(parts[0])) is { } alone)
+            {
+                // Media Queries 5: prefers-color-scheme has no value that is false alone; the others' no-preference is.
+                tests.Add(new Test(alone, alone == Feature.ColorScheme ? Comparison.GreaterOrEqual : Comparison.Greater, 0));
+                return true;
             }
             if (parts.Count == 3 && syntax.Tokens[parts[0]].Kind == CssTokenKind.Ident && syntax.Tokens[parts[1]].Kind == CssTokenKind.Colon)
                 return Plain(syntax, syntax.Value(parts[0]), parts[2], tests);
@@ -184,6 +207,13 @@ namespace BlazorNative.Css
                 tests.Add(new Test(Feature.Orientation, Comparison.Equal, portrait ? 0 : 1));
                 return true;
             }
+            if (Preference(name) is { } preference)
+            {
+                if (syntax.Tokens[value].Kind != CssTokenKind.Ident || PreferenceValue(preference, syntax.Value(value)) is not { } code)
+                    return false;
+                tests.Add(new Test(preference, Comparison.Equal, code));
+                return true;
+            }
             Comparison comparison = Comparison.Equal;
             if (name.StartsWith("min-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("max-", StringComparison.OrdinalIgnoreCase))
             {
@@ -200,6 +230,29 @@ namespace BlazorNative.Css
             => name.Equals("width", StringComparison.OrdinalIgnoreCase) ? Feature.Width
              : name.Equals("height", StringComparison.OrdinalIgnoreCase) ? Feature.Height
              : null;
+
+        private static Feature? Preference(ReadOnlySpan<char> name)
+            => name.Equals("prefers-color-scheme", StringComparison.OrdinalIgnoreCase) ? Feature.ColorScheme
+             : name.Equals("prefers-reduced-motion", StringComparison.OrdinalIgnoreCase) ? Feature.ReducedMotion
+             : name.Equals("prefers-contrast", StringComparison.OrdinalIgnoreCase) ? Feature.Contrast
+             : null;
+
+        /// <summary>A preference's keyword as its <see cref="Test"/> value; null for one it does not take.</summary>
+        private static float? PreferenceValue(Feature feature, ReadOnlySpan<char> keyword)
+        {
+            string[] values = feature switch
+            {
+                Feature.ColorScheme => ["light", "dark"],
+                Feature.ReducedMotion => ["no-preference", "reduce"],
+                _ => ["no-preference", "more", "less", "custom"],
+            };
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (keyword.Equals(values[i], StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return null;
+        }
 
         /// <summary>'&lt;', '&lt;=', '&gt;', '&gt;=' or '=' as delimiter tokens, with no space inside.</summary>
         private static Comparison? Operator(CssSyntax syntax, int[] tokens)

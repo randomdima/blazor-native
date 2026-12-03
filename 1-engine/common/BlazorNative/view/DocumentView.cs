@@ -84,6 +84,36 @@ namespace BlazorNative
         public StyleEngine Style => style;
 
         /// <summary>
+        /// The document's sheets, followed: when set (the style engine made with its <see cref="DocumentSheets.List"/>), each
+        /// <see cref="Update"/> first reads what changed in the head or behind a loaded sheet (a host's theme sheet,
+        /// <see cref="HostedResources"/>), the whole document restyled then. Null: the sheets the engine was made with stay.
+        /// </summary>
+        public DocumentSheets Sheets { get; init; }
+
+        /// <summary>
+        /// Brings the sheets up to date (<see cref="Sheets"/>); whether they changed, the document then marked for restyle.
+        /// <see cref="Update"/> calls it first.
+        /// </summary>
+        public bool RefreshSheets()
+        {
+            if (Sheets == null || !Sheets.Refresh())
+                return false;
+            style.SheetsChanged(document);
+            return true;
+        }
+
+        /// <summary>
+        /// What the document's user-preference media features see (<see cref="StyleEngine.SetPreferences"/>, Mirror-Plan.md N3):
+        /// a top-level page's from its platform, a nested document's from its host (<see cref="DocumentFrames.SetPreferences"/>).
+        /// Setting it restyles only what a flipped <c>@media</c> reaches, at the next <see cref="Update"/>.
+        /// </summary>
+        public MediaPreferences Preferences
+        {
+            get => style.Preferences;
+            set => style.SetPreferences(value, document);
+        }
+
+        /// <summary>
         /// The device pixel ratio the document is styled at (<see cref="StyleEngine.DeviceScale"/>): <see cref="Update"/>'s
         /// size, layout, the display list, hit testing, scroll offsets and the frame are in device px; what the page reads
         /// (<see cref="TryGetBoundingClientRect"/>, events' coordinates) is in CSS px. Setting it restyles and lays out the whole
@@ -208,6 +238,7 @@ namespace BlazorNative
                 ElementsRestyled = 0;
                 styledBefore = style.ElementsStyled;
             }
+            RefreshSheets();
             bool resized = width != _width || height != _height;
             if (resized)
             {

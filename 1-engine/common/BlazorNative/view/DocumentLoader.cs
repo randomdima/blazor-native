@@ -13,8 +13,8 @@ namespace BlazorNative
 {
     /// <summary>
     /// Documents loaded through a resource port into views: the markup parsed, the sheets its head names (style elements
-    /// and linked sheets, in order) after the user agent's, its images decoded; and its frames' documents loaded the same
-    /// way, relative to it (Mirror-Plan.md N1).
+    /// and linked sheets, in order) after the user agent's, followed as they change (<see cref="DocumentSheets"/>), its
+    /// images decoded; and its frames' documents loaded the same way, relative to it (Mirror-Plan.md N1).
     /// </summary>
     public static class DocumentLoader
     {
@@ -31,18 +31,11 @@ namespace BlazorNative
             Document document = MarkupParser.Parse(markup, name, atoms, diagnostics);
             if (document == null)
                 return null;
-            var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
-            Element head = document.DocumentElement?.FirstElementChild;
-            for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
-            {
-                if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                    AddSheet(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, diagnostics, location), resources, atoms, diagnostics, sheets);
-                else if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href)
-                    LoadSheet(href, location, resources, atoms, diagnostics, sheets);
-            }
+            var sheets = new DocumentSheets(document, location, name, resources, diagnostics);
             var images = new ImageStore();
             images.LoadAsync(document, location, resources, diagnostics).GetAwaiter().GetResult();
-            var view = new DocumentView(document, new StyleEngine(atoms, sheets, DefaultWidth, DefaultHeight, diagnostics), new LayoutEngine(text.ForDocument(sheets, location, resources, diagnostics), diagnostics) { Images = images });
+            var view = new DocumentView(document, new StyleEngine(atoms, sheets.List, DefaultWidth, DefaultHeight, diagnostics),
+                new LayoutEngine(text.ForDocument(sheets.List, location, resources, diagnostics), diagnostics) { Images = images }) { Sheets = sheets };
             view.Frames.Resolver = Resolver(location, text, resources, diagnostics);
             return view;
         }

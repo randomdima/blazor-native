@@ -91,7 +91,7 @@ namespace BlazorNative.Style
             _diagnostics = diagnostics;
             ViewportWidth = viewportWidth;
             ViewportHeight = viewportHeight;
-            _rules = new RuleSet(sheets, viewportWidth, viewportHeight);
+            _rules = NewRules();
             _mediaMatched = MediaMatched();
             for (int i = 0; i < CssProperties.Count; i++)
             {
@@ -162,7 +162,7 @@ namespace BlazorNative.Style
             DeviceScale = ratio;
             _mediumFontSize = DefaultFontSize * ratio;
             ComputeInitials();
-            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
+            _rules = NewRules();
             _mediaMatched = MediaMatched();
             _keyframesFlipped = KeyframesInMedia();
             Attach(document);
@@ -295,7 +295,7 @@ namespace BlazorNative.Style
             bool flipped = MediaFlipped();
             if (flipped)
             {
-                _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
+                _rules = NewRules();
                 _mediaMatched = MediaMatched();
                 _keyframesFlipped = KeyframesInMedia();
                 Attach(document);
@@ -313,12 +313,105 @@ namespace BlazorNative.Style
         /// </summary>
         public void SheetsChanged(Document document)
         {
-            _rules = new RuleSet(_sheets, CssViewportWidth, CssViewportHeight);
+            _rules = NewRules();
             _mediaMatched = MediaMatched();
             _keyframesFlipped = KeyframesInMedia();
             Attach(document);
             ClearCache();
             document.DocumentElement?.MarkDirty(NodeFlags.StyleDirty);
+        }
+
+        /// <summary>What the user-preference media features see (<see cref="SetPreferences"/>); the default until set.</summary>
+        public MediaPreferences Preferences { get; private set; }
+
+        /// <summary>
+        /// New user preferences (Mirror-Plan.md N3). Nothing happens unless an <c>@media</c> starts or stops matching; then the
+        /// rules come anew, and only the elements a rule under such an <c>@media</c> matches (for itself or a pseudo-element)
+        /// are restyled, with the children their new styles reach, and those naming an animation when <c>@keyframes</c> under
+        /// one flipped. Not a per-frame path: it walks the document once.
+        /// </summary>
+        public void SetPreferences(MediaPreferences preferences, Document document)
+        {
+            MediaPreferences old = Preferences;
+            if (preferences == old)
+                return;
+            Preferences = preferences;
+            if (!MediaFlipped())
+                return;
+            _rules = NewRules();
+            _mediaMatched = MediaMatched();
+            Attach(document);
+            ClearCache();                               // its keys are places in the rule set, which moved
+            MarkFlipped(document, old);
+        }
+
+        private RuleSet NewRules() => new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, Preferences);
+
+        /// <summary>Marks what the rules and keyframes whose <c>@media</c> matched at <paramref name="old"/> and no longer do, or the reverse, reach.</summary>
+        private void MarkFlipped(Document document, MediaPreferences old)
+        {
+            var flipped = new RuleBuckets();
+            bool keyframes = false;
+            foreach (CssStyleSheet sheet in _sheets)
+            {
+                foreach (CssStyleRule rule in sheet.Rules)
+                {
+                    if (rule.Media != null && Flipped(rule.Media, old))
+                    {
+                        foreach (Selector selector in rule.Selectors)
+                            flipped.Add(new RuleEntry(selector, rule, sheet.Origin, 0, 0));
+                    }
+                }
+                foreach (Keyframes k in sheet.Keyframes)
+                    keyframes |= k.Media != null && Flipped(k.Media, old);
+            }
+            flipped.Complete();
+            _keyframesFlipped |= keyframes;
+            if (flipped.IsEmpty && !keyframes)
+                return;
+            for (Element element = document.DocumentElement; element != null; element = NextInTree(element))
+            {
+                if (MatchesAny(flipped, element) || (keyframes && element.Style != null && NamesAnimation(element.Style)))
+                    element.MarkDirty(NodeFlags.SelfStyleDirty);
+            }
+        }
+
+        private bool Flipped(CssMedia media, MediaPreferences old)
+            => media.Matches(CssViewportWidth, CssViewportHeight, old) != media.Matches(CssViewportWidth, CssViewportHeight, Preferences);
+
+        private static bool MatchesAny(RuleBuckets rules, Element element)
+        {
+            if (element.Id != AtomTable.None && MatchesAny(rules.ById(element.Id), element))
+                return true;
+            foreach (int atom in element.Classes)
+            {
+                if (MatchesAny(rules.ByClass(atom), element))
+                    return true;
+            }
+            return MatchesAny(rules.ByTag(element.Tag), element) || MatchesAny(rules.Universal, element);
+        }
+
+        private static bool MatchesAny(RuleEntry[] entries, Element element)
+        {
+            foreach (RuleEntry entry in entries)
+            {
+                if (entry.Selector.Matches(element))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>The element after <paramref name="element"/> in tree order, elements only; null after the last.</summary>
+        private static Element NextInTree(Element element)
+        {
+            if (element.FirstElementChild is { } child)
+                return child;
+            for (; element != null; element = element.Parent as Element)
+            {
+                if (element.NextElementSibling is { } next)
+                    return next;
+            }
+            return null;
         }
 
         /// <summary>Empties the shared-style cache and marks the whole document for restyle (a bench's pass without hits).</summary>
@@ -347,7 +440,7 @@ namespace BlazorNative.Style
             {
                 foreach (CssMedia media in sheet.Media)
                 {
-                    if (i >= _mediaMatched.Length || media.Matches(CssViewportWidth, CssViewportHeight) != _mediaMatched[i])
+                    if (i >= _mediaMatched.Length || media.Matches(CssViewportWidth, CssViewportHeight, Preferences) != _mediaMatched[i])
                         return true;
                     i++;
                 }
@@ -398,7 +491,7 @@ namespace BlazorNative.Style
             foreach (CssStyleSheet sheet in _sheets)
             {
                 foreach (CssMedia media in sheet.Media)
-                    matched.Add(media.Matches(CssViewportWidth, CssViewportHeight));
+                    matched.Add(media.Matches(CssViewportWidth, CssViewportHeight, Preferences));
             }
             return matched.ToArray();
         }
@@ -452,7 +545,7 @@ namespace BlazorNative.Style
             {
                 foreach (Keyframes keyframes in sheet.Keyframes)
                 {
-                    if (keyframes.Name == name && (keyframes.Media == null || keyframes.Media.Matches(CssViewportWidth, CssViewportHeight)))
+                    if (keyframes.Name == name && (keyframes.Media == null || keyframes.Media.Matches(CssViewportWidth, CssViewportHeight, Preferences)))
                         found = keyframes;
                 }
             }

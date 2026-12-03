@@ -25,6 +25,9 @@
 // is the page with that element, or the viewport, scrolled to that offset; "NAME check #ID" with that checkbox or radio
 // button checked. The command line cannot force a pseudo-class, so the page's :hover and :active become attribute selectors
 // that a script sets on the element and its ancestors, which is what those pseudo-classes match.
+//
+// A page may ask for user preferences with <meta name="bn-media" content="prefers-color-scheme: dark; prefers-reduced-motion:
+// reduce"> (Mirror-Plan.md N3): Chromium renders it with the flags that emulate them, and the engine's tests style it with them.
 
 using System;
 using System.Collections.Generic;
@@ -347,6 +350,32 @@ static class UiReference
         return ReplaceFirst(html, "</body>", script + "</body>");
     }
 
+    /// <summary>
+    /// The Chromium flags that emulate the page's user preferences (Mirror-Plan.md N3), its
+    /// <c>&lt;meta name="bn-media" content="prefers-color-scheme: dark; prefers-reduced-motion: reduce"&gt;</c>, which the
+    /// engine's tests read too. Chromium 158 has no flag for prefers-contrast alone (--force-high-contrast forces colours as
+    /// well), so a page cannot ask for it.
+    /// </summary>
+    private static string[] MediaFlags(string html)
+    {
+        Match match = Regex.Match(html, "<meta\\s+name=\"bn-media\"\\s+content=\"([^\"]+)\"");
+        if (!match.Success)
+            return [];
+        var flags = new List<string>();
+        foreach (string feature in match.Groups[1].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            flags.Add(Regex.Replace(feature, "\\s+", "") switch
+            {
+                "prefers-color-scheme:dark" => "--blink-settings=preferredColorScheme=0",
+                "prefers-color-scheme:light" => "--blink-settings=preferredColorScheme=1",
+                "prefers-reduced-motion:reduce" => "--force-prefers-reduced-motion",
+                "prefers-reduced-motion:no-preference" => "--force-prefers-no-reduced-motion",
+                _ => throw new InvalidDataException($"bn-media '{feature}': the harness emulates prefers-color-scheme (light, dark) and prefers-reduced-motion (reduce, no-preference)"),
+            });
+        }
+        return [.. flags];
+    }
+
     private static (int Width, int Height) Viewport(string html)
     {
         Match match = Regex.Match(html, "<meta\\s+name=\"bn-viewport\"\\s+content=\"(\\d+)x(\\d+)\"");
@@ -457,6 +486,7 @@ static class UiReference
         string source = Path.Combine(Pages, name + ".html");
         string html = File.ReadAllText(source);
         (int Width, int Height) size = Viewport(html);
+        string[] media = MediaFlags(html);
         // The geometry run reads a copy beside the pages' copies, so relative links still resolve.
         string pagesCopy = Path.Combine(work, "pages");
         if (Directory.Exists(pagesCopy))
@@ -469,11 +499,11 @@ static class UiReference
 
         string output = VariantName(name, ratio);
         string shot = Path.Combine(outDir, output + ".png");
-        (_, string stderr) = Run(browser, work, size, [$"--screenshot={shot}", "file://" + source], ratio);
+        (_, string stderr) = Run(browser, work, size, [.. media, $"--screenshot={shot}", "file://" + source], ratio);
         if (!File.Exists(shot))
             throw new InvalidOperationException($"{output}: no screenshot: {Tail(stderr)}");
         var window = (size.Width, size.Height + ChromeHeight(browser, work, ratio));
-        (string stdout, stderr) = Run(browser, work, window, ["--dump-dom", "file://" + instrumented], ratio);
+        (string stdout, stderr) = Run(browser, work, window, [.. media, "--dump-dom", "file://" + instrumented], ratio);
         Match match = Regex.Match(stdout, $"<script type=\"application/json\" id=\"{GeometryId}\">(.*?)</script>", RegexOptions.Singleline);
         if (!match.Success)
             throw new InvalidOperationException($"{name}: the DOM dump has no geometry: {Tail(stderr)}");
@@ -510,7 +540,7 @@ static class UiReference
             string variant = Path.Combine(pagesCopy, $"{name}.{state.Name}.html");
             File.WriteAllText(variant, StateVariant(html, state));
             string variantShot = Path.Combine(outDir, $"{name}.{state.Name}.png");
-            (_, stderr) = Run(browser, work, size, [$"--screenshot={variantShot}", "file://" + variant]);
+            (_, stderr) = Run(browser, work, size, [.. media, $"--screenshot={variantShot}", "file://" + variant]);
             if (!File.Exists(variantShot))
                 throw new InvalidOperationException($"{name}.{state.Name}: no screenshot: {Tail(stderr)}");
             variants[state.Name] = Sha256(File.ReadAllBytes(variantShot));

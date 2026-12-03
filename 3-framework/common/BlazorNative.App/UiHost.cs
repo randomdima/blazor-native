@@ -344,6 +344,7 @@ public static class UiHost
         UiWindowFrame frame = platform.DrawsNoFrame && !platform.Surface.SizedBySurface
             ? pointer.Frame = new UiWindowFrame(platform, pointer, page.Text, (GlyphCache)page.Glyphs, screen.Translucent) : null;
         FollowRatio(platform, page, frame);
+        FollowPreferences(platform, page);
         (int Width, int Height)? framed = Fit(platform, frame, screen, page);
         screen.CheckResized();                                  // the first frame at the frame's size: its geometry must lie in it
         (int width, int height) = framed ?? (screen.Width, screen.Height);
@@ -404,6 +405,7 @@ public static class UiHost
                 }
                 if (FollowRatio(platform, page, frame))
                     Console.WriteLine($"{app}: the device pixel ratio is now {Ratio(page.DeviceScale)}: styled and laid out again");
+                FollowPreferences(platform, page);
                 framed = Fit(platform, frame, screen, page);
                 bool resized = screen.CheckResized();
                 (width, height) = framed ?? (screen.Width, screen.Height);
@@ -499,6 +501,12 @@ public static class UiHost
             frame.DeviceScale = ratio;
         return changed;
     }
+
+    /// <summary>
+    /// Gives the page the platform's user preferences (Mirror-Plan.md N3), as it gives the ratio: only what an <c>@media</c>
+    /// that flips reaches is restyled at the next update, and an equal value costs a comparison.
+    /// </summary>
+    internal static void FollowPreferences(UiPlatform platform, UiPage page) => page.Preferences = platform.Preferences;
 
     private static string Ratio(float ratio) => ratio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 

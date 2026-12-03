@@ -543,6 +543,13 @@
       "png_sha256": "348dd3212b4549aae593dc4d429c42e20f188821f7a6f540bafd70fe1889360b",
       "ratio": 2,
       "viewport": [640,400]
+    },
+    "47-color-scheme": {
+      "geometry_sha256": "e02c5172aa9fe03b00a77f5c401137f307894a04e4be63ca2e2179749179b330",
+      "nodes": 35,
+      "png_sha256": "d42ae9fe9cd73fcdaee5a013a19fe81e0a838aa952456675f95496bec3c4b699",
+      "style_sha256": "5b2c2d1aa65dd12f4542c1e07218296a387485918a8109dd159b4d64376c525f",
+      "viewport": [640,400]
     }
   },
   "preferences": {

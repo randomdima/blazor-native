@@ -14,6 +14,15 @@ namespace BlazorNative.Images
 
         /// <summary>Where <paramref name="url"/> is, relative to <paramref name="documentLocation"/>: the location of a document loaded from it, which its own relative URLs are relative to.</summary>
         string Locate(string url, string documentLocation) => url;
+
+        /// <summary>
+        /// Grows whenever content the port serves changes (Mirror-Plan.md N3, <see cref="BlazorNative.HostedResources"/>); 0
+        /// for a port whose content never does. Read once a frame by every document that follows its sheets.
+        /// </summary>
+        int Version => 0;
+
+        /// <summary>The version of the content at <paramref name="location"/> (a <see cref="Locate"/>'s result): it differs once that content changed.</summary>
+        int VersionOf(string location) => 0;
     }
 
     /// <summary>file: URLs and plain paths, relative to the document's directory.</summary>

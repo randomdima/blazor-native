@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>A themed document in a frame</title>
+<style>
+/* Shown by 47-color-scheme.html: its preferences are its host's, so its dark rules apply. */
+html { background-color: #fef3c7; }
+body { margin: 6px; font-family: sans-serif; font-size: 13px; color: #78350f; }
+.mark { width: 120px; height: 20px; margin-top: 6px; background-color: #b91c1c; }
+@media (prefers-color-scheme: dark) { html { background-color: #0f172a; } body { color: #fde68a; } .mark { background-color: #15803d; } }
+</style>
+</head>
+<body>
+<div>Nested, dark as its host.</div>
+<div class="mark"></div>
+</body>
+</html>

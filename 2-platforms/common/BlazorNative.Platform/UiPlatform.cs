@@ -189,6 +189,37 @@ public abstract class UiPlatform : IDisposable
         => float.TryParse(Environment.GetEnvironmentVariable(RatioVariable), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ratio)
            && ratio > 0 && ratio <= 8 ? ratio : null;
 
+    /// <summary>
+    /// What pages' user-preference media features see by default (Mirror-Plan.md N3): the system's colour scheme, motion
+    /// and contrast settings. The host reads it before each frame, so a platform that follows a setting live returns its
+    /// new value; it must not allocate. By default the variables' (<see cref="ForcedPreferences"/>, read once), else
+    /// light, no motion preference, no contrast preference.
+    /// </summary>
+    /// <remarks>No platform reads the system's own setting yet (Tech-Debt W34).</remarks>
+    public virtual MediaPreferences Preferences => _preferences ??= ForcedPreferences(Environment.GetEnvironmentVariable);
+
+    private MediaPreferences? _preferences;
+
+    /// <summary>The variables that force the preferences (<see cref="ForcedPreferences"/>).</summary>
+    public const string ColorSchemeVariable = "BLAZOR_NATIVE_COLOR_SCHEME", ReducedMotionVariable = "BLAZOR_NATIVE_REDUCED_MOTION", ContrastVariable = "BLAZOR_NATIVE_CONTRAST";
+
+    /// <summary>
+    /// The preferences the variables force, each as its media feature's keyword: <see cref="ColorSchemeVariable"/>
+    /// <c>light</c> or <c>dark</c>, <see cref="ReducedMotionVariable"/> <c>reduce</c> or <c>no-preference</c>,
+    /// <see cref="ContrastVariable"/> <c>more</c>, <c>less</c>, <c>custom</c> or <c>no-preference</c>; one unset or another
+    /// word leaves its default.
+    /// </summary>
+    public static MediaPreferences ForcedPreferences(Func<string, string> variable)
+    {
+        static bool Is(string value, string keyword) => string.Equals(value?.Trim(), keyword, StringComparison.OrdinalIgnoreCase);
+        string contrast = variable(ContrastVariable);
+        return new MediaPreferences(
+            Is(variable(ColorSchemeVariable), "dark") ? PreferredColorScheme.Dark : PreferredColorScheme.Light,
+            Is(variable(ReducedMotionVariable), "reduce"),
+            Is(contrast, "more") ? PreferredContrast.More : Is(contrast, "less") ? PreferredContrast.Less
+            : Is(contrast, "custom") ? PreferredContrast.Custom : PreferredContrast.NoPreference);
+    }
+
     /// <summary>Whether to present without waiting for the display (MAILBOX), so a hidden window never blocks the UI thread.</summary>
     public virtual bool PrefersMailbox => false;
 

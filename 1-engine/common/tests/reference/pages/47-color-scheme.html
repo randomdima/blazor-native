@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<meta name="bn-media" content="prefers-color-scheme: dark; prefers-reduced-motion: reduce">
+<title>User preferences</title>
+<style>
+/* User-preference media features (Media Queries 5, Mirror-Plan.md N3), rendered with a dark colour scheme and reduced
+   motion asked for. The theme is custom properties on the root under prefers-color-scheme, as apps write it. Each card
+   is coloured by one query: green where Chromium matches it, red where it does not, so a red card is a mismatch.
+   Contrast keeps no preference (no Chromium flag sets it alone). The frame's document follows its host's preferences;
+   the canvas stays white, as no page here sets color-scheme. */
+:root { --surface: #f8fafc; --text: #0f172a; --line: #94a3b8; }
+@media (prefers-color-scheme: dark) { :root { --surface: #1e293b; --text: #e2e8f0; --line: #475569; } }
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: var(--text); background-color: var(--surface); }
+p { margin: 0 0 8px; }
+.grid { display: flex; flex-wrap: wrap; gap: 6px; width: 624px; }
+.card { width: 148px; height: 34px; padding: 4px; border: 1px solid var(--line); background-color: #b91c1c; color: #ffffff; }
+.yes { background-color: #b91c1c; }
+@media (prefers-color-scheme: dark) { .yes.dark { background-color: #15803d; } }
+@media (prefers-color-scheme) { .yes.alone { background-color: #15803d; } }
+@media (prefers-reduced-motion: reduce) { .yes.reduce { background-color: #15803d; border-left-width: 6px; } }
+@media (prefers-reduced-motion) { .yes.motion-alone { background-color: #15803d; } }
+@media screen and (prefers-color-scheme: dark) and (min-width: 500px) { .yes.joined { background-color: #15803d; } }
+@media (prefers-contrast: no-preference) { .yes.contrast-none { background-color: #15803d; } }
+.no { background-color: #15803d; }
+@media (prefers-color-scheme: light) { .no.light { background-color: #b91c1c; } }
+@media (prefers-reduced-motion: no-preference) { .no.motion-none { background-color: #b91c1c; } }
+@media not all and (prefers-color-scheme: dark) { .no.not-dark { background-color: #b91c1c; } }
+@media (prefers-contrast) { .no.contrast-alone { background-color: #b91c1c; } }
+@media (prefers-contrast: more) { .no.contrast-more { background-color: #b91c1c; } }
+@media (prefers-color-scheme: dark) and (max-width: 500px) { .no.narrow { background-color: #b91c1c; } }
+iframe { display: block; margin-top: 8px; width: 300px; height: 90px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<p>Preferences: dark, reduced motion.</p>
+<div class="grid">
+<div class="card yes dark">dark</div>
+<div class="card yes alone">(prefers-color-scheme)</div>
+<div class="card yes reduce">reduce</div>
+<div class="card yes motion-alone">(prefers-reduced-motion)</div>
+<div class="card yes joined">dark and 500px wide</div>
+<div class="card yes contrast-none">no contrast preference</div>
+<div class="card no light">not light</div>
+<div class="card no motion-none">not no-preference</div>
+<div class="card no not-dark">not "not dark"</div>
+<div class="card no contrast-alone">not (prefers-contrast)</div>
+<div class="card no contrast-more">not contrast: more</div>
+<div class="card no narrow">not dark and narrow</div>
+</div>
+<iframe src="frame-theme.html"></iframe>
+</body>
+</html>

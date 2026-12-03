@@ -60,11 +60,9 @@ public sealed class UiPage
     private UiPage(string path, Document document, Diagnostics diagnostics, IResourcePort resources, TextPort textPort, GlyphCache glyphs)
     {
         Path = path;
-        Resources = resources;
-        var atoms = _atoms = document.Atoms;
         Diagnostics = diagnostics;
         _document = document;
-        _sheets = [UserAgentStyleSheet.Parse(atoms, Diagnostics)];
+        _atoms = document.Atoms;
         Element head = Head;
         BaseLocation = path;
         for (Element element = head?.FirstElementChild; element != null; element = element.NextElementSibling)
@@ -74,15 +72,17 @@ public sealed class UiPage
             if (element.Tag == KnownAtoms.Meta && element.GetAttribute(KnownAtoms.Name) == "bn-viewport")
                 Viewport = ParseSize(element.GetAttribute(KnownAtoms.Content));
         }
+        Hosted = new HostedResources(resources, BaseLocation);
+        Resources = resources = Hosted;
         // Linked stylesheets load relative to the document (Interaction-Plan.md §4.5), in order with the style elements.
-        ReadSheets();
+        var sheets = new DocumentSheets(document, BaseLocation, SourceName, resources, Diagnostics);
         Glyphs = glyphs;
         Text = textPort;
-        var style = new StyleEngine(atoms, _sheets, 1280, 800, Diagnostics);
+        var style = new StyleEngine(_atoms, sheets.List, 1280, 800, Diagnostics);
         // The images the document holds are decoded (off this thread) before the first layout; those it gains later as they come.
         Images.LoadAsync(_document, BaseLocation, resources, Diagnostics, follow: true).GetAwaiter().GetResult();
-        _layout = new LayoutEngine(FontScope.Load(textPort, _sheets, BaseLocation, resources, Diagnostics), Diagnostics) { Images = Images };
-        _view = new DocumentView(_document, style, _layout);
+        _layout = new LayoutEngine(FontScope.Load(textPort, sheets.List, BaseLocation, resources, Diagnostics), Diagnostics) { Images = Images };
+        _view = new DocumentView(_document, style, _layout) { Sheets = sheets };
         _view.Frames.Resolver = DocumentLoader.Resolver(BaseLocation, textPort, resources, Diagnostics);    // its iframes' documents load beside it (Mirror-Plan.md N1)
         Interaction = new Interaction(_view, style);
     }
@@ -90,92 +90,44 @@ public sealed class UiPage
     /// <summary>The file the page was loaded from, or its URL (<see cref="UiPage(string, Document, IResourcePort, TextPort, GlyphCache)"/>).</summary>
     public string Path { get; }
 
-    /// <summary>What the page's resources are read through: files beside it, or an app's static web assets.</summary>
+    /// <summary>
+    /// What the page's resources are read through: files beside it, or an app's static web assets, under what the host
+    /// serves itself (<see cref="Hosted"/>). Its frames' documents read through it too.
+    /// </summary>
     public IResourcePort Resources { get; }
+
+    /// <summary>
+    /// What the host app serves at URLs of its own, set and changed live (Mirror-Plan.md N3): a theme sheet its views link,
+    /// say. A change restyles every document whose sheets came from it, this page's and its frames', at their next
+    /// update. Its URLs are relative to <see cref="BaseLocation"/>. For the host app's services, never its components.
+    /// </summary>
+    public HostedResources Hosted { get; }
 
     /// <summary>What the page's relative URLs resolve against: its <c>base</c> element's URL, else <see cref="Path"/>.</summary>
     public string BaseLocation { get; }
 
-    // ---- the head's stylesheets, followed (Tech-Debt E16) ----
-
-    private readonly List<CssStyleSheet> _sheets;                           // the style engine's: the user agent's, then the head's
-    private readonly List<HeadSheet> _head = new List<HeadSheet>();         // the head's style and link elements as last read
-
-    /// <summary>A <c>style</c> or <c>link rel="stylesheet"</c> of the head: its text or URL when read, and the sheets it gave (imports first).</summary>
-    private sealed class HeadSheet(Element element, string key, CssStyleSheet[] sheets)
-    {
-        public readonly Element Element = element;
-        public readonly string Key = key;
-        public readonly CssStyleSheet[] Sheets = sheets;
-    }
-
     private Element Head => _document.DocumentElement?.FirstElementChild is { Tag: KnownAtoms.Head } head ? head : null;
-
-    /// <summary>A sheet element's key, its text or its URL; null for an element that gives no sheet.</summary>
-    private static string SheetKey(Element element)
-    {
-        if (element.Tag == KnownAtoms.Style)
-            return element.FirstChild is TextNode { NextSibling: null } only ? only.Data : element.TextContent;
-        return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
-    }
-
-    /// <summary>Whether the head's sheet elements differ from those last read; allocates nothing while they do not.</summary>
-    private bool HeadChanged()
-    {
-        int seen = 0;
-        for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
-        {
-            if (SheetKey(element) is not { } key)
-                continue;
-            if (seen >= _head.Count || _head[seen].Element != element || _head[seen].Key != key)
-                return true;
-            seen++;
-        }
-        return seen != _head.Count;
-    }
-
-    /// <summary>The head's sheets read again: those of elements unchanged since kept, the others loaded.</summary>
-    private void ReadSheets()
-    {
-        HeadSheet[] previous = [.. _head];
-        _head.Clear();
-        _sheets.RemoveRange(1, _sheets.Count - 1);
-        var loaded = new List<CssStyleSheet>();
-        for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
-        {
-            if (SheetKey(element) is not { } key)
-                continue;
-            HeadSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key);
-            if (sheet == null)
-            {
-                loaded.Clear();
-                if (element.Tag == KnownAtoms.Style)
-                    DocumentLoader.AddSheet(CssStyleSheet.Parse(key, SourceName, CssOrigin.Author, _atoms, Diagnostics, BaseLocation), Resources, _atoms, Diagnostics, loaded);
-                else
-                    DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, Diagnostics, loaded);
-                sheet = new HeadSheet(element, key, [.. loaded]);
-            }
-            _head.Add(sheet);
-            _sheets.AddRange(sheet.Sheets);
-        }
-    }
 
     /// <summary>The name the page's own diagnostics give: its file's name, else its location.</summary>
     private string SourceName => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
 
     /// <summary>
     /// Before an update (<see cref="Render"/> calls it): the head's stylesheets followed, a sheet added, changed or taken
-    /// out restyling the page (Tech-Debt E16), and the images begun since the page was built placed as they arrive;
-    /// whether anything changed. New diagnostics are in <see cref="Diagnostics"/>.
+    /// out, or one whose hosted content changed, restyling the page (Tech-Debt E16, <see cref="DocumentSheets"/>), and the
+    /// images begun since the page was built placed as they arrive; whether anything changed. New diagnostics are in
+    /// <see cref="Diagnostics"/>.
     /// </summary>
-    public bool Refresh()
+    public bool Refresh() => Images.TakeArrived() | _view.RefreshSheets();
+
+    /// <summary>
+    /// What the page's user-preference media features see (<see cref="DocumentView.Preferences"/>): the platform's, which
+    /// the host follows each frame; its frames' documents see these unless the host sets theirs
+    /// (<see cref="DocumentFrames.SetPreferences"/>).
+    /// </summary>
+    public MediaPreferences Preferences
     {
-        bool changed = Images.TakeArrived();
-        if (!HeadChanged())
-            return changed;
-        ReadSheets();
-        _view.Style.SheetsChanged(_document);
-        return true;
+        get => _view.Preferences;
+        set => _view.Preferences = value;
     }
 
     /// <summary>Whether images are still being loaded: the host keeps drawing frames until they arrive.</summary>
