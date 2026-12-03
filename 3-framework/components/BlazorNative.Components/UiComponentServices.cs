@@ -9,13 +9,14 @@ public static class UiComponentServices
 {
     /// <summary>
     /// Adds what <see cref="DomRenderer"/>'s components need: an error boundary's logger (to the console), the window
-    /// (<see cref="UiWindow"/>, one per container and so per renderer), and the <see cref="IJSRuntime"/> that answers
-    /// Blazor's own focus call (<see cref="UiJSRuntime"/>).
+    /// (<see cref="UiWindow"/>), and the <see cref="IJSRuntime"/> (<see cref="UiJSRuntime"/>), each one per container and so
+    /// per renderer.
     /// </summary>
     public static IServiceCollection AddUiComponents(this IServiceCollection services)
         => services.AddSingleton<IErrorBoundaryLogger, ConsoleErrorBoundaryLogger>()
             .AddSingleton<UiWindow>()
-            .AddSingleton<IJSRuntime>(UiJSRuntime.Instance);
+            .AddSingleton<UiJSRuntime>()
+            .AddSingleton<IJSRuntime>(static s => s.GetRequiredService<UiJSRuntime>());
 
     private sealed class ConsoleErrorBoundaryLogger : IErrorBoundaryLogger
     {

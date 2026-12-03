@@ -1,0 +1,6 @@
+@page "/broken"
+<h1>Broken</h1>
+<button id="fail" @onclick="Fail">Fail</button>
+@code {
+    private void Fail() => throw new InvalidOperationException("the handler broke");
+}

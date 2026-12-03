@@ -4,8 +4,9 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>Razor components rendered into the engine's DOM: Blazor without a browser, WebView or JavaScript.</Description>
-    <!-- BL0006: the RenderTree types are the renderer's to use, which this is. -->
-    <NoWarn>$(NoWarn);BL0006</NoWarn>
+    <!-- BL0006: the RenderTree types are the renderer's to use, which this is. BL0016 ("JS interop call is not guarded")
+         takes every call on an IJSRuntime implementation for one into script: here that is UiJSRuntime itself, which runs none. -->
+    <NoWarn>$(NoWarn);BL0006;BL0016</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

@@ -7,8 +7,9 @@ namespace BlazorNative.Components;
 /// thread (an async handler's continuation) waits in a queue that <see cref="Drain"/> runs on the UI thread, before a frame.
 /// </summary>
 /// <remarks>
-/// While the dispatcher runs components' work (<see cref="Enter"/>), its synchronization context is current, so an await in
-/// a handler or lifecycle method continues through the queue on the UI thread, as Blazor's own dispatcher arranges. An
+/// While the dispatcher runs components' work (<see cref="Enter"/>, and the work <c>InvokeAsync</c> runs at once), its
+/// synchronization context is current, so an await in a handler or lifecycle method continues through the queue on the UI
+/// thread, as Blazor's own dispatcher arranges. An
 /// exception out of queued work (an <c>async void</c> handler's continuation) is reported through
 /// <see cref="Microsoft.AspNetCore.Components.RenderTree.Renderer.UnhandledSynchronizationException"/>, and the queue goes on.
 /// </remarks>
@@ -81,7 +82,8 @@ public sealed class UiDispatcher : Dispatcher
     {
         if (CheckAccess())
         {
-            workItem();
+            using (Enter())
+                workItem();
             return Task.CompletedTask;
         }
         var done = new TaskCompletionSource();
@@ -103,7 +105,10 @@ public sealed class UiDispatcher : Dispatcher
     public override Task InvokeAsync(Func<Task> workItem)
     {
         if (CheckAccess())
-            return workItem();
+        {
+            using (Enter())
+                return workItem();
+        }
         var done = new TaskCompletionSource();
         Enqueue(() => Started(workItem).ContinueWith(t => Complete(t, done), TaskScheduler.Default));
         return done.Task;
@@ -112,7 +117,10 @@ public sealed class UiDispatcher : Dispatcher
     public override Task<TResult> InvokeAsync<TResult>(Func<TResult> workItem)
     {
         if (CheckAccess())
-            return Task.FromResult(workItem());
+        {
+            using (Enter())
+                return Task.FromResult(workItem());
+        }
         var done = new TaskCompletionSource<TResult>();
         Enqueue(() =>
         {
@@ -131,7 +139,10 @@ public sealed class UiDispatcher : Dispatcher
     public override Task<TResult> InvokeAsync<TResult>(Func<Task<TResult>> workItem)
     {
         if (CheckAccess())
-            return workItem();
+        {
+            using (Enter())
+                return workItem();
+        }
         var done = new TaskCompletionSource<TResult>();
         Enqueue(() => Started(workItem).ContinueWith(t =>
         {

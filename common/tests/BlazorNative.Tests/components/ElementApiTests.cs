@@ -10,7 +10,7 @@ namespace BlazorNative.Tests;
 /// callbacks and the window, on a 400×300 viewport.
 /// </summary>
 [Collection(TextPorts.Collection)]
-#pragma warning disable BL0016 // the test calls the runtime to see it fail
+#pragma warning disable BL0016 // the test calls the runtime to see what it answers
 public class ElementApiTests
 {
     private const string Shell = """
@@ -68,7 +68,7 @@ public class ElementApiTests
     }
 
     [Fact]
-    public void BlazorsOwnFocusAsyncWorksAndOtherInteropFailsAtOnce()
+    public async Task BlazorsOwnFocusAsyncWorksAndOtherInteropCompletesWithADefault()
     {
         Setup s = Render();
         Task focused = null;
@@ -76,9 +76,10 @@ public class ElementApiTests
         Assert.True(focused!.IsCompletedSuccessfully);
         Assert.Equal("second", Id(s.Interaction.Focused));
 
-        ValueTask<string> prompt = UiJSRuntime.Instance.InvokeAsync<string>("prompt", ["name?"]);
-        Assert.True(prompt.IsFaulted);
-        Assert.IsType<NotSupportedException>(prompt.AsTask().Exception!.InnerException);
+        ValueTask<string> prompt = s.Renderer.JSRuntime.InvokeAsync<string>("prompt", ["name?"]);
+        Assert.True(prompt.IsCompletedSuccessfully);
+        Assert.Null(await prompt);
+        Assert.Equal(["prompt"], s.Renderer.JSRuntime.Unanswered);
     }
 
     [Fact]

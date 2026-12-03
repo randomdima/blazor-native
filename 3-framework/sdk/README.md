@@ -86,6 +86,38 @@ return RazorHost.Run<MyApp.Counter>("myapp", Shell, seconds: 0);
 
 `RazorHost.Run` renders the component into the element with id `app` (change it with `containerId`) and runs until the window closes, or for `seconds` when that is above 0. Its `configureServices` argument registers the services your components `@inject`. It prints startup and frame timings to the console.
 
+### A Blazor app's startup
+
+An app written for Blazor WebAssembly or Server starts the same way with `BlazorNativeHostBuilder`, which has the shape of WebAssembly's host builder: `Services`, `Configuration`, `Logging`, `HostEnvironment.BaseAddress`, `RootComponents`, then `Build().RunAsync()`. Its components, pages and services stay as they are; only `Program.cs` changes, behind the `BLAZOR_NATIVE` constant. A WebAssembly app keeps its root components, mounted by selector into `wwwroot/index.html`:
+
+```csharp
+#if BLAZOR_NATIVE
+using BlazorNative.Components;
+var builder = BlazorNativeHostBuilder.CreateDefault(args);
+#else
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+var builder = WebAssemblyHostBuilder.CreateDefault(args);
+#endif
+builder.RootComponents.Add<App>("#app");
+builder.RootComponents.Add<HeadOutlet>("head::after");
+builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
+await builder.Build().RunAsync();
+```
+
+A Blazor Web App, whose `App.razor` renders the whole document (`html`, `head`, `body`), replaces its web host's startup:
+
+```csharp
+#if BLAZOR_NATIVE
+var builder = BlazorNative.Components.BlazorNativeHostBuilder.CreateDefault(args);
+builder.RootComponents.AddDocument<App>();
+await builder.Build().RunAsync();
+#else
+// the web host's startup, unchanged
+#endif
+```
+
+Natively every component is interactive in the app's process, whatever its `@rendermode` (`[StreamRendering]` too); scoped services live as long as the app. The app's address is `https://blazor-native.invalid/`, one origin for every native app: `NavigationManager`, `Router`, `NavLink`, `FocusOnNavigate` and a not-found page work, and a click on a link within the app navigates in place. `PageTitle` sets the window's title (`HeadOutlet`, `HeadContent`), an unhandled error shows `#blazor-error-ui`, and an `AuthenticationStateProvider` registered at startup is what `AuthorizeView` sees.
+
 ## What works, and what does not
 
 Components work as in Blazor: parameters, child content, `@bind`, `EventCallback`, cascading values, `@key`, lifecycle methods, and async handlers. These events are raised: `onclick`, `oninput`, `onchange`, `onfocus`, `onblur`, `onkeydown`, `onkeyup`, `onwheel`, and the `onmouse…` and `onpointer…` families. `:preventDefault` and `:stopPropagation` work.
@@ -94,9 +126,19 @@ The engine supports a large part of CSS, including flexbox, transitions, animati
 
 Not available:
 
-- JavaScript and JS interop (`IJSRuntime`): there is no script engine.
-- `NavigationManager` and routing, and `HeadOutlet`.
+- JavaScript: there is no script engine. `IJSRuntime` is there, but every call completes at once with its result's default value and is reported once by name; only Blazor's own focus calls (`FocusAsync`, `FocusOnNavigate`) are answered.
 - Images other than PNG.
+- Yet: static web assets (`wwwroot` as the build lays it out, `_content/`, `@Assets[...]`, `ImportMap`) and an `HttpClient` that reads the app's own files. `@Assets["x"]` gives `x` unchanged, `ImportMap` and `ResourcePreloader` render nothing.
+- Yet: links leaving the app, or opening another window (`target="_blank"`), and the error UI's Reload do nothing (reported once); there is no back and forward.
+
+What every app that builds natively accepts:
+
+- JS does not run: an app's own interop (unless behind its own DI interface with a native implementation), `<script>` behaviour, and component libraries built on JS.
+- Blazor's components that need JS do nothing natively: `Virtualize`, `InputFile`, and `NavigationLock`'s prompt on leaving the app (`ConfirmExternalNavigation`); its hold on navigation within the app works.
+- No `HttpContext` in components: cookie authentication, static server forms and prerendering need DI alternatives at native startup.
+- Scoped services live as long as the app, so a `DbContext` is made by a factory, as Blazor Server's guidance says.
+- Resources are local: a stylesheet, font or image from another origin does not load.
+- Only the engine's CSS subset renders; what it lacks is dropped with a diagnostic. This limit shrinks; the others stay.
 
 Style sheets (`<link rel="stylesheet" href="app.css">` in the page's `<head>`) and images (`<img src="logo.png">`) load from files next to the app. Add them to your project with `CopyToOutputDirectory="PreserveNewest"` so that they land there.
 

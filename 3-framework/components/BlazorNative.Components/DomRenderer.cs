@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using BlazorNative.Dom;
 using BlazorNative.Parsing;
@@ -22,9 +23,9 @@ namespace BlazorNative.Components;
 /// <c>@on…:preventDefault</c> and <c>@on…:stopPropagation</c> act on the engine's event while it is dispatched.
 /// </para>
 /// <para>
-/// Not here: JS interop (there is no script: the engine's calls on <c>@ref</c>s, <see cref="UiElementReferenceExtensions"/>, and
-/// <see cref="UiWindow"/> stand in for it, and <see cref="UiJSRuntime"/> answers only Blazor's own <c>FocusAsync</c>),
-/// <c>NavigationManager</c>, and <c>HeadOutlet</c>. A handler that awaits is
+/// Not here: JS interop (there is no script: <see cref="UiJSRuntime"/> completes every call with a default and answers only
+/// Blazor's two focus calls), and navigation, the head and the error UI, which the host adds (<see cref="BlazorNativeHost"/>).
+/// Every render mode resolves to the component itself, rendered here. A handler that awaits is
 /// not waited for: the UI thread goes on, and its continuation runs when the host pumps (<see cref="Pump"/>).
 /// </para>
 /// </remarks>
@@ -36,6 +37,7 @@ public sealed class DomRenderer : Renderer
     private readonly Dictionary<string, Element> _references = new Dictionary<string, Element>();
     private readonly List<(int To, Logical Node)> _moves = new List<(int, Logical)>();     // a permutation's entries until its end
     private readonly Logical _run = new Logical { Children = new List<Logical>() };        // InsertRun's nodes, built outside the tree
+    private bool _runInDocument;                                                            // whether they go into the document itself
 
     /// <summary>
     /// Markup frames parsed, by their text, copied for each use: a row's static HTML comes again with every row. Emptied
@@ -52,13 +54,18 @@ public sealed class DomRenderer : Renderer
     private int _batchDepth;
 
     /// <param name="document">What the components render into.</param>
-    /// <param name="services">What components inject; its <see cref="UiWindow"/>, if any, becomes this renderer's.</param>
+    /// <param name="services">
+    /// What components inject; its <see cref="UiWindow"/> and <see cref="UiJSRuntime"/>, if any, become this renderer's, and
+    /// its <see cref="ILoggerFactory"/> the renderer's logging.
+    /// </param>
     public DomRenderer(Document document, IServiceProvider services = null)
-        : base(Services(services, out ServiceProvider own), NullLoggerFactory.Instance)
+        : base(Services(services, out ServiceProvider own), (services ?? own).GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance)
     {
         _ownServices = own;
         services ??= own;
         _document = document;
+        JSRuntime = services.GetService<UiJSRuntime>() ?? new UiJSRuntime();
+        JSRuntime.Attach(this);
         ElementReferenceContext = new UiElementContext(this);
         Window = services.GetService<UiWindow>() ?? new UiWindow();
         Window.Attach(this);
@@ -74,11 +81,46 @@ public sealed class DomRenderer : Renderer
     /// <summary>The window the components see (<c>@inject UiWindow</c>): the service container's, else one of its own.</summary>
     public UiWindow Window { get; }
 
+    /// <summary>The <see cref="Microsoft.JSInterop.IJSRuntime"/> the components see: the service container's, else one of its own.</summary>
+    public UiJSRuntime JSRuntime { get; }
+
+    /// <summary>What the components render into.</summary>
+    public Document Document => _document;
+
     /// <summary>
     /// What drives the document's input and focus: the element calls (<see cref="UiElementReferenceExtensions"/>) go
-    /// through it. Null until the host gives it (<c>UiPage.Interaction</c>); the calls then change nothing.
+    /// through it. Null until the host gives it (<c>UiPage.Interaction</c>); the calls then change nothing, but for a focus by
+    /// selector, which waits for it.
     /// </summary>
-    public Interaction Interaction { get; set; }
+    public Interaction Interaction
+    {
+        get => _interaction;
+        set
+        {
+            _interaction = value;
+            if (value != null)
+                JSRuntime.RunPending();
+        }
+    }
+
+    private Interaction _interaction;
+
+    /// <summary>
+    /// An exception no error boundary caught: from a component's lifecycle or render, an event handler, or work queued for
+    /// the components. Raised on the UI thread after it is printed (the host shows Blazor's error UI).
+    /// </summary>
+    public event Action<Exception> UnhandledException;
+
+    /// <summary>
+    /// Every component resolves to itself, rendered interactively here, whatever its render mode (<c>@rendermode</c>,
+    /// <c>InteractiveServer</c>, <c>InteractiveWebAssembly</c>, <c>InteractiveAuto</c>): a native app is its own server and
+    /// client (Hosting-Model-Plan.md §2, contract 4). The base renderer refuses any mode.
+    /// </summary>
+    protected override IComponent ResolveComponentForRenderMode([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType, int? parentComponentId,
+        IComponentActivator componentActivator, IComponentRenderMode renderMode) => componentActivator.CreateInstance(componentType);
+
+    /// <summary>Interactive, as Blazor Server's, WebAssembly's and Hybrid's renderers are; named for this host.</summary>
+    protected override RendererInfo RendererInfo { get; } = new RendererInfo("Native", isInteractive: true);
 
     /// <summary>A node of the logical tree: an element or text with its DOM node; or a component or markup (no DOM node of its own).</summary>
     private sealed class Logical
@@ -157,8 +199,15 @@ public sealed class DomRenderer : Renderer
 
     /// <summary>Renders a new <typeparamref name="T"/> as the content of <paramref name="container"/>.</summary>
     public Task AddComponentAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(Element container, ParameterView? parameters = null) where T : IComponent
+        => AddComponentAsync(typeof(T), container, parameters);
+
+    /// <summary>
+    /// Renders a new <paramref name="componentType"/> after what <paramref name="container"/> holds: an element's content, or
+    /// the document's when the component renders the whole document (<c>html</c>, <c>head</c>, <c>body</c>).
+    /// </summary>
+    public Task AddComponentAsync([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType, ParentNode container, ParameterView? parameters = null)
     {
-        IComponent component = InstantiateComponent(typeof(T));
+        IComponent component = InstantiateComponent(componentType);
         int id = AssignRootComponentId(component);
         var host = new Logical { Dom = container };
         var root = new Logical { Component = id };
@@ -168,7 +217,13 @@ public sealed class DomRenderer : Renderer
         return RenderRootComponentAsync(id, parameters ?? ParameterView.Empty);
     }
 
-    protected override void HandleException(Exception exception) => Console.WriteLine($"razor: {exception}");
+    internal UiDispatcher UiDispatcher => _dispatcher;
+
+    protected override void HandleException(Exception exception)
+    {
+        Console.WriteLine($"razor: {exception}");
+        UnhandledException?.Invoke(exception);
+    }
 
     /// <remarks>Counts the batches in progress, for <see cref="AfterBatch"/>, and runs what waits for them to end.</remarks>
     protected override void ProcessPendingRender()
@@ -286,7 +341,8 @@ public sealed class DomRenderer : Renderer
                     RemoveAttribute(parent.Children[index], edit.RemovedAttributeName);
                     break;
                 case RenderTreeEditType.UpdateText:
-                    ((TextNode)parent.Children[index].Dom).Data = frames[edit.ReferenceFrameIndex].TextContent;
+                    if (parent.Children[index].Dom is TextNode text)              // none beside a whole document's root
+                        text.Data = frames[edit.ReferenceFrameIndex].TextContent;
                     break;
                 case RenderTreeEditType.UpdateMarkup:
                     Remove(parent, index, 1);
@@ -320,6 +376,7 @@ public sealed class DomRenderer : Renderer
     {
         int index = edits[e].SiblingIndex;
         List<Logical> run = _run.Children;
+        _runInDocument = InDocument(parent);
         try
         {
             for (; e < end && edits[e].Type == RenderTreeEditType.PrependFrame && edits[e].SiblingIndex == index + run.Count; e++)
@@ -382,10 +439,11 @@ public sealed class DomRenderer : Renderer
                 return 1;
             }
             case RenderTreeFrameType.Text:
-                Insert(parent, index, new Logical { Dom = _document.CreateText(frame.TextContent), Component = component });
+                // Text beside a whole document's root element (the line breaks around <html>) is in no element: HTML drops it.
+                Insert(parent, index, new Logical { Dom = InDocument(parent) ? null : _document.CreateText(frame.TextContent), Component = component });
                 return 1;
             case RenderTreeFrameType.Markup:
-                Insert(parent, index, Markup(frame.MarkupContent, component));
+                Insert(parent, index, Markup(frame.MarkupContent, component, InDocument(parent)));
                 return 1;
             case RenderTreeFrameType.Component:
             {
@@ -421,10 +479,32 @@ public sealed class DomRenderer : Renderer
         _ => 1,
     };
 
-    /// <summary>A markup frame (Razor's static HTML) as the nodes it describes; as text if it does not parse.</summary>
-    private Logical Markup(string markup, int component)
+    /// <summary>Whether the children of <paramref name="parent"/> land in the document itself, outside its root element.</summary>
+    private bool InDocument(Logical parent)
+    {
+        if (parent == _run)
+            return _runInDocument;
+        while (parent.Dom == null && parent.Parent != null)
+            parent = parent.Parent;
+        return parent.Dom is Document;
+    }
+
+    /// <summary>
+    /// A markup frame (Razor's static HTML) as the nodes it describes; as text if it does not parse. In the document itself
+    /// (<paramref name="inDocument"/>), a whole document's doctype and the text around it are dropped: the doctype is the
+    /// parser's, and text there is in no element.
+    /// </summary>
+    private Logical Markup(string markup, int component, bool inDocument)
     {
         var node = new Logical { Component = component, Children = new List<Logical>() };
+        if (inDocument)
+        {
+            ReadOnlySpan<char> rest = markup.AsSpan().TrimStart();
+            if (rest.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase))
+                markup = rest[(rest.IndexOf('>') + 1)..].ToString();
+            if (string.IsNullOrWhiteSpace(markup))
+                return node;
+        }
         if (!_markup.TryGetValue(markup, out Element parsed))
         {
             var diagnostics = new Diagnostics();
@@ -440,7 +520,11 @@ public sealed class DomRenderer : Renderer
             _markup[markup] = parsed;
         }
         for (Node child = parsed.FirstChild; child != null; child = child.NextSibling)
+        {
+            if (inDocument && child is not Element)
+                continue;
             node.Children.Add(new Logical { Dom = Copy(child), Parent = node, Index = node.Children.Count, Component = component });
+        }
         return node;
     }
 

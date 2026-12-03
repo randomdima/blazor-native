@@ -1,6 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using BlazorNative.Dom;
 
 namespace BlazorNative.Components;
@@ -8,9 +6,9 @@ namespace BlazorNative.Components;
 /// <summary>
 /// The context every <c>@ref</c> a <see cref="DomRenderer"/> captures carries: it leads the element calls
 /// (<see cref="UiElementReferenceExtensions"/>) to the renderer's element and page. It is a
-/// <see cref="WebElementReferenceContext"/>, so Blazor's own <c>FocusAsync</c> reaches <see cref="UiJSRuntime"/>.
+/// <see cref="WebElementReferenceContext"/>, so Blazor's own <c>FocusAsync</c> reaches the renderer's <see cref="UiJSRuntime"/>.
 /// </summary>
-public sealed class UiElementContext(DomRenderer renderer) : WebElementReferenceContext(UiJSRuntime.Instance)
+public sealed class UiElementContext(DomRenderer renderer) : WebElementReferenceContext(renderer.JSRuntime)
 {
     public DomRenderer Renderer { get; } = renderer;
 }
@@ -122,44 +120,3 @@ public static class UiElementReferenceExtensions
         return element != null && interaction != null && element.IsConnected;
     }
 }
-
-/// <summary>
-/// The <see cref="IJSRuntime"/> components get here (Cross-Platform-Plan.md §3.2 B): there is no script, so only Blazor's own
-/// element focus (<c>ElementReference.FocusAsync</c>) is answered, by the engine; during a render batch its task completes
-/// when the focus moves, after the batch. Any other call fails at once, naming itself, so a component that needs JavaScript
-/// says so rather than waiting forever.
-/// </summary>
-#pragma warning disable BL0016 // the analyser takes this runtime's own methods for unguarded calls into one
-public sealed class UiJSRuntime : IJSRuntime
-{
-    /// <summary>What <c>ElementReference.FocusAsync</c> invokes (ASP.NET Core's <c>DomWrapperInterop.Focus</c>).</summary>
-    private const string FocusIdentifier = "Blazor._internal.domWrapper.focus";
-
-    /// <summary>
-    /// IJSRuntime's annotation on <c>TValue</c> (Microsoft.JSInterop's internal <c>JsonSerialized</c>), which overrides must
-    /// repeat or NativeAOT fails with IL2095.
-    /// </summary>
-    private const DynamicallyAccessedMemberTypes JsonSerialized =
-        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties;
-
-    public static readonly UiJSRuntime Instance = new UiJSRuntime();
-
-    public ValueTask<TValue> InvokeAsync<[DynamicallyAccessedMembers(JsonSerialized)] TValue>(string identifier, object[] args) =>
-        Invoke<TValue>(identifier, args);
-
-    public ValueTask<TValue> InvokeAsync<[DynamicallyAccessedMembers(JsonSerialized)] TValue>(string identifier, CancellationToken cancellationToken, object[] args) =>
-        Invoke<TValue>(identifier, args);
-
-    private static ValueTask<TValue> Invoke<TValue>(string identifier, object[] args)
-    {
-        if (identifier == FocusIdentifier && args is [ElementReference reference, ..])
-        {
-            var focused = new TaskCompletionSource<TValue>();
-            UiElementReferenceExtensions.Focus(reference, preventScroll: args is [_, true, ..], _ => focused.SetResult(default));
-            return new ValueTask<TValue>(focused.Task);
-        }
-        return ValueTask.FromException<TValue>(new NotSupportedException(
-            $"JavaScript interop is not available in Blazor Native ('{identifier}'): use the engine's calls (UiElementReferenceExtensions, UiWindow)."));
-    }
-}
-#pragma warning restore BL0016

@@ -1,0 +1,18 @@
+@* The templates' layout, cut down: links that navigate, one that leaves the app, one for another window, and blazor.web.js's error UI. *@
+@using Microsoft.AspNetCore.Components.Routing
+@inherits LayoutComponentBase
+<nav>
+    <NavLink id="nav-home" class="nav-link" href="" Match="NavLinkMatch.All">Home</NavLink>
+    <NavLink id="nav-counter" class="nav-link" href="counter">Counter</NavLink>
+    <NavLink id="nav-weather" class="nav-link" href="weather">Weather</NavLink>
+    <a id="external" href="https://example.org/docs">Docs</a>
+    <a id="blank" href="counter" target="_blank">Counter elsewhere</a>
+    <a id="fragment" href="#end">End</a>
+</nav>
+<article>@Body</article>
+<div id="end">End</div>
+<div id="blazor-error-ui" style="color: red">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <span id="dismiss" class="dismiss">x</span>
+</div>

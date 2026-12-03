@@ -1,0 +1,7 @@
+@page "/locked"
+@using Microsoft.AspNetCore.Components.Routing
+<h1 id="locked">Unsaved</h1>
+<NavigationLock OnBeforeInternalNavigation="Hold" />
+@code {
+    private void Hold(LocationChangingContext context) => context.PreventNavigation();
+}

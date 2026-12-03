@@ -1,0 +1,21 @@
+@page "/weather"
+@attribute [StreamRendering]
+<PageTitle>Weather</PageTitle>
+<h1>Weather</h1>
+@if (forecast == null)
+{
+    <p id="forecast"><em>Loading...</em></p>
+}
+else
+{
+    <p id="forecast">@forecast</p>
+}
+@code {
+    private string forecast;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(10);
+        forecast = "Mild";
+    }
+}

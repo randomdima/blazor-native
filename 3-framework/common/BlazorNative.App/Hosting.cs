@@ -31,13 +31,28 @@ public sealed class UiPage
     /// A document from <paramref name="markup"/> (an app's UI written in code), as if it were the file <paramref name="path"/>:
     /// linked stylesheets and images resolve beside it.
     /// </summary>
-    public UiPage(string path, string markup, TextPort textPort, GlyphCache glyphs)
+    public UiPage(string path, string markup, TextPort textPort, GlyphCache glyphs) : this(path, Parse(markup, path, out Diagnostics diagnostics), diagnostics, textPort, glyphs)
+    {
+    }
+
+    /// <summary>
+    /// A document already built (a Razor component that renders the whole document), as if it were the file
+    /// <paramref name="path"/>: the stylesheets and images it holds now are loaded, beside that file.
+    /// </summary>
+    public UiPage(string path, Document document, TextPort textPort, GlyphCache glyphs) : this(path, document, new Diagnostics(), textPort, glyphs)
+    {
+    }
+
+    private static Document Parse(string markup, string path, out Diagnostics diagnostics)
+        => MarkupParser.Parse(markup, System.IO.Path.GetFileName(path), new AtomTable(), diagnostics = new Diagnostics());
+
+    private UiPage(string path, Document document, Diagnostics diagnostics, TextPort textPort, GlyphCache glyphs)
     {
         Path = path;
-        var atoms = _atoms = new AtomTable();
-        Diagnostics = new Diagnostics();
+        var atoms = _atoms = document.Atoms;
+        Diagnostics = diagnostics;
         string name = System.IO.Path.GetFileName(path);
-        _document = MarkupParser.Parse(markup, name, atoms, Diagnostics);
+        _document = document;
         var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, Diagnostics) };
         Element head = _document.DocumentElement?.FirstElementChild;
         for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)

@@ -1,0 +1,8 @@
+@* A stock app's router, as the templates write it (Hosting-Model-Plan.md HM2): the test assembly's pages, a layout, a not-found page, the focus moved to the heading. *@
+@using Microsoft.AspNetCore.Components.Routing
+<Router AppAssembly="typeof(HostedRoutes).Assembly" NotFoundPage="typeof(HostedNotFound)">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(HostedLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>
