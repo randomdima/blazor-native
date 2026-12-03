@@ -131,6 +131,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
   - fonts, text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
   - images;
+  - frames: `iframe` shows a nested document in its content box, resolved from its `src` by the host ([Mirror-Plan.md](Mirror-Plan.md) N1); `srcdoc`, `sandbox` and script are not read;
   - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).
 
   Grid and filters come when a stage needs them; transforms came with U3.6 and `box-shadow` with Tech-Debt E5.

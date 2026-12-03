@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Frames</title>
+<style>
+/* Nested documents in iframes (Mirror-Plan.md N1): each frame shows a document of its own, styled by its own sheets
+   alone, at its content box as its viewport. The first and fourth show one document at the default object size and
+   wider: its viewport units and media query follow each frame's width. The second is clipped by a rounded ancestor, the
+   third under a translucent one (its document a canvas alone: the engine applies opacity to each primitive, not to the
+   group, Tech-Debt S96). The fifth is scrolled to its fragment, its sticky header and fixed box held in its viewport; its
+   document has no background, so the host's shows through. A positioned badge is painted over the first. The first
+   keeps the user agent's border width, its inset style drawn solid here (Tech-Debt E4). */
+html { background-color: #dfe6ee; }
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #1f2937; }
+.row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+.row > * { flex: none; }
+iframe { border-style: solid; border-color: #64748b; }
+.wide { width: 324px; height: 150px; border: 1px solid #334155; }
+.scrolled { width: 200px; height: 120px; border: 3px solid #6c71c4; }
+.clip { width: 180px; height: 100px; overflow: hidden; border-radius: 14px; background-color: #ffffff; }
+.faded { opacity: 0.5; }
+.faded iframe { width: 120px; height: 60px; border: 0; }
+.clip iframe { width: 220px; height: 140px; margin: -10px 0 0 -12px; border: 0; }
+.badge { position: absolute; left: 270px; top: 40px; width: 60px; padding: 2px; background-color: #f59e0b; z-index: 1; text-align: center; }
+p { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<p>Frames, each with its own viewport.</p>
+<div class="badge">Over</div>
+<div class="row">
+<iframe src="frame-units.html"></iframe>
+<div class="clip"><iframe src="frame-canvas.html"></iframe></div>
+<div class="faded"><iframe src="frame-plain.html"></iframe></div>
+</div>
+<div class="row">
+<iframe class="wide" src="frame-units.html"></iframe>
+<iframe class="scrolled" src="frame-scroll.html#third"></iframe>
+</div>
+</body>
+</html>

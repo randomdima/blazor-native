@@ -17,7 +17,7 @@ public class ReferenceSetTests
     public void EveryPageHasItsReferences()
     {
         JsonElement pages = Manifest().GetProperty("pages");
-        string[] names = Directory.GetFiles(Repository.ReferencePages(), "*.html").Select(Path.GetFileNameWithoutExtension).Order().ToArray();
+        string[] names = ReferencePages.Names().ToArray();
         Assert.NotEmpty(names);
         Assert.Equal(names, pages.EnumerateObject().Select(p => p.Name).Where(n => !n.Contains('@')).Order().ToArray());
         string[] atRatios = pages.EnumerateObject().Select(p => p.Name).Where(n => n.Contains('@')).ToArray();

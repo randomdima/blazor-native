@@ -78,6 +78,7 @@ public sealed class UiPage
         Images.LoadAsync(_document, path, new FileResources(), Diagnostics).GetAwaiter().GetResult();
         _layout = new LayoutEngine(textPort, Diagnostics) { Images = Images };
         _view = new DocumentView(_document, style, _layout);
+        _view.Frames.Resolver = DocumentLoader.Resolver(path, textPort, new FileResources(), Diagnostics);    // its iframes' documents load beside it (Mirror-Plan.md N1)
         Interaction = new Interaction(_view, style);
     }
 
@@ -171,14 +172,14 @@ public sealed class UiPage
         _renderer = renderer;
         bool measured = PerformanceDiagnostics.Enabled;
         long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
-        renderer.SetDisplayList(_view.List);
+        renderer.SetDisplayList(_view.FrameList);
         renderer.BuildInstances();
         LastInstancesMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         if (measured)
             LastInstancesBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
         if (app != null)
             Console.WriteLine($"{app}: style {_view.StyleMilliseconds:F2} ms, layout {_view.LayoutMilliseconds:F2} ms, paint {_view.PaintMilliseconds:F2} ms " +
-                $"({_view.List.Commands.Count} commands), instances {LastInstancesMilliseconds:F2} ms ({renderer.QuadCount} quads, {renderer.GlyphCount} glyphs, {renderer.ImageCount} images, {renderer.BatchCount} draws)");
+                $"({_view.FrameList.Commands.Count} commands), instances {LastInstancesMilliseconds:F2} ms ({renderer.QuadCount} quads, {renderer.GlyphCount} glyphs, {renderer.ImageCount} images, {renderer.BatchCount} draws)");
         if (app != null && measured)
         {
             Console.WriteLine($"{app}:   allocated: style {_view.StyleBytes} B, layout {_view.LayoutBytes} B, paint {_view.PaintBytes} B, instances {LastInstancesBytes} B");

@@ -2,7 +2,7 @@ namespace BlazorNative.Css
 {
     /// <summary>
     /// The user-agent stylesheet (UI-Engine-Plan.md §4.4): the WHATWG HTML rendering section's rules (§15.3) for the
-    /// elements the engine knows, in its subset: list items with their markers, and form controls (U3's).
+    /// elements the engine knows, in its subset: list items with their markers, form controls (U3's), and frames (Mirror-Plan.md N1).
     /// </summary>
     public static class UserAgentStyleSheet
     {
@@ -59,6 +59,7 @@ namespace BlazorNative.Css
             option { display: block; min-width: 24px; min-height: 24px; padding: 0 2px 1px; white-space: nowrap; align-items: center; gap: 7px; }
             hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; }
             img { overflow: clip; }
+            iframe { border: 2px inset; overflow: clip; }
             """;
 
         public static CssStyleSheet Parse(AtomTable atoms, Diagnostics diagnostics) => CssStyleSheet.Parse(Text, Source, CssOrigin.UserAgent, atoms, diagnostics);

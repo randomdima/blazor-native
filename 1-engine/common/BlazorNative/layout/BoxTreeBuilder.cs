@@ -129,6 +129,8 @@ namespace BlazorNative.Layout
                 LayoutBox childBox = Rent(kind, child, child.Style);
                 if (child.Tag == KnownAtoms.Img)
                     Replace(childBox, child);
+                else if (child.Tag == KnownAtoms.Iframe)
+                    Frame(childBox, child);
                 else if (control != ControlKind.None)
                     Control(childBox, FormControl.Of(child));
                 else
@@ -329,6 +331,24 @@ namespace BlazorNative.Layout
             box.HintWidth = Dimension(element, "width", DeviceScale);
             box.HintHeight = Dimension(element, "height", DeviceScale);
         }
+
+        /// <summary>
+        /// An <c>iframe</c>: a replaced box whose content box shows a nested document (Mirror-Plan.md N1), atomic when inline.
+        /// It has no natural size or ratio: its width and height attributes, else HTML's default object size of 300 × 150 CSS
+        /// px (§15.4.1), stand in where CSS leaves its size auto, each on its own.
+        /// </summary>
+        private void Frame(LayoutBox box, Element element)
+        {
+            if (box.Kind == BoxKind.Inline)
+                box.Kind = BoxKind.InlineBlock;
+            box.Replaced = true;
+            box.ShowsDocument = true;
+            int width = Dimension(element, "width", DeviceScale), height = Dimension(element, "height", DeviceScale);
+            box.HintWidth = width >= 0 ? width : LayoutUnits.FromPixels(DefaultFrameWidth * DeviceScale);
+            box.HintHeight = height >= 0 ? height : LayoutUnits.FromPixels(DefaultFrameHeight * DeviceScale);
+        }
+
+        private const int DefaultFrameWidth = 300, DefaultFrameHeight = 150;
 
         /// <summary>
         /// A form control (Interaction-Plan.md §3.4 B): an atomic box the user-agent sheet styles, with internal content the

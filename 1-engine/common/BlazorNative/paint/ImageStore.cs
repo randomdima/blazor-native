@@ -11,17 +11,22 @@ namespace BlazorNative.Images
     {
         /// <summary>The resource's bytes; an exception (FileNotFoundException, IOException) when there are none.</summary>
         byte[] Load(string url, string documentLocation);
+
+        /// <summary>Where <paramref name="url"/> is, relative to <paramref name="documentLocation"/>: the location of a document loaded from it, which its own relative URLs are relative to.</summary>
+        string Locate(string url, string documentLocation) => url;
     }
 
     /// <summary>file: URLs and plain paths, relative to the document's directory.</summary>
     public sealed class FileResources : IResourcePort
     {
-        public byte[] Load(string url, string documentLocation)
+        public byte[] Load(string url, string documentLocation) => File.ReadAllBytes(Locate(url, documentLocation));
+
+        public string Locate(string url, string documentLocation)
         {
             string path = url.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ? new Uri(url).LocalPath : Uri.UnescapeDataString(url);
             if (!Path.IsPathRooted(path) && documentLocation != null)
                 path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(documentLocation)) ?? "", path);
-            return File.ReadAllBytes(path);
+            return path;
         }
     }
 
@@ -35,11 +40,33 @@ namespace BlazorNative.Images
         private readonly List<DecodedImage> _images = new List<DecodedImage>();
         private readonly Dictionary<Element, int> _ids = new Dictionary<Element, int>();
         private readonly Dictionary<string, int> _bySource = new Dictionary<string, int>();
+        private Dictionary<(ImageStore Store, int Id), int> _adopted;
 
         public int Count => _images.Count;
 
         /// <summary>The decoded image of id <paramref name="id"/>.</summary>
         public DecodedImage this[int id] => _images[id];
+
+        /// <summary>
+        /// Image <paramref name="id"/> of <paramref name="other"/> as an image of this store, added the first time it is asked
+        /// for: a nested document's images, drawn by a renderer that has the host document's store (Mirror-Plan.md N1).
+        /// -1 for an id <paramref name="other"/> does not have.
+        /// </summary>
+        public int Adopt(ImageStore other, int id)
+        {
+            if (other == this)
+                return id;
+            if (other == null || (uint)id >= (uint)other.Count)
+                return -1;
+            _adopted ??= new Dictionary<(ImageStore, int), int>();
+            if (!_adopted.TryGetValue((other, id), out int own))
+            {
+                own = _images.Count;
+                _images.Add(other[id]);
+                _adopted.Add((other, id), own);
+            }
+            return own;
+        }
 
         /// <summary>The image <paramref name="element"/> shows, decoded: its id; false when it has none (no source, still loading, or broken).</summary>
         public bool TryGet(Element element, out int id, out DecodedImage image)

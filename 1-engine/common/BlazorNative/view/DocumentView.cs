@@ -53,13 +53,26 @@ namespace BlazorNative
             Animations = new Animation.Animations(style);
             _painter = new Painter(layout, Scroll);
             layout.DeviceScale = style.DeviceScale;
+            Frames = new DocumentFrames(this);
         }
+
+        /// <summary>The nested documents the document's frame elements show (Mirror-Plan.md N1).</summary>
+        public DocumentFrames Frames { get; }
+
+        /// <summary>
+        /// What a renderer draws: <see cref="List"/> with every shown frame's nested document composed into it
+        /// (<see cref="DocumentFrames.List"/>); <see cref="List"/> itself while no frame shows one.
+        /// </summary>
+        public DisplayList FrameList => Frames.List;
 
         /// <summary>The view's transitions and animations (Interaction-Plan.md §4.8): while <see cref="Animation.Animations.NeedsFrames"/>, call <see cref="Update"/> every frame.</summary>
         public Animation.Animations Animations { get; }
 
         /// <summary>Something moves: the viewer should draw again at the display's rate rather than wait for input.</summary>
-        public bool NeedsFrames => Animations.NeedsFrames;
+        public bool NeedsFrames => Animations.NeedsFrames || Frames.NeedsFrames;
+
+        /// <summary>How long until a frame can show something new, the shown nested documents' motion included (<see cref="Animation.Animations.NextFrameMilliseconds"/>).</summary>
+        public int NextFrameMilliseconds => Math.Min(Animations.NextFrameMilliseconds, Frames.NextFrameMilliseconds);
 
         /// <summary>The scroll offsets this view paints with (Interaction-Plan.md §4.6).</summary>
         public ScrollState Scroll { get; }
@@ -143,6 +156,12 @@ namespace BlazorNative
         public double LayoutMilliseconds { get; private set; }
         public double PaintMilliseconds { get; private set; }
 
+        /// <summary>The last <see cref="Update"/>'s time for the frames' nested documents (their own stages) and their composition, in milliseconds.</summary>
+        public double FramesMilliseconds { get; private set; }
+
+        /// <summary>The last composition's time (<see cref="DocumentFrames"/>), in milliseconds: 0 when the last <see cref="Update"/> composed nothing.</summary>
+        public double ComposeMilliseconds { get; internal set; }
+
         /// <summary>The last <see cref="Update"/>'s stage allocations on this thread, in bytes, over the same spans as the times; 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public long StyleBytes { get; private set; }
         public long LayoutBytes { get; private set; }
@@ -157,10 +176,20 @@ namespace BlazorNative
         /// <summary>The elements the last <see cref="Update"/>'s style stage restyled (<see cref="StyleEngine.ElementsStyled"/> over it); 0 without <see cref="PerformanceDiagnostics"/>.</summary>
         public int ElementsRestyled { get; private set; }
 
-        /// <summary>Brings <see cref="List"/> up to date with the document at this viewport size, in device px.</summary>
+        /// <summary>
+        /// Brings <see cref="List"/> up to date with the document at this viewport size, in device px, then the frames'
+        /// nested documents and <see cref="FrameList"/> (<see cref="DocumentFrames"/>).
+        /// </summary>
         public ViewChange Update(float width, float height)
         {
             ViewChange change = Run(width, height);
+            FramesMilliseconds = ComposeMilliseconds = 0;
+            if (List.Frames.Count > 0 || Frames.Count > 0)
+            {
+                long start = Stopwatch.GetTimestamp();
+                change = Frames.Update(change);
+                FramesMilliseconds = Milliseconds(start, Stopwatch.GetTimestamp());
+            }
             if (PerformanceDiagnostics.Enabled)
                 LastChange = change;
             return change;

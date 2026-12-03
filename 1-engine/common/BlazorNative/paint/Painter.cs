@@ -759,6 +759,12 @@ namespace BlazorNative.Paint
         /// <summary>Step 7: inline content, with atomic boxes painted whole where they occur.</summary>
         private void PaintForeground(LayoutBox box, int x, int y)
         {
+            if (box.ShowsDocument)
+            {
+                if (Visible(box.Style))
+                    Frame(box, x, y);
+                return;
+            }
             if (box.Replaced)
             {
                 // The image fills the content box (object-fit: fill).
@@ -1447,6 +1453,32 @@ namespace BlazorNative.Paint
                 _list.PushClip(content, default);
             _list.DrawImage(image, box.ImageId);
             if (clips)
+                _list.PopClip();
+        }
+
+        /// <summary>
+        /// A frame element's nested document (Mirror-Plan.md N1): its place in the list, clipped to the content box, rounded
+        /// by the content edge's radii (CSS Backgrounds 3 §5.3), as Chromium clips a frame. The user agent's
+        /// <c>overflow: clip</c> already clips to the padding box, which is the content box without padding.
+        /// </summary>
+        private void Frame(LayoutBox box, int x, int y)
+        {
+            PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
+            PixelRect content = PixelRect.Snap(x + box.ContentLeft, y + box.ContentTop, box.ContentWidth, box.ContentHeight);
+            if (content.Width <= 0 || content.Height <= 0)
+                return;
+            bool clipped = Clips(box) && box.PaddingTop == 0 && box.PaddingRight == 0 && box.PaddingBottom == 0 && box.PaddingLeft == 0;
+            if (!clipped)
+            {
+                CornerRadii radii = Rounded(box.Style)
+                    ? InnerRadii(Radii(box.Style, border.Width, border.Height), LayoutUnits.ToPixels(box.BorderTop + box.PaddingTop),
+                        LayoutUnits.ToPixels(box.BorderRight + box.PaddingRight), LayoutUnits.ToPixels(box.BorderBottom + box.PaddingBottom),
+                        LayoutUnits.ToPixels(box.BorderLeft + box.PaddingLeft))
+                    : default;
+                _list.PushClip(content, radii);
+            }
+            _list.DrawFrame(content, box.Element);
+            if (!clipped)
                 _list.PopClip();
         }
 

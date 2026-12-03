@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Scrolling in a frame</title>
+<style>
+/* Shown by 39-frames.html, scrolled to #third: the root scrolls, the header sticks to the frame's top, the fixed box
+   stays at its bottom. No background: the canvas is transparent in a frame. */
+body { margin: 0; font-family: sans-serif; font-size: 12px; color: #002b36; }
+header { position: sticky; top: 0; height: 20px; padding: 0 4px; background-color: #6c71c4; color: #ffffff; }
+section { height: 70px; padding: 4px; border-bottom: 1px solid #93a1a1; }
+#third { background-color: #eee8d5; }
+.fixed { position: fixed; left: 4px; bottom: 4px; width: 30px; height: 10px; background-color: #d33682; }
+</style>
+</head>
+<body>
+<header>Sticky</header>
+<section id="first">One</section>
+<section id="second">Two</section>
+<section id="third">Three</section>
+<section id="fourth">Four</section>
+<section>Five</section>
+<div class="fixed"></div>
+</body>
+</html>

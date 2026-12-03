@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Units in a frame</title>
+<style>
+/* Shown by 39-frames.html: viewport units, percentages of the root, a fixed box and a media query, all against the
+   frame's content box. */
+html { background-color: #fdf6e3; }
+body { margin: 4px; font-family: sans-serif; font-size: 12px; color: #073642; }
+.vw { width: 50vw; height: 10vh; background-color: #268bd2; }
+.pct { width: 25%; height: 20px; margin-top: 4px; background-color: #2aa198; }
+.fixed { position: fixed; right: 4px; bottom: 4px; width: 20vw; height: 5vh; background-color: #dc322f; }
+.narrow, .wide { margin-top: 4px; padding: 2px 4px; }
+.narrow { background-color: #b58900; }
+.wide { display: none; background-color: #859900; }
+@media (min-width: 320px) {
+  .narrow { display: none; }
+  .wide { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="vw"></div>
+<div class="pct"></div>
+<div class="narrow">A narrow frame</div>
+<div class="wide">A wide frame</div>
+<div class="fixed"></div>
+</body>
+</html>

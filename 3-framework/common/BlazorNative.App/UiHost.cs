@@ -181,7 +181,7 @@ public static class UiHost
     /// <summary>
     /// How long a pass of the loop waits for input, in milliseconds: until the caret blinks (<paramref name="blink"/>, -1
     /// for none) or the idle wait ends; on a <paramref name="visible"/> screen while something animates, until a frame can
-    /// show something new (<see cref="Animation.Animations.NextFrameMilliseconds"/>: 0 while a value moves), so a delay or
+    /// show something new (<see cref="DocumentView.NextFrameMilliseconds"/>, its frames' too: 0 while a value moves), so a delay or
     /// a value that does not move waits rather than spins (Performance-Plan.md P1); a display interval at most when the page
     /// <paramref name="wantsFrame"/>. A frame wanted sooner than the display can take one waits for the display
     /// (<paramref name="displayWait"/>, <see cref="UiPlatform.FrameWaitMilliseconds"/>; its signal ends the wait early).
@@ -192,7 +192,7 @@ public static class UiHost
     {
         int wait = blink >= 0 ? Math.Min(IdleWaitMilliseconds, blink) : IdleWaitMilliseconds;
         if (visible)
-            wait = Math.Min(wait, view.Animations.NextFrameMilliseconds);
+            wait = Math.Min(wait, view.NextFrameMilliseconds);
         if (visible && settle >= 0)
             wait = Math.Min(wait, settle);
         if (wantsFrame)

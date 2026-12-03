@@ -49,7 +49,7 @@ internal static class RenderDevice
     /// <summary>The glyph cache of the vendored fonts, shared by the frames drawn here.</summary>
     public static readonly Lazy<GlyphCache> Glyphs = new(() => new GlyphCache((TextPort)TextPorts.Vendored));
 
-    /// <summary>The view's frame on the device, as 0xRRGGBB.</summary>
+    /// <summary>The view's frame on the device (its <see cref="DocumentView.FrameList"/>), as 0xRRGGBB.</summary>
     public static uint[] Frame(UiDevice device, DocumentView view) => Frame(device, view, out _);
 
     /// <summary><paramref name="list"/>'s frame, alpha kept; its transforms moving as <paramref name="movesAs"/>'s, a renderer of a list with the same transforms.</summary>
@@ -59,7 +59,7 @@ internal static class RenderDevice
     /// <param name="alpha">Keeps each pixel's alpha, which the references lack.</param>
     /// <param name="strips">Draws rounded rings as strips (<see cref="UiRenderer.DrawsRingsAsStrips"/>), the default; false draws them whole.</param>
     public static uint[] Frame(UiDevice device, DocumentView view, out int quads, bool alpha = false, bool strips = true)
-        => Frame(device, view.List, view.Layout.Images, out quads, alpha, strips);
+        => Frame(device, view.FrameList, view.Layout.Images, out quads, alpha, strips);
 
     private static uint[] Frame(UiDevice device, DisplayList list, ImageStore images, out int quads, bool alpha = false, bool strips = true, UiRenderer movesAs = null)
     {

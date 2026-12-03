@@ -16,10 +16,15 @@ namespace BlazorNative.Tests;
 internal static class ReferencePages
 {
     /// <summary>Every reference page, from the folder: a page added is tested at once.</summary>
-    public static TheoryData<string> All => new(Directory.GetFiles(Repository.ReferencePages(), "*.html").Select(Path.GetFileNameWithoutExtension).Order());
+    public static TheoryData<string> All => new(Names());
+
+    /// <summary>The reference pages' names: the folder's NN-name.html files; its other HTML files are documents pages show in frames.</summary>
+    public static IEnumerable<string> Names()
+        => Directory.GetFiles(Repository.ReferencePages(), "*.html").Select(Path.GetFileNameWithoutExtension)
+            .Where(n => n!.Length > 3 && char.IsAsciiDigit(n[0]) && char.IsAsciiDigit(n[1]) && n[2] == '-').Order()!;
 
     /// <summary>The pages the paint, render and change-path tests take, listed: a page joins them once its display-list snapshot is reviewed.</summary>
-    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha" };
+    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha", "39-frames" };
 
     /// <summary>The pages with references at a device pixel ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
     public static TheoryData<string, float> AtRatios()
@@ -83,7 +88,7 @@ internal static class ReferencePages
         return (document, engine);
     }
 
-    /// <summary>The page in a view, brought up to date once at the reference viewport.</summary>
+    /// <summary>The page in a view, brought up to date once at the reference viewport, its frames' documents loaded beside it.</summary>
     /// <remarks>At a device pixel ratio the size returned is in device px.</remarks>
     public static (DocumentView View, float Width, float Height) View(string page, bool memoise = true, float ratio = 1)
     {
@@ -93,6 +98,7 @@ internal static class ReferencePages
         var images = new ImageStore();
         images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
         var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
+        view.Frames.Resolver = DocumentLoader.Resolver(Repository.ReferencePages(page + ".html"), TextPorts.Vendored, new FileResources(), diagnostics);
         (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
         Assert.Equal(ViewChange.LaidOut, view.Update(width, height));
         return (view, width, height);
@@ -131,6 +137,9 @@ internal static class ReferencePages
         }
         return differences;
     }
+
+    /// <summary>Whether the page shows documents in frames: its frame is drawn from its view's <see cref="DocumentView.FrameList"/>.</summary>
+    public static bool HasFrames(string page) => File.ReadAllText(Repository.ReferencePages(page + ".html")).Contains("<iframe", StringComparison.Ordinal);
 
     private static string Px(int[] values) => string.Join(", ", values.Select(v => v / 64.0));
 }

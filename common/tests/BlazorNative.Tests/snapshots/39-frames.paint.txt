@@ -1,0 +1,31 @@
+size 640x400
+rect 0,0 640x400 #dfe6eeff
+glyphs 8,8 206x15 font Liberation Sans 400 13px #1f2937ff baseline 20: 41@8 85@16 68@20.25 80@27.50 72@38.25 86@45.50 15@52 3@55.75 72@59.25 68@66.50 70@73.75 75@80.25 3@87.50 90@91 76@100.50 87@103.25 75@107 3@114.25 76@117.75 87@120.75 86@124.25 3@130.75 82@134.50 90@141.75 81@151 3@158.25 89@162 76@168.50 72@171.25 90@178.50 83@188 82@195 85@202.25 87@206.75 17@210.25
+border 8,31 304x154 2 #64748bff solid
+clip 10,33 300x150
+  frame 10,33 300x150 #0
+end clip
+rect 320,31 180x100 #ffffffff radii 14
+clip 320,31 180x100 radii 14
+  clip 308,21 220x140
+    frame 308,21 220x140 #1
+  end clip
+end clip
+border 8,193 326x152 1 #334155ff solid
+clip 9,194 324x150
+  frame 9,194 324x150 #2
+end clip
+border 342,193 206x126 3 #6c71c4ff solid
+clip 345,196 200x120
+  frame 345,196 200x120 #3
+end clip
+layer 0.5
+  clip 508,31 120x60
+    frame 508,31 120x60 #4
+  end clip
+end layer
+rect 270,40 64x19 #f59e0bff
+glyphs 288,42 28x15 font Liberation Sans 400 13px #1f2937ff baseline 54: 50@288 89@298 72@304.50 85@311.75
+partition 0 html [0,27)
+partition 1 div [20,25) in 0
+partition 2 div [25,27) in 0

@@ -107,7 +107,7 @@ Verified against the code and the templates of SDK 11.0.100 on 2026-12-03.
 
 - ~~The native entry point's API, and the origin's scheme and name (HM2).~~ Decided at HM2 (§9): `BlazorNativeHostBuilder`, shaped as WebAssembly's, with `RootComponents.AddDocument<App>()` for a whole document; the origin `https://blazor-native.invalid/`.
 - ~~Whether the package's targets live in `BlazorNative.Components`' package or a package of their own~~: an MSBuild project SDK of their own, `BlazorNative.Sdk` (HM1, §9).
-- Where the URL resolver sits: the UI host (`BlazorNative.App`) or the engine, since `iframe` (N1) needs it below the framework (HM3, with N1).
+- Where the URL resolver sits: the UI host (`BlazorNative.App`) or the engine, since `iframe` (N1) needs it below the framework (HM3, with N1). N1 left two seams in the engine for it (Mirror-Plan §9): the `IResourcePort` that `DocumentLoader` reads documents, sheets and images through (with `Locate` for a document's own location), and the `FrameResolver` a view holds, from an `iframe`'s `src` to the nested document's view.
 - Whether external links open through the platform (a seam addition) or do nothing at first. At first they do nothing, reported once (HM2, Tech-Debt W30); the seam addition stays open.
 - One binary for both modes, for web-SDK apps: after HM9, if cheap.
 

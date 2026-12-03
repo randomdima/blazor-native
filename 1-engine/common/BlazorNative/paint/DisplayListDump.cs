@@ -115,6 +115,9 @@ namespace BlazorNative.Paint
                     case DisplayCommandKind.PopTransform:
                         dump.Append("end transform");
                         break;
+                    case DisplayCommandKind.Frame:
+                        dump.Append("frame ").Append(Rect(command.Rect)).Append(" #").Append(command.Index);
+                        break;
                 }
                 dump.Append('\n');
             }

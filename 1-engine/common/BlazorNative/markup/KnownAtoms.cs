@@ -14,18 +14,18 @@ namespace BlazorNative
         public const int Ul = 28, Ol = 29, Li = 30, Section = 31, Header = 32, Footer = 33, Nav = 34, Main = 35, Article = 36, Aside = 37;
         public const int Small = 38, Sub = 39, Sup = 40, U = 41, S = 42, Mark = 43, Label = 44, Button = 45, Input = 46, Textarea = 47;
         public const int Area = 48, Col = 49, Embed = 50, Source = 51, Track = 52, Wbr = 53, Blockquote = 54, Figure = 55, Figcaption = 56;
-        public const int Select = 57, Option = 58, Optgroup = 59;
+        public const int Select = 57, Option = 58, Optgroup = 59, Iframe = 60;
 
         /// <summary>The first atom that is not an element name.</summary>
-        public const int FirstAttribute = 60;
+        public const int FirstAttribute = 61;
 
         // Attributes; the style attribute is the style element's atom, as one name is one atom.
-        public const int Id = 60, Class = 61, Href = 62, Src = 63, Rel = 64, Type = 65, Name = 66, Alt = 67;
-        public const int Width = 68, Height = 69, Content = 70, Value = 71, Checked = 72, Selected = 73, Disabled = 74;
-        public const int Placeholder = 75, Tabindex = 76, For = 77, Start = 78, Rows = 79, Cols = 80, Size = 81;
+        public const int Id = 61, Class = 62, Href = 63, Src = 64, Rel = 65, Type = 66, Name = 67, Alt = 68;
+        public const int Width = 69, Height = 70, Content = 71, Value = 72, Checked = 73, Selected = 74, Disabled = 75;
+        public const int Placeholder = 76, Tabindex = 77, For = 78, Start = 79, Rows = 80, Cols = 81, Size = 82;
 
         /// <summary>How many there are: <see cref="Css.CssKeywords"/> come next.</summary>
-        public const int Count = 82;
+        public const int Count = 83;
 
         public static readonly string[] Names =
         [
@@ -35,7 +35,7 @@ namespace BlazorNative
             "ul", "ol", "li", "section", "header", "footer", "nav", "main", "article", "aside",
             "small", "sub", "sup", "u", "s", "mark", "label", "button", "input", "textarea",
             "area", "col", "embed", "source", "track", "wbr", "blockquote", "figure", "figcaption",
-            "select", "option", "optgroup",
+            "select", "option", "optgroup", "iframe",
             "id", "class", "href", "src", "rel", "type", "name", "alt",
             "width", "height", "content", "value", "checked", "selected", "disabled",
             "placeholder", "tabindex", "for", "start", "rows", "cols", "size",

@@ -310,6 +310,8 @@ namespace BlazorNative.Style
             int tag = element.Tag;
             if (tag == KnownAtoms.Img && name is KnownAtoms.Width or KnownAtoms.Height)
                 return Invalidation.Self | Invalidation.Layout;                         // the ratio hint (style), the size hints (layout)
+            if (tag == KnownAtoms.Iframe && name is KnownAtoms.Width or KnownAtoms.Height)
+                return Invalidation.Layout;
             if ((tag == KnownAtoms.Li && name == KnownAtoms.Value) || (tag == KnownAtoms.Ol && name == KnownAtoms.Start)
                 || (tag == KnownAtoms.Textarea && name is KnownAtoms.Rows or KnownAtoms.Cols or KnownAtoms.Placeholder)
                 || (tag == KnownAtoms.Input && name is KnownAtoms.Size or KnownAtoms.Placeholder) || (tag == KnownAtoms.Select && name == KnownAtoms.Size))

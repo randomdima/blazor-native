@@ -15,6 +15,9 @@
 // the screenshot in device px, the geometry multiplied into device px (the engine's layout units at that ratio). They
 // have no style dump and no states. --ratio limits a run to the ratios named (1 is the plain references).
 //
+// Pages are the folder's NN-name.html files; its other HTML files are the documents pages show in iframes (Mirror-Plan.md
+// N1), which Chromium loads beside them.
+//
 // A page sets its viewport with <meta name="bn-viewport" content="WIDTHxHEIGHT"> (640x400 otherwise). It may name
 // interaction states to render as well (Interaction-Plan.md U3.1), each <meta name="bn-state" content="NAME STATES #ID">:
 // NAME.png is the page with the pointer on the element with that id (STATES: hover, or hover,active with a button down
@@ -112,12 +115,12 @@ static class UiReference
 
     // The pages rendered at device pixel ratios besides 1 (HiDPI-Plan.md H1, §8): boxes, text, flex, borders and triangles,
     // transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
-    // markers, whose px are the engine's own. Form controls are left out: the pages style them with appearance: none, so
-    // neither draws its own parts.
+    // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio.
+    // Form controls are left out: the pages style them with appearance: none, so neither draws its own parts.
     private static readonly Dictionary<string, double[]> Ratios = new[]
     {
         "01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles", "18-calc", "21-lists", "25-triangles",
-        "32-inline-radii", "34-inline-slice",
+        "32-inline-radii", "34-inline-slice", "39-frames",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
     // Chromium's font preferences, set to the engine's defaults: unstyled text is Liberation Sans, and monospace text has
@@ -529,9 +532,11 @@ static class UiReference
         return entry;
     }
 
+    /// <summary>The reference pages: NN-name.html. The folder's other HTML files are documents the pages show in frames.</summary>
     public static List<string> PageNames(List<string> names)
     {
-        List<string> found = [.. Directory.GetFiles(Pages, "*.html").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal)];
+        List<string> found = [.. Directory.GetFiles(Pages, "*.html").Select(Path.GetFileNameWithoutExtension)
+            .Where(n => Regex.IsMatch(n, "^[0-9]{2}-")).Order(StringComparer.Ordinal)];
         string[] unknown = [.. names.Where(n => !found.Contains(n))];
         if (unknown.Length > 0)
             throw new InvalidDataException($"no page {string.Join(", ", unknown)} in {Path.GetRelativePath(Root, Pages)}");

@@ -14,10 +14,21 @@ internal sealed class ChromiumFrames(ITestOutputHelper output)
     {
         if (RenderDevice.Get(output) is not { } device)
             return null;
-        (Document _, LayoutEngine engine) = ReferencePages.Layout(page, ratio);
-        var list = new DisplayList();
-        new Painter(engine).Paint(list);
-        using var renderer = new UiRenderer(device, RenderDevice.Glyphs.Value, engine.Images);
+        DisplayList list;
+        Images.ImageStore images;
+        if (ReferencePages.HasFrames(page))
+        {
+            (DocumentView view, _, _) = ReferencePages.View(page, ratio: ratio);
+            (list, images) = (view.FrameList, view.Layout.Images);
+        }
+        else
+        {
+            (Document _, LayoutEngine engine) = ReferencePages.Layout(page, ratio);
+            list = new DisplayList();
+            new Painter(engine).Paint(list);
+            images = engine.Images;
+        }
+        using var renderer = new UiRenderer(device, RenderDevice.Glyphs.Value, images);
         renderer.SetDisplayList(list);
         using var target = new UiOffscreen(device, list.Width, list.Height);
         uint[] first = target.Render(renderer).ToArray();

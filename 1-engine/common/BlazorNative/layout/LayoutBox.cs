@@ -138,6 +138,7 @@ namespace BlazorNative.Layout
             Generated = Css.PseudoElement.None;
             StickyX = StickyY = 0;
             Replaced = false;
+            ShowsDocument = false;
             Control = Dom.ControlKind.None;
             Placeholder = false;
             WhiteSpaceOverride = 0;
@@ -181,6 +182,7 @@ namespace BlazorNative.Layout
             Generated = Css.PseudoElement.After;
             StickyX = StickyY = Garbage;
             Replaced = true;
+            ShowsDocument = true;
             Control = Dom.ControlKind.Checkbox;
             Placeholder = true;
             WhiteSpaceOverride = Css.CssKeywords.Pre;
@@ -316,6 +318,9 @@ namespace BlazorNative.Layout
         /// <c>width</c> and <c>height</c> attributes as hints under CSS, and the image's ratio (CSS 2.1 §10.3.2, §10.6.2).
         /// </summary>
         internal bool Replaced;
+
+        /// <summary>A frame element's replaced box (<c>iframe</c>): its content box shows a nested document (Mirror-Plan.md N1), painted as a frame command.</summary>
+        internal bool ShowsDocument;
 
         /// <summary>A form control's box (Interaction-Plan.md U3.4): sized by its attributes where its width or height is auto.</summary>
         internal Dom.ControlKind Control;

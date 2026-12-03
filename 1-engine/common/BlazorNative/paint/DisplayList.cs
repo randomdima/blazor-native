@@ -105,6 +105,13 @@ namespace BlazorNative.Paint
         /// </summary>
         PushTransform,
         PopTransform,
+
+        /// <summary>
+        /// The nested document of frame <see cref="DisplayList.Frames"/>[Index] (Mirror-Plan.md N1), its viewport's origin at
+        /// the rect's (the frame's content box), under the clip pushed before it. Drawn only once composed
+        /// (<see cref="DocumentView.FrameList"/>); a renderer given the list itself draws nothing for it.
+        /// </summary>
+        Frame,
     }
 
     /// <summary>One command of the display list: plain data, with resource ids and indices into the list's side arrays, never GPU handles or font objects.</summary>
@@ -136,6 +143,9 @@ namespace BlazorNative.Paint
     /// <see cref="DisplayList.Transforms"/>[<see cref="Transform"/>] (-1 for none), and the rounded clip around it (-1 for none).
     /// </summary>
     public readonly record struct RoundedHitClip(PixelRect Rect, CornerRadii Radii, int Transform, int Parent);
+
+    /// <summary>A frame element painted into the list, and its content box: where its nested document goes (<see cref="DisplayCommandKind.Frame"/>).</summary>
+    public readonly record struct DisplayFrame(Element Element, PixelRect Content);
 
     /// <summary>A transform of the list: its composed matrix, and the target clip in force where it was pushed.</summary>
     public readonly record struct DisplayTransform(Affine Matrix, PixelRect Outer);
@@ -175,6 +185,9 @@ namespace BlazorNative.Paint
         public List<DisplayTransform> Transforms { get; } = new List<DisplayTransform>();
         public List<RoundedHitClip> RoundedClips { get; } = new List<RoundedHitClip>();
 
+        /// <summary>The frame elements painted, in paint order: what <see cref="DisplayCommandKind.Frame"/> commands index.</summary>
+        public List<DisplayFrame> Frames { get; } = new List<DisplayFrame>();
+
         // The transforms pushed and not popped, innermost last, and where the clip stack stood when each was pushed.
         private readonly List<(int Transform, int Clips)> _transforms = new List<(int, int)>();
 
@@ -213,6 +226,7 @@ namespace BlazorNative.Paint
             _clips.Clear();
             Transforms.Clear();
             _transforms.Clear();
+            Frames.Clear();
         }
 
         /// <summary>
@@ -326,6 +340,13 @@ namespace BlazorNative.Paint
         }
 
         public void DrawImage(PixelRect rect, int image) => Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Image, Rect = rect, Index = image });
+
+        /// <summary>The place of <paramref name="frame"/>'s nested document, its viewport <paramref name="content"/>.</summary>
+        public void DrawFrame(PixelRect content, Element frame)
+        {
+            Frames.Add(new DisplayFrame(frame, content));
+            Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Frame, Rect = content, Index = Frames.Count - 1 });
+        }
 
         public void PushClip(PixelRect rect, CornerRadii radii)
         {
