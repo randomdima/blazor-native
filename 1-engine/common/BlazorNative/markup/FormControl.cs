@@ -384,6 +384,11 @@ namespace BlazorNative.Dom
         /// added later, as Razor sets a select's value before its options), else the last with a <c>selected</c> attribute,
         /// else the first that is not disabled; null when there is none.
         /// </summary>
+        /// <remarks>
+        /// A value asked for before an option has it is resolved by the first read that finds one, to the first such option
+        /// in tree order, which is then chosen as the person chooses (and reported so: Tech-Debt S94). A document with a
+        /// <see cref="MutationFeed"/> is also read at each take, so its mirror resolves at the take, not at its own reads.
+        /// </remarks>
         public Element SelectedOption
         {
             get
@@ -394,8 +399,12 @@ namespace BlazorNative.Dom
                 {
                     foreach (Element option in Options())
                     {
-                        if (ValueOf(option) == _requested)
-                            return _chosen = option;
+                        if (ValueOf(option) != _requested)
+                            continue;
+                        (_chosen, _requested) = (option, null);
+                        if (Element.FeedId != 0)
+                            Element.Document.Feed.OptionChosen(Element, option);
+                        return option;
                     }
                     return null;
                 }
@@ -443,7 +452,7 @@ namespace BlazorNative.Dom
             _requested = value;
             Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if (Element.FeedId != 0)
-                Element.Document.Feed.ValueSet(Element, value);
+                Element.Document.Feed.SelectValueSet(Element, value);
         }
 
         /// <summary>An option's value: its <c>value</c> attribute, else its label.</summary>

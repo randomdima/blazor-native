@@ -116,6 +116,43 @@ public class MutationFeedTests
 
     private static MutationKind[] Kinds(ReadOnlySpan<Mutation> records) => records.ToArray().Select(r => r.Kind).ToArray();
 
+    /// <summary>
+    /// Tech-Debt S94: a select's value asked for before its options resolves at the take after an option of that value
+    /// appears, reported as a choice, so the replica holds the same option however the two sides' reads fall, even when a
+    /// second option of that value comes before the first later.
+    /// </summary>
+    [Fact]
+    public void ASelectsValueAskedForResolvesAtTheTakeToOneOptionOnBothSides()
+    {
+        Document document = Parse();
+        using MutationFeed feed = MutationFeed.Subscribe(document);
+        var replica = new FeedReplica(feed);
+        replica.Apply(feed.Take());
+        Element body = document.GetElementById("intro").Parent as Element;
+        Element select = document.CreateElement("select");
+        body.AppendChild(select);
+        select.Control.Value = "x";                                         // before its options, as Razor sets it
+        replica.Apply(feed.Take());
+        Element Option(string label)
+        {
+            Element option = document.CreateElement("option");
+            option.SetAttribute("value", "x");
+            option.AppendChild(document.CreateText(label));
+            return option;
+        }
+        Element late = Option("late"), early = Option("early");
+        select.AppendChild(late);
+        ReadOnlySpan<Mutation> records = feed.Take();
+        Assert.Equal(MutationKind.ChooseOption, records[^1].Kind);          // resolved at the take, after the option's insertion
+        replica.Apply(records);
+        select.InsertBefore(early, late);                                   // an earlier option of the value, read first by the replica
+        replica.Apply(feed.Take());
+        Element replicaSelect = Tree.Elements(replica.Document.DocumentElement!, "html:0").Select(e => e.Element).Last(e => e.Tag == replica.Document.Atoms.Intern("select"));
+        Assert.Equal("late", FormControl.LabelOf(replicaSelect.Control.SelectedOption));
+        Assert.Same(late, select.Control.SelectedOption);
+        Assert.Equal(FeedReplica.Describe(document), FeedReplica.Describe(replica.Document));
+    }
+
     [Fact]
     public void OffTheFeedReportsNothing()
     {

@@ -129,6 +129,7 @@ namespace BlazorNative.Dom
         private int[] _free = new int[16];                      // released ids, reused from the next take on
         private int _freeCount;
         private readonly List<Node> _removed = new List<Node>();  // since the last take
+        private readonly List<Element> _unresolved = new List<Element>();     // selects whose value asked for names no option yet
 
         private MutationFeed(Document document) => Document = document;
 
@@ -176,6 +177,7 @@ namespace BlazorNative.Dom
         /// </remarks>
         public ReadOnlySpan<Mutation> Take()
         {
+            ResolveSelects();
             ReleaseRemoved();
             var taken = new ReadOnlySpan<Mutation>(_records, 0, _count);
             _count = 0;
@@ -198,6 +200,7 @@ namespace BlazorNative.Dom
             _count = _freeCount = 0;
             KnownNodes = 0;
             _removed.Clear();
+            _unresolved.Clear();
         }
 
         // ---- the mutation points' calls: each made only for a node with an id ----
@@ -223,6 +226,14 @@ namespace BlazorNative.Dom
 
         internal void ValueSet(Element control, string value) => Add(new Mutation(MutationKind.SetValue, control.FeedId, 0, 0, 0, value, 0, 0));
 
+        /// <summary>A select's value asked for: resolved to an option at the next take if no read resolves it first (Tech-Debt S94).</summary>
+        internal void SelectValueSet(Element select, string value)
+        {
+            ValueSet(select, value);
+            if (!_unresolved.Contains(select))
+                _unresolved.Add(select);
+        }
+
         internal void CheckedSet(Element control, bool on) => Add(new Mutation(on ? MutationKind.Check : MutationKind.Uncheck, control.FeedId, 0, 0, 0, null, 0, 0));
 
         internal void SelectionSet(Element control, int anchor, int focus) => Add(new Mutation(MutationKind.Select, control.FeedId, 0, 0, 0, null, anchor, focus));
@@ -240,7 +251,7 @@ namespace BlazorNative.Dom
             {
                 (string requested, Element chosen) = control.Choice;
                 if (requested != null)
-                    ValueSet(element, requested);
+                    SelectValueSet(element, requested);
                 else if (control.HasOption(chosen))
                     OptionChosen(element, chosen);
                 return;                                         // else derived from its options, as the replica's will be
@@ -298,6 +309,24 @@ namespace BlazorNative.Dom
             node.FeedId = id;
             KnownNodes++;
             return id;
+        }
+
+        /// <summary>
+        /// Each select whose value was asked for and is still unresolved is read, so an option of that value chosen now is
+        /// reported in this take: a subscriber applying the records then holds the same option, whenever either side next
+        /// reads (Tech-Debt S94). One still without such an option waits for the next take.
+        /// </summary>
+        private void ResolveSelects()
+        {
+            int kept = 0;
+            for (int i = 0; i < _unresolved.Count; i++)
+            {
+                Element select = _unresolved[i];
+                if (select.FeedId != 0 && select.ControlState is { Kind: ControlKind.Select } control && control.Choice.Requested != null
+                    && control.SelectedOption == null)
+                    _unresolved[kept++] = select;
+            }
+            _unresolved.RemoveRange(kept, _unresolved.Count - kept);
         }
 
         /// <remarks>Only a take releases, so an id released is given again only after the subscriber has read its release.</remarks>
