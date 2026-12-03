@@ -102,7 +102,10 @@ namespace BlazorNative
         /// <summary>The view of <paramref name="frame"/>'s nested document, once the frame has been shown; null before, or when its source resolved to none.</summary>
         public DocumentView ViewOf(Element frame) => frame != null && _frames.TryGetValue(frame, out Frame f) ? f.View : null;
 
-        /// <summary>What drives <paramref name="frame"/>'s nested document (<see cref="ViewOf"/>): its target, focus and scrolling; input reaches it in N2.</summary>
+        /// <summary>
+        /// What drives <paramref name="frame"/>'s nested document (<see cref="ViewOf"/>): its target, focus, scrolling and the
+        /// input the host's <see cref="Interaction"/> routes into it (Mirror-Plan.md N2).
+        /// </summary>
         public Interaction InteractionOf(Element frame) => frame != null && _frames.TryGetValue(frame, out Frame f) ? f.Interaction : null;
 
         /// <summary>Forgets <paramref name="frame"/>'s nested document: shown again, its source is resolved anew. False when it had none.</summary>
@@ -206,6 +209,7 @@ namespace BlazorNative
                 view.TransparentCanvas = true;
                 view.Frames._depth = _depth + 1;
                 frame.Interaction = new Interaction(view, view.Style);
+                frame.Interaction.Nest(_host, element);
                 int hash = source.IndexOf('#');
                 frame.Fragment = hash >= 0 && hash < source.Length - 1 ? source[(hash + 1)..] : null;
             }

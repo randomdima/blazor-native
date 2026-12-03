@@ -16,7 +16,7 @@ namespace BlazorNative
         /// <summary>A primary button pressed and released: on the nearest common ancestor of where it went down and up (UI Events §3.5).</summary>
         Click,
 
-        /// <summary>A key went down, to the focused element (the root without one); <see cref="UiEvent.Button"/> holds the <see cref="UiKey"/>.</summary>
+        /// <summary>A key went down, to the focused element (the body without one, as Chromium); <see cref="UiEvent.Button"/> holds the <see cref="UiKey"/>.</summary>
         KeyDown,
         KeyUp,
         Focus,
@@ -38,7 +38,23 @@ namespace BlazorNative
         /// <summary>The pointer came into the element or a descendant (its hover chain gained it); not bubbling.</summary>
         PointerEnter,
         PointerLeave,
+
+        /// <summary>The element gained the focus, after its <see cref="Focus"/>; bubbling. <see cref="FocusOut"/> follows <see cref="Blur"/>.</summary>
+        FocusIn,
+        FocusOut,
+
+        /// <summary>The element took the pointer (<see cref="Interaction.SetPointerCapture"/>), before the next pointer event; bubbling.</summary>
+        GotPointerCapture,
+
+        /// <summary>The element lost the pointer: released by code, by the last button's release (after its pointerup), or by a cancel.</summary>
+        LostPointerCapture,
     }
+
+    /// <summary>
+    /// The host's own code looking at a key before any document's elements do (Embedding-Requirements.md ER5,
+    /// <see cref="Interaction.AddKeyFilter"/>): true takes the key, which then reaches no element and has no default action.
+    /// </summary>
+    public delegate bool UiKeyFilter(UiKey key, UiModifiers modifiers, int text, bool down);
 
     /// <summary>The keys the engine acts on; the rest arrive as <see cref="Other"/>, with their text when they have any.</summary>
     public enum UiKey : byte
@@ -91,9 +107,26 @@ namespace BlazorNative
     /// page in CSS px, divided once, in <see cref="Dispatch"/> (HiDPI-Plan.md §4). The engine's own distances (steps, slop)
     /// are CSS px, multiplied where used.
     /// </para>
+    /// <para>
+    /// Frames (Mirror-Plan.md N2): input over a shown frame's content box goes on to the interaction of its nested
+    /// document (<see cref="DocumentFrames.InteractionOf"/>), in that viewport's coordinates, as Chromium routes it. The
+    /// host sees boundary events on the frame element and nothing of what happens inside; a press inside keeps the pointer
+    /// there until its release; keys go to the document holding the focus, whose frame element is then the host's
+    /// <see cref="Focused"/> without <c>:focus</c>; Tab enters and leaves frames in order; scrolling chains out through the
+    /// frame. Each nested interaction dispatches its own document's events; <see cref="Dispatched"/> reports them too.
+    /// </para>
     /// </remarks>
-    public sealed class Interaction(DocumentView view, StyleEngine style)
+    public sealed class Interaction
     {
+        private readonly DocumentView view;
+        private readonly StyleEngine style;
+
+        public Interaction(DocumentView view, StyleEngine style)
+        {
+            (this.view, this.style) = (view, style);
+            view.Interaction = this;
+        }
+
         public const int PrimaryButton = 0;
 
         /// <summary>CSS pixels a wheel notch scrolls, and an arrow key (Interaction-Plan.md §4.6).</summary>
@@ -110,7 +143,7 @@ namespace BlazorNative
         // A scrollbar thumb being dragged: its scroller, which way, and where the pointer and the offset were when it went down.
         private (Element Scroller, bool Vertical, int Pointer, int Offset, int Track, int Thumb)? _drag;
 
-        /// <summary>Every event dispatched, in order.</summary>
+        /// <summary>Every event dispatched, in order; a frame's document's too, its point in that viewport's CSS px.</summary>
         public event Action<UiEvent> Dispatched;
 
         /// <summary>
@@ -122,8 +155,38 @@ namespace BlazorNative
         /// <summary>The pointer is a finger (the platform's touch gestures drive it), so its events say <c>touch</c>.</summary>
         public bool Touch { get; set; }
 
-        /// <summary>The element with the focus; null when none has it (keys then go to the root).</summary>
+        /// <summary>
+        /// The element with the focus; null when none has it (keys then go to the body). While a frame's nested document holds
+        /// the focus, the frame element, as the DOM's <c>activeElement</c> (<see cref="InnermostFocused"/> is the one keys reach).
+        /// </summary>
         public Element Focused => _focused;
+
+        /// <summary>The focused element of whichever document holds the focus, this one's or a frame's: where keys go; null for none.</summary>
+        public Element InnermostFocused => _focusFrame != null ? _focusFrame.InnermostFocused : _focused;
+
+        /// <summary>The interaction of the document holding the focus: this one, or a frame's (Mirror-Plan.md N2).</summary>
+        public Interaction FocusedInteraction => _focusFrame != null ? _focusFrame.FocusedInteraction : this;
+
+        // Frames (Mirror-Plan.md N2). For a nested document: the view showing it and its frame element there. For any: the
+        // frame's interaction the pointer is over, the one a press went into (it keeps the pointer until the release), and
+        // the one holding the focus (then _focused is its frame element, without :focus).
+        private DocumentView _hostView;
+        private Element _owner;
+        private Interaction _pointerFrame, _pressedFrame, _focusFrame;
+        private int _pressedFrameButton;
+
+        /// <summary>The interaction of the document this one's is shown in by a frame; null for a document of its own.</summary>
+        private Interaction Parent => _hostView?.Interaction;
+
+        /// <summary>Makes this the interaction of a document <paramref name="frame"/> shows in <paramref name="host"/>.</summary>
+        internal void Nest(DocumentView host, Element frame) => (_hostView, _owner) = (host, frame);
+
+        // The buttons down (a bit each), and the element holding the pointer and the one code asked for (Pointer Events §10).
+        private int _buttons;
+        private Element _capture, _pendingCapture;
+
+        private UiKeyFilter[] _keyFilters = [];
+        private uint _takenKeys;                                    // keys whose down a filter took: their up is taken too
 
         /// <summary>The view whose document this interaction drives.</summary>
         public DocumentView View => view;
@@ -136,12 +199,15 @@ namespace BlazorNative
 
         /// <summary>
         /// The cursor keyword for where the pointer is (a <see cref="CssKeywords"/> atom): the hovered element's
-        /// <c>cursor</c>, with <c>auto</c> resolved to <c>text</c> over text and <c>default</c> elsewhere (CSS UI 4 §5.1).
+        /// <c>cursor</c>, with <c>auto</c> resolved to <c>text</c> over text and <c>default</c> elsewhere (CSS UI 4 §5.1); over a
+        /// frame's content, its nested document's.
         /// </summary>
         public int Cursor
         {
             get
             {
+                if (_pointerFrame != null)
+                    return _pointerFrame.Cursor;
                 int keyword = _hovered?.Style?.Cursor.Keyword ?? CssKeywords.Auto;
                 return keyword != CssKeywords.Auto ? keyword : _overText ? CssKeywords.Text : CssKeywords.Default;
             }
@@ -159,12 +225,34 @@ namespace BlazorNative
                 view.Scroll.ScrollTo(drag.Scroller, drag.Vertical ? ox : offset, drag.Vertical ? offset : oy);
                 return;
             }
+            ForgetRemoved();
+            ApplyCapture(x, y);
+            if (_capture != null)
+            {
+                // Over the capturing element, wherever the pointer is: boundary events as if it were there (Pointer Events §4.1.3.1).
+                if (_pointerFrame != null)
+                    LeaveFrame(x, y);
+                MoveHover(_capture, x, y);
+                Dispatch(UiEventType.PointerMove, _capture, x, y, -1);
+                return;
+            }
+            if (_pressedFrame != null)
+            {
+                if (MapInto(_pressedFrame, x, y, out int px, out int py))
+                    _pressedFrame.PointerMove(px, py);
+                return;
+            }
             if (_selecting != null)
             {
                 PlaceCaret(_selecting, x, y, extend: true);              // captured by the text it is selecting
                 return;
             }
-            Element target = Hover(x, y);
+            Element target = Hover(x, y, out Interaction inner, out int fx, out int fy, frames: _pressed == null);
+            if (inner != null)
+            {
+                inner.PointerMove(fx, fy);
+                return;
+            }
             if (_openSelect != null && _openSelect.HasOption(target) && target != _openSelect.Highlight)
             {
                 _openSelect.Highlight = target;
@@ -177,7 +265,14 @@ namespace BlazorNative
         {
             ForgetRemoved();
             _pointerModality = true;
-            HitResult hit = view.List.HitTest(x, y);
+            _buttons |= 1 << button;
+            if (_pressedFrame != null)
+            {
+                if (MapInto(_pressedFrame, x, y, out int px, out int py))
+                    _pressedFrame.PointerDown(button, px, py);
+                return;
+            }
+            HitResult hit = HitTest(x, y);
             if (button == PrimaryButton && hit.Part is HitPart.VerticalThumb or HitPart.HorizontalThumb)
             {
                 bool vertical = hit.Part == HitPart.VerticalThumb;
@@ -186,7 +281,17 @@ namespace BlazorNative
                 _drag = (hit.Element, vertical, vertical ? y : x, vertical ? oy : ox, track, vertical ? hit.Rect.Height : hit.Rect.Width);
                 return;
             }
-            Element target = Hover(x, y);
+            Element target = Hover(x, y, out Interaction inner, out int fx, out int fy, frames: _pressed == null);
+            if (inner != null)
+            {
+                // A press in a frame's content: the frame is active here, and its document takes the press and the pointer until the release.
+                CloseSelect();
+                if (button == PrimaryButton)
+                    SetChain(ref _active, target, ElementState.Active);
+                (_pressedFrame, _pressedFrameButton) = (inner, button);
+                inner.PointerDown(button, fx, fy);
+                return;
+            }
             FormControl closed = null;
             if (_openSelect != null)
             {
@@ -211,6 +316,8 @@ namespace BlazorNative
             {
                 // HTML's focusing steps on a press: the nearest focusable, or none. A text control shows its focus however it got it.
                 Element focus = FocusableAncestor(target);
+                if (focus == null)
+                    TakeDocumentFocus();                                // a press in a frame's document focuses the document
                 bool text = focus != null && FormControl.Of(focus)?.IsText == true;
                 Focus(focus, visible: text);
                 if (focus != null && FormControl.Of(focus) is { Kind: ControlKind.Select } select && select != closed)
@@ -239,15 +346,47 @@ namespace BlazorNative
         /// <summary>A button went up; <paramref name="click"/> false for a touch that was dragged, which is no tap.</summary>
         public void PointerUp(int button, int x, int y, bool click = true)
         {
+            _buttons &= ~(1 << button);
             if (_drag != null && button == PrimaryButton)
             {
                 _drag = null;
                 Hover(x, y);
                 return;
             }
+            ForgetRemoved();
+            ApplyCapture(x, y);
+            if (_capture != null)
+            {
+                CapturedUp(button, x, y, click);
+                return;
+            }
+            if (_pressedFrame != null)
+            {
+                Interaction pressed = _pressedFrame;
+                if (button == _pressedFrameButton)
+                {
+                    _pressedFrame = null;
+                    if (button == PrimaryButton)
+                        SetChain(ref _active, null, ElementState.Active);
+                }
+                if (MapInto(pressed, x, y, out int px, out int py))
+                    pressed.PointerUp(button, px, py, click);
+                return;
+            }
             if (button == PrimaryButton)
                 _selecting = null;
-            Element target = Hover(x, y);
+            Element target = Hover(x, y, out Interaction inner, out int fx, out int fy);
+            if (inner != null)
+            {
+                // Pressed here, released over a frame's content: the release is the nested document's, and no click is anyone's.
+                if (button == PrimaryButton)
+                {
+                    SetChain(ref _active, null, ElementState.Active);
+                    _pressed = null;
+                }
+                inner.PointerUp(button, fx, fy, click);
+                return;
+            }
             Dispatch(UiEventType.PointerUp, target, x, y, button);
             if (button != PrimaryButton)
                 return;
@@ -266,7 +405,17 @@ namespace BlazorNative
         {
             ForgetRemoved();
             _pointerModality = false;
-            Element target = _focused ?? view.Document.DocumentElement;
+            if (Filtered(key, modifiers, text, down: true))
+            {
+                _takenKeys |= 1u << (int)key;
+                return;
+            }
+            if (_focusFrame != null)
+            {
+                _focusFrame.KeyDown(key, modifiers, text);
+                return;
+            }
+            Element target = _focused ?? KeyTarget();
             if (key == UiKey.Space)
                 _spacePressed = null;
             if (!Dispatch(UiEventType.KeyDown, target, button: (int)key, key: key, modifiers: modifiers, text: text))
@@ -275,11 +424,7 @@ namespace BlazorNative
             if (enabled && FormControl.Of(_focused) is { Kind: ControlKind.Select } select && SelectKey(select, key, modifiers))
                 return;
             if (key == UiKey.Tab && (modifiers & (UiModifiers.Control | UiModifiers.Alt | UiModifiers.Meta)) == 0)
-            {
-                Focus(NextInOrder(_focused, backwards: (modifiers & UiModifiers.Shift) != 0), visible: true);
-                if (_focused != null && FormControl.Of(_focused) is { IsText: true } tabbed)
-                    tabbed.SelectRange(0, tabbed.Value.Length);         // focus by Tab selects the text, as browsers do
-            }
+                Tab(_focused, backwards: (modifiers & UiModifiers.Shift) != 0);
             else if (enabled && FormControl.Of(_focused) is { IsText: true } editing)
                 Edit(editing, key, modifiers, text);
             else if (key == UiKey.Enter && _focused != null && (_focused.IsLink || _focused.Tag == KnownAtoms.Button || FormControl.Of(_focused)?.Kind == ControlKind.InputButton))
@@ -292,6 +437,71 @@ namespace BlazorNative
 
         /// <summary>The element Space went down on, unprevented: its release activates it if it still has the focus.</summary>
         private Element _spacePressed;
+
+        /// <summary>Where keys go with nothing focused: the body, as Chromium sends them, else the root.</summary>
+        private Element KeyTarget()
+        {
+            Element root = view.Document.DocumentElement;
+            for (Element e = root?.FirstElementChild; e != null; e = e.NextElementSibling)
+            {
+                if (e.Tag == KnownAtoms.Body)
+                    return e;
+            }
+            return root;
+        }
+
+        /// <summary>
+        /// Moves the focus along the sequential order from <paramref name="from"/> (Mirror-Plan.md N2): into a frame's document
+        /// at its first (or last) element, and past this document's last out to the element after its frame in the host's.
+        /// </summary>
+        private void Tab(Element from, bool backwards)
+        {
+            Element next = NextInOrder(from, backwards);
+            if (next == null && Parent is { } parent)
+                parent.Tab(_owner, backwards);                          // the frame's own blur and focusout fire there
+            else
+                TabTo(next, backwards);
+        }
+
+        private void TabTo(Element next, bool backwards)
+        {
+            if (next != null && view.Frames.InteractionOf(next) is { } inner)
+            {
+                inner.FollowParent();
+                inner.TakeDocumentFocus();                              // the host's focused element blurs first, as Chromium orders it
+                Element first = inner.NextInOrder(null, backwards);
+                if (first != null)
+                    inner.TabTo(first, backwards);                      // else the document itself holds the focus, as Chromium's does
+                return;
+            }
+            Focus(next, visible: true);
+            if (_focused != null && FormControl.Of(_focused) is { IsText: true } tabbed)
+                tabbed.SelectRange(0, tabbed.Value.Length);             // focus by Tab selects the text, as browsers do
+        }
+
+        /// <summary>Adds a filter that sees every key before any document's elements, a nested one's included (ER5); filters run in the order added.</summary>
+        public void AddKeyFilter(UiKeyFilter filter)
+        {
+            ArgumentNullException.ThrowIfNull(filter);
+            _keyFilters = [.. _keyFilters, filter];
+        }
+
+        public void RemoveKeyFilter(UiKeyFilter filter)
+        {
+            int index = Array.IndexOf(_keyFilters, filter);
+            if (index >= 0)
+                _keyFilters = [.. _keyFilters[..index], .. _keyFilters[(index + 1)..]];
+        }
+
+        private bool Filtered(UiKey key, UiModifiers modifiers, int text, bool down)
+        {
+            foreach (UiKeyFilter filter in _keyFilters)
+            {
+                if (filter(key, modifiers, text, down))
+                    return true;
+            }
+            return false;
+        }
 
         // ---- a select's list (HTML §4.10.7, as Chromium's drop-down behaves) ----
 
@@ -545,6 +755,8 @@ namespace BlazorNative
         public int Tick()
         {
             ForgetRemoved();
+            if (_focusFrame != null)
+                return _focusFrame.Tick();
             if (_focused == null || FormControl.Of(_focused) is not { IsText: true } control)
                 return -1;
             long elapsed = Clock() - _caretSince;
@@ -560,10 +772,20 @@ namespace BlazorNative
         public void KeyUp(UiKey key, UiModifiers modifiers)
         {
             ForgetRemoved();
+            uint bit = 1u << (int)key;
+            bool taken = (_takenKeys & bit) != 0;
+            _takenKeys &= ~bit;
+            if (Filtered(key, modifiers, 0, down: false) || taken)
+                return;
+            if (_focusFrame != null)
+            {
+                _focusFrame.KeyUp(key, modifiers);
+                return;
+            }
             Element pressed = key == UiKey.Space ? _spacePressed : null;
             if (key == UiKey.Space)
                 _spacePressed = null;
-            Element target = _focused ?? view.Document.DocumentElement;
+            Element target = _focused ?? KeyTarget();
             if (!Dispatch(UiEventType.KeyUp, target, button: (int)key, key: key, modifiers: modifiers))
                 return;
             if (pressed != null && pressed == _focused)
@@ -603,27 +825,17 @@ namespace BlazorNative
         private void SetFocus(Element element, bool visible, bool scroll)
         {
             ForgetRemoved();                                            // focus from code may follow a removal with no input between
-            if (element == _focused)
+            if (element == _focused && _focusFrame == null)
             {
                 if (element != null && element.SetState(ElementState.FocusVisible, visible))
                     style.StateChanged(element, ElementState.FocusVisible);
                 return;
             }
+            if (element != null)
+                TakeDocumentFocus();
             if (_openSelect != null && _openSelect.Element == _focused)
                 CloseSelect();
-            if (_focused != null)
-            {
-                Element old = _focused;
-                if (old.SetState(ElementState.Focus | ElementState.FocusVisible, false))
-                    style.StateChanged(old, ElementState.Focus | ElementState.FocusVisible);
-                if (FormControl.Of(old) is { IsText: true } left)
-                {
-                    left.Element.MarkDirty(NodeFlags.PaintDirty);        // its caret and selection go
-                    if (left.Value != _valueAtFocus)
-                        Dispatch(UiEventType.Change, old, 0, 0, -1);     // HTML commits a text control's value as it loses the focus
-                }
-                Dispatch(UiEventType.Blur, old, 0, 0, -1);
-            }
+            LoseFocused();
             _focused = element;
             SetChain(ref _focusWithin, element, ElementState.FocusWithin);
             if (element == null)
@@ -638,9 +850,66 @@ namespace BlazorNative
             }
             style.StateChanged(element, ElementState.Focus | ElementState.FocusVisible);
             Dispatch(UiEventType.Focus, element, 0, 0, -1);
+            Dispatch(UiEventType.FocusIn, element, 0, 0, -1);
             if (scroll)
+            {
                 ScrollIntoView(element, start: false);
+                for (Interaction inner = this; inner.Parent is { } parent; inner = parent)
+                    parent.ScrollIntoView(inner._owner, start: false);  // the frames around it too, as Chromium scrolls them
+            }
         }
+
+        /// <summary>
+        /// The focused element loses the focus, with its change, blur and focusout; when a frame's document held it, that
+        /// document's element does, and the frame element fires nothing (Chromium). <c>_focused</c> is left for the caller.
+        /// </summary>
+        private void LoseFocused()
+        {
+            if (_focusFrame != null)
+            {
+                Interaction inner = _focusFrame;
+                _focusFrame = null;
+                inner.LoseFocused();
+                inner._focused = null;
+                inner.SetChain(ref inner._focusWithin, null, ElementState.FocusWithin);
+                return;
+            }
+            if (_focused == null)
+                return;
+            Element old = _focused;
+            if (old.SetState(ElementState.Focus | ElementState.FocusVisible, false))
+                style.StateChanged(old, ElementState.Focus | ElementState.FocusVisible);
+            if (FormControl.Of(old) is { IsText: true } left)
+            {
+                left.Element.MarkDirty(NodeFlags.PaintDirty);            // its caret and selection go
+                if (left.Value != _valueAtFocus)
+                    Dispatch(UiEventType.Change, old, 0, 0, -1);         // HTML commits a text control's value as it loses the focus
+            }
+            Dispatch(UiEventType.Blur, old, 0, 0, -1);
+            Dispatch(UiEventType.FocusOut, old, 0, 0, -1);
+        }
+
+        /// <summary>
+        /// This document takes the focus from the documents around it (Mirror-Plan.md N2): each host's focused element, or
+        /// the document another of its frames shows, loses it, outermost first, and the frame showing this one becomes the
+        /// host's <see cref="Focused"/>, matching neither <c>:focus</c> nor <c>:focus-within</c>, as in Chromium while the
+        /// focus is inside a frame.
+        /// </summary>
+        private void TakeDocumentFocus()
+        {
+            if (Parent is not { } parent || parent._focusFrame == this && parent.HoldsDocumentFocus)
+                return;
+            parent.TakeDocumentFocus();
+            if (parent._openSelect != null)
+                parent.CloseSelect();
+            parent.LoseFocused();
+            parent._focused = _owner;
+            parent._focusFrame = this;
+            parent.SetChain(ref parent._focusWithin, null, ElementState.FocusWithin);
+        }
+
+        /// <summary>Whether this document holds the focus: it has no host, or each host's focus is in the frame showing it.</summary>
+        private bool HoldsDocumentFocus => Parent is not { } parent || parent._focusFrame == this && parent.HoldsDocumentFocus;
 
         /// <summary>Makes the element whose id is <paramref name="fragment"/> the <c>:target</c> (none when there is no such element).</summary>
         public void SetTarget(string fragment)
@@ -741,9 +1010,12 @@ namespace BlazorNative
         /// <summary>The element's tabindex attribute as an integer, or null when it has none (or not a valid one).</summary>
         private static int? TabIndex(Element e) => int.TryParse(e.GetAttribute(KnownAtoms.Tabindex), out int index) ? index : null;
 
-        /// <summary>Focusable (HTML §6.6.3): links, buttons, form fields and anything with a tabindex, when they are rendered and not disabled.</summary>
+        /// <summary>
+        /// Focusable (HTML §6.6.3): links, buttons, form fields, frames and anything with a tabindex, when they are rendered and
+        /// not disabled. Tab enters a frame's document rather than stopping at it; a press on its border focuses it (Chromium).
+        /// </summary>
         private bool IsFocusable(Element e)
-            => (e.IsLink || e.CanBeDisabled || TabIndex(e) != null) && !e.IsDisabled && IsRendered(e);
+            => (e.IsLink || e.CanBeDisabled || TabIndex(e) != null || e.Tag == KnownAtoms.Iframe) && !e.IsDisabled && IsRendered(e);
 
         private bool IsRendered(Element e)
         {
@@ -815,8 +1087,16 @@ namespace BlazorNative
         /// </summary>
         public void Wheel(int notchesX, int notchesY, int x, int y)
         {
-            Element target = Hover(x, y);
-            if (Dispatch(UiEventType.Wheel, target, x, y, deltaX: notchesX, deltaY: notchesY))
+            if (_pressedFrame != null)
+            {
+                if (MapInto(_pressedFrame, x, y, out int px, out int py))
+                    _pressedFrame.Wheel(notchesX, notchesY, px, py);
+                return;
+            }
+            Element target = Hover(x, y, out Interaction inner, out int fx, out int fy, frames: _pressed == null);
+            if (inner != null)
+                inner.Wheel(notchesX, notchesY, fx, fy);                // its scrollers first, then out through the frame
+            else if (Dispatch(UiEventType.Wheel, target, x, y, deltaX: notchesX, deltaY: notchesY))
                 ScrollChain(target, notchesX * Device(WheelStep), notchesY * Device(WheelStep));
         }
 
@@ -825,7 +1105,14 @@ namespace BlazorNative
         /// down, at (<paramref name="x"/>, <paramref name="y"/>): the scroller under it scrolls as the wheel's would, by exactly
         /// that much. No wheel event: a touch pans.
         /// </summary>
-        public void Pan(int dx, int dy, int x, int y) => ScrollChain(view.List.HitTest(x, y).Element, dx, dy);
+        public void Pan(int dx, int dy, int x, int y)
+        {
+            HitResult hit = HitTest(x, y);
+            if (FrameAt(hit, x, y, out int fx, out int fy) is { } inner)
+                inner.Pan(dx, dy, fx, fy);
+            else
+                ScrollChain(hit.Element, dx, dy);
+        }
 
         /// <summary>
         /// Whether a touch at (<paramref name="x"/>, <paramref name="y"/>) moving <paramref name="horizontally"/> (else
@@ -835,7 +1122,10 @@ namespace BlazorNative
         public bool TouchPans(int x, int y, bool horizontally)
         {
             int forbidding = horizontally ? CssKeywords.PanY : CssKeywords.PanX;
-            for (Element e = view.List.HitTest(x, y).Element ?? view.Document.DocumentElement; e != null; e = e.Parent as Element)
+            HitResult hit = HitTest(x, y);
+            if (FrameAt(hit, x, y, out int fx, out int fy) is { } inner)
+                return inner.TouchPans(fx, fy, horizontally);
+            for (Element e = hit.Element ?? view.Document.DocumentElement; e != null; e = e.Parent as Element)
             {
                 int action = e.Style?.TouchAction.Keyword ?? CssKeywords.Auto;
                 if (action == CssKeywords.None || action == forbidding)
@@ -847,7 +1137,10 @@ namespace BlazorNative
             return true;
         }
 
-        /// <summary>Scrolls the first scroller from <paramref name="from"/> outwards that can move by (dx, dy); false when none can.</summary>
+        /// <summary>
+        /// Scrolls the first scroller from <paramref name="from"/> outwards that can move by (dx, dy), then on from the frame
+        /// showing this document, as Chromium chains out of a frame; false when none can.
+        /// </summary>
         private bool ScrollChain(Element from, int dx, int dy)
         {
             ScrollState scroll = view.Scroll;
@@ -859,7 +1152,7 @@ namespace BlazorNative
                 if (scroll.ScrollTo(e, ox + dx, oy + dy))
                     return true;
             }
-            return false;
+            return Parent is { } parent && parent.ScrollChain(_owner, dx, dy);
         }
 
         /// <summary>The scroller the keyboard scrolls: the focused element's, else the hovered one's, else the viewport's.</summary>
@@ -955,7 +1248,16 @@ namespace BlazorNative
                 _pressed = null;
             if (_openSelect != null && !_openSelect.Element.IsConnected)
                 CloseSelect();
+            if (_capture != null && !_capture.IsConnected || _pendingCapture != null && !_pendingCapture.IsConnected)
+                _capture = _pendingCapture = null;                      // no lostpointercapture: the engine has no document target
+            if (_pointerFrame != null && Gone(_pointerFrame))
+                _pointerFrame = null;
+            if (_pressedFrame != null && Gone(_pressedFrame))
+                _pressedFrame = null;
         }
+
+        /// <summary>A frame's interaction this one routes to is no longer its frame's: the frame was removed or shows another source.</summary>
+        private bool Gone(Interaction inner) => !inner._owner.IsConnected || view.Frames.InteractionOf(inner._owner) != inner;
 
         /// <summary>
         /// The deepest connected element with <paramref name="state"/>: a removed chain start's nearest former ancestor still
@@ -986,9 +1288,29 @@ namespace BlazorNative
         /// </summary>
         private void ForgetRemovedFocus()
         {
+            if (_focusFrame != null)
+            {
+                _focusFrame.ForgetFocus();
+                _focusFrame = null;
+            }
             _focused.SetState(ElementState.Focus | ElementState.FocusVisible, false);   // unannounced: an insertion restyles it
             _focused = null;
             _focusWithin = ConnectedChainStart(ElementState.FocusWithin);
+            SetChain(ref _focusWithin, null, ElementState.FocusWithin);
+        }
+
+        /// <summary>The frame showing this document went while it held the focus: its focused element loses it unannounced.</summary>
+        private void ForgetFocus()
+        {
+            if (_focusFrame != null)
+            {
+                _focusFrame.ForgetFocus();
+                _focusFrame = null;
+            }
+            if (_focused == null)
+                return;
+            _focused.SetState(ElementState.Focus | ElementState.FocusVisible, false);
+            _focused = null;
             SetChain(ref _focusWithin, null, ElementState.FocusWithin);
         }
 
@@ -1000,6 +1322,11 @@ namespace BlazorNative
         public void PointerCancel()
         {
             ForgetRemoved();
+            Element captured = _capture;
+            (_capture, _pendingCapture, _buttons) = (null, null, 0);
+            Dispatch(UiEventType.LostPointerCapture, captured);
+            _pressedFrame?.PointerCancel();
+            _pressedFrame = null;
             _drag = null;
             _selecting = null;
             SetChain(ref _active, null, ElementState.Active);
@@ -1007,41 +1334,194 @@ namespace BlazorNative
         }
 
         /// <summary>The pointer left the screen (or the document lost it): nothing is hovered or pressed any more; the hovered element gets pointerout, its chain pointerleave.</summary>
-        public void PointerLeave()
+        public void PointerLeave() => LeaveAt(0, 0);
+
+        /// <summary><see cref="PointerLeave"/> at (<paramref name="x"/>, <paramref name="y"/>): a frame's document's chain first, then this one's, as Chromium orders them.</summary>
+        private void LeaveAt(int x, int y)
         {
             ForgetRemoved();
-            Dispatch(UiEventType.PointerOut, _hovered);
-            SetChain(ref _hovered, null, ElementState.Hover);
+            if (_pointerFrame != null)
+                LeaveFrame(x, y);
+            _pressedFrame = null;
+            Dispatch(UiEventType.PointerOut, _hovered, x, y);
+            SetChain(ref _hovered, null, ElementState.Hover, x, y);
             SetChain(ref _active, null, ElementState.Active);
             _pressed = null;
             _overText = false;
         }
 
-        /// <summary>The element at the point (the root where nothing is: the canvas belongs to it), made the hover chain's start.</summary>
-        private Element Hover(int x, int y)
+        /// <summary>The pointer left the frame it was over: that document's hover chain goes, at the point in its viewport.</summary>
+        private void LeaveFrame(int x, int y)
+        {
+            Interaction inner = _pointerFrame;
+            _pointerFrame = null;
+            MapInto(inner, x, y, out int fx, out int fy);
+            inner.LeaveAt(fx, fy);
+        }
+
+        private Element Hover(int x, int y) => Hover(x, y, out _, out _, out _, frames: false);
+
+        /// <summary>
+        /// The element at the point (the root where nothing is: the canvas belongs to it), made the hover chain's start. With
+        /// <paramref name="frames"/>, a point in a shown frame's content box also gives that frame's interaction
+        /// (<paramref name="inner"/>) and the point in its viewport, for the caller to pass the event on to; the frame element
+        /// is hovered here. A frame the pointer was over before has its document's chain left first (Chromium's order).
+        /// </summary>
+        private Element Hover(int x, int y, out Interaction inner, out int fx, out int fy, bool frames = true)
         {
             ForgetRemoved();                                            // no leave events at elements a handler removed
-            HitResult hit = view.List.HitTest(x, y);
-            Element target = hit.Element ?? view.Document.DocumentElement;
+            HitResult hit = HitTest(x, y);
+            (fx, fy) = (0, 0);
+            inner = frames ? FrameAt(hit, x, y, out fx, out fy) : null;
+            if (_pointerFrame != null && _pointerFrame != inner)
+                LeaveFrame(x, y);
+            if (frames)
+                _pointerFrame = inner;
             _overText = hit.OverText;
+            Element target = hit.Element ?? view.Document.DocumentElement;
+            MoveHover(target, x, y);
+            return target;
+        }
+
+        /// <summary>Moves the hover chain to <paramref name="target"/>: pointerout, pointerleave up the old chain, pointerover, pointerenter down the new one (Pointer Events §4.1.3).</summary>
+        private void MoveHover(Element target, int x, int y)
+        {
             Element previous = _hovered;
             if (previous == target)
-                return target;
-            // pointerout, pointerleave up the old chain, pointerover, pointerenter down the new one (Pointer Events §4.1.3).
+                return;
             Dispatch(UiEventType.PointerOut, previous, x, y);
-            SetChain(ref _hovered, target, ElementState.Hover);
+            SetChain(ref _hovered, target, ElementState.Hover, x, y);
             Dispatch(UiEventType.PointerOver, target, x, y);
             for (int i = _entered.Count - 1; i >= 0; i--)
                 Dispatch(UiEventType.PointerEnter, _entered[i], x, y);
             _entered.Clear();
-            return target;
+        }
+
+        /// <summary>
+        /// The display list's hit at the point; for a frame's document, nothing outside its viewport (a pointer a press inside
+        /// holds reaches its root there, as in Chromium).
+        /// </summary>
+        private HitResult HitTest(int x, int y)
+            => _owner != null && (x < 0 || y < 0 || x >= view.List.Width || y >= view.List.Height) ? default : view.List.HitTest(x, y);
+
+        /// <summary>The interaction of the shown frame whose content box <paramref name="hit"/> is in, with the point in its viewport; null elsewhere.</summary>
+        private Interaction FrameAt(HitResult hit, int x, int y, out int fx, out int fy)
+        {
+            (fx, fy) = (0, 0);
+            if (hit.Element is not { IsConnected: true } frame || frame.Tag != KnownAtoms.Iframe || hit.Part != HitPart.Box
+                || view.Frames.InteractionOf(frame) is not { } inner || !FramePoint(frame, x, y, out fx, out fy, out PixelRect content)
+                || fx < 0 || fy < 0 || fx >= content.Width || fy >= content.Height)
+                return null;
+            inner.FollowParent();
+            return inner;
+        }
+
+        /// <summary>The point in <paramref name="inner"/>'s viewport, wherever it is; false when its frame is not painted now.</summary>
+        private bool MapInto(Interaction inner, int x, int y, out int fx, out int fy)
+        {
+            inner.FollowParent();
+            return FramePoint(inner._owner, x, y, out fx, out fy, out _);
+        }
+
+        /// <summary>
+        /// The device px of <paramref name="frame"/>'s viewport holding the point: through the inverse of the transform the
+        /// frame was painted under, less its content box's origin. False when the frame was not painted.
+        /// </summary>
+        private bool FramePoint(Element frame, int x, int y, out int fx, out int fy, out PixelRect content)
+        {
+            DisplayList list = view.List;
+            foreach (DisplayFrame painted in list.Frames)
+            {
+                if (painted.Element != frame)
+                    continue;
+                float px = x + 0.5f, py = y + 0.5f;
+                if (painted.Transform >= 0)
+                    (px, py) = list.Transforms[painted.Transform].Matrix.Inverse().Apply(px, py);
+                content = painted.Content;
+                (fx, fy) = ((int)MathF.Floor(px - content.X), (int)MathF.Floor(py - content.Y));
+                return true;
+            }
+            (fx, fy, content) = (0, 0, default);
+            return false;
+        }
+
+        /// <summary>A frame's document follows its host's pointer kind and clock.</summary>
+        private void FollowParent()
+        {
+            if (Parent is { } parent)
+                (Touch, Clock) = (parent.Touch, parent.Clock);
+        }
+
+        // ---- pointer capture (Pointer Events §10; Embedding-Requirements.md ER30) ----
+
+        /// <summary>
+        /// Gives the pointer to <paramref name="element"/>, an element of this document, while a button is down: from the next
+        /// pointer event on (after its <see cref="UiEventType.GotPointerCapture"/>), moves and the release go to it wherever
+        /// the pointer is, outside its box and its frame too, and it stays hovered; the last button's release (after its
+        /// pointerup) or a cancel ends it with <see cref="UiEventType.LostPointerCapture"/>. False, changing nothing, without
+        /// a button down or for an element that is removed or another document's.
+        /// </summary>
+        /// <remarks>For a host's services (dragging a tab, resizing a pane) and the engine's own drags, as the DOM's <c>setPointerCapture</c>.</remarks>
+        public bool SetPointerCapture(Element element)
+        {
+            if (_buttons == 0 || element == null || !element.IsConnected || element.Document != view.Document)
+                return false;
+            _pendingCapture = element;
+            return true;
+        }
+
+        /// <summary>Gives the pointer back from <paramref name="element"/> at the next pointer event, as the DOM's <c>releasePointerCapture</c>.</summary>
+        public void ReleasePointerCapture(Element element)
+        {
+            if (element != null && element == _pendingCapture)
+                _pendingCapture = null;
+        }
+
+        /// <summary>Whether <paramref name="element"/> holds the pointer, or will at the next pointer event (the DOM's <c>hasPointerCapture</c>).</summary>
+        public bool HasPointerCapture(Element element) => element != null && element == _pendingCapture;
+
+        /// <summary>A capture asked for or released since the last pointer event takes effect: lostpointercapture, then gotpointercapture.</summary>
+        private void ApplyCapture(int x, int y)
+        {
+            if (_pendingCapture == _capture)
+                return;
+            Element old = _capture;
+            _capture = _pendingCapture;
+            Dispatch(UiEventType.LostPointerCapture, old, x, y);
+            Dispatch(UiEventType.GotPointerCapture, _capture, x, y);
+        }
+
+        /// <summary>
+        /// A release while an element holds the pointer: pointerup to it; lostpointercapture once no button is down; the click
+        /// where it went down and the capturing element meet; then the hover follows the pointer, in this document only
+        /// (Chromium leaves a frame under it until the next move).
+        /// </summary>
+        private void CapturedUp(int button, int x, int y, bool click)
+        {
+            Element captured = _capture;
+            Dispatch(UiEventType.PointerUp, captured, x, y, button);
+            if (_buttons == 0)
+            {
+                (_capture, _pendingCapture) = (null, null);
+                Dispatch(UiEventType.LostPointerCapture, captured, x, y);
+            }
+            if (button != PrimaryButton)
+                return;
+            _selecting = null;
+            SetChain(ref _active, null, ElementState.Active);
+            Element clicked = _pressed != null && captured.IsConnected ? CommonAncestor(_pressed, captured) : null;
+            _pressed = null;
+            if (clicked != null && click)
+                Click(clicked, x, y);
+            if (_capture == null)
+                Hover(x, y);
         }
 
         // The elements the hover chain just gained, innermost first, for pointerenter (outermost first).
         private readonly List<Element> _entered = new List<Element>();
 
         /// <summary>Moves a chain's start from <paramref name="current"/> to <paramref name="next"/>: the state leaves the elements only the old chain has and reaches those only the new one has.</summary>
-        private void SetChain(ref Element current, Element next, ElementState state)
+        private void SetChain(ref Element current, Element next, ElementState state, int x = 0, int y = 0)
         {
             if (current == next)
                 return;
@@ -1051,7 +1531,7 @@ namespace BlazorNative
                 if (e.SetState(state, false))
                     Changed(e, state);
                 if (state == ElementState.Hover)
-                    Dispatch(UiEventType.PointerLeave, e);
+                    Dispatch(UiEventType.PointerLeave, e, x, y);
             }
             for (Element e = next; e != null && e != common; e = e.Parent as Element)
             {
@@ -1111,7 +1591,7 @@ namespace BlazorNative
             if (target == null)
                 return true;
             double scale = view.DeviceScale, cssX = x / scale, cssY = y / scale;
-            Dispatched?.Invoke(new UiEvent(type, target, cssX, cssY, button));
+            Report(new UiEvent(type, target, cssX, cssY, button));
             if (view.Document.ListenerCount == 0)
                 return true;
             if (_depth == _events.Count)
@@ -1147,6 +1627,12 @@ namespace BlazorNative
             {
                 _depth--;
             }
+        }
+
+        private void Report(UiEvent e)
+        {
+            Dispatched?.Invoke(e);
+            Parent?.Report(e);
         }
 
         /// <summary>The element's listeners for the event in this phase (at the target, capturing ones first, then the rest).</summary>

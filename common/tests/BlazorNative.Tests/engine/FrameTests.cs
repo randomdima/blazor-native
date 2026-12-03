@@ -16,18 +16,6 @@ namespace BlazorNative.Tests;
 [Collection(TextPorts.Collection)]
 public class FrameTests(ITestOutputHelper output)
 {
-    /// <summary>Documents by URL, in memory.</summary>
-    private sealed class MemoryResources(Dictionary<string, string> files) : IResourcePort
-    {
-        public int Loads { get; private set; }
-
-        public byte[] Load(string url, string documentLocation)
-        {
-            Loads++;
-            return files.TryGetValue(url, out string text) ? Encoding.UTF8.GetBytes(text) : throw new FileNotFoundException(url);
-        }
-    }
-
     private const string Nested = """
         <!DOCTYPE html>
         <html><head><style>

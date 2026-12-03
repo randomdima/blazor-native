@@ -785,6 +785,10 @@ public sealed class DomRenderer : Renderer
         "onkeyup" => UiEventType.KeyUp,
         "onfocus" => UiEventType.Focus,
         "onblur" => UiEventType.Blur,
+        "onfocusin" => UiEventType.FocusIn,
+        "onfocusout" => UiEventType.FocusOut,
+        "ongotpointercapture" => UiEventType.GotPointerCapture,
+        "onlostpointercapture" => UiEventType.LostPointerCapture,
         "oninput" => UiEventType.Input,
         "onchange" => UiEventType.Change,
         "onwheel" => UiEventType.Wheel,
@@ -842,7 +846,7 @@ public sealed class DomRenderer : Renderer
             }
             case UiEventType.KeyDown or UiEventType.KeyUp:
                 return (new KeyboardEventArgs { Type = type, Key = KeyName(e), ShiftKey = shift, CtrlKey = ctrl, AltKey = alt, MetaKey = meta }, null);
-            case UiEventType.Focus or UiEventType.Blur:
+            case UiEventType.Focus or UiEventType.Blur or UiEventType.FocusIn or UiEventType.FocusOut:
                 return (new FocusEventArgs { Type = type }, null);
             case UiEventType.Wheel:
                 // DOM_DELTA_LINE, three lines a notch, as Firefox reports a wheel.

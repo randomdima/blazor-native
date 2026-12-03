@@ -603,7 +603,7 @@ public sealed class UiInput : IUiInputSink
         return waited;
     }
 
-    private bool FocusedText => _interaction.Focused is { IsDisabled: false, Control.IsText: true };
+    private bool FocusedText => _interaction.InnermostFocused is { IsDisabled: false, Control.IsText: true };
 
     /// <summary>
     /// After the page was laid out at a new size: the focused text control scrolled back into view if the size came with a
@@ -614,7 +614,8 @@ public sealed class UiInput : IUiInputSink
         if (!_revealFocus || !FocusedText)
             return false;
         _revealFocus = false;
-        _interaction.ScrollIntoView(_interaction.Focused, start: false);
+        Interaction focused = _interaction.FocusedInteraction;          // a frame's document's, when it holds the focus
+        focused.ScrollIntoView(focused.Focused, start: false);
         return true;
     }
 

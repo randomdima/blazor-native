@@ -144,8 +144,11 @@ namespace BlazorNative.Paint
     /// </summary>
     public readonly record struct RoundedHitClip(PixelRect Rect, CornerRadii Radii, int Transform, int Parent);
 
-    /// <summary>A frame element painted into the list, and its content box: where its nested document goes (<see cref="DisplayCommandKind.Frame"/>).</summary>
-    public readonly record struct DisplayFrame(Element Element, PixelRect Content);
+    /// <summary>
+    /// A frame element painted into the list, and its content box: where its nested document goes (<see cref="DisplayCommandKind.Frame"/>);
+    /// in the coordinates of <see cref="DisplayList.Transforms"/>[<see cref="Transform"/>] (-1 for none), as hit regions are.
+    /// </summary>
+    public readonly record struct DisplayFrame(Element Element, PixelRect Content, int Transform = -1);
 
     /// <summary>A transform of the list: its composed matrix, and the target clip in force where it was pushed.</summary>
     public readonly record struct DisplayTransform(Affine Matrix, PixelRect Outer);
@@ -344,7 +347,7 @@ namespace BlazorNative.Paint
         /// <summary>The place of <paramref name="frame"/>'s nested document, its viewport <paramref name="content"/>.</summary>
         public void DrawFrame(PixelRect content, Element frame)
         {
-            Frames.Add(new DisplayFrame(frame, content));
+            Frames.Add(new DisplayFrame(frame, content, TransformInForce));
             Commands.Add(new DisplayCommand { Kind = DisplayCommandKind.Frame, Rect = content, Index = Frames.Count - 1 });
         }
 

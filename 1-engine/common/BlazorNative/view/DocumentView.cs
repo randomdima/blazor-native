@@ -59,6 +59,9 @@ namespace BlazorNative
         /// <summary>The nested documents the document's frame elements show (Mirror-Plan.md N1).</summary>
         public DocumentFrames Frames { get; }
 
+        /// <summary>The interaction made last for this view: the one its frames' interactions hand input and focus back to (Mirror-Plan.md N2).</summary>
+        internal Interaction Interaction { get; set; }
+
         /// <summary>
         /// What a renderer draws: <see cref="List"/> with every shown frame's nested document composed into it
         /// (<see cref="DocumentFrames.List"/>); <see cref="List"/> itself while no frame shows one.
