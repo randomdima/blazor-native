@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG images</title>
+<style>
+/* SVG as an image (Hosting-Model-Plan.md HM5): Bootstrap's icons as the Blazor templates' navigation draws them (data: URLs,
+   white on the sidebar's gradient), files with the basic shapes and path data, a base64 data: URL, sizes from attributes and
+   CSS, preserveAspectRatio, object-fit. */
+body { margin: 12px; font-family: sans-serif; font-size: 16px; color: #101010; background: #f4f5f7; }
+.nav { width: 220px; padding: 8px 0; background-image: linear-gradient(180deg, rgb(5, 39, 103) 0%, #3a0647 70%); margin-bottom: 10px; }
+.item { font-size: 14px; height: 48px; display: flex; align-items: center; padding: 0 16px; color: #d7d7d7; }
+.active { background-color: rgba(255, 255, 255, 0.37); color: white; }
+.bi { display: inline-block; position: relative; width: 1.25rem; height: 1.25rem; margin-right: 0.75rem; top: -1px; }
+.row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.frame { border: 1px solid #9ca3af; background: #ffffff; }
+.fit { width: 40px; height: 20px; object-fit: contain; }
+</style>
+</head>
+<body>
+<div class="nav">
+<div class="item active"><img class="bi" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='white' class='bi bi-house-door-fill' viewBox='0 0 16 16'%3E%3Cpath d='M6.5 14.5v-3.505c0-.245.25-.495.5-.495h2c.25 0 .5.25.5.5v3.5a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.146-.354L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293L8.354 1.146a.5.5 0 0 0-.708 0l-6 6A.5.5 0 0 0 1.5 7.5v7a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5Z'/%3E%3C/svg%3E">Home</div>
+<div class="item"><img class="bi" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='white' class='bi bi-plus-square-fill' viewBox='0 0 16 16'%3E%3Cpath d='M2 0a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2H2zm6.5 4.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3a.5.5 0 0 1 1 0z'/%3E%3C/svg%3E">Counter</div>
+<div class="item"><img class="bi" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='white' class='bi bi-list-nested' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M4.5 11.5A.5.5 0 0 1 5 11h10a.5.5 0 0 1 0 1H5a.5.5 0 0 1-.5-.5zm-2-4A.5.5 0 0 1 3 7h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zm-2-4A.5.5 0 0 1 1 3h10a.5.5 0 0 1 0 1H1a.5.5 0 0 1-.5-.5z'/%3E%3C/svg%3E">Weather</div>
+</div>
+<div class="row">
+<img class="frame" src="shapes.svg">
+<img class="frame" src="shapes.svg" width="60">
+<img class="frame" src="curves.svg">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNicgaGVpZ2h0PScxNicgdmlld0JveD0nMCAwIDE2IDE2Jz48Y2lyY2xlIGN4PSc4JyBjeT0nOCcgcj0nNycgZmlsbD0nY3VycmVudENvbG9yJy8+PHBhdGggZD0nTTQuNSA4LjVsMi41IDIuNSA0LjUtNScgZmlsbD0nbm9uZScgc3Ryb2tlPScjZmZmJyBzdHJva2Utd2lkdGg9JzEuNicgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJy8+PC9zdmc+">
+<img style="width: 32px" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNicgaGVpZ2h0PScxNicgdmlld0JveD0nMCAwIDE2IDE2Jz48Y2lyY2xlIGN4PSc4JyBjeT0nOCcgcj0nNycgZmlsbD0nY3VycmVudENvbG9yJy8+PHBhdGggZD0nTTQuNSA4LjVsMi41IDIuNSA0LjUtNScgZmlsbD0nbm9uZScgc3Ryb2tlPScjZmZmJyBzdHJva2Utd2lkdGg9JzEuNicgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJy8+PC9zdmc+">
+</div>
+<div class="row">
+<img class="frame" width="60" height="30" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' fill='%23fde68a'/%3E%3Ccircle cx='10' cy='10' r='8' fill='%23b91c1c'/%3E%3C/svg%3E">
+<img class="frame" width="60" height="30" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' preserveAspectRatio='xMinYMin slice'%3E%3Crect width='20' height='20' fill='%23fde68a'/%3E%3Ccircle cx='10' cy='10' r='8' fill='%23b91c1c'/%3E%3C/svg%3E">
+<img class="frame" width="30" height="50" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' preserveAspectRatio='xMaxYMax meet'%3E%3Crect width='20' height='20' fill='%23fde68a'/%3E%3Ccircle cx='10' cy='10' r='8' fill='%23b91c1c'/%3E%3C/svg%3E">
+<img class="frame" width="60" height="30" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' preserveAspectRatio='none'%3E%3Crect width='20' height='20' fill='%23fde68a'/%3E%3Ccircle cx='10' cy='10' r='8' fill='%23b91c1c'/%3E%3C/svg%3E">
+<img class="frame fit" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect x='1' y='1' width='14' height='14' rx='3' fill='%230d9488' stroke='%23134e4a' stroke-width='2'/%3E%3C/svg%3E">
+<img class="frame" style="width: 48px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cg stroke='%231e3a8a' stroke-width='2' fill='none'%3E%3Cpath d='M2 10 L12 2 L22 10'/%3E%3C/g%3E%3C/svg%3E">
+</div>
+</body>
+</html>

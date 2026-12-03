@@ -225,17 +225,23 @@ namespace BlazorNative.Parsing
                     return;
             }
             bool isVoid = KnownAtoms.IsVoid(tag);
-            if (selfClosing && !isVoid)
+            bool inForeign = InForeignContent(), foreign = inForeign || IsForeignRoot(tag);
+            if (selfClosing && !isVoid && !foreign)
             {
                 Fail(start, $"<{_atoms.Name(tag)}/>: only void elements may close themselves");
                 return;
             }
-            if (!KnownAtoms.IsKnownElement(tag))
+            if (foreign)
+            {
+                if (!inForeign)
+                    _diagnostics.Warn(Locate(start), $"inline <{_atoms.Name(tag)}> is not drawn (SVG is drawn as an image only); its elements are laid out as plain ones");
+            }
+            else if (!KnownAtoms.IsKnownElement(tag))
                 _diagnostics.Warn(Locate(start), $"<{_atoms.Name(tag)}> is not an element the engine knows; it is laid out as a plain element");
             else if (tag == KnownAtoms.Script)
                 _diagnostics.Warn(Locate(start), "<script> never runs: the engine runs no scripts, only .NET code");
             _current.AppendParsed(element);
-            if (isVoid)
+            if (isVoid || selfClosing)
                 return;
             if (tag is KnownAtoms.Style or KnownAtoms.Script or KnownAtoms.Title or KnownAtoms.Textarea)
             {
@@ -245,6 +251,22 @@ namespace BlazorNative.Parsing
             _current = element;
             if (tag is KnownAtoms.Pre)
                 SkipLeadingLineBreak();
+        }
+
+        private bool IsForeignRoot(int tag) => _atoms.Name(tag) is "svg" or "math";
+
+        /// <summary>
+        /// Inside inline <c>svg</c> or <c>math</c> (HTML's foreign content), where any element may close itself, as the
+        /// templates' loaders write <c>&lt;circle … /&gt;</c> (Hosting-Model-Plan.md HM5).
+        /// </summary>
+        private bool InForeignContent()
+        {
+            for (Node node = _current; node is Element element; node = node.Parent)
+            {
+                if (IsForeignRoot(element.Tag))
+                    return true;
+            }
+            return false;
         }
 
         private bool ReadAttribute(Element element)

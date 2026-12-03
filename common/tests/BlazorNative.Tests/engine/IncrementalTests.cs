@@ -61,11 +61,12 @@ public class IncrementalTests
     private static (DocumentView, float, float) ViewMutated(string page, Action<Document> mutate, bool memoise = true)
     {
         (Document document, Style.StyleEngine style, _, Diagnostics diagnostics) = ReferencePages.Style(page);
-        mutate(document);
         using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
+        // Images load before the mutation, as the changed view's did: their ids follow the page's order, not what is left of it.
         var images = new ImageStore();
         images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
+        mutate(document);
         var view = new DocumentView(document, style, new LayoutEngine(ReferencePages.Text(page, diagnostics), diagnostics) { Images = images, UseMemoisation = memoise });
         view.Update(viewport[0].GetSingle(), viewport[1].GetSingle());
         return (view, viewport[0].GetSingle(), viewport[1].GetSingle());

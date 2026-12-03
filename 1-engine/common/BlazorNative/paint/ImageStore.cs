@@ -31,9 +31,10 @@ namespace BlazorNative.Images
     }
 
     /// <summary>
-    /// A document's images (UI-Engine-Plan.md §4.10): each <c>img</c>'s source loaded through the resource port and
-    /// decoded off the UI thread by the decoder its bytes ask for (PNG in U1). Layout reads an image's intrinsic size
-    /// through its element; paint and the renderer refer to it by id, never by object.
+    /// A document's images (UI-Engine-Plan.md §4.10): each <c>img</c>'s source loaded through the resource port, or read
+    /// from its <c>data:</c> URL, and decoded off the UI thread by the decoder its bytes ask for (PNG; SVG since
+    /// Hosting-Model-Plan.md HM5). Layout reads an image's intrinsic size through its element; paint and the renderer refer
+    /// to it by id, never by object, and the renderer draws a vector image through <see cref="SizedFor"/>.
     /// </summary>
     public sealed class ImageStore
     {
@@ -81,6 +82,22 @@ namespace BlazorNative.Images
         }
 
         /// <summary>
+        /// The id of the image decoded from <paramref name="source"/>, added when the store has none of that source yet:
+        /// how an image other than an <c>img</c>'s joins the store (a background, Hosting-Model-Plan.md HM4), drawn by an
+        /// image command with that id, its rasters made as for an <c>img</c>'s.
+        /// </summary>
+        public int Add(string source, DecodedImage image)
+        {
+            if (!_bySource.TryGetValue(source, out int id))
+            {
+                id = _images.Count;
+                _images.Add(image);
+                _bySource[source] = id;
+            }
+            return id;
+        }
+
+        /// <summary>
         /// Loads and decodes every <c>img</c> of <paramref name="document"/> on the thread pool; the task completes when all
         /// are done, each image's problem reported in <paramref name="diagnostics"/>. The store and the diagnostics are
         /// not to be read until it has (U1 waits for it before the first layout).
@@ -95,18 +112,17 @@ namespace BlazorNative.Images
                 try
                 {
                     DecodedImage image = await decoding.ConfigureAwait(false);
-                    if (!_bySource.TryGetValue(source, out int id))
+                    if (!_bySource.ContainsKey(source))
                     {
-                        id = _images.Count;
-                        _images.Add(image);
-                        _bySource[source] = id;
+                        foreach (string skipped in image.Vector?.Skipped ?? [])
+                            diagnostics.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(source)}: SVG {skipped} not drawn (outside the engine's subset)");
                     }
-                    _ids[element] = id;
+                    _ids[element] = Add(source, image);
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or UriFormatException)
                 {
                     _ids[element] = -1;
-                    diagnostics.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {source}: {e.Message}");
+                    diagnostics.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(source)}: {e.Message}");
                 }
             }
 
@@ -118,7 +134,7 @@ namespace BlazorNative.Images
                     if (!string.IsNullOrEmpty(source))
                     {
                         if (!sources.TryGetValue(source, out Task<DecodedImage> decoding))
-                            sources[source] = decoding = Task.Run(() => Decode(resources.Load(source, location)));
+                            sources[source] = decoding = Task.Run(() => Load(source, location, resources));
                         pending.Add((element, source, decoding));
                     }
                     Collect(element.FirstElementChild);
@@ -126,8 +142,78 @@ namespace BlazorNative.Images
             }
         }
 
-        /// <summary>The decoder the bytes ask for: PNG by its signature, in U1.</summary>
+        /// <summary>A source as a diagnostic names it: a data: URL cut short.</summary>
+        private static string Shorten(string source) => source.Length > 64 && DataUrl.Is(source) ? source[..64] + "…" : source;
+
+        /// <summary>The decoder the bytes ask for: PNG by its signature, SVG by its markup (Hosting-Model-Plan.md HM5).</summary>
         public static DecodedImage Decode(byte[] bytes)
-            => PngDecoder.Recognises(bytes) ? PngDecoder.Decode(bytes) : throw new InvalidDataException("not an image format the engine decodes (PNG)");
+        {
+            if (PngDecoder.Recognises(bytes))
+                return PngDecoder.Decode(bytes);
+            if (SvgDocument.Recognises(bytes))
+            {
+                SvgDocument vector = SvgDocument.Parse(bytes);
+                (int width, int height) = vector.NaturalSize;
+                return new DecodedImage(width, height, Array.Empty<byte>()) { Vector = vector };
+            }
+            throw new InvalidDataException("not an image format the engine decodes (PNG, SVG)");
+        }
+
+        /// <summary>The image at <paramref name="url"/>: a <c>data:</c> URL's own bytes, anything else through the resource port.</summary>
+        public static DecodedImage Load(string url, string documentLocation, IResourcePort resources)
+            => Decode(DataUrl.Is(url) ? DataUrl.Decode(url, out _) : resources.Load(url, documentLocation));
+
+        /// <summary>Rasters of one vector image kept at most; past them a new size is drawn from the nearest one, scaled.</summary>
+        public const int MaxRastersPerImage = 8;
+
+        /// <summary>A raster's pixels at most (64 MiB of RGBA): a larger one is made smaller and scaled up when drawn.</summary>
+        public const int MaxRasterPixels = 1 << 24;
+
+        private readonly Dictionary<(int Image, int Width, int Height), int> _rasters = new Dictionary<(int, int, int), int>();
+        private readonly Dictionary<int, List<int>> _rastersOf = new Dictionary<int, List<int>>();
+        private SvgRasterizer _rasterizer;
+
+        /// <summary>
+        /// The id to draw image <paramref name="id"/> by into <paramref name="width"/> × <paramref name="height"/> device px:
+        /// the image's own for a raster; for a vector one, a raster of it at that size, made on first use and kept, so a
+        /// change of size or of device pixel ratio rasterises again and a repaint does not. -1 when nothing is to be drawn.
+        /// </summary>
+        public int SizedFor(int id, int width, int height)
+        {
+            if (id < 0 || _images[id].Vector is not SvgDocument vector)
+                return id;
+            if (width <= 0 || height <= 0)
+                return -1;
+            if (_rasters.TryGetValue((id, width, height), out int raster))
+                return raster;
+            if (!_rastersOf.TryGetValue(id, out List<int> made))
+                _rastersOf[id] = made = new List<int>();
+            if (made.Count >= MaxRastersPerImage)
+                return Nearest(made, width, height);
+            (int w, int h) = (width, height);
+            if ((long)w * h > MaxRasterPixels)
+            {
+                double shrink = Math.Sqrt((double)MaxRasterPixels / ((long)w * h));
+                (w, h) = (Math.Max(1, (int)(w * shrink)), Math.Max(1, (int)(h * shrink)));
+            }
+            raster = _images.Count;
+            _images.Add((_rasterizer ??= new SvgRasterizer()).Rasterize(vector, w, h));
+            made.Add(raster);
+            _rasters[(id, width, height)] = raster;
+            return raster;
+        }
+
+        private int Nearest(List<int> rasters, int width, int height)
+        {
+            int best = rasters[0];
+            long bestDistance = long.MaxValue;
+            foreach (int raster in rasters)
+            {
+                long distance = Math.Abs((long)_images[raster].Width - width) + Math.Abs((long)_images[raster].Height - height);
+                if (distance < bestDistance)
+                    (best, bestDistance) = (raster, distance);
+            }
+            return best;
+        }
     }
 }

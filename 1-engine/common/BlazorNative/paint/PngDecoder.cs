@@ -6,11 +6,16 @@ using System.IO.Compression;
 namespace BlazorNative.Images
 {
     /// <summary>A decoded image: straight (not premultiplied) RGBA, 8 bits a channel, rows top to bottom.</summary>
+    /// <remarks>
+    /// A vector image (<see cref="Vector"/> set) has no pixels: its size is its natural size in CSS px, and it is drawn
+    /// through a raster of it at the size it is painted (<see cref="ImageStore.SizedFor"/>).
+    /// </remarks>
     public sealed class DecodedImage(int width, int height, byte[] rgba)
     {
         public int Width { get; } = width;
         public int Height { get; } = height;
         public byte[] Rgba { get; } = rgba;
+        public SvgDocument Vector { get; init; }
     }
 
     /// <summary>

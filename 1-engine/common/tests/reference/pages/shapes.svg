@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The basic shapes, a group's transform and opacity, and strokes' caps and joins (42-svg-images.html). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+  <title>Shapes</title>
+  <rect x="4" y="4" width="30" height="20" rx="5" fill="#2563eb"/>
+  <rect x="40" y="4" width="30" height="20" fill="none" stroke="#dc2626" stroke-width="3"/>
+  <circle cx="90" cy="14" r="10" fill="#16a34a" stroke="#14532d" stroke-width="2"/>
+  <ellipse cx="111" cy="14" rx="6" ry="10" style="fill: rgb(234, 179, 8); stroke: none"/>
+  <line x1="4" y1="34" x2="34" y2="44" stroke="black" stroke-width="4" stroke-linecap="round"/>
+  <polyline points="40,46 50,32 60,46 70,32" fill="none" stroke="#7c3aed" stroke-width="4" stroke-linejoin="round" stroke-linecap="square"/>
+  <polygon points="90,30 96,46 80,36 100,36 84,46" fill="#db2777" fill-rule="evenodd"/>
+  <polygon points="110,30 116,46 100,36 120,36 104,46" fill="#0891b2"/>
+  <g transform="translate(4 52) rotate(10 12 12)" opacity="0.5">
+    <rect width="24" height="20" fill="#0f172a" stroke="#f97316" stroke-width="4"/>
+  </g>
+  <g fill="#065f46" fill-opacity="0.6">
+    <path d="M40 54 l10 0 l0 10 h-10 z m14 0 h10 v10 h-10 Z"/>
+  </g>
+  <path d="M70 70 L78 54 L86 70" fill="none" stroke="#1f2937" stroke-width="3" stroke-linejoin="miter"/>
+  <path d="M90 70 L98 54 L106 70" fill="none" stroke="#1f2937" stroke-width="3" stroke-linejoin="bevel"/>
+  <text x="0" y="-20">outside the subset, and outside the view</text>
+</svg>

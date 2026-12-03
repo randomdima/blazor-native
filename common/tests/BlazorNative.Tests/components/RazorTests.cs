@@ -270,16 +270,27 @@ public class RazorTests(ITestOutputHelper output)
         var dispatcher = (UiDispatcher)renderer.Dispatcher;
         using (dispatcher.Enter())
             context = SynchronizationContext.Current!;
-        await Task.Run(() =>
+        OnAnotherThread(() =>
         {
             context.Post(_ => throw new InvalidOperationException("continuation"), null);
             context.Post(_ => ran++, null);
         });
         Task thrown = null;
-        await Task.Run(() => { thrown = dispatcher.InvokeAsync(new Func<Task>(() => throw new InvalidOperationException("work"))); });
+        OnAnotherThread(() => thrown = dispatcher.InvokeAsync(new Func<Task>(() => throw new InvalidOperationException("work"))));
         renderer.Pump();
         Assert.Equal(2, ran);
         Assert.Equal(["continuation", "frame"], exceptions);
         Assert.Equal("work", Assert.Throws<InvalidOperationException>(() => thrown!.GetAwaiter().GetResult()).Message);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> on a thread of its own, never the dispatcher's: a pool thread (<c>Task.Run</c>) can be
+    /// the one the dispatcher was made on, the test's, where its work runs inline (seen in full runs, 2026-12-03).
+    /// </summary>
+    private static void OnAnotherThread(Action action)
+    {
+        var thread = new Thread(() => action());
+        thread.Start();
+        thread.Join();
     }
 }

@@ -66,6 +66,13 @@ What Chromium does, as matched by the engine:
   - A scrollable element with nothing focusable inside is a Tab stop in Chromium (Tech-Debt E18).
   - The wheel over a frame scrolls its innermost scroller, then its root, then chains into the host's; PageDown in a focused frame scrolls its root, then the host's. Chromium latches a wheel gesture to a scroller and, at the chaining boundary, may dispatch the next `wheel` to the host's element after the host scrolled; the engine chains per notch.
   - Same-document focus order is `blur`, `focusout`, `focus`, `focusin` (with `change` before `blur`); keys with nothing focused target the body.
+- **SVG as an image** (Hosting-Model-Plan HM5, `42-svg-images.html`, Chromium 158, 2026-12-03):
+  - An `img`'s natural size from an SVG is its root's `width` and `height`, either from the other through the viewBox's ratio (`width='16' viewBox='0 0 16 8'` is 16×8); with a viewBox alone it has a ratio but no size, and the `img` fills the available width (765×383 in an 800 px window for 2:1); with neither it is 300×150 with no ratio, so `width: 30px` leaves it 150 tall. `naturalWidth` reports 300×150 for both.
+  - An SVG with a size and no viewBox is scaled as a whole to the drawn size, as though its viewBox were its size (16 px drawn at 32 doubles its content), not laid out at the new size.
+  - `currentColor` in an image is black: the image's document has its own `color`, not the `img`'s.
+  - `text` inside the SVG is drawn (a test SVG's `<text>` at y 0 showed its descenders), so a reference page keeps skipped elements outside the viewBox.
+  - Malformed XML is a broken image.
+  - Anti-aliasing: the engine's scanline coverage (16 rows a pixel, exact across) differs from Skia's by 8–32 of 255 along most shape edges and up to about 90 in a few pixels of thin curved strokes; the frames stay well within the harness's budgets (2% of pixels over 8, 0.2% over 32: the page is at 0.3–0.6% and 0.02–0.03%). 4, 16 or 64 rows a pixel change the figures by under 0.01 point: the difference is not vertical resolution.
 - **Other:** `outline-width` keeps its value when `outline-style` is `none`; `vertical-align: middle` uses half the x-height, rounded.
 
 ## Oracles and generators

@@ -1,0 +1,68 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+gradient 12,12 220x160 line 122,12 to 122,172 stops #052767ff 0, #3a0647ff 0.7
+rect 12,20 220x48 #ffffff5e
+glyphs 60,36 37x16 font Liberation Sans 400 14px #ffffffff baseline 49: 43@60 82@70 80@78 72@89.50
+glyphs 60,84 50x16 font Liberation Sans 400 14px #d7d7d7ff baseline 97: 38@60 82@70 88@78 81@85.75 87@93.50 72@97.25 85@105.25
+glyphs 60,132 53x16 font Liberation Sans 400 14px #d7d7d7ff baseline 145: 58@60 72@73 68@80.75 87@88.50 75@92.50 72@100.25 85@108
+rect 12,182 122x82 #ffffffff
+border 12,182 122x82 1 #9ca3afff solid
+clip 13,183 120x80
+  image 13,183 120x80 #3
+end clip
+rect 144,182 62x42 #ffffffff
+border 144,182 62x42 1 #9ca3afff solid
+clip 145,183 60x40
+  image 145,183 60x40 #3
+end clip
+rect 216,182 122x82 #ffffffff
+border 216,182 122x82 1 #9ca3afff solid
+clip 217,183 120x80
+  image 217,183 120x80 #4
+end clip
+clip 348,182 16x16
+  image 348,182 16x16 #5
+end clip
+clip 374,182 32x32
+  image 374,182 32x32 #5
+end clip
+rect 12,274 62x32 #ffffffff
+border 12,274 62x32 1 #9ca3afff solid
+clip 13,275 60x30
+  image 13,275 60x30 #6
+end clip
+rect 84,274 62x32 #ffffffff
+border 84,274 62x32 1 #9ca3afff solid
+clip 85,275 60x30
+  image 85,275 60x30 #7
+end clip
+rect 156,274 32x52 #ffffffff
+border 156,274 32x52 1 #9ca3afff solid
+clip 157,275 30x50
+  image 157,275 30x50 #8
+end clip
+rect 198,274 62x32 #ffffffff
+border 198,274 62x32 1 #9ca3afff solid
+clip 199,275 60x30
+  image 199,275 60x30 #9
+end clip
+rect 270,274 42x22 #ffffffff
+border 270,274 42x22 1 #9ca3afff solid
+clip 271,275 40x20
+  image 281,275 20x20 #10
+end clip
+rect 322,274 50x26 #ffffffff
+border 322,274 50x26 1 #9ca3afff solid
+clip 323,275 48x24
+  image 323,275 48x24 #11
+end clip
+clip 28,33 20x20
+  image 28,33 20x20 #0
+end clip
+clip 28,81 20x20
+  image 28,81 20x20 #1
+end clip
+clip 28,129 20x20
+  image 28,129 20x20 #2
+end clip
+partition 0 html [0,66)

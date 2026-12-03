@@ -767,13 +767,17 @@ namespace BlazorNative.Vulkan
                         if (_images == null || command.Index < 0 || command.Index >= _images.Count || !Draws(command.Kind)
                             || r.Right <= clip.X0 || r.X >= clip.X1 || r.Bottom <= clip.Y0 || r.Y >= clip.Y1 || r.Width <= 0 || r.Height <= 0)
                             break;
+                        // A vector image is drawn from its raster at the rect's size, made on first use (Hosting-Model-Plan.md HM5).
+                        int texture = _images.SizedFor(command.Index, r.Width, r.Height);
+                        if (texture < 0)
+                            break;
                         _imageInstances.Add(new ImageInstance
                         {
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
                         });
-                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, command.Index);
+                        Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, texture);
                         break;
                     }
                     case DisplayCommandKind.PushClip:

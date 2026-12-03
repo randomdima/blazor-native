@@ -522,6 +522,27 @@
       "png_sha256": "bd84e68678971448d7b7f3381248bf7f21a683099a3392fb6593a85ec9fdb6b0",
       "style_sha256": "79b8cd9d40fab1fc15d1e30dcb42b5b0f77a3b07ba77e54fc1025507f85dd566",
       "viewport": [640,200]
+    },
+    "42-svg-images": {
+      "geometry_sha256": "44e5ba8aed0d95331a8eb05b950f80a370ae840b43c4991a9186bb5dbab414b5",
+      "nodes": 29,
+      "png_sha256": "83dbf4c55d27616d585a3aefdb9daeae974f8990f4e82696a3c4d7b6fb163e51",
+      "style_sha256": "82a66fe05bde8a65c1816161875b26bd2199ff3a776e1227af723f17ab406371",
+      "viewport": [640,400]
+    },
+    "42-svg-images@1.5": {
+      "geometry_sha256": "1c5fee480bbcb139da753d3c87a8eef0c4dd88934809b49321667fd5a80ccbf1",
+      "nodes": 29,
+      "png_sha256": "682d218c006303f61fb6a59dab333ad8c2c64872f2bbd95d0cdd5033333e9984",
+      "ratio": 1.5,
+      "viewport": [640,400]
+    },
+    "42-svg-images@2": {
+      "geometry_sha256": "d911b2d908242ac300e6d5597f2e7b9abbb8abb37a69300ac41c1ecad8731623",
+      "nodes": 29,
+      "png_sha256": "348dd3212b4549aae593dc4d429c42e20f188821f7a6f540bafd70fe1889360b",
+      "ratio": 2,
+      "viewport": [640,400]
     }
   },
   "preferences": {
