@@ -49,7 +49,7 @@ The split above stands, with text moved to our own code.
 ### 2.3 Text
 
 - **Shaping, Unicode algorithms and glyph rasterising are ours.** Each glyph is rasterised once on the CPU, by size and subpixel position (and under a transform at rest, by the transform's linear part: §3.3), into a coverage atlas that the GPU samples. That is preparation of data, not rendering of frames, and a compute shader may take it over later.
-- **Fonts:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `1-engine/text/fonts/` with notices. That is the minimum: more families and scripts are added later as files.
+- **Fonts:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `1-engine/text/fonts/` with notices. That is the minimum: more families and scripts are added later as files. Noto Sans Symbols 2 (OFL-1.1) joined them as the symbols face of font fallback (Hosting-Model-Plan HM7): a character a style's fonts lack is drawn from the next of its families that has it, then from the vendored faces, then from the system's (fontconfig's directories on Linux, read in managed code), each choice cached per character.
 - **Our own shaper** covers Latin first (kerning, ligatures). Complex-script shaping is HarfBuzz-sized: it comes later, ported from HarfBuzz or HarfRust (MIT), not written from scratch.
 - **Unicode data** (line-break, bidi and script classes) is generated at build time from the Unicode Character Database (Unicode License v3), since a runtime in invariant globalization mode (os.net's) brings none.
 
@@ -129,7 +129,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
   - the box model, `display` (block, inline, inline-block, none, flex);
   - `position` (static, relative, absolute, fixed), `overflow` clipping;
   - colours, backgrounds with linear gradients, borders, rounded corners, opacity;
-  - fonts, text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
+  - fonts, `@font-face` (family, `src` with `url()`, `format()` and `local()`, weight or a weight range, style; TrueType outlines from local URLs, Hosting-Model-Plan HM7), text alignment, `white-space`, and decoration: `text-decoration-line` and `-color` (solid lines, thickness and offset auto; Tech-Debt E11 for what is left);
   - images;
   - frames: `iframe` shows a nested document in its content box, resolved from its `src` by the host ([Mirror-Plan.md](Mirror-Plan.md) N1); `srcdoc`, `sandbox` and script are not read;
   - px, em, rem, %, vw and vh, angles (deg, rad, grad, turn), and `calc()`, `min()`, `max()`, `clamp()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()` and `atan2()` over them, with `e` and `pi` (Tech-Debt E9 for what is left).

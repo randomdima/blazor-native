@@ -134,7 +134,7 @@ flowchart LR
   - New pseudo-classes (U3's `:hover`, `:focus`) are new kinds of simple tests that read element state flags.
 - **The user-agent stylesheet** is the subset of the WHATWG HTML rendering section's rules that U1's elements need. Ladybird's `Default.css` (BSD-2) is a reference that may be ported.
 - **U1's property and selector subset is Design.md §3.4's list.** Anything outside it produces a diagnostic naming the stylesheet location, and is otherwise ignored, as CSS ignores invalid declarations.
-- **Decided in U1.2:** `!important` is in U1. `@media` and `@font-face` are not: every at-rule is reported and ignored until a reference page needs one, when it arrives with that page (§8, scope creep). `@keyframes` came in U3.6 and `@media` for uidemo's adaptive layout (Interaction-Plan.md §4.11.1).
+- **Decided in U1.2:** `!important` is in U1. `@media` and `@font-face` are not: every at-rule is reported and ignored until a reference page needs one, when it arrives with that page (§8, scope creep). `@keyframes` came in U3.6 and `@media` for uidemo's adaptive layout (Interaction-Plan.md §4.11.1); `@font-face` came with stock apps' icon fonts (Hosting-Model-Plan HM7, 2026-12-03).
 
 ### 4.5 Style
 
@@ -179,7 +179,7 @@ flowchart LR
   - Keyed by glyph, font, size and subpixel position.
   - Packed into atlas pages by a bucketed allocator, as etagere does (MIT/Apache).
   - The renderer uploads new masks with the next frame.
-- **Fonts are bundled files:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `1-engine/text/fonts/` with their licence, as Terminus is. That is the minimum. Every font file stands alone, so more families and scripts are added later as files, with nothing else changing. Generic families map onto them. Chromium's references load the same files through `@font-face`, so metrics agree.
+- **Fonts are bundled files:** Liberation Sans (Regular, Bold, Italic) and Liberation Mono (Regular), OFL-1.1 with TrueType outlines, in `1-engine/text/fonts/` with their licence, as Terminus is. That is the minimum. Every font file stands alone, so more families and scripts are added later as files, with nothing else changing. Generic families map onto them. Chromium's references load the same files through their fontconfig file, so metrics agree. Since Hosting-Model-Plan HM7 (2026-12-03) Noto Sans Symbols 2 sits beside them as the symbols face of font fallback, and pages add faces of their own through `@font-face`.
 - **Yardstick:** SixLabors.Fonts shaped 10,000 Latin characters in 1.76 ms in the guest, without allocations (spike, finding 6). Our shaper, which does less, should do at least as well.
 - **Open details:** subpixel positions per pixel (recommended: 4 horizontally, none vertically); the gamma and contrast curve for coverage; atlas page size (recommended: 1024², growing to the device limit).
 

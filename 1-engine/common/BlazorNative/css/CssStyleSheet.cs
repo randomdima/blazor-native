@@ -52,7 +52,8 @@ namespace BlazorNative.Css
     /// </summary>
     public sealed class CssStyleSheet
     {
-        private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, bool usesViewportUnits = false)
+        private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, CssFontFace[] fontFaces, string location,
+            bool usesViewportUnits = false)
         {
             UsesViewportUnits = usesViewportUnits;
             Source = source;
@@ -60,9 +61,17 @@ namespace BlazorNative.Css
             Rules = rules;
             Keyframes = keyframes;
             Media = media;
+            FontFaces = fontFaces;
+            Location = location;
         }
 
         public string Source { get; }
+
+        /// <summary>Where the sheet's relative URLs resolve from: its file, or for a style element its document's; null for the document's.</summary>
+        public string Location { get; }
+
+        /// <summary>The sheet's top-level <c>@font-face</c> rules, in order.</summary>
+        public CssFontFace[] FontFaces { get; }
         public CssOrigin Origin { get; }
         public CssStyleRule[] Rules { get; }
 
@@ -75,13 +84,15 @@ namespace BlazorNative.Css
         /// <summary>The sheet's <c>@keyframes</c> rules, in order (a later one of a name replaces an earlier one).</summary>
         public Keyframes[] Keyframes { get; }
 
-        public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics)
+        /// <param name="location">The sheet's <see cref="Location"/>.</param>
+        public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics, string location = null)
         {
             CssSyntax syntax = CssSyntax.ParseStyleSheet(text, source, diagnostics);
             var values = new CssValueParser(syntax, atoms);
             var rules = new List<CssStyleRule>();
             var keyframes = new List<Keyframes>();
             var media = new List<CssMedia>();
+            var fontFaces = new List<CssFontFace>();
             void Add(CssRuleSyntax[] list, CssMedia within)
             {
                 foreach (CssRuleSyntax rule in list)
@@ -100,6 +111,11 @@ namespace BlazorNative.Css
                             media.Add(query);
                             Add(rule.Rules, query);
                         }
+                        else if (name.Equals("font-face", StringComparison.OrdinalIgnoreCase) && within == null && rule.BlockStart >= 0)
+                        {
+                            if (CssFontFace.Parse(syntax, rule, diagnostics) is { } face)
+                                fontFaces.Add(face);
+                        }
                         else
                             diagnostics.Warn(syntax.Locate(rule.AtKeyword), $"@{name} is not supported; ignored");
                         continue;
@@ -112,7 +128,7 @@ namespace BlazorNative.Css
                 }
             }
             Add(syntax.Rules, null);
-            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), syntax.HasViewportUnits());
+            return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, syntax.HasViewportUnits());
         }
 
         /// <summary>

@@ -1,0 +1,22 @@
+{
+  "page": "41-fallback",
+  "viewport": [640,200],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,134]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[8,8,624,118]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[8,8,624,24]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"Done ✓ failed ✗ star ★ ☆ next ➤ ⇨ ⌘K","lines":[[8,11,286.453125,17]]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[8,32,624,34]},
+    {"path":"html:0>body:0>div:1>#text:0","text":"✓✗★✱▶◀\uD83E\uDC42","lines":[[8,34,139.609375,30]]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[8,66,624,20]},
+    {"path":"html:0>body:0>div:2>#text:0","text":"mono ✓ ✗ ▶ ◀ end","lines":[[8,68,144.09375,16]]},
+    {"path":"html:0>body:0>div:3","tag":"div","box":[8,86,624,16]},
+    {"path":"html:0>body:0>div:3>#text:0","text":"small ✓ ★ ➤ ⌘ and text after","lines":[[8,88,144.828125,12]]},
+    {"path":"html:0>body:0>div:4","tag":"div","box":[8,102,624,24]},
+    {"path":"html:0>body:0>div:4>#text:0","text":"Arrows in Liberation stay: ← →, symbols fall back: ⇨ ⬆","lines":[[8,105,386.9375,17]]}
+  ]
+}

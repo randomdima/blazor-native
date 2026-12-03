@@ -115,12 +115,13 @@ static class UiReference
 
     // The pages rendered at device pixel ratios besides 1 (HiDPI-Plan.md H1, §8): boxes, text, flex, borders and triangles,
     // transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
-    // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio.
-    // Form controls are left out: the pages style them with appearance: none, so neither draws its own parts.
+    // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio;
+    // since Hosting-Model-Plan HM7 an icon font through @font-face (ER20: sharp at any ratio). Form controls are left out:
+    // the pages style them with appearance: none, so neither draws its own parts.
     private static readonly Dictionary<string, double[]> Ratios = new[]
     {
         "01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles", "18-calc", "21-lists", "25-triangles",
-        "32-inline-radii", "34-inline-slice", "39-frames",
+        "32-inline-radii", "34-inline-slice", "39-frames", "40-font-face",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
     // Chromium's font preferences, set to the engine's defaults: unstyled text is Liberation Sans, and monospace text has

@@ -22,10 +22,11 @@ public static class UiHost
     /// <summary>The fonts directory beside the app.</summary>
     public static string DefaultFonts => Path.Combine(AppDirectory, "fonts");
 
-    /// <summary>The text port and glyph cache every page of a process shares.</summary>
+    /// <summary>The text port and glyph cache every page of a process shares, the system's fonts (fontconfig's directories) its last fallback.</summary>
     public static (TextPort Text, GlyphCache Glyphs) LoadText(string fonts = null)
     {
         var text = TextPort.Load(fonts ?? DefaultFonts);
+        text.SystemFallback = SystemFonts.FromFontConfig();
         return (text, new GlyphCache(text));
     }
 

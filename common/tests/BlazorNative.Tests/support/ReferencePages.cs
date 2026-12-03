@@ -24,7 +24,7 @@ internal static class ReferencePages
             .Where(n => n!.Length > 3 && char.IsAsciiDigit(n[0]) && char.IsAsciiDigit(n[1]) && n[2] == '-').Order()!;
 
     /// <summary>The pages the paint, render and change-path tests take, listed: a page joins them once its display-list snapshot is reviewed.</summary>
-    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha", "39-frames" };
+    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha", "39-frames", "40-font-face", "41-fallback" };
 
     /// <summary>The pages with references at a device pixel ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
     public static TheoryData<string, float> AtRatios()
@@ -49,12 +49,7 @@ internal static class ReferencePages
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
         Document document = MarkupParser.Parse(File.ReadAllText(Repository.ReferencePages(page + ".html")), page + ".html", atoms, diagnostics)!;
-        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
-        for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
-        {
-            if (element.Tag == KnownAtoms.Style)
-                sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, page + ".html", CssOrigin.Author, atoms, diagnostics));
-        }
+        List<CssStyleSheet> sheets = Sheets(page, document, atoms, diagnostics);
         using JsonDocument geometry = JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".json")));
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var engine = new StyleEngine(atoms, sheets, viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio, diagnostics)
@@ -67,6 +62,31 @@ internal static class ReferencePages
         engine.SetDeviceScale(ratio, document);
         engine.Style(document);
         return (document, engine, atoms, diagnostics);
+    }
+
+    /// <summary>The user agent's sheet and the page's head's &lt;style&gt;s, located at the page for their URLs.</summary>
+    private static List<CssStyleSheet> Sheets(string page, Document document, AtomTable atoms, Diagnostics diagnostics)
+    {
+        var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, diagnostics) };
+        for (Element element = document.DocumentElement!.FirstElementChild!.FirstElementChild; element != null; element = element.NextElementSibling)
+        {
+            if (element.Tag == KnownAtoms.Style)
+                sheets.Add(CssStyleSheet.Parse(((TextNode)element.FirstChild!).Data, page + ".html", CssOrigin.Author, atoms, diagnostics, Repository.ReferencePages(page + ".html")));
+        }
+        return sheets;
+    }
+
+    /// <summary>
+    /// The page's text port: the shared vendored one with its <c>@font-face</c> faces loaded beside the page, as the host
+    /// loads them; the shared one itself for a page without any.
+    /// </summary>
+    public static ITextPort Text(string page, Diagnostics diagnostics)
+    {
+        var atoms = new AtomTable();
+        var parsing = new Diagnostics();
+        Document document = MarkupParser.Parse(File.ReadAllText(Repository.ReferencePages(page + ".html")), page + ".html", atoms, parsing)!;
+        return BlazorNative.Text.FontScope.Load((BlazorNative.Text.TextPort)TextPorts.Vendored, Sheets(page, document, atoms, parsing),
+            Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics);
     }
 
     /// <summary>
@@ -83,7 +103,7 @@ internal static class ReferencePages
             (width, height) = (measured[0].GetSingle(), measured[1].GetSingle());
         var images = new ImageStore();
         images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var engine = new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, DeviceScale = ratio };
+        var engine = new LayoutEngine(Text(page, diagnostics), diagnostics) { Images = images, DeviceScale = ratio };
         engine.Layout(document, width, height);
         return (document, engine);
     }
@@ -97,7 +117,7 @@ internal static class ReferencePages
         JsonElement viewport = geometry.RootElement.GetProperty("viewport");
         var images = new ImageStore();
         images.LoadAsync(document, Repository.ReferencePages(page + ".html"), new FileResources(), diagnostics).GetAwaiter().GetResult();
-        var view = new DocumentView(document, style, new LayoutEngine(TextPorts.Vendored, diagnostics) { Images = images, UseMemoisation = memoise });
+        var view = new DocumentView(document, style, new LayoutEngine(Text(page, diagnostics), diagnostics) { Images = images, UseMemoisation = memoise });
         view.Frames.Resolver = DocumentLoader.Resolver(Repository.ReferencePages(page + ".html"), TextPorts.Vendored, new FileResources(), diagnostics);
         (float width, float height) = (viewport[0].GetSingle() * ratio, viewport[1].GetSingle() * ratio);
         Assert.Equal(ViewChange.LaidOut, view.Update(width, height));

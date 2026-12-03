@@ -72,7 +72,7 @@ namespace BlazorNative.Paint
                             .Append(Color(run.Color)).Append(" baseline ").Append(glyphs.Length > 0 ? glyphs[0].Y : 0).Append(':');
                         foreach (PlacedGlyph glyph in glyphs)
                         {
-                            dump.Append(' ').Append(glyph.Glyph).Append('@').Append(glyph.X);
+                            dump.Append(' ').Append(text.GlyphName(run.Font, glyph.Glyph)).Append('@').Append(glyph.X);
                             if (glyph.Subpixel != 0)
                                 dump.Append('.').Append(glyph.Subpixel * 25);
                             if (glyph.Y != glyphs[0].Y)

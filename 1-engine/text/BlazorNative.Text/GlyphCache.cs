@@ -22,10 +22,10 @@ namespace BlazorNative.Text
         }
 
         public bool TryGet(int font, int glyph, float size, int subpixel, out GlyphSprite sprite)
-            => Found(atlas.Get(text.Font(font), glyph, size, subpixel), out sprite);
+            => Found(atlas.Get(text.Face(font, glyph, out int plain), plain, size, subpixel), out sprite);
 
         public bool TryGet(int font, int glyph, float size, Affine matrix, int subpixelX, int subpixelY, out GlyphSprite sprite)
-            => Found(atlas.Get(text.Font(font), glyph, size, matrix.A, matrix.B, matrix.C, matrix.D, subpixelX, subpixelY), out sprite);
+            => Found(atlas.Get(text.Face(font, glyph, out int plain), plain, size, matrix.A, matrix.B, matrix.C, matrix.D, subpixelX, subpixelY), out sprite);
 
         private static bool Found(GlyphSprite? entry, out GlyphSprite sprite)
         {

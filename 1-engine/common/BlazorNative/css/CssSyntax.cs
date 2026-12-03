@@ -162,6 +162,7 @@ namespace BlazorNative.Css
                         BlockStart = i + 1,
                         BlockEnd = contentEnd,
                         Rules = HoldsRules(keyword) ? ConsumeRules(i + 1, contentEnd, topLevel: false).ToArray() : [],
+                        Declarations = Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "font-face") ? ConsumeDeclarations(i + 1, contentEnd) : [],
                     };
                     i = after;
                     return rule;

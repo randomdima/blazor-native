@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x200">
+<title>Font fallback</title>
+<style>
+/* Font fallback (Hosting-Model-Plan HM7, Tech-Debt E6): symbols outside Liberation, drawn from the vendored Noto Sans
+   Symbols 2, beside a page font's text; one outside the Basic Multilingual Plane (U+1F842). Characters with an emoji
+   presentation are left out (no colour emoji), and so are bold and italic text, for which Chromium would synthesise the
+   regular fallback face. Line heights are set: with line-height normal the fallback face's metrics would count too. */
+body { margin: 8px; font: 16px/24px "Liberation Sans"; color: #111827; background: white; }
+.big { font-size: 26px; line-height: 34px; color: #7c2d12; }
+.mono { font: 14px/20px "Liberation Mono"; background: #f3f4f6; }
+.small { font-size: 11px; line-height: 16px; }
+</style>
+</head>
+<body>
+<div>Done &#x2713; failed &#x2717; star &#x2605; &#x2606; next &#x27a4; &#x21e8; &#x2318;K</div>
+<div class="big">&#x2713;&#x2717;&#x2605;&#x2731;&#x25b6;&#x25c0;&#x1f842;</div>
+<div class="mono">mono &#x2713; &#x2717; &#x25b6; &#x25c0; end</div>
+<div class="small">small &#x2713; &#x2605; &#x27a4; &#x2318; and text after</div>
+<div>Arrows in Liberation stay: &#x2190; &#x2192;, symbols fall back: &#x21e8; &#x2b06;</div>
+</body>
+</html>

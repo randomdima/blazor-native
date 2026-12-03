@@ -169,7 +169,7 @@ None of it is reachable from a component. `Interaction` belongs to the host's `U
   - frames are still drawn only on change;
   - presenting must never block the UI thread while a window is hidden, minimised or zero-sized;
   - the mechanism per platform (FIFO, MAILBOX, frame callbacks) is chosen by measurement.
-- **Fonts** come from beside the app first (copied from `1-engine/text/fonts` at build), so every platform renders the same. System fonts are an open decision.
+- **Fonts** come from beside the app first (copied from `1-engine/text/fonts` at build), so every platform renders the same. System fonts are the last fallback for characters the app's lack (§7, fonts).
 - **Platform gotchas to handle:**
   - **Wayland:**
     - requests through `wl_proxy_marshal_array_flags` (the per-request helpers are `static inline`, not exported);
@@ -243,7 +243,7 @@ The bridge is gone. On large pages, the engine's whole-page stages are what a br
 - **The engine API's shape:** decided in X3 (§9): extension methods on `ElementReference` and an injected `UiWindow`, reading live.
 - **The `IJSRuntime` shim** (§3.2 B): decided in X3 (§9): Blazor's `FocusAsync` only.
 - **Frame pacing per platform,** by measurement. Wayland's decided in Performance-Plan.md P8 (§8 there): MAILBOX, paced by frame callbacks with a fallback.
-- **Fonts:** vendored only, or system fonts as a fallback for missing glyphs (fontconfig on Linux, the system font directory on Windows).
+- **Fonts:** vendored only, or system fonts as a fallback for missing glyphs (fontconfig on Linux, the system font directory on Windows). Decided in Hosting-Model-Plan HM7 (2026-12-03): system fonts are the last fallback, after a style's families and the vendored faces; on Linux the directories fontconfig's configuration names, read in managed code by the text slice (`SystemFonts`), which the UI host turns on (`UiHost.LoadText`). Windows' font directory is not read yet (Tech-Debt E6).
 - **How a run is started:** decided in X1 (§9): `dotnet run` (`dotnet run --project 4-apps/uidemo/UiDemo -c Release`; the `make window` that wrapped it went in Tooling-Plan T4).
 - **Shipping beyond the repo:** framework-dependent, self-contained, single-file, or trimmed/NativeAOT (Razor's reflection needs care). After X5. Since 2026-12-01 the SDK's standalone project publishes NativeAOT (§9).
 - **The WebView comparison in X5:** which app and host (Blazor Hybrid or a browser), and whether it needs software the user approves.

@@ -60,11 +60,18 @@ namespace BlazorNative.Text
             Weight = os2.Length >= 6 ? U16(os2, 4) : 400;
             XHeight = os2.Length >= 88 && U16(os2, 0) >= 2 && I16(os2, 86) > 0 ? I16(os2, 86) : UnitsPerEm / 2;
             IsItalic = os2.Length >= 64 ? (U16(os2, 62) & 1) != 0 : (U16(head, 44) & 2) != 0;
-            FamilyName = Name(file.Table(FontTable.TagOf("name")), 16) ?? Name(file.Table(FontTable.TagOf("name")), 1) ?? "";
+            ReadOnlySpan<byte> names = file.Table(FontTable.TagOf("name"));
+            FamilyName = Name(names, 16) ?? Name(names, 1) ?? "";
+            FullName = Name(names, 4) ?? "";
+            PostScriptName = Name(names, 6) ?? "";
         }
 
         /// <summary>The typographic family (name ID 16), else the family (name ID 1), as Windows' English names have them.</summary>
         public string FamilyName { get; }
+
+        /// <summary>The full name (name ID 4) and the PostScript name (6), which <c>local()</c> names a face by (CSS Fonts 4 §4.3.1).</summary>
+        public string FullName { get; }
+        public string PostScriptName { get; }
 
         /// <summary>OS/2's usWeightClass (400 regular, 700 bold).</summary>
         public int Weight { get; }
@@ -159,7 +166,7 @@ namespace BlazorNative.Text
         /// A Unicode subtable: (3, 10) or (0, 4+) of format 12 first, then (3, 1) or (0, 3) of format 4; only one whose
         /// groups or segments lie inside the table.
         /// </summary>
-        private static (int Offset, ushort Format) ChooseCmap(ReadOnlySpan<byte> cmap)
+        internal static (int Offset, ushort Format) ChooseCmap(ReadOnlySpan<byte> cmap)
         {
             if (cmap.Length < 4)
                 return (-1, 0);
@@ -198,7 +205,11 @@ namespace BlazorNative.Text
             return Lookup(codePoint);
         }
 
-        private int Lookup(int codePoint) => _cmapFormat == 12 ? Format12(_cmap.Span, codePoint) : Format4(_cmap.Span, codePoint);
+        private int Lookup(int codePoint) => Lookup(_cmap.Span, _cmapFormat, codePoint);
+
+        /// <summary>The glyph for <paramref name="codePoint"/> in a subtable <see cref="ChooseCmap"/> chose; 0 for none.</summary>
+        internal static int Lookup(ReadOnlySpan<byte> subtable, ushort format, int codePoint)
+            => format == 12 ? Format12(subtable, codePoint) : Format4(subtable, codePoint);
 
         private static int Format12(ReadOnlySpan<byte> table, int codePoint)
         {

@@ -4,15 +4,21 @@ using System.IO;
 
 namespace BlazorNative.Text
 {
-    /// <summary>A face of a <see cref="FontSet"/>: the font, its family name, weight and whether it is italic.</summary>
-    public sealed class FontFace(Font font, string family, int weight, bool italic)
+    /// <summary>
+    /// A face of a <see cref="FontSet"/>: the font, its family name, the weights it serves (one, or an <c>@font-face</c>'s
+    /// range) and whether it is italic.
+    /// </summary>
+    public sealed class FontFace(Font font, string family, int weight, bool italic, int maxWeight = 0)
     {
         public Font Font { get; } = font;
         public string Family { get; } = family;
+
+        /// <summary>The lightest weight it serves; <see cref="MaxWeight"/> the heaviest.</summary>
         public int Weight { get; } = weight;
+        public int MaxWeight { get; } = Math.Max(weight, maxWeight);
         public bool Italic { get; } = italic;
 
-        public override string ToString() => $"{Family} {Weight}{(Italic ? " italic" : "")}";
+        public override string ToString() => $"{Family} {Weight}{(MaxWeight != Weight ? $"-{MaxWeight}" : "")}{(Italic ? " italic" : "")}";
     }
 
     /// <summary>
@@ -47,9 +53,11 @@ namespace BlazorNative.Text
             return set;
         }
 
-        public FontFace Add(Font font)
+        /// <summary>The font as a face of its own family, weight and slant.</summary>
+        public FontFace Add(Font font) => Add(new FontFace(font, font.FamilyName, font.Weight, font.IsItalic));
+
+        public FontFace Add(FontFace face)
         {
-            var face = new FontFace(font, font.FamilyName, font.Weight, font.IsItalic);
             _faces.Add(face);
             return face;
         }
@@ -67,10 +75,14 @@ namespace BlazorNative.Text
                 if (face != null)
                     return face;
             }
-            return BestOf(SansSerif, weight, italic) ?? (_faces.Count > 0 ? _faces[0] : null);
+            return Default(weight, italic);
         }
 
-        private string Resolve(string family) => family.ToLowerInvariant() switch
+        /// <summary>The sans-serif family's best face, else the first; null in an empty set.</summary>
+        public FontFace Default(int weight, bool italic) => BestOf(SansSerif, weight, italic) ?? (_faces.Count > 0 ? _faces[0] : null);
+
+        /// <summary>A family name with the generic families mapped to theirs.</summary>
+        public string Resolve(string family) => family.ToLowerInvariant() switch
         {
             "monospace" => Monospace,
             "sans-serif" or "serif" or "system-ui" or "cursive" or "fantasy" => SansSerif,
@@ -90,14 +102,63 @@ namespace BlazorNative.Text
             return best;
         }
 
-        /// <summary>Style first (the asked-for slant), then CSS Fonts §5.2's weight order.</summary>
-        private static bool Better(FontFace candidate, FontFace current, int weight, bool italic)
+        /// <summary>
+        /// Adds the fonts of <paramref name="family"/>'s best faces for the style to <paramref name="fonts"/>, later faces
+        /// first: one face, or the faces an app's <c>@font-face</c> rules give the same descriptors, which serve as one
+        /// (each character from the first that has it, CSS Fonts 4 §4.6). False when the set has no face of the family.
+        /// </summary>
+        public bool AddBest(string family, int weight, bool italic, List<Font> fonts)
         {
-            bool candidateStyle = candidate.Italic == italic, currentStyle = current.Italic == italic;
+            FontFace best = BestOf(family, weight, italic);
+            if (best == null)
+                return false;
+            for (int i = _faces.Count - 1; i >= 0; i--)
+            {
+                FontFace face = _faces[i];
+                if (face.Family.Equals(family, StringComparison.OrdinalIgnoreCase) && !Better(best, face, weight, italic) && !fonts.Contains(face.Font))
+                    fonts.Add(face.Font);
+            }
+            return true;
+        }
+
+        /// <summary>The best face for the style among those with a glyph for <paramref name="codePoint"/>, in set order on a tie; null when none has one.</summary>
+        public FontFace Covering(int codePoint, int weight, bool italic)
+        {
+            FontFace best = null;
+            foreach (FontFace face in _faces)
+            {
+                if (face.Font.GlyphFor(codePoint) != 0 && (best == null || Better(face, best, weight, italic)))
+                    best = face;
+            }
+            return best;
+        }
+
+        /// <summary>The face whose full or PostScript name is <paramref name="name"/> (<c>local()</c>), or null.</summary>
+        public FontFace Local(string name)
+        {
+            foreach (FontFace face in _faces)
+            {
+                if (face.Font.FullName.Equals(name, StringComparison.OrdinalIgnoreCase) || face.Font.PostScriptName.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return face;
+            }
+            return null;
+        }
+
+        /// <summary>Style first (the asked-for slant), then CSS Fonts §5.2's weight order.</summary>
+        internal static bool Better(FontFace candidate, FontFace current, int weight, bool italic)
+            => Better(candidate.Italic, candidate.Weight, candidate.MaxWeight, current.Italic, current.Weight, current.MaxWeight, weight, italic);
+
+        internal static bool Better(bool candidateItalic, int candidateMin, int candidateMax, bool currentItalic, int currentMin, int currentMax, int weight, bool italic)
+        {
+            bool candidateStyle = candidateItalic == italic, currentStyle = currentItalic == italic;
             if (candidateStyle != currentStyle)
                 return candidateStyle;
-            return WeightRank(candidate.Weight, weight) < WeightRank(current.Weight, weight);
+            return WeightRank(candidateMin, candidateMax, weight) < WeightRank(currentMin, currentMax, weight);
         }
+
+        /// <summary>A range serves the weights inside it exactly, and the others as its nearer end (CSS Fonts 4 §5.2).</summary>
+        private static int WeightRank(int min, int max, int desired)
+            => desired >= min && desired <= max ? 0 : WeightRank(desired < min ? min : max, desired);
 
         /// <summary>
         /// How well <paramref name="available"/> serves <paramref name="desired"/>, lower being better: 400 tries 500 next,

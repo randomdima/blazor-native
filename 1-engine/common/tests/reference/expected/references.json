@@ -18,7 +18,8 @@
     "LiberationSans-Bold.ttf": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173",
     "LiberationSans-BoldItalic.ttf": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee",
     "LiberationSans-Italic.ttf": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0",
-    "LiberationSans-Regular.ttf": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
+    "LiberationSans-Regular.ttf": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8",
+    "NotoSansSymbols2-Regular.ttf": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21"
   },
   "pages": {
     "01-boxes": {
@@ -493,6 +494,34 @@
       "png_sha256": "c6b2f786b0fcb0aaf21ba5b4e35f7ff7d5d7e90198308921070f673db3738609",
       "ratio": 2,
       "viewport": [640,400]
+    },
+    "40-font-face": {
+      "geometry_sha256": "c13695538c5838ede481bf0016f97679fa8dea3dedd9e8b78135864312a6b284",
+      "nodes": 18,
+      "png_sha256": "b113e8bc2e520bbfcd83eeb0b4d17a7440f1d63c6da08f0b9a09e87bf8382c9d",
+      "style_sha256": "153deba37c731e9637b5c4235bd93fc7093121285bdfe920618f0dd949d6784f",
+      "viewport": [640,220]
+    },
+    "40-font-face@1.5": {
+      "geometry_sha256": "cb7c016cc7063b31286e00b338e8fe22735662861a9ae05669207a6f11c16092",
+      "nodes": 18,
+      "png_sha256": "a95af9b1372982f9df77c794652c4c2f390616b62a4b853befb1e12075d23fa3",
+      "ratio": 1.5,
+      "viewport": [640,220]
+    },
+    "40-font-face@2": {
+      "geometry_sha256": "544e7d04623962526752264402c0711d5a14b9d9d12938eeff9eb903775aaa3f",
+      "nodes": 18,
+      "png_sha256": "3855727463d8790b9a901b70a6052c00bc8af344babb9f6c84c60be7539fa0f2",
+      "ratio": 2,
+      "viewport": [640,220]
+    },
+    "41-fallback": {
+      "geometry_sha256": "a7354372cad7a3095390ca4d4ad9ab7dea83b8da6f40877b2c30a2332c4431e2",
+      "nodes": 16,
+      "png_sha256": "bd84e68678971448d7b7f3381248bf7f21a683099a3392fb6593a85ec9fdb6b0",
+      "style_sha256": "79b8cd9d40fab1fc15d1e30dcb42b5b0f77a3b07ba77e54fc1025507f85dd566",
+      "viewport": [640,200]
     }
   },
   "preferences": {

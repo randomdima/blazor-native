@@ -23,7 +23,7 @@ namespace BlazorNative
         /// beside it through <paramref name="resources"/>, its frames' sources too (<see cref="Resolver"/>). Null, with the
         /// parser's errors in <paramref name="diagnostics"/>, for markup the strict parser refuses (Design.md §3.5).
         /// </summary>
-        /// <remarks>Its images are decoded before it returns, as U1's pages are (UI-Engine-Plan.md §4.10).</remarks>
+        /// <remarks>Its images are decoded and its <c>@font-face</c> faces loaded before it returns, as U1's pages are (UI-Engine-Plan.md §4.10).</remarks>
         public static DocumentView Load(string location, string markup, ITextPort text, IResourcePort resources, Diagnostics diagnostics)
         {
             var atoms = new AtomTable();
@@ -36,14 +36,14 @@ namespace BlazorNative
             for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
             {
                 if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                    sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, diagnostics));
+                    sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, diagnostics, location));
                 else if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href
                     && Text(resources, href, location, diagnostics) is { } sheet)
-                    sheets.Add(CssStyleSheet.Parse(sheet, Path.GetFileName(resources.Locate(href, location)), CssOrigin.Author, atoms, diagnostics));
+                    sheets.Add(CssStyleSheet.Parse(sheet, Path.GetFileName(resources.Locate(href, location)), CssOrigin.Author, atoms, diagnostics, resources.Locate(href, location)));
             }
             var images = new ImageStore();
             images.LoadAsync(document, location, resources, diagnostics).GetAwaiter().GetResult();
-            var view = new DocumentView(document, new StyleEngine(atoms, sheets, DefaultWidth, DefaultHeight, diagnostics), new LayoutEngine(text, diagnostics) { Images = images });
+            var view = new DocumentView(document, new StyleEngine(atoms, sheets, DefaultWidth, DefaultHeight, diagnostics), new LayoutEngine(text.ForDocument(sheets, location, resources, diagnostics), diagnostics) { Images = images });
             view.Frames.Resolver = Resolver(location, text, resources, diagnostics);
             return view;
         }

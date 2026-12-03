@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x220">
+<title>Font face</title>
+<style>
+/* @font-face from local URLs (Hosting-Model-Plan HM7, Embedding-Requirements ER20): an icon font, Font Awesome Free's
+   solid face (fa-solid-900.md), after a source of a format the engine does not read and a file that is not there, both
+   passed over as CSS Fonts 4 §4.3 says. The icon font has no space: the spaces come from the next family. A local() face
+   by its full name. Line heights are set: with line-height normal the fonts used for fallback would count too. */
+@font-face { font-family: "Icons"; src: url(fa-solid-900.woff2) format("woff2"), url(no-such-font.ttf), url("fa-solid-900.ttf") format("truetype"); font-weight: 900; font-display: block; }
+@font-face { font-family: Local Bold; src: local("Liberation Sans Bold"), url(no-such-font.ttf); }
+body { margin: 8px; font: 14px/20px "Liberation Sans"; color: #1f2937; background: white; }
+.icons { font-family: "Icons", "Liberation Sans"; font-weight: 900; color: #1e3a8a; }
+.s13 { font-size: 13px; line-height: 20px; }
+.s16 { font-size: 16px; line-height: 24px; }
+.s24 { font-size: 24px; line-height: 32px; }
+.s40 { font-size: 40px; line-height: 48px; color: #b91c1c; background: #fef2f2; }
+.home::before { content: "\f015"; font-family: "Icons"; font-weight: 900; margin-right: 6px; color: #15803d; }
+.local { font-family: "Local Bold", sans-serif; }
+</style>
+</head>
+<body>
+<div class="icons s13">&#xf015; &#xf007; &#xf004; &#xf00c; &#xf013; &#xf0f3; &#xf002; &#xf1f8; Text</div>
+<div class="icons s16">&#xf015; &#xf007; &#xf004; &#xf00c; &#xf013; &#xf0f3; &#xf002; &#xf1f8;</div>
+<div class="icons s24">&#xf015;&#xf007;&#xf004;&#xf00c;&#xf013;&#xf0f3;&#xf002;&#xf1f8;</div>
+<div class="icons s40">&#xf004;&#xf013;&#xf5fc;</div>
+<div class="home">Home, from a pseudo-element</div>
+<div class="local">Local face, bold</div>
+</body>
+</html>

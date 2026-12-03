@@ -38,6 +38,6 @@ public class ShaperTests
             }
         }
         Assert.True(mismatches.Count == 0, $"{mismatches.Count} of {texts.Length} texts differ:\n" + string.Join("\n", mismatches.Take(15)));
-        Assert.Equal(file.StartsWith("LiberationSans", StringComparison.Ordinal), kerned > 0);
+        Assert.Equal(!file.StartsWith("LiberationMono", StringComparison.Ordinal), kerned > 0);     // Liberation Mono has no kerning
     }
 }

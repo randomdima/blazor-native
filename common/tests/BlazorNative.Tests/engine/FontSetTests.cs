@@ -17,7 +17,7 @@ public class FontSetTests
     [Fact]
     public void FacesKnowTheirFamilyWeightAndStyle()
     {
-        Assert.Equal(["Liberation Mono 400", "Liberation Sans 400", "Liberation Sans 400 italic", "Liberation Sans 700", "Liberation Sans 700 italic"], Load().Faces.Select(f => f.ToString()));
+        Assert.Equal(["Liberation Mono 400", "Liberation Sans 400", "Liberation Sans 400 italic", "Liberation Sans 700", "Liberation Sans 700 italic", "Noto Sans Symbols 2 400"], Load().Faces.Select(f => f.ToString()));
     }
 
     [Theory]

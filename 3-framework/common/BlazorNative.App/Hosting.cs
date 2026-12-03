@@ -58,13 +58,13 @@ public sealed class UiPage
         for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
         {
             if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
-                sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, Diagnostics));
+                sheets.Add(CssStyleSheet.Parse(css.Data, name, CssOrigin.Author, atoms, Diagnostics, path));
             if (element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" && element.GetAttribute(KnownAtoms.Href) is { } href)
             {
                 // Linked stylesheets load beside the document (Interaction-Plan.md §4.5), in order with the style elements.
                 string sheet = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path) ?? "", Uri.UnescapeDataString(href));
                 if (File.Exists(sheet))
-                    sheets.Add(CssStyleSheet.Parse(File.ReadAllText(sheet), System.IO.Path.GetFileName(sheet), CssOrigin.Author, atoms, Diagnostics));
+                    sheets.Add(CssStyleSheet.Parse(File.ReadAllText(sheet), System.IO.Path.GetFileName(sheet), CssOrigin.Author, atoms, Diagnostics, sheet));
                 else
                     Console.WriteLine($"{name}: no stylesheet {href}");
             }
@@ -75,8 +75,9 @@ public sealed class UiPage
         Text = textPort;
         var style = new StyleEngine(atoms, sheets, 1280, 800, Diagnostics);
         // U1's pages are static: every image is decoded (off this thread) before the first layout.
-        Images.LoadAsync(_document, path, new FileResources(), Diagnostics).GetAwaiter().GetResult();
-        _layout = new LayoutEngine(textPort, Diagnostics) { Images = Images };
+        var resources = new FileResources();
+        Images.LoadAsync(_document, path, resources, Diagnostics).GetAwaiter().GetResult();
+        _layout = new LayoutEngine(FontScope.Load(textPort, sheets, path, resources, Diagnostics), Diagnostics) { Images = Images };
         _view = new DocumentView(_document, style, _layout);
         _view.Frames.Resolver = DocumentLoader.Resolver(path, textPort, new FileResources(), Diagnostics);    // its iframes' documents load beside it (Mirror-Plan.md N1)
         Interaction = new Interaction(_view, style);
