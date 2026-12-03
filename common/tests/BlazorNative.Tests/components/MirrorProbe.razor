@@ -1,0 +1,40 @@
+@* A view mirrored into a host's frame (Mirror-Plan.md N5): bound fields, a focus on its first render, declared defaults, a measured box. *@
+@using BlazorNative.Components
+<input id="name" @ref="name" @bind="Name" @bind:event="oninput" />
+<span id="shown">@Name</span>
+<input id="later" @bind="Later" />
+<span id="later-shown">@Later</span>
+<input id="nokeys" @onkeydown="() => keys++" @onkeydown:preventDefault />
+<span id="keys">@keys</span>
+<div id="outer" @onclick="() => outer++"><button id="inner" @onclick="() => inner++" @onclick:stopPropagation>in</button></div>
+<span id="clicks">@inner @outer</span>
+<input type="checkbox" id="check" @bind="Checked" />
+<span id="checked">@Checked</span>
+<select id="pick" @bind="Choice"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+<span id="choice">@Choice</span>
+<div id="box" @ref="box" style="width: 120px; height: 30px"></div>
+<button id="measure" @onclick="Measure">measure</button>
+<span id="rect">@rect</span>
+
+@code {
+    public string Name { get; set; } = "";
+    public string Later { get; set; } = "";
+    public bool Checked { get; set; }
+    public string Choice { get; set; } = "x";
+
+    private ElementReference name, box;
+    private int keys, inner, outer;
+    private string rect = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await name.FocusAsync();
+    }
+
+    private void Measure()
+    {
+        UiRect r = box.GetBoundingClientRect();
+        rect = $"{r.X} {r.Y} {r.Width} {r.Height}";
+    }
+}

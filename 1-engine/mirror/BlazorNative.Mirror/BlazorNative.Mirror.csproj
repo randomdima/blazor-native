@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The mirror and the applier (Mirror-Plan.md N5): a guest document's changes encoded as versioned bytes, applied to a
+       nested document in the host, and the host's events sent back as data. Works on documents alone, so it references
+       only the engine's core; running a Razor guest headless is the framework's (BlazorNative.Components). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The engine's mirror: a document's changes as versioned bytes applied to a nested document, events sent back as data.</Description>
+    <RootNamespace>BlazorNative.Mirror</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../common/BlazorNative/BlazorNative.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+</Project>

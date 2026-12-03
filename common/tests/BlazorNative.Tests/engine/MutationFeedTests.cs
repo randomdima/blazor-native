@@ -23,7 +23,7 @@ public class MutationFeedTests
         </body></html>
         """;
 
-    private static Document Parse()
+    internal static Document Parse()
     {
         var diagnostics = new Diagnostics();
         Document document = MarkupParser.Parse(Page, "feed.html", new AtomTable(), diagnostics);
@@ -222,7 +222,7 @@ public class MutationFeedTests
     /// changed while out of the tree, some put back inside a new subtree), attributes, text, and controls as the person
     /// and code change them.
     /// </summary>
-    private sealed class Editor(Document document, Random random)
+    internal sealed class Editor(Document document, Random random)
     {
         private static readonly string[] Tags = ["div", "span", "p", "ul", "li", "b", "input", "input", "textarea", "select", "option", "optgroup"];
         private static readonly string[] Names = ["id", "class", "title", "type", "value", "checked", "name", "selected", "disabled", "data-x"];

@@ -30,6 +30,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | document, CSS, layout, paint, interaction | `common/` | | | |
 | text, fonts | `text/` | | | |
 | rendering | `vulkan/` | `common/` (surfaces, pacing) | | |
+| views of other apps (mirror) | `mirror/` | | `components/` (a Razor app headless, `BlazorNativeHost.StartMirrored`) | |
 | platform seam | | `common/` | | |
 | Wayland, Win32, X11 | | `wayland/`, `win32/`, `x11/` | | |
 | no window (headless) | | `headless/` | | |

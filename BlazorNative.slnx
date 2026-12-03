@@ -2,6 +2,7 @@
   <Folder Name="/1-engine/">
     <Project Path="1-engine/common/BlazorNative/BlazorNative.csproj" />
     <Project Path="1-engine/common/tools/BlazorNative.Generators/BlazorNative.Generators.csproj" />
+    <Project Path="1-engine/mirror/BlazorNative.Mirror/BlazorNative.Mirror.csproj" />
     <Project Path="1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
     <Project Path="1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
   </Folder>

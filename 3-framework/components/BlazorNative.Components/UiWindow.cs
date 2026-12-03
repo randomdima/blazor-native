@@ -93,9 +93,12 @@ public sealed class UiWindow
     /// At a ratio, rounded to whole CSS px, as the DOM's <c>long</c>: the device size was rounded from a whole CSS (logical)
     /// size, which this gives back for any ratio of at least 1 (a 641 px window at 1.5 is 962 device px).
     /// </remarks>
-    public double InnerWidth => Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportWidth, view.DeviceScale) : 0;
+    /// <remarks>Shown in another app's page, the host's frame's as of its last frame (Mirror-Plan.md N5).</remarks>
+    public double InnerWidth => Renderer?.Mirror is { } mirror ? Math.Round(mirror.ViewportWidth)
+        : Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportWidth, view.DeviceScale) : 0;
 
-    public double InnerHeight => Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportHeight, view.DeviceScale) : 0;
+    public double InnerHeight => Renderer?.Mirror is { } mirror ? Math.Round(mirror.ViewportHeight)
+        : Renderer?.Interaction?.View is { } view ? Css(view.Layout.ViewportHeight, view.DeviceScale) : 0;
 
     private static double Css(int units, float ratio)
     {

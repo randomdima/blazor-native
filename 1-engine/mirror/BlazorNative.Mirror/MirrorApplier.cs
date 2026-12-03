@@ -1,0 +1,691 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using BlazorNative.Css;
+using BlazorNative.Dom;
+using BlazorNative.Layout;
+using BlazorNative.Style;
+
+namespace BlazorNative.Mirror
+{
+    /// <summary>Where a view's applier is in its life (Embedding-Requirements.md ER17).</summary>
+    public enum MirrorState : byte
+    {
+        Open,
+
+        /// <summary>The host closed it (<see cref="MirrorApplier.Close"/>), or cut it off.</summary>
+        Closed,
+
+        /// <summary>The guest closed it, or its end of the channel closed without a word.</summary>
+        Ended,
+    }
+
+    /// <summary>What an applier reports to its host (<see cref="MirrorApplier.Trouble"/>).</summary>
+    public enum MirrorTrouble : byte
+    {
+        /// <summary>The guest's batches stay over <see cref="MirrorApplier.FloodBytes"/> for <see cref="MirrorApplier.FloodFrames"/> frames: the host may cut it off.</summary>
+        Flooding,
+
+        /// <summary>An event has waited longer than <see cref="MirrorApplier.HangMilliseconds"/> for the guest's answer.</summary>
+        Hung,
+
+        /// <summary>The guest closed the view or ended (<see cref="MirrorApplier.EndReason"/>).</summary>
+        Ended,
+    }
+
+    /// <summary>
+    /// The host's side of a mirror (Mirror-Plan.md §4, N5; Embedding-Requirements.md ER12, ER13, ER16, ER17): a guest's
+    /// batches applied to a nested document the host owns, at the host's frame, whole and in order; the nested document's
+    /// events sent back as data where a guest element listens. The applier never calls guest code: it holds the guest's
+    /// node ids, mapped to its own nodes, and drops them with the view.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Default actions happen here at once (typing, the caret, checking, focus, scrolling); the guest's answer comes a batch
+    /// later. Razor's declarative <c>:preventDefault</c> and <c>:stopPropagation</c> arrive as attributes
+    /// (<see cref="MirrorNames.Attribute"/>) and act here as Blazor's event delegation does in a browser: from the target
+    /// out, an element's flag prevents the event's default, and its stop ends the walk. A guest value for a control the
+    /// person changed in an event the guest has not answered yet is dropped (the newer wins), and one that is applied keeps
+    /// the caret where it was in the text around the change.
+    /// </para>
+    /// <para>
+    /// Flow control (ER16): each <see cref="Apply"/> applies whole batches up to <see cref="MaxBytesPerFrame"/> (at least
+    /// one), so batches that come faster than frames are coalesced into one update and the rest wait; a guest whose
+    /// queue stays over <see cref="FloodBytes"/> is reported, and the host may <see cref="Close"/> it. The view is made
+    /// with the first batch: its sheets are the head's style elements then (Tech-Debt E16).
+    /// </para>
+    /// <para>On the host's UI thread only.</para>
+    /// </remarks>
+    public sealed class MirrorApplier : IDisposable
+    {
+        private readonly MirrorChannel _channel;
+        private readonly ITextPort _text;
+        private readonly Diagnostics _diagnostics;
+        private readonly Queue<byte[]> _queue = new Queue<byte[]>();
+        private readonly MirrorWriter _out = new MirrorWriter();
+
+        private Node[] _nodes = new Node[64];                                   // by guest id
+        private readonly Dictionary<Element, int> _ids = new Dictionary<Element, int>();
+        private Masks[] _masks = new Masks[64];                                 // by id: what the guest's element listens to
+        private int[] _changed = new int[64];                                   // by id: the last event that carried the person's change of its control
+        private readonly List<int> _atoms = new List<int>();                    // by name index: the host's atom
+        private readonly List<(EventAttribute Kind, UiEventType Type)> _eventNames = new List<(EventAttribute, UiEventType)>();
+
+        private int _applied, _acknowledged, _eventSequence;
+        private long _unansweredSince = -1;
+        private bool _frameWanted, _batchApplied, _floodReported, _hangReported;
+        private int _floodFrames, _painted = -1;
+        private float _sentWidth = -1, _sentHeight = -1;
+        private readonly List<(MirrorOp Op, int Id, bool Flag)> _calls = new List<(MirrorOp, int, bool)>();
+        private readonly Dictionary<int, (float X, float Y, float Width, float Height)> _measured = new Dictionary<int, (float, float, float, float)>();
+        private readonly List<int> _measuredIds = new List<int>();
+        private bool _measureNew;
+        private Element _root;
+        private readonly Action<UiEventArgs> _onEvent;
+        private DocumentView _host;
+
+        private struct Masks
+        {
+            public uint Listen, Prevent, Stop;
+        }
+
+        /// <param name="channel">The host's end of the view's channel.</param>
+        /// <param name="text">The host's text port: the nested document lays out with the host's fonts (Mirror-Plan.md N1).</param>
+        public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null)
+        {
+            _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+            _text = text ?? throw new ArgumentNullException(nameof(text));
+            _diagnostics = diagnostics ?? new Diagnostics();
+            _onEvent = OnEvent;
+            Document = new Document(new AtomTable());
+            _nodes[MutationFeed.DocumentId] = Document;
+        }
+
+        /// <summary>The nested document, built from the guest's batches; null once the view is closed or ended.</summary>
+        public Document Document { get; private set; }
+
+        /// <summary>The nested document's view, made with the first batch; null before, and once closed.</summary>
+        public DocumentView View { get; private set; }
+
+        /// <summary>The frame element showing the view in the host, once a host frame has resolved to it.</summary>
+        public Element Frame { get; private set; }
+
+        /// <summary>The interaction driving the nested document: its frame's (<see cref="DocumentFrames.InteractionOf"/>), once shown.</summary>
+        public Interaction Interaction => Frame != null ? _host?.Frames.InteractionOf(Frame) : null;
+
+        public MirrorState State { get; private set; }
+
+        /// <summary>Why the guest ended the view, when it did.</summary>
+        public string EndReason { get; private set; }
+
+        /// <summary>Raised on the host's thread when the guest floods, hangs or ends; each once until it clears.</summary>
+        public event Action<MirrorApplier, MirrorTrouble> Trouble;
+
+        /// <summary>The batch bytes one <see cref="Apply"/> applies at most (whole batches; at least one).</summary>
+        public int MaxBytesPerFrame { get; set; } = 1 << 20;
+
+        /// <summary>Batch bytes waiting that, for <see cref="FloodFrames"/> applies in a row, report <see cref="MirrorTrouble.Flooding"/>.</summary>
+        public long FloodBytes { get; set; } = 8 << 20;
+        public int FloodFrames { get; set; } = 30;
+
+        /// <summary>How long an event may wait for the guest's answer before <see cref="MirrorTrouble.Hung"/> is reported.</summary>
+        public int HangMilliseconds { get; set; } = 5000;
+
+        /// <summary>The time in milliseconds the hang test follows; tests drive their own.</summary>
+        public Func<long> Clock { get; set; } = () => Environment.TickCount64;
+
+        /// <summary>Batches waiting, and their bytes.</summary>
+        public int QueuedBatches => _queue.Count;
+        public long QueuedBytes { get; private set; }
+
+        /// <summary>The last batch applied (its sequence), and how many were.</summary>
+        public int LastBatch => _applied;
+        public int BatchesApplied { get; private set; }
+
+        /// <summary>Guest control values and states dropped because the person's change was newer.</summary>
+        public int DroppedStates { get; private set; }
+
+        /// <summary>Events sent, and the last the guest answered.</summary>
+        public int EventsSent => _eventSequence;
+        public int EventsAnswered => _acknowledged;
+
+        /// <summary>What the last <see cref="Apply"/> that applied something took.</summary>
+        public double LastApplyMilliseconds { get; private set; }
+
+        /// <summary>Something waits to be applied, or a frame message to be sent: the host should draw a frame.</summary>
+        public bool WantsFrame => State == MirrorState.Open && (_queue.Count > 0 || _frameWanted || _calls.Count > 0);
+
+        /// <summary>The ids the applier maps, the document's own among them.</summary>
+        public int KnownNodes => _ids.Count + (Document != null ? 1 : 0) + _texts;
+        private int _texts;
+
+        /// <summary>The node the guest's <paramref name="id"/> names here; null for none.</summary>
+        public Node NodeOf(int id) => (uint)id < (uint)_nodes.Length ? _nodes[id] : null;
+
+        /// <summary>The guest's id of <paramref name="element"/>; 0 for one the guest did not make.</summary>
+        public int IdOf(Element element) => element != null && _ids.TryGetValue(element, out int id) ? id : 0;
+
+        /// <summary>Shows the view in <paramref name="frame"/>, an element of the document <paramref name="host"/> drives (what <see cref="MirrorViews"/> does when a frame resolves to it).</summary>
+        internal DocumentView Show(Interaction host, Element frame)
+        {
+            (_hostInteraction, _host, Frame) = (host, host.View, frame);
+            return View;
+        }
+
+        private Interaction _hostInteraction;
+
+        // ---- batches ----
+
+        /// <summary>
+        /// At the host's frame, before its update: takes what the guest sent and applies whole batches, in order, up to
+        /// <see cref="MaxBytesPerFrame"/>; reports a flooding, hung or ended guest. Whether the nested document changed.
+        /// </summary>
+        /// <exception cref="MirrorFormatException">A batch of another encoding version, or malformed: the view is closed first.</exception>
+        public bool Apply()
+        {
+            if (State != MirrorState.Open)
+                return false;
+            while (_channel.TryReceive(out byte[] message))
+            {
+                _queue.Enqueue(message);
+                QueuedBytes += message.Length;
+            }
+            long start = Stopwatch.GetTimestamp();
+            int spent = 0;
+            bool applied = false;
+            while (_queue.Count > 0 && State == MirrorState.Open)
+            {
+                byte[] next = _queue.Peek();
+                if (applied && spent + next.Length > MaxBytesPerFrame)
+                    break;
+                _queue.Dequeue();
+                QueuedBytes -= next.Length;
+                spent += next.Length;
+                try
+                {
+                    ApplyMessage(next);
+                }
+                catch (Exception e) when (e is MirrorFormatException or InvalidCastException or ArgumentOutOfRangeException or InvalidOperationException)
+                {
+                    Close("a batch could not be applied");
+                    throw e as MirrorFormatException ?? new MirrorFormatException($"a batch names what it did not make: {e.Message}");
+                }
+                applied = true;
+            }
+            if (State != MirrorState.Open)
+                return true;
+            if (applied)
+            {
+                _batchApplied = true;
+                if (View == null)
+                    MakeView();
+                Listen();
+                LastApplyMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+            if (_queue.Count == 0 && _channel.PeerClosed)
+            {
+                End("the guest's end closed");
+                return true;
+            }
+            Watch();
+            return applied;
+        }
+
+        private void Watch()
+        {
+            if (QueuedBytes > FloodBytes)
+            {
+                if (++_floodFrames >= FloodFrames && !_floodReported)
+                {
+                    _floodReported = true;
+                    Trouble?.Invoke(this, MirrorTrouble.Flooding);
+                }
+            }
+            else
+                (_floodFrames, _floodReported) = (0, false);
+            if (_unansweredSince >= 0 && Clock() - _unansweredSince > HangMilliseconds)
+            {
+                if (!_hangReported)
+                {
+                    _hangReported = true;
+                    Trouble?.Invoke(this, MirrorTrouble.Hung);
+                }
+            }
+            else
+                _hangReported = false;
+        }
+
+        private void ApplyMessage(byte[] message)
+        {
+            var reader = new MirrorReader(message, out MirrorMessage kind);
+            if (kind == MirrorMessage.Close)
+            {
+                End(reader.String());
+                return;
+            }
+            if (kind != MirrorMessage.Batch)
+                throw new MirrorFormatException($"a host does not take {kind} messages");
+            _applied = (int)reader.UInt();
+            if ((reader.Byte() & 1) != 0)
+                _frameWanted = true;
+            BatchesApplied++;
+            while (!reader.End)
+                ApplyRecord(ref reader);
+        }
+
+        private void ApplyRecord(ref MirrorReader reader)
+        {
+            MirrorOp op = reader.Op();
+            switch (op)
+            {
+                case MirrorOp.DefineName:
+                {
+                    string name = reader.String();
+                    _atoms.Add(Document.Atoms.Intern(name));
+                    EventAttribute kind = MirrorNames.Attribute(name, out UiEventType type);
+                    _eventNames.Add((kind, type));
+                    break;
+                }
+                case MirrorOp.CreateElement:
+                {
+                    int id = reader.Id(), name = reader.Id();
+                    Element element = Document.CreateElement(_atoms[name]);
+                    Add(id, element);
+                    _ids.Add(element, id);
+                    break;
+                }
+                case MirrorOp.CreateText:
+                    Add(reader.Id(), Document.CreateText(reader.String()));
+                    _texts++;
+                    break;
+                case MirrorOp.CreateComment:
+                    Add(reader.Id(), Document.CreateComment(reader.String()));
+                    _texts++;
+                    break;
+                case MirrorOp.Insert:
+                {
+                    Node node = Known(reader.Id());
+                    var parent = (ParentNode)Known(reader.Id());
+                    int before = reader.Id();
+                    parent.InsertBefore(node, before == 0 ? null : Known(before));
+                    break;
+                }
+                case MirrorOp.Remove:
+                {
+                    Node node = Known(reader.Id());
+                    node.Parent?.RemoveChild(node);
+                    break;
+                }
+                case MirrorOp.SetAttribute:
+                {
+                    int id = reader.Id(), name = reader.Id();
+                    string value = reader.String();
+                    (EventAttribute kind, UiEventType type) = _eventNames[name];
+                    if (kind != EventAttribute.None)
+                        SetMask(id, kind, type, true);
+                    else
+                        ((Element)Known(id)).SetAttribute(_atoms[name], value);
+                    break;
+                }
+                case MirrorOp.RemoveAttribute:
+                {
+                    int id = reader.Id(), name = reader.Id();
+                    (EventAttribute kind, UiEventType type) = _eventNames[name];
+                    if (kind != EventAttribute.None)
+                        SetMask(id, kind, type, false);
+                    else
+                        ((Element)Known(id)).RemoveAttribute(_atoms[name]);
+                    break;
+                }
+                case MirrorOp.SetText:
+                    ((TextNode)Known(reader.Id())).Data = reader.String();
+                    break;
+                case MirrorOp.SetValue:
+                {
+                    int id = reader.Id();
+                    string value = reader.String();
+                    if (Newer(id) || ControlOf(id) is not { } control)
+                        break;
+                    if (control.IsText && _hostInteraction?.InnermostFocused == control.Element)
+                        SetKeepingCaret(control, value ?? "");          // the person is at its caret; else the caret goes to the end, as the guest's did
+                    else
+                        control.Value = value;
+                    break;
+                }
+                case MirrorOp.Check or MirrorOp.Uncheck:
+                {
+                    int id = reader.Id();
+                    if (!Newer(id) && ControlOf(id) is { } control)
+                        control.Checked = op == MirrorOp.Check;
+                    break;
+                }
+                case MirrorOp.Select:
+                {
+                    int id = reader.Id(), anchor = reader.Id(), focus = reader.Id();
+                    if (!Newer(id) && ControlOf(id) is { IsText: true } control && (control.Anchor != anchor || control.Focus != focus))
+                        control.SelectRange(anchor, focus);
+                    break;
+                }
+                case MirrorOp.ChooseOption:
+                {
+                    int id = reader.Id(), option = reader.Id();
+                    if (!Newer(id) && ControlOf(id) is { Kind: ControlKind.Select } control)
+                        control.Choose(option == 0 ? null : (Element)Known(option));
+                    break;
+                }
+                case MirrorOp.Release:
+                    Release(reader.Id());
+                    break;
+                case MirrorOp.Acknowledge:
+                    _acknowledged = reader.Id();
+                    if (_acknowledged >= _eventSequence)
+                        _unansweredSince = -1;
+                    break;
+                case MirrorOp.Focus or MirrorOp.ScrollIntoView:
+                    _calls.Add((op, reader.Id(), reader.Byte() != 0));
+                    break;
+                case MirrorOp.Blur:
+                    _calls.Add((op, reader.Id(), false));
+                    break;
+                case MirrorOp.Measure:
+                {
+                    int id = reader.Id();
+                    if (_measured.TryAdd(id, (float.NaN, 0, 0, 0)))
+                        _measuredIds.Add(id);
+                    _measureNew = true;
+                    break;
+                }
+                default:
+                    throw new MirrorFormatException($"a batch holds an unknown record ({(byte)op})");
+            }
+        }
+
+        private void Add(int id, Node node)
+        {
+            if (id >= _nodes.Length)
+            {
+                int size = Math.Max(_nodes.Length * 2, id + 1);
+                Array.Resize(ref _nodes, size);
+                Array.Resize(ref _masks, size);
+                Array.Resize(ref _changed, size);
+            }
+            if (_nodes[id] != null)
+                throw new MirrorFormatException($"a batch makes node {id}, which is in use");
+            _nodes[id] = node;
+        }
+
+        private Node Known(int id) => NodeOf(id) ?? throw new MirrorFormatException($"a batch names node {id}, which it has not made");
+
+        private void Release(int id)
+        {
+            Node node = Known(id);
+            if (node is Element element)
+                _ids.Remove(element);
+            else
+                _texts--;
+            _nodes[id] = null;
+            _masks[id] = default;
+            _changed[id] = 0;
+            if (_measured.Remove(id))
+                _measuredIds.Remove(id);
+        }
+
+        private FormControl ControlOf(int id) => FormControl.Of((Element)Known(id));
+
+        /// <summary>The person changed the control in an event the guest has not answered yet: its value here is newer than the guest's.</summary>
+        private bool Newer(int id)
+        {
+            if (_changed[id] <= _acknowledged)
+                return false;
+            DroppedStates++;
+            return true;
+        }
+
+        private void SetMask(int id, EventAttribute kind, UiEventType type, bool on)
+        {
+            Known(id);
+            uint bit = 1u << (int)type;
+            ref Masks masks = ref _masks[id];
+            ref uint mask = ref kind == EventAttribute.Listen ? ref masks.Listen : ref kind == EventAttribute.PreventDefault ? ref masks.Prevent : ref masks.Stop;
+            mask = on ? mask | bit : mask & ~bit;
+        }
+
+        /// <summary>
+        /// A text control's value from the guest with the caret and selection kept in the text around the change: positions
+        /// before the change stay, those after it move with the text after it, those inside go to its end.
+        /// </summary>
+        internal static void SetKeepingCaret(FormControl control, string value)
+        {
+            string old = control.Value;
+            if (old == value)
+                return;
+            int anchor = control.Anchor, focus = control.Focus;
+            int prefix = 0, limit = Math.Min(old.Length, value.Length);
+            while (prefix < limit && old[prefix] == value[prefix])
+                prefix++;
+            int suffix = 0;
+            while (suffix < limit - prefix && old[old.Length - 1 - suffix] == value[value.Length - 1 - suffix])
+                suffix++;
+            control.Value = value;
+            control.SelectRange(Map(anchor), Map(focus));
+
+            int Map(int position) => position <= prefix ? position
+                : position >= old.Length - suffix ? value.Length - (old.Length - position)
+                : value.Length - suffix;
+        }
+
+        /// <summary>The nested document's view, made once the first batch has given it its head: the user agent's sheet and the head's style elements.</summary>
+        private void MakeView()
+        {
+            AtomTable atoms = Document.Atoms;
+            var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(atoms, _diagnostics) };
+            Element head = Document.DocumentElement?.FirstElementChild;
+            for (Element element = head?.Tag == KnownAtoms.Head ? head.FirstElementChild : null; element != null; element = element.NextElementSibling)
+            {
+                if (element.Tag == KnownAtoms.Style && element.FirstChild is TextNode css)
+                    sheets.Add(CssStyleSheet.Parse(css.Data, "(view)", CssOrigin.Author, atoms, _diagnostics));
+            }
+            View = new DocumentView(Document, new StyleEngine(atoms, sheets, 300, 150, _diagnostics), new LayoutEngine(_text, _diagnostics));
+            if (Frame != null)
+                _host?.Frames.Close(Frame);                          // shown before it had a view: resolved again at the next update
+        }
+
+        // ---- events back ----
+
+        /// <summary>Listens, capturing at the nested document's root, to every event the engine raises.</summary>
+        private void Listen()
+        {
+            Element root = Document.DocumentElement;
+            if (root == _root)
+                return;
+            for (int type = 0; type <= (int)UiEventType.LostPointerCapture; type++)
+            {
+                _root?.RemoveEventListener((UiEventType)type, _onEvent, capture: true);
+                root?.AddEventListener((UiEventType)type, _onEvent, capture: true);
+            }
+            _root = root;
+        }
+
+        /// <summary>
+        /// Blazor's event delegation, the host's half: from the target out (the target alone for an event that does not
+        /// bubble), each guest element's flags prevent the default or end the walk; if any element on the walk listens, the
+        /// event goes to the guest, with its target's control state. A control's input and change always go, so the guest's
+        /// control holds what the person typed or chose even where nothing listens (a <c>@bind</c> on change, between changes).
+        /// </summary>
+        private void OnEvent(UiEventArgs e)
+        {
+            if (State != MirrorState.Open || e.Phase == EventPhase.Bubbling)
+                return;
+            uint bit = 1u << (int)e.Type;
+            bool listened = false;
+            for (Element element = e.Target; element != null; element = e.Bubbles ? element.Parent as Element : null)
+            {
+                if (!_ids.TryGetValue(element, out int id))
+                    continue;
+                Masks masks = _masks[id];
+                listened |= (masks.Listen & bit) != 0;
+                if ((masks.Prevent & bit) != 0)
+                    e.PreventDefault();
+                if ((masks.Stop & bit) != 0)
+                    break;
+            }
+            // A control's change goes back though nothing listens, so the guest's control holds what the person did.
+            listened |= e.Type is UiEventType.Input or UiEventType.Change;
+            if (listened && _ids.TryGetValue(e.Target, out int target))
+                Send(e, target);
+        }
+
+        private void Send(UiEventArgs e, int target)
+        {
+            int sequence = ++_eventSequence;
+            _out.Begin(MirrorMessage.Events);
+            _out.UInt(_applied);
+            _out.Op(MirrorOp.Event);
+            _out.UInt(sequence);
+            _out.UInt(target);
+            _out.Utf8(MirrorNames.Event(e.Type));
+            _out.Float((float)e.X);
+            _out.Float((float)e.Y);
+            _out.Int(e.Button);
+            _out.Utf8(MirrorNames.Key(e.Key));
+            _out.UInt(e.Text);
+            _out.UInt(MirrorNames.Modifiers(e.Modifiers));
+            _out.Int(e.DeltaX);
+            _out.Int(e.DeltaY);
+            _out.Byte(e.Touch ? (byte)1 : (byte)0);
+            FormControl control = e.Target.Control;
+            bool change = e.Type is UiEventType.Input or UiEventType.Change;
+            if (control == null)
+                _out.Byte(0);
+            else if (control.IsText)
+            {
+                _out.Byte(1);
+                _out.String(control.Value);
+                _out.UInt(control.Anchor);
+                _out.UInt(control.Focus);
+            }
+            else if (control.Kind is ControlKind.Checkbox or ControlKind.Radio)
+            {
+                _out.Byte(2);
+                _out.Byte(control.Checked ? (byte)1 : (byte)0);
+                change |= e.Type == UiEventType.Click;
+            }
+            else if (control.Kind == ControlKind.Select)
+            {
+                _out.Byte(3);
+                _out.UInt(IdOf(control.SelectedOption));
+            }
+            else
+                _out.Byte(0);
+            if (change && control != null)
+                _changed[target] = sequence;
+            _channel.Send(_out.Message);
+            if (_unansweredSince < 0)
+                _unansweredSince = Clock();
+        }
+
+        // ---- frames ----
+
+        /// <summary>
+        /// After the host's update: the guest's calls that need the nested document laid out (focus, blur, scrolling into
+        /// view) are made, and the guest is told a frame was shown (its frame callbacks wait for it) with the viewport and
+        /// the rects it asked for (ER14), when a batch was applied, it asked for a frame, or what it measures moved. Nothing
+        /// when nothing changed.
+        /// </summary>
+        public void Shown()
+        {
+            if (State != MirrorState.Open || View == null)
+                return;
+            if (_calls.Count > 0 && Interaction is { } interaction)
+            {
+                foreach ((MirrorOp op, int id, bool flag) in _calls)
+                {
+                    if (NodeOf(id) is not Element element)
+                        continue;
+                    if (op == MirrorOp.Focus)
+                        interaction.RequestFocus(element, preventScroll: flag);
+                    else if (op == MirrorOp.Blur)
+                        interaction.Blur(element);
+                    else
+                        interaction.ScrollIntoView(element, flag);
+                }
+                _calls.Clear();
+            }
+            float scale = View.DeviceScale, width = View.Layout.ViewportWidth / (float)LayoutUnits.PerPixel / scale, height = View.Layout.ViewportHeight / (float)LayoutUnits.PerPixel / scale;
+            bool moved = View.List.Painted != _painted || _measureNew;
+            if (!_frameWanted && !_batchApplied && !moved && width == _sentWidth && height == _sentHeight)
+                return;
+            _out.Begin(MirrorMessage.Frame);
+            _out.UInt(_applied);
+            _out.Float(width);
+            _out.Float(height);
+            if (moved)
+            {
+                foreach (int id in _measuredIds)
+                {
+                    if (NodeOf(id) is not Element element)
+                        continue;
+                    View.TryGetBoundingClientRect(element, out (float X, float Y, float Width, float Height) rect);
+                    if (_measured[id] == rect)
+                        continue;
+                    _measured[id] = rect;
+                    _out.Op(MirrorOp.Rect);
+                    _out.UInt(id);
+                    _out.Float(rect.X);
+                    _out.Float(rect.Y);
+                    _out.Float(rect.Width);
+                    _out.Float(rect.Height);
+                }
+            }
+            _channel.Send(_out.Message);
+            (_painted, _measureNew, _frameWanted, _batchApplied, _sentWidth, _sentHeight) = (View.List.Painted, false, false, false, width, height);
+        }
+
+        // ---- lifecycle ----
+
+        /// <summary>
+        /// Closes the view from the host's side: the guest is told, the channel closes, and the nested document, its view and
+        /// the ids are dropped; the frame shows nothing from its next update. The host's other elements and focus are kept,
+        /// but a focus inside the view, which leaves with it.
+        /// </summary>
+        public void Close(string reason = "the host closed the view")
+        {
+            if (State != MirrorState.Open)
+                return;
+            _out.Begin(MirrorMessage.Close);
+            _out.String(reason);
+            _channel.Send(_out.Message);
+            Drop(MirrorState.Closed);
+        }
+
+        private void End(string reason)
+        {
+            EndReason = reason;
+            Drop(MirrorState.Ended);
+            Trouble?.Invoke(this, MirrorTrouble.Ended);
+        }
+
+        private void Drop(MirrorState state)
+        {
+            State = state;
+            _channel.Close();
+            if (Frame != null && _hostInteraction is { } host && host.Focused == Frame)
+                host.Blur(Frame);
+            if (Frame != null)
+                _host?.Frames.Close(Frame);
+            for (int type = 0; _root != null && type <= (int)UiEventType.LostPointerCapture; type++)
+                _root.RemoveEventListener((UiEventType)type, _onEvent, capture: true);
+            _queue.Clear();
+            QueuedBytes = 0;
+            _ids.Clear();
+            _measured.Clear();
+            _measuredIds.Clear();
+            _calls.Clear();
+            Array.Clear(_nodes);
+            Array.Clear(_masks);
+            (_root, View, Document, _texts) = (null, null, null, 0);
+        }
+
+        public void Dispose() => Close();
+    }
+}

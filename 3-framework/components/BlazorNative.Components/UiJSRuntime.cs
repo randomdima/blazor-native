@@ -106,15 +106,20 @@ public sealed class UiJSRuntime : IJSRuntime
 
     private void FocusFirst(string selector)
     {
-        if (Renderer?.Interaction is not { } interaction || UiQuery.First(Renderer.Document, selector) is not { } element)
+        Interaction interaction = Renderer?.Interaction;
+        BlazorNative.Mirror.MirrorGuest mirror = Renderer?.Mirror;
+        if (interaction == null && mirror == null || UiQuery.First(Renderer.Document, selector) is not { } element)
             return;
         if (element.GetAttribute(KnownAtoms.Tabindex) == null)
             element.SetAttribute(KnownAtoms.Tabindex, "-1");
-        interaction.RequestFocus(element, preventScroll: true);
+        if (mirror != null)
+            mirror.Focus(element, preventScroll: true);                 // the host focuses it with the batch (Mirror-Plan.md N5)
+        else
+            interaction.RequestFocus(element, preventScroll: true);
     }
 
-    /// <summary>Whether the page has been laid out at a size: what its first frame does.</summary>
-    private bool LaidOut => Renderer?.Interaction?.View.Layout.ViewportWidth > 0;
+    /// <summary>Whether the page has been laid out at a size: what its first frame does. A mirrored page's host lays it out before it focuses.</summary>
+    private bool LaidOut => Renderer?.Mirror != null || Renderer?.Interaction?.View.Layout.ViewportWidth > 0;
 
     /// <summary>Runs a focus by selector asked for before the page was first laid out, once it has been (the host calls it before each frame).</summary>
     internal void RunPending()

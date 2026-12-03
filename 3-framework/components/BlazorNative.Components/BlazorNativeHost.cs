@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using BlazorNative.App;
 using BlazorNative.Dom;
+using BlazorNative.Mirror;
 using BlazorNative.Parsing;
 using BlazorNative.Text;
 
@@ -119,40 +120,123 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     /// </summary>
     public UiPage Start(TextPort text, GlyphCache glyphs)
     {
-        if (Page != null)
+        if (Page != null || Mirror != null)
             throw new InvalidOperationException("the host has started");
-        string location;
         var rendered = new List<Task>();
+        Document document = NewDocument(out string location, rendered, channel: null);
+        var page = new UiPage(location, document, StaticWebAssets, text, glyphs);
+        Renderer.Interaction = page.Interaction;
+        Renderer.Window.Page = page;
+        Mount(rendered);
+        page.WantsFrame = () => Renderer.Window.FrameRequested;
+        page.BeforeFrame = Pump;
+        page.WhileSuspended = Renderer.RunQueued;
+        Page = page;
+        Follow();
+        return page;
+    }
+
+    /// <summary>
+    /// Starts the app headless, as a view another app's page shows (Mirror-Plan.md N5): the root components render into a
+    /// private document that is never styled or laid out, and <see cref="Mirror"/> sends its changes over
+    /// <paramref name="channel"/> and dispatches the host's events on its elements. <see cref="PumpMirrored"/> runs it, on
+    /// the thread that called this.
+    /// </summary>
+    public MirrorGuest StartMirrored(MirrorChannel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        if (Page != null || Mirror != null)
+            throw new InvalidOperationException("the host has started");
+        var rendered = new List<Task>();
+        NewDocument(out _, rendered, channel);
+        Mirror = Renderer.Mirror;
+        Mount(rendered);
+        Follow();
+        Mirror.Flush();
+        return Mirror;
+    }
+
+    /// <summary>The mirror of a headless app (<see cref="StartMirrored"/>); null for one in a window.</summary>
+    public MirrorGuest Mirror { get; private set; }
+
+    /// <summary>
+    /// One step of a mirrored app: the host's messages (events dispatched on the app's elements), the components' queued
+    /// work, the frame callbacks when the host showed a frame, then one batch of what changed. Whether anything was
+    /// received or sent.
+    /// </summary>
+    public bool PumpMirrored()
+    {
+        int handled = Mirror.Receive();
+        Renderer.RunQueued();
+        Follow();
+        if (Mirror.TakeFrameShown())
+        {
+            Renderer.JSRuntime.RunPending();
+            Renderer.Pump();
+        }
+        bool sent = Mirror.Flush(wantsFrame: Renderer.Window.FrameRequested);
+        return handled > 0 || sent;
+    }
+
+    /// <summary>
+    /// Runs a mirrored app on the calling thread until the host closes its view, or <paramref name="stop"/> is
+    /// cancelled: <see cref="PumpMirrored"/> whenever the host sends something, and at least every
+    /// <paramref name="pollMilliseconds"/> for the components' queued work. Then the mirror closes and the app is disposed.
+    /// </summary>
+    public void RunMirrored(MirrorChannel channel, CancellationToken stop = default, int pollMilliseconds = 10)
+    {
+        try
+        {
+            StartMirrored(channel);
+            while (!Mirror.Closed && !stop.IsCancellationRequested)
+            {
+                PumpMirrored();
+                channel.Wait(pollMilliseconds);
+            }
+        }
+        finally
+        {
+            Mirror?.Dispose();
+            channel.Close();
+            Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The document the root components render into, with its renderer (and its mirror over <paramref name="channel"/>,
+    /// subscribed before any render): empty for a component that renders the whole document, which renders here; else the
+    /// host page.
+    /// </summary>
+    private Document NewDocument(out string location, List<Task> rendered, MirrorChannel channel)
+    {
         Document document;
         if (_roots.Document is { } whole)
         {
             location = Navigation.BaseUri;
             document = new Document(new AtomTable());
-            Renderer = NewRenderer(document);
+            Renderer = NewRenderer(document, channel);
             rendered.Add(Renderer.AddComponentAsync(whole.ComponentType, document, whole.Parameters));
+            return document;
         }
-        else
-        {
-            location = StaticWebAssets.Locate(_hostPage, Navigation.BaseUri);
-            var diagnostics = new Diagnostics();
-            document = MarkupParser.Parse(_hostPageMarkup ?? HostPage(location), Path.GetFileName(location), new AtomTable(), diagnostics);
-            foreach (Diagnostic diagnostic in diagnostics)
-                Console.WriteLine($"{_app}: {diagnostic}");
-            if (document == null)
-                throw new InvalidOperationException($"the host page {location} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
-            Renderer = NewRenderer(document);
-        }
-        var page = new UiPage(location, document, StaticWebAssets, text, glyphs);
-        Renderer.Interaction = page.Interaction;
-        Renderer.Window.Page = page;
+        location = StaticWebAssets.Locate(_hostPage, Navigation.BaseUri);
+        var diagnostics = new Diagnostics();
+        document = MarkupParser.Parse(_hostPageMarkup ?? HostPage(location), Path.GetFileName(location), new AtomTable(), diagnostics);
+        foreach (Diagnostic diagnostic in diagnostics)
+            Console.WriteLine($"{_app}: {diagnostic}");
+        if (document == null)
+            throw new InvalidOperationException($"the host page {location} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
+        Renderer = NewRenderer(document, channel);
+        return document;
+    }
+
+    /// <summary>Mounts the root components by selector, then reports any first render that failed.</summary>
+    private void Mount(List<Task> rendered)
+    {
         foreach (UiRootComponent root in _roots)
         {
             if (Mount(root) is { } task)
                 rendered.Add(task);
         }
-        page.WantsFrame = () => Renderer.Window.FrameRequested;
-        page.BeforeFrame = Pump;
-        page.WhileSuspended = Renderer.RunQueued;
         foreach (Task task in rendered)
         {
             if (task.IsFaulted)
@@ -161,14 +245,13 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
                 OnUnhandledException(task.Exception.InnerException);
             }
         }
-        Page = page;
-        Follow();
-        return page;
     }
 
-    private DomRenderer NewRenderer(Document document)
+    private DomRenderer NewRenderer(Document document, MirrorChannel channel)
     {
         var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets };
+        if (channel != null)
+            renderer.Mirror = new MirrorGuest(document, channel);
         renderer.UnhandledException += OnUnhandledException;
         Navigation.Attach(renderer);
         return renderer;
@@ -229,6 +312,8 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         {
             _listened?.RemoveEventListener(UiEventType.Click, _onClick);
             root?.AddEventListener(UiEventType.Click, _onClick);
+            if (Mirror != null)
+                root?.SetAttribute("onclick", "");                     // the host sends clicks back for the links (Mirror-Plan.md N5)
             _listened = root;
         }
         FollowTitle(root);

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using BlazorNative.Dom;
+using BlazorNative.Mirror;
 using BlazorNative.Parsing;
 
 namespace BlazorNative.Components;
@@ -104,6 +105,14 @@ public sealed class DomRenderer : Renderer
     }
 
     private Interaction _interaction;
+
+    /// <summary>
+    /// The mirror that shows the document in another app's page (Mirror-Plan.md N5), or null in a window of its own. Set
+    /// before the first render: each element's event attributes are then written into the DOM too, as Razor's frames name
+    /// them (<c>onclick</c>, <c>__internal_preventDefault_onclick</c>, <c>__internal_stopPropagation_onclick</c>), so the
+    /// host knows which events to send back and which defaults to prevent at once; the element calls go to the host.
+    /// </summary>
+    public MirrorGuest Mirror { get; set; }
 
     /// <summary>
     /// An exception no error boundary caught: from a component's lifecycle or render, an event handler, or work queued for
@@ -715,18 +724,23 @@ public sealed class DomRenderer : Renderer
         string name = frame.AttributeName;
         if (frame.AttributeEventHandlerId != 0)
         {
-            Binding(node, element, name).Handler = frame.AttributeEventHandlerId;
+            EventBinding binding = Binding(node, element, name);
+            if (binding.Handler == 0 && Mirror != null)
+                element.SetAttribute(name, "");
+            binding.Handler = frame.AttributeEventHandlerId;
             return;
         }
         object value = frame.AttributeValue;
         if (name.StartsWith(PreventDefaultPrefix, StringComparison.Ordinal))
         {
             Binding(node, element, name, PreventDefaultPrefix.Length).PreventDefault = value is true;
+            MirrorFlag(element, name, value is true);
             return;
         }
         if (name.StartsWith(StopPropagationPrefix, StringComparison.Ordinal))
         {
             Binding(node, element, name, StopPropagationPrefix.Length).StopPropagation = value is true;
+            MirrorFlag(element, name, value is true);
             return;
         }
         if (value is null or false)
@@ -745,10 +759,23 @@ public sealed class DomRenderer : Renderer
         element.SetAttribute(name, text);
     }
 
-    private static void RemoveAttribute(Logical node, string name)
+    /// <summary>A flag's attribute in the DOM while it is set, for the mirror's host (<see cref="Mirror"/>).</summary>
+    private void MirrorFlag(Element element, string name, bool on)
+    {
+        if (Mirror == null)
+            return;
+        if (on)
+            element.SetAttribute(name, "");
+        else
+            element.RemoveAttribute(name);
+    }
+
+    private void RemoveAttribute(Logical node, string name)
     {
         if (node.Events != null && node.Events.TryGetValue(name, out EventBinding binding))
         {
+            if (binding.Handler != 0 && Mirror != null)
+                ((Element)node.Dom).RemoveAttribute(name);
             binding.Handler = 0;                                        // its listener stays, finding no handler
             return;
         }
