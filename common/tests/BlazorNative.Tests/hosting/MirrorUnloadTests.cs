@@ -67,7 +67,8 @@ public class MirrorUnloadTests
         Assembly app = context.LoadFromAssemblyName(new AssemblyName("uidemo"));
         Type builderType = components.GetType("BlazorNative.Components.BlazorNativeHostBuilder")!;
         object builder = builderType.GetMethod("CreateDefault")!.Invoke(null, [null])!;
-        builderType.GetProperty("HostPageMarkup")!.SetValue(builder, app.GetType("UiDemo.DemoShell")!.GetField("Html")!.GetValue(null));
+        builderType.GetProperty("HostPageMarkup")!.SetValue(builder, UiDemoPage.Markup);
+        app.GetType("UiDemo.DemoServices")!.GetMethod("AddDemoServices")!.Invoke(null, [builderType.GetProperty("Services")!.GetValue(builder)]);
         object roots = builderType.GetProperty("RootComponents")!.GetValue(builder)!;
         roots.GetType().GetMethod("Add", [typeof(Type), typeof(string)])!.Invoke(roots, [app.GetType("UiDemo.DemoRoot"), "#app"]);
         object guest = builderType.GetMethod("Build")!.Invoke(builder, null)!;

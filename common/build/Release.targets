@@ -59,16 +59,16 @@
   <Target Name="Release" DependsOnTargets="_AppProject;_ReleaseStamp">
     <PropertyGroup>
       <_ReleaseOut>$(ReleaseDir)$(App.ToLowerInvariant())-$(ReleaseStamp)-$(Rid)/</_ReleaseOut>
-      <_ReleaseOptions Condition="'$(Rid)' != 'any'">$(ReadyToRun)</_ReleaseOptions>
+      <_ReleaseOptions Condition="'$(Rid)' != 'any'">$(ReadyToRun) -p:BlazorNativeRuntimeIdentifier=$(Rid)</_ReleaseOptions>
     </PropertyGroup>
     <!-- The project's compiled images go too: the SDK compiles again only for changed assemblies, not for changed arguments. -->
     <RemoveDir Directories="$(_ReleaseOut);$(BuildDir)obj/$(App)/Release/$(TargetFramework)/$(Rid)/R2R" />
-    <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(AppProject)&quot; -c Release $(_ReleaseOptions) -o &quot;$(_ReleaseOut)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(AppProject)&quot; -c Release $(_ReleaseOptions) -o &quot;$(_ReleaseOut)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false" />
     <Copy SourceFiles="$(AppDir)README.md" DestinationFolder="$(_ReleaseOut)" Condition="Exists('$(AppDir)README.md')" />
     <BlazorNativeZip Folder="$(_ReleaseOut)" />
   </Target>
 
-  <!-- The SDK as a zip for app developers without a package feed (3-framework/sdk/README.md): 4-apps/uidemo/UiDemo as a standalone
+  <!-- The SDK as a zip for app developers without a package feed (3-framework/sdk/README.md): 4-apps/uidemo/UiDemo (its code and wwwroot) as a standalone
        project, with the assemblies and their XML docs, Vortice.Vulkan and the fonts in its lib/ beside an MSBuild import
        that references them; zipped as build/release/blazor-native-sdk-<date>-<commit>.zip. Doc-comment warnings stay
        warnings here: the other builds do not generate docs, so nothing else checks them. The global NoWarn replaces each
@@ -82,25 +82,27 @@
       <SdkDir>$(ReleaseDir)blazor-native-sdk-$(ReleaseStamp)/</SdkDir>
     </PropertyGroup>
     <RemoveDir Directories="$(SdkDir);$(_SdkPublish)" />
-    <Exec Command="&quot;$(Dotnet)&quot; publish 4-apps/uidemo/UiDemo/UiDemo.csproj -c Release -o &quot;$(_SdkPublish)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:StaticWebAssetsEnabled=false -p:GenerateDocumentationFile=true -p:TreatWarningsAsErrors=false &quot;-p:NoWarn=$(_SdkNoWarn)&quot;" />
+    <Exec Command="&quot;$(Dotnet)&quot; publish 4-apps/uidemo/UiDemo/UiDemo.csproj -c Release -o &quot;$(_SdkPublish)&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false -p:GenerateDocumentationFile=true -p:TreatWarningsAsErrors=false &quot;-p:NoWarn=$(_SdkNoWarn)&quot;" />
     <ItemGroup>
       <!-- bin, obj and out: what a build of the folder in place would leave (its .gitignore). -->
       <_SdkFile Include="3-framework/sdk/**" Exclude="3-framework/sdk/template/**;3-framework/sdk/bin/**;3-framework/sdk/obj/**;3-framework/sdk/out/**" />
       <_SdkLib Include="$(_SdkPublish)BlazorNative*.dll;$(_SdkPublish)BlazorNative*.xml;$(_SdkPublish)Vortice.Vulkan.dll" />
       <_SdkFont Include="$(_SdkPublish)fonts/**" />
       <_SdkSource Include="4-apps/uidemo/UiDemo/*.cs;4-apps/uidemo/UiDemo/*.razor" />
+      <_SdkWebRoot Include="4-apps/uidemo/UiDemo/wwwroot/**" />
     </ItemGroup>
     <Copy SourceFiles="@(_SdkFile)" DestinationFiles="@(_SdkFile->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="3-framework/sdk/template/UiDemo.csproj.template" DestinationFiles="$(SdkDir)UiDemo.csproj" />
     <Copy SourceFiles="@(_SdkLib);3-framework/common/BlazorNative.App/BlazorNative.Fonts.targets" DestinationFolder="$(SdkDir)lib/" />
     <Copy SourceFiles="@(_SdkFont)" DestinationFiles="@(_SdkFont->'$(SdkDir)lib/fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(_SdkSource)" DestinationFolder="$(SdkDir)" />
+    <Copy SourceFiles="@(_SdkWebRoot)" DestinationFiles="@(_SdkWebRoot->'$(SdkDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" />
     <BlazorNativeZip Folder="$(SdkDir)" />
   </Target>
 
   <!-- The SDK's project published NativeAOT for Rid (linux-x64; NativeAOT compiles only for the OS it runs on), from a copy
        of it in build/sdk-aot, as an app developer would (its empty Directory.Build files keep the repository's out): the
-       executable, its fonts and uidemo's README, zipped as build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang
+       executable, its fonts, its wwwroot and uidemo's README, zipped as build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang
        and zlib's headers (3-framework/sdk/README.md). -->
   <Target Name="SdkAot" DependsOnTargets="Sdk">
     <PropertyGroup>
@@ -117,9 +119,11 @@
     <Exec Command="&quot;$(Dotnet)&quot; publish &quot;$(_SdkAotBuild)UiDemo.csproj&quot; -c Release -r $(Rid) -o &quot;$(_SdkAotBuild)out&quot; --nologo -v q -p:DebugType=none -p:DebugSymbols=false" />
     <ItemGroup>
       <_SdkAotFont Include="$(_SdkAotBuild)out/fonts/**" />
+      <_SdkAotWebRoot Include="$(_SdkAotBuild)out/wwwroot/**" />
     </ItemGroup>
     <Copy SourceFiles="$(_SdkAotBuild)out/$(_SdkAotExe);4-apps/uidemo/UiDemo/README.md" DestinationFolder="$(_SdkAotOut)" />
     <Copy SourceFiles="@(_SdkAotFont)" DestinationFiles="@(_SdkAotFont->'$(_SdkAotOut)fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_SdkAotWebRoot)" DestinationFiles="@(_SdkAotWebRoot->'$(_SdkAotOut)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" />
     <BlazorNativeZip Folder="$(_SdkAotOut)" />
   </Target>
 

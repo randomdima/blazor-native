@@ -50,8 +50,8 @@ The build's root is `BlazorNative.proj`; its targets are in `common/build/`. `Bl
 | Command | Does |
 |---|---|
 | `dotnet build BlazorNative.proj` | Builds everything but Android, in Release (`-c Debug` for Debug). |
-| `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart, the folder, layer and project rules) and `BlazorNative.Tests`, in Release (`-c Debug` for Debug); results in `build/test-results`. |
-| `dotnet run --project 4-apps/uidemo/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). |
+| `dotnet build BlazorNative.proj -t:Test` | The tree check (the docs' links, host code apart, the folder, layer and project rules, the samples' components free of Blazor Native's names) and `BlazorNative.Tests`, in Release (`-c Debug` for Debug); results in `build/test-results`. |
+| `dotnet run --project 4-apps/uidemo/UiDemo -c Release` | Runs a sample in a window (`-- ARGS` its arguments). UiDemo builds natively by default (`BlazorNative=true` in its project); `dotnet publish 4-apps/uidemo/UiDemo -c Release -p:BlazorNative=false -o DIR` builds the same components as a Blazor WebAssembly app, `DIR/wwwroot` for any static file server (Hosting-Model-Plan HM8). |
 | `BLAZOR_NATIVE_PLATFORM=Headless dotnet run --project 4-apps/uidemo/UiDemo -c Release -- 5` | Runs it headless for 5 s: no window, every frame drawn off screen through Vulkan at 1280×800 CSS px, at most 60 a second, no input; it stops on its time or SIGTERM and exits as from a window. `BLAZOR_NATIVE_HEADLESS_SIZE=WxH` (CSS px) and `BLAZOR_NATIVE_RATIO` set the size and ratio; `BLAZOR_NATIVE_HEADLESS_PNG=FILE` writes the last frame there. |
 | `dotnet build BlazorNative.proj -t:Release -p:App=UiDemo` | A framework-dependent zip of one app, ReadyToRun for `Rid` (linux-x64; `-p:Rid=any`: IL for Linux and Windows). |
 | `dotnet build BlazorNative.proj -t:Sdk` | The zip SDK: UiDemo as a standalone project with the assemblies in `lib/`; `-t:SdkAot` also publishes it NativeAOT and zips the executable. |

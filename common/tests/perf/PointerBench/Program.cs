@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using BlazorNative;
 using BlazorNative.App;
 using BlazorNative.Components;
@@ -34,10 +35,15 @@ fonts ??= Directory.Exists(UiHost.DefaultFonts) ? UiHost.DefaultFonts : Path.Com
 
 (var text, var glyphs) = UiHost.LoadText(fonts);
 long startup = Stopwatch.GetTimestamp();
-string html = DemoShell.Html.Replace("</style>", $".{Eased} .ptrarrow {{ transition: transform 300ms linear; }}\n</style>", StringComparison.Ordinal);
-var page = new UiPage(Path.Combine(AppContext.BaseDirectory, "uidemo.html"), html, text, glyphs) { DeviceScale = ratio };
+// The demo's host page with its stylesheets inlined, as the tests load it (common/tests/BlazorNative.Tests UiDemoPage), so
+// the head's <base href="/"> does not send them to the file system's root; and the bench's own rule after them.
+string webRoot = Path.Combine(AppContext.BaseDirectory, "../../../../../4-apps/uidemo/UiDemo/wwwroot");
+string html = Regex.Replace(File.ReadAllText(Path.Combine(webRoot, "index.html")), """<link rel="stylesheet" href="([^"]+)" />""",
+        link => "<style>\n" + File.ReadAllText(Path.Combine(webRoot, link.Groups[1].Value)) + "</style>")
+    .Replace("</head>", $"<style>.{Eased} .ptrarrow {{ transition: transform 300ms linear; }}</style>\n</head>", StringComparison.Ordinal);
+var page = new UiPage(Path.Combine(webRoot, "index.html"), html, text, glyphs) { DeviceScale = ratio };
 long parsed = Stopwatch.GetTimestamp();
-using ServiceProvider services = new ServiceCollection().AddUiComponents().BuildServiceProvider();
+using ServiceProvider services = new ServiceCollection().AddUiComponents().AddDemoServices().BuildServiceProvider();
 using var razor = new DomRenderer(page.Document, services) { Interaction = page.Interaction };
 Task rendered = razor.AddComponentAsync<DemoRoot>(page.Document.GetElementById("app"));
 if (rendered.IsFaulted)

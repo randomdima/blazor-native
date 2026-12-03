@@ -19,12 +19,19 @@ public class ViewSeamTests
 {
     private const int Width = 1280, Height = 800;
 
-    /// <summary>An app's main assembly in the build's output beside the tests' (build/bin/{Project}/{Configuration}/{TargetFramework}).</summary>
+    /// <summary>
+    /// An app's main assembly in the build's output beside the tests' (build/bin/{Project}/{Configuration}/{TargetFramework}),
+    /// in the folder of this machine's portable runtime for an app built by BlazorNative.Sdk (UiDemo since Hosting-Model-Plan HM8).
+    /// </summary>
     private static string Built(string project, string assembly)
     {
         string here = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         string framework = Path.GetFileName(here), configuration = Path.GetFileName(Path.GetDirectoryName(here))!;
-        string path = Repository.Path("build", "bin", project, configuration, framework, assembly + ".dll");
+        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        string runtime = $"{os}-{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}";
+        string path = Repository.Path("build", "bin", project, configuration, framework, runtime, assembly + ".dll");
+        if (!File.Exists(path))
+            path = Repository.Path("build", "bin", project, configuration, framework, assembly + ".dll");
         Assert.True(File.Exists(path), $"{path} is not built");
         return path;
     }

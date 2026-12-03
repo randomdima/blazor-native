@@ -9,6 +9,8 @@
          build without the property (GlobalPropertiesToRemove) but restore with it, so their outputs must not depend on it. -->
     <BlazorNativeOutputName>$(MSBuildProjectName)</BlazorNativeOutputName>
     <BlazorNativeOutputName Condition="'$(BlazorNativeApp)' != '' and '$(MSBuildProjectName)' == 'AndroidHost'">$(MSBuildProjectName)-$(BlazorNativeApp)</BlazorNativeOutputName>
+    <!-- An app built both ways (UiDemo, Hosting-Model-Plan.md HM8): the web build restores and builds apart from the native one. -->
+    <BlazorNativeOutputName Condition="'$(BlazorNative)' == 'false'">$(MSBuildProjectName)-web</BlazorNativeOutputName>
     <!-- Host code runs on the development machine and never ships (Tooling-Plan.md §4.4): a project or file-based program
          under a tools/ or tests/ folder at any depth (generators, tools, tests, benchmarks, spikes). It builds into
          build/host/ and is never packed (Directory.Build.targets); common/tools/tree-check.cs keeps shipped projects from

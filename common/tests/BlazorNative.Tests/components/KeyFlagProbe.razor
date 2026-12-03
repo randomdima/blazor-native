@@ -1,0 +1,19 @@
+@* A focusable box in a scroller whose handler decides by key whether the key's default runs: the arrows are its own, the
+   rest (Tab) keep their default, through a :preventDefault flag the handler sets (DomRenderer reads it after the handler). *@
+<div id="scroller" style="height: 100px; overflow: auto">
+    <div id="box" tabindex="0" style="height: 40px" @onkeydown="Key" @onkeydown:preventDefault="taken">@moved</div>
+    <div style="height: 400px"></div>
+    <button id="after">After</button>
+</div>
+
+@code {
+    private bool taken;
+    private int moved;
+
+    private void Key(KeyboardEventArgs e)
+    {
+        taken = e.Key is "ArrowDown" or "ArrowUp";
+        if (taken)
+            moved++;
+    }
+}

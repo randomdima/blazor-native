@@ -1,10 +1,9 @@
 @implements IDisposable
 @* The scenarios the performance work tested and measured (common/Performance-Plan.md, P0–P15), one at a time: their list on
    the left, the chosen one beside it, built only while chosen. Each control's change is measured as the engine draws it:
-   the figures are read a frame after the frame that brought the change up to date (UiWindow.LastUpdate). *@
-@using BlazorNative
-@using BlazorNative.Components
-@inject UiWindow Window
+   the figures are read a frame after the frame that brought the change up to date (IDemoCosts.LastUpdate). *@
+@inject IDemoPage Page
+@inject IDemoCosts Costs
 <div class="tests">
     <div class="scenarios" id="scenarios">
         @for (int i = 0; i < scenarios.Length; i++)
@@ -75,20 +74,20 @@
     /// </remarks>
     public void Measure(string change)
     {
-        if (!PerformanceDiagnostics.Enabled)
+        if (!Costs.Available)
             return;
         int generation = ++measured;
-        Window.RequestAnimationFrame(_ =>
+        Page.RequestAnimationFrame(_ =>
         {
-            UiEventCosts razor = Window.LastEvent;
-            Window.RequestAnimationFrame(_ => Show(generation, change, razor));
+            DemoEventCosts razor = Costs.LastEvent;
+            Page.RequestAnimationFrame(_ => Show(generation, change, razor));
         });
     }
 
-    private void Show(int generation, string change, UiEventCosts razor)
+    private void Show(int generation, string change, DemoEventCosts razor)
     {
         if (generation == measured && !disposed)
-            costs.Show(change, razor, Window.LastUpdate);
+            costs.Show(change, razor, Costs.LastUpdate);
     }
 
     public void Dispose() => disposed = true;

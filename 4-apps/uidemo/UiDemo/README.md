@@ -2,7 +2,7 @@
 
 uidemo is a tour of desktop UI built with Razor components. It has tabs of dashboards, forms, data, widgets, events, scrolling and tests.
 
-It does not use a browser, WebView or JavaScript. Its own HTML and CSS engine draws everything through Vulkan.
+It does not use a browser, WebView or JavaScript. Its own HTML and CSS engine draws everything through Vulkan. The same components also run in a browser as a Blazor WebAssembly app, from the Blazor Native repository (below).
 
 The same files run on Linux and on Windows.
 
@@ -48,7 +48,7 @@ Unpack the archive. Then, in a terminal in the unpacked folder, run:
 dotnet uidemo.dll
 ```
 
-A build whose name ends in `-aot` is started as a program instead: `./uidemo` on Linux, `uidemo.exe` on Windows. Keep the `fonts` folder next to it.
+A build whose name ends in `-aot` is started as a program instead: `./uidemo` on Linux, `uidemo.exe` on Windows. Keep the `fonts` and `wwwroot` folders next to it.
 
 To stop the app, close the window or press Ctrl+C in the terminal.
 

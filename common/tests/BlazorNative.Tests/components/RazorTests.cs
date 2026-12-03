@@ -134,6 +134,37 @@ public class RazorTests(ITestOutputHelper output)
         Assert.Equal(Components.Probe.Line.Outer, log[^1]);
     }
 
+    /// <summary>
+    /// A flag is read after its element's handler and the render it caused, as blazor.web.js reads it: a handler that sets
+    /// the flag by key cancels that key's default (the arrows do not scroll) and leaves another's (Tab moves the focus),
+    /// each from its first press, and the flag set back to false stops preventing.
+    /// </summary>
+    [Fact]
+    public async Task AFlagTheHandlerSetsActsOnItsOwnEvent()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(Shell);
+        var renderer = new DomRenderer(document);
+        await renderer.AddComponentAsync<Components.KeyFlagProbe>(document.GetElementById("app"));
+        view.Update(400, 300);
+        var interaction = new Interaction(view, view.Style);
+        renderer.Interaction = interaction;
+        Element scroller = document.GetElementById("scroller"), box = document.GetElementById("box");
+        interaction.Focus(box, visible: true);
+        interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);
+        interaction.KeyDown(UiKey.ArrowDown, UiModifiers.None);
+        view.Update(400, 300);
+        Assert.Equal("2", box.TextContent);
+        Assert.Equal((0, 0), view.Scroll.Offset(scroller));                       // taken from the first press
+        interaction.KeyDown(UiKey.Tab, UiModifiers.None);
+        Assert.Equal(document.GetElementById("after"), interaction.Focused);       // judged anew: Tab keeps its default
+        interaction.Focus(box, visible: true);
+        view.Update(400, 300);
+        int top = view.Scroll.Offset(scroller).Y;
+        interaction.KeyDown(UiKey.PageDown, UiModifiers.None);
+        view.Update(400, 300);
+        Assert.True(view.Scroll.Offset(scroller).Y > top, "a key the handler leaves scrolls");
+    }
+
     [Fact]
     public async Task AReferenceNamesItsElement()
     {

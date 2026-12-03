@@ -1,13 +1,13 @@
 @* What the last change cost: the event's handler with Razor's renders and DOM edits, then the engine's update (style, layout
    and paint), their allocations, and how much each did. Only this component renders again to show them, so showing them
-   restyles and lays out a few figures, unmeasured. With the engine's diagnostics off, a note says how to turn them on. *@
+   restyles and lays out a few figures, unmeasured. Without figures (the engine's diagnostics off, or a browser), a note
+   says why. *@
 @using System.Globalization
-@using BlazorNative
-@using BlazorNative.Components
+@inject IDemoCosts Costs
 <div class="costs" id="costs">
-@if (!PerformanceDiagnostics.Enabled)
+@if (!Costs.Available)
 {
-    <div class="costhead" id="cost-off"><span class="label">No figures:</span> the engine's diagnostics are off. Turn them on with <b>PerformanceDiagnostics.Enable()</b> first in Program.cs, the runtimeconfig switch <b>@PerformanceDiagnostics.SwitchName</b>, or <b>@(PerformanceDiagnostics.EnvironmentVariable)=1</b>.</div>
+    <div class="costhead" id="cost-off"><span class="label">No figures:</span> @Costs.Unavailable</div>
 }
 else
 {
@@ -18,7 +18,7 @@ else
             <span class="muted" id="cost-rendered">@Count(e.ComponentsRendered) @(e.ComponentsRendered == 1 ? "component" : "components") rendered, @Count(e.Edits) DOM @(e.Edits == 1 ? "edit" : "edits"), @Bytes(e.Bytes)</span></div>
         <div class="cost"><span class="label">Style</span><span class="costfig" id="cost-style">@Ms(c.StyleMilliseconds)</span><span class="muted" id="cost-restyled">@Count(c.ElementsRestyled) restyled</span></div>
         <div class="cost"><span class="label">Layout</span><span class="costfig" id="cost-layout">@Ms(c.LayoutMilliseconds)</span>
-            <span class="muted" id="cost-laidout">@(c.Change == ViewChange.LaidOut ? $"{Count(c.BlockLayouts)} block layouts, {Count(c.Boxes)} boxes" : "not laid out")</span></div>
+            <span class="muted" id="cost-laidout">@(c.LaidOut ? $"{Count(c.BlockLayouts)} block layouts, {Count(c.Boxes)} boxes" : "not laid out")</span></div>
         <div class="cost"><span class="label">Paint</span><span class="costfig" id="cost-paint">@Ms(c.PaintMilliseconds)</span>
             <span class="muted" id="cost-painted">@Count(c.PaintCommands) commands, @Count(c.BoxesClassified) boxes classified</span></div>
         <div class="cost"><span class="label">Allocated</span><span class="costfig" id="cost-bytes">@Bytes(c.StyleBytes + c.LayoutBytes + c.PaintBytes)</span>
@@ -29,11 +29,11 @@ else
 
 @code {
     private string change;
-    private UiEventCosts e;
-    private UiUpdateCosts c;
+    private DemoEventCosts e;
+    private DemoUpdateCosts c;
 
     /// <summary>The figures of <paramref name="what"/>: its event's, then its update's.</summary>
-    public void Show(string what, UiEventCosts razor, UiUpdateCosts costs)
+    public void Show(string what, DemoEventCosts razor, DemoUpdateCosts costs)
     {
         (change, e, c) = (what, razor, costs);
         StateHasChanged();

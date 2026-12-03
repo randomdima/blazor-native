@@ -8,8 +8,9 @@
     <RunArguments>$(StartArguments)</RunArguments>
   </PropertyGroup>
   <!-- Evaluated before restore, as an SDK is: a package's own build files could not add it. Its framework reference
-       (Microsoft.AspNetCore.App) has no browser-wasm runtime pack, so it must not reach the web build (NETSDK1082). -->
-  <ItemGroup Condition="'$(BlazorNative)' == 'true'">
+       (Microsoft.AspNetCore.App) has no browser-wasm runtime pack, so it must not reach the web build (NETSDK1082). From
+       source (no Version.props) there is no version to name: the project references BlazorNative.Components itself (UiDemo). -->
+  <ItemGroup Condition="'$(BlazorNative)' == 'true' and '$(BlazorNativeVersion)' != ''">
     <PackageReference Include="BlazorNative.Components" Version="$(BlazorNativeVersion)" />
   </ItemGroup>
 </Project>

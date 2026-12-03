@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <!-- A tour of what Razor components on Blazor Native can do. Its assemblies are in lib/, referenced by its targets.
        `dotnet run` runs it under the JIT; `dotnet publish -c Release -r linux-x64` (win-x64 on Windows) compiles it with
-       NativeAOT into one executable beside its fonts. -->
+       NativeAOT into one executable beside its fonts and wwwroot. Its sources also build as a Blazor WebAssembly app in the
+       Blazor Native repository; here only the native startup compiles (BLAZOR_NATIVE). -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -9,6 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <PublishAot>true</PublishAot>
+    <DefineConstants>$(DefineConstants);BLAZOR_NATIVE</DefineConstants>
+    <!-- wwwroot at the root of the app's URLs, as a web app's own assets are, not under _content/uidemo/. -->
+    <StaticWebAssetBasePath>/</StaticWebAssetBasePath>
     <!-- The fonts it uses: no italics. -->
     <BlazorNativeFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</BlazorNativeFonts>
   </PropertyGroup>

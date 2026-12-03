@@ -28,7 +28,7 @@
   <Target Name="AddSamples">
     <RemoveDir Directories="$(SamplesPublishDir)" />
     <MSBuild Projects="@(SampleApp)" Targets="Build" Properties="Configuration=$(Configuration)" BuildInParallel="$(BuildInParallel)" />
-    <MSBuild Projects="@(SampleApp)" Targets="Publish" Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(SamplesPublishDir)'))%(SampleApp.Filename)/;StaticWebAssetsEnabled=false" />
+    <MSBuild Projects="@(SampleApp)" Targets="Publish" Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(SamplesPublishDir)'))%(SampleApp.Filename)/" />
     <ItemGroup>
       <_SampleFile Include="$(SamplesPublishDir)**/*" Exclude="$(SamplesPublishDir)**/*.pdb" />
       <TfmSpecificPackageFile Include="@(_SampleFile)" PackagePath="apps/" />

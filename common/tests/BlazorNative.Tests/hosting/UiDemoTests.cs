@@ -18,15 +18,54 @@ public class UiDemoTests
             yield return child;
     }
 
+    /// <summary>The host page parses with only the engine's notes on its scripts, which never run; its stylesheets hold only what the engine knows.</summary>
     [Fact]
-    public void TheStyleSheetHasOnlyWhatTheEngineKnows()
+    public void TheHostPageAndStyleSheetsHaveOnlyWhatTheEngineKnows()
     {
         var atoms = new AtomTable();
         var diagnostics = new Diagnostics();
-        Document document = MarkupParser.Parse(UiDemo.DemoShell.Html, "uidemo.html", atoms, diagnostics)!;
-        Element style = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Single(e => e.Tag == KnownAtoms.Style);
-        CssStyleSheet.Parse(((TextNode)style.FirstChild!).Data, "uidemo.html", CssOrigin.Author, atoms, diagnostics);
+        Assert.NotNull(MarkupParser.Parse(File.ReadAllText(UiDemoPage.WebRoot("index.html")), "index.html", atoms, diagnostics));
+        Assert.All(Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()), d => Assert.Contains("<script> never runs", d));
+        diagnostics = new Diagnostics();
+        Assert.Equal(["uidemo.css", "pointer-zones.css"], UiDemoPage.Sheets);
+        foreach (string sheet in UiDemoPage.Sheets)
+            CssStyleSheet.Parse(File.ReadAllText(UiDemoPage.WebRoot(sheet)), sheet, CssOrigin.Author, atoms, diagnostics);
         Assert.True(diagnostics.Count == 0, string.Join("\n", Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i])));
+    }
+
+    /// <summary>
+    /// wwwroot/pointer-zones.css is generated: the pointer area's hover zones (<see cref="UiDemo.PointerZones"/>), by column
+    /// (.pzcC) and by row (.pzrR), each column's and row's place over the area, and the cursor's coordinate it sets on the
+    /// field while one of its zones is hovered, its centre as a fraction of the area (--zx, --zy). A zone has its column's
+    /// class and its row's, so both rules reach the field: columns + rows rules each way, not columns × rows. Each zone
+    /// reaches a pixel back over the ones before, so that rounding leaves no gap where no zone is hovered, and none reaches
+    /// past the area, whose scrollable overflow it would grow. On a mismatch the expected file is written to .tmp/.
+    /// </summary>
+    [Fact]
+    public void ThePointerZoneRulesAreTheZonesOfTheScenario()
+    {
+        const int columns = UiDemo.TestPointer.ZoneColumns, rows = UiDemo.TestPointer.ZoneRows;
+        var rules = new System.Text.StringBuilder();
+        rules.Append($"/* Generated: UiDemoTests.{nameof(ThePointerZoneRulesAreTheZonesOfTheScenario)} (common/tests/BlazorNative.Tests) checks it and writes it anew to .tmp/ on a change. */\n");
+        rules.Append(FormattableString.Invariant($".pz {{ position: absolute; width: calc({100.0 / columns:0.#####}% + 1px); height: calc({100.0 / rows:0.#####}% + 1px); margin: -1px 0 0 -1px; }}\n"));
+        for (int c = 0; c < columns; c++)
+        {
+            rules.Append(FormattableString.Invariant($".pzc{c} {{ left: {100.0 * c / columns:0.#####}%; }}\n"));
+            rules.Append(FormattableString.Invariant($".pzc{c}:hover ~ .ptrfield {{ --zx: {(c + 0.5) / columns:0.######}; }}\n"));
+        }
+        for (int r = 0; r < rows; r++)
+        {
+            rules.Append(FormattableString.Invariant($".pzr{r} {{ top: {100.0 * r / rows:0.#####}%; }}\n"));
+            rules.Append(FormattableString.Invariant($".pzr{r}:hover ~ .ptrfield {{ --zy: {(r + 0.5) / rows:0.######}; }}\n"));
+        }
+        string expected = rules.ToString(), path = UiDemoPage.WebRoot("pointer-zones.css");
+        if (!File.Exists(path) || File.ReadAllText(path) != expected)
+        {
+            string written = Repository.Path(".tmp", "pointer-zones.css");
+            Directory.CreateDirectory(Path.GetDirectoryName(written)!);
+            File.WriteAllText(written, expected);
+            Assert.Fail($"{path} is not the rules of {columns} × {rows} zones: the expected file is {written}");
+        }
     }
 
     [Fact]
@@ -38,7 +77,7 @@ public class UiDemoTests
         Assert.NotNull(demo.Document.GetElementById("page-form"));
         Assert.Null(demo.Document.GetElementById("page-dashboard"));
         Assert.Equal("Form", demo.Text("current"));
-        Assert.Equal("UI demo: Form", demo.Razor.Window.Title);
+        Assert.Equal("UI demo: Form", demo.Title);                                       // PageTitle, through the head's outlet
         Assert.True(demo.Id("tab-form").HasClass("active"));
 
         demo.Interaction.Focus(demo.Id("tabs"), visible: true);

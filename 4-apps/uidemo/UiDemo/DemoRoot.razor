@@ -1,6 +1,5 @@
-@* The demo's page: a header and the tab panel, one tab per example; the window's title names the tab shown. *@
-@using BlazorNative.Components
-@inject UiWindow Window
+@* The demo's page: a header and the tab panel, one tab per example; the page's title names the tab shown. *@
+<PageTitle>UI demo: @current</PageTitle>
 <div class="demo">
     <header>
         <span class="brand">UI demo</span>
@@ -21,12 +20,9 @@
 @code {
     private string current = "Dashboard";
 
-    protected override void OnInitialized() => Window.Title = $"UI demo: {current}";
-
     private void Changed(string title)
     {
         current = title;
-        Window.Title = $"UI demo: {title}";
         Console.WriteLine($"uidemo: tab {title}");
     }
 }

@@ -6,11 +6,13 @@
 //             Python or shell script anywhere; a file-based C# program only under a tools/ or tests/ folder; and no shipped
 //             project referencing a host project (one under tools/ or tests/) but as an analyzer, its assembly not
 //             referenced. Host code is what Directory.Build.props marks BlazorNativeHost, by the same paths;
-//   folders:  at most 6 subfolders per folder, and a folder with subfolders holds only index files and its own docs;
+//   folders:  at most 6 subfolders per folder, and a folder with subfolders holds only index files and its own docs
+//             (a project's wwwroot/ does not make its folder one);
 //   layers:   a project in layer N (N-name/) references layers up to N only, never the root common/, and within its
 //             layer only its own slice or the layer's common/; the layer's root projects compose its slices;
 //   projects: each project sits in a folder named for it, but a layer's root projects; no two share a name, as their
-//             output folders (build/bin/<name>, build/host/<name>) would.
+//             output folders (build/bin/<name>, build/host/<name>) would;
+//   components: a sample's Razor components (.razor files, component classes) name nothing of Blazor Native.
 //
 //   common/tools/tree-check.cs            fail on a violation (the Test target)
 //   common/tools/tree-check.cs --report   list them, exit 0
@@ -36,6 +38,7 @@ Check("check-host", "violation(s)", Host.Violations(root, files));
 Check("check-folders", "violation(s)", Folders.Violations(files));
 Check("check-layers", "violation(s)", Layers.Violations(root, files));
 Check("check-projects", "violation(s)", Projects.Violations(files));
+Check("check-components", "violation(s)", Components.Violations(root, files));
 return report || failures == 0 ? 0 : 1;
 
 void Check(string name, string noun, List<string> found)
@@ -175,8 +178,13 @@ static class Folders
     static bool IsIndex(string name) =>
         name.StartsWith('.') || Path.GetExtension(name) is ".md" or ".csproj" or ".proj" or ".props" or ".targets" or ".slnx";
 
+    /// <summary>A project's static web assets (wwwroot/, by the web SDKs' convention, beside the project's code) do not make
+    /// its folder one with subfolders; they still count among its subfolders.</summary>
+    static bool IsWebRoot(string folder, string subfolder, ISet<string> projectFolders) => subfolder == "wwwroot" && projectFolders.Contains(folder);
+
     public static List<string> Violations(IEnumerable<string> files)
     {
+        var projectFolders = files.Where(f => f.EndsWith(".csproj", StringComparison.Ordinal)).Select(f => Path.GetDirectoryName(f).Replace('\\', '/')).ToHashSet();
         var subfolders = new Dictionary<string, SortedSet<string>>();
         var own = new Dictionary<string, List<string>>();
         foreach (string file in files)
@@ -199,6 +207,8 @@ static class Folders
             string name = folder.Length == 0 ? "the root" : folder + "/";
             if (set.Count > MaxSubfolders)
                 found.Add($"{name}: {set.Count} subfolders, more than {MaxSubfolders} ({string.Join(", ", set)})");
+            if (set.All(s => IsWebRoot(folder, s, projectFolders)))
+                continue;
             foreach (string file in own.GetValueOrDefault(folder, []))
                 if (!IsIndex(file) && !(folder.Length == 0 && RootOnly.Contains(file)))
                     found.Add($"{name}: {file} beside subfolders (code and data go into a subfolder)");
@@ -236,6 +246,50 @@ static class Layers
 
     /// <summary>A project directly in a layer's folder, which composes its slices.</summary>
     public static bool IsRootProject(string path) => Of(path) > 0 && path.Count(c => c == '/') == 1;
+}
+
+/// <summary>
+/// A sample's components reference nothing of Blazor Native (Hosting-Model-Plan.md §2, HM8), so they run in a browser too:
+/// in a 4-apps project with Razor components, no .razor file and no component class (a .cs file declaring a class that
+/// derives from ComponentBase, LayoutComponentBase or OwningComponentBase or implements IComponent, or the partial class
+/// of a .razor file) names the BlazorNative namespace, and the project adds no global using of it. Startup and DI code
+/// (Program.cs, the implementations of an app's own interfaces) may. Comments are left out.
+/// </summary>
+static class Components
+{
+    static readonly Regex Engine = new(@"\bBlazorNative\b");
+    static readonly Regex BlockComment = new(@"@\*[\s\S]*?\*@|/\*[\s\S]*?\*/");
+    static readonly Regex LineComment = new(@"(?<!:)//.*$", RegexOptions.Multiline);
+    static readonly Regex ComponentClass = new(@"\bclass\s+\w+[^{;]*:[^{;]*\b(ComponentBase|LayoutComponentBase|OwningComponentBase|IComponent)\b");
+    static readonly Regex PartialClass = new(@"\bpartial\s+class\s+(\w+)");
+
+    public static List<string> Violations(string root, IEnumerable<string> files)
+    {
+        var all = files.Where(f => f.StartsWith("4-apps/", StringComparison.Ordinal) && !Host.IsHost(f)).ToList();
+        var projects = all.Where(f => f.EndsWith(".csproj", StringComparison.Ordinal)).ToList();
+        string ProjectOf(string file) => projects.Where(p => file.StartsWith(Path.GetDirectoryName(p) + "/", StringComparison.Ordinal))
+            .OrderByDescending(p => p.Length).FirstOrDefault();
+        var razor = all.Where(f => f.EndsWith(".razor", StringComparison.Ordinal)).ToList();
+        var razorProjects = razor.Select(ProjectOf).Where(p => p != null).ToHashSet();
+        var razorNames = razor.Select(f => (ProjectOf(f), Path.GetFileNameWithoutExtension(f))).ToHashSet();
+        var found = new List<string>();
+        foreach (string project in razorProjects)
+            foreach (XElement item in XDocument.Load(Path.Combine(root, project)).Descendants("Using"))
+                if (Engine.IsMatch((string)item.Attribute("Include") ?? ""))
+                    found.Add($"{project}: a global using of {(string)item.Attribute("Include")}, which every component would see");
+        foreach (string file in all.Where(f => Path.GetExtension(f) is ".razor" or ".cs" && razorProjects.Contains(ProjectOf(f))))
+        {
+            string code = LineComment.Replace(BlockComment.Replace(File.ReadAllText(Path.Combine(root, file)), m => new string('\n', m.Value.Count(c => c == '\n'))), "");
+            if (Path.GetExtension(file) == ".cs" && !ComponentClass.IsMatch(code)
+                && !PartialClass.Matches(code).Any(m => razorNames.Contains((ProjectOf(file), m.Groups[1].Value))))
+                continue;
+            string[] lines = code.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+                if (Engine.IsMatch(lines[i]))
+                    found.Add($"{file}:{i + 1}: a component names Blazor Native ({lines[i].Trim()}): only startup and DI code may (Program.cs, an app's own interface implemented natively)");
+        }
+        return found;
+    }
 }
 
 static class Projects

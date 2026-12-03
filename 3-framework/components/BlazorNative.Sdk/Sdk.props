@@ -10,6 +10,9 @@
   <PropertyGroup Condition="'$(BlazorNative)' == 'true'">
     <!-- The portable RID: NETCoreSdkRuntimeIdentifier names the distribution on a source-built SDK (fedora.45-x64), for
          which no runtime or apphost pack exists. -->
+    <!-- -r does not reach a WebAssembly project's native build (Tech-Debt W27): BlazorNativeRuntimeIdentifier chooses its
+         runtime instead (the Release target's Rid, for UiDemo). -->
+    <RuntimeIdentifier Condition="'$(BlazorNativeRuntimeIdentifier)' != ''">$(BlazorNativeRuntimeIdentifier)</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'browser-wasm'">$(NETCoreSdkPortableRuntimeIdentifier)</RuntimeIdentifier>
     <RuntimeIdentifiers>$(RuntimeIdentifier)</RuntimeIdentifiers>
     <!-- The native build beside the web one: bin/<configuration>/<tfm>/<rid>/, obj likewise. -->

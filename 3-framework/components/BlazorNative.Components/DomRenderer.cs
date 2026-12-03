@@ -193,7 +193,8 @@ public sealed class DomRenderer : Renderer
 
     /// <summary>
     /// Cancels the engine's default action for the event a handler is running for, as the DOM's <c>preventDefault()</c> in the
-    /// handler; nothing outside one. Razor's <c>@on…:preventDefault</c> is fixed when rendered, so it cannot choose by key.
+    /// handler; nothing outside one. For components, Razor's <c>@on…:preventDefault</c> bound to a flag the handler sets does
+    /// the same and runs in a browser too (<see cref="Dispatch"/>).
     /// </summary>
     /// <remarks>Only in a handler's synchronous part: after an await, the engine has already acted.</remarks>
     public void PreventDefault() => _dispatching?.PreventDefault();
@@ -772,6 +773,17 @@ public sealed class DomRenderer : Renderer
 
     private void RemoveAttribute(Logical node, string name)
     {
+        bool prevent = name.StartsWith(PreventDefaultPrefix, StringComparison.Ordinal);
+        if (prevent || name.StartsWith(StopPropagationPrefix, StringComparison.Ordinal))
+        {
+            EventBinding flagged = Binding(node, (Element)node.Dom, name, prevent ? PreventDefaultPrefix.Length : StopPropagationPrefix.Length);
+            if (prevent)
+                flagged.PreventDefault = false;
+            else
+                flagged.StopPropagation = false;
+            MirrorFlag((Element)node.Dom, name, false);
+            return;
+        }
         if (node.Events != null && node.Events.TryGetValue(name, out EventBinding binding))
         {
             if (binding.Handler != 0 && Mirror != null)
@@ -831,14 +843,23 @@ public sealed class DomRenderer : Renderer
         _ => null,
     };
 
+    /// <remarks>
+    /// The element's <c>:preventDefault</c> and <c>:stopPropagation</c> are read after its handler and the render it caused,
+    /// as blazor.web.js reads them after dispatching to .NET, which in WebAssembly renders before it returns: a flag the
+    /// handler sets acts on its own event, so a component can choose by key.
+    /// </remarks>
     private void Dispatch(UiEventArgs e, Element element, Logical node, EventBinding binding)
     {
+        if (binding.Handler != 0)
+            Handle(e, element, node, binding);
         if (binding.PreventDefault)
             e.PreventDefault();
         if (binding.StopPropagation)
             e.StopPropagation();
-        if (binding.Handler == 0)
-            return;
+    }
+
+    private void Handle(UiEventArgs e, Element element, Logical node, EventBinding binding)
+    {
         (EventArgs args, EventFieldInfo field) = Arguments(e, element, node, binding.Name);
         bool measured = PerformanceDiagnostics.Enabled;
         long start = measured ? Stopwatch.GetTimestamp() : 0, allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;

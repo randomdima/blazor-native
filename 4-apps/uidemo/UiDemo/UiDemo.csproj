@@ -1,14 +1,31 @@
-<Project Sdk="Microsoft.NET.Sdk.Razor">
+<Project>
   <!-- A tour of what Razor components on the UI engine can do: a tab panel of dashboards, forms, data, widgets, events,
-       scrolling and the performance work's test scenarios. -->
+       scrolling and the performance work's test scenarios. A stock Blazor WebAssembly project (Hosting-Model-Plan.md HM8)
+       that builds natively with BlazorNative.Sdk and BlazorNative=true, here the default, so the repository's tests, the
+       samples' package and the APK take it as before; -p:BlazorNative=false builds the web app from the same components.
+       The SDKs are imported by hand: BlazorNative.Sdk's files from source, an app's `<Sdk Name="BlazorNative.Sdk" />` from
+       its package. Sdk.targets adds no package from source (no version), so the native build references the project. -->
+  <PropertyGroup>
+    <BlazorNative Condition="'$(BlazorNative)' == ''">true</BlazorNative>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" />
+  <Import Project="../../../3-framework/components/BlazorNative.Sdk/Sdk.props" />
   <PropertyGroup>
     <AssemblyName>uidemo</AssemblyName>
-    <OutputType>Exe</OutputType>
     <!-- The fonts it uses, where they are packed per app (the APK): no italics. -->
     <BlazorNativeFonts>LiberationSans-Regular;LiberationSans-Bold;LiberationMono-Regular</BlazorNativeFonts>
+    <!-- The web build's host page: its script's fingerprint and import map filled in. -->
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- Packed only as a sample (BlazorNative.Samples); the web SDKs warn when Pack reaches a project that is not packable. -->
+    <WarnOnPackingNonPackableProject>false</WarnOnPackingNonPackableProject>
   </PropertyGroup>
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  <ItemGroup Condition="'$(BlazorNative)' == 'true'">
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(BlazorNative)' != 'true'">
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.0" PrivateAssets="all" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" />
+  <Import Project="../../../3-framework/components/BlazorNative.Sdk/Sdk.targets" />
 </Project>

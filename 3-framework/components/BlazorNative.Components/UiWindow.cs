@@ -178,7 +178,8 @@ public sealed class UiWindow
 
     /// <summary>
     /// Cancels the engine's default action (a key's scrolling, a press's focusing) for the event being handled, as the DOM's
-    /// <c>event.preventDefault()</c>: for a choice made in the handler, which <c>@on…:preventDefault</c> cannot make.
+    /// <c>event.preventDefault()</c>, for a choice made in the handler. A component that is to run in a browser too binds
+    /// <c>@on…:preventDefault</c> to a flag the handler sets instead, read after the handler (<see cref="DomRenderer"/>).
     /// </summary>
     /// <remarks>Only in a handler's synchronous part; nothing outside one.</remarks>
     public void PreventDefault() => Renderer?.PreventDefault();

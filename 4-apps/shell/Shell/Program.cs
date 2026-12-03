@@ -38,16 +38,19 @@ public static class ShellStartup
 
     /// <summary>
     /// An app's main assembly beside the shell's: in the samples package (<c>apps/{Project}/</c>), or in the build's output
-    /// (<c>build/bin/{Project}/{Configuration}/{TargetFramework}/</c>).
+    /// (<c>build/bin/{Project}/{Configuration}/{TargetFramework}/</c>, its runtime's folder first for an app built by
+    /// BlazorNative.Sdk, as UiDemo is: <c>…/{TargetFramework}/linux-x64/</c>).
     /// </summary>
     private static string FindApp(string project, string assembly)
     {
         string here = BlazorNative.App.UiHost.AppDirectory.TrimEnd(Path.DirectorySeparatorChar);
         string framework = Path.GetFileName(here), configuration = Path.GetFileName(Path.GetDirectoryName(here));
+        string built = Path.GetFullPath(Path.Combine(here, "..", "..", "..", project, configuration, framework));
         string[] candidates =
         [
             Path.Combine(here, "..", project, assembly + ".dll"),
-            Path.Combine(here, "..", "..", "..", project, configuration, framework, assembly + ".dll"),
+            .. Directory.Exists(built) ? Directory.GetDirectories(built).Order(StringComparer.Ordinal).Select(runtime => Path.Combine(runtime, assembly + ".dll")) : [],
+            Path.Combine(built, assembly + ".dll"),
         ];
         return candidates.Select(Path.GetFullPath).FirstOrDefault(File.Exists);
     }

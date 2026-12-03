@@ -17,22 +17,28 @@ internal sealed class Demo : IDisposable
     /// <summary>The viewport in device px: the CSS size asked for times <see cref="Ratio"/>.</summary>
     public readonly int Width, Height;
     public readonly float Ratio;
+    private readonly Microsoft.Extensions.DependencyInjection.ServiceProvider _services = UiDemoPage.Services();
     private long _now;
 
+    /// <summary>UiDemo's page, its root components mounted as its startup mounts them: the demo at #app, the head's outlet after the head's content.</summary>
     public Demo(int width = 1280, int height = 800, float ratio = 1)
     {
         (Width, Height) = App.UiPage.DeviceSize((width, height), ratio);
         Ratio = ratio;
-        (Document, View) = MarkupPage.Load(UiDemo.DemoShell.Html, view =>
+        (Document, View) = MarkupPage.Load(UiDemoPage.Markup, view =>
         {
             view.Animations.Clock = () => _now;
             view.DeviceScale = ratio;
         });
         Interaction = new Interaction(View, View.Style);
-        Razor = new DomRenderer(Document) { Interaction = Interaction };
+        Razor = new DomRenderer(Document, _services) { Interaction = Interaction };
         Razor.AddComponentAsync<UiDemo.DemoRoot>(Document.GetElementById("app")).GetAwaiter().GetResult();
+        Razor.AddComponentAsync<Microsoft.AspNetCore.Components.Web.HeadOutlet>(Document.DocumentElement!.FirstElementChild!).GetAwaiter().GetResult();
         View.Update(Width, Height);
     }
+
+    /// <summary>The page's title as the host gives it to the window: the head's last <c>title</c>, the one <c>PageTitle</c> renders through the outlet.</summary>
+    public string Title => Tree.Elements(Document.DocumentElement!.FirstElementChild!, "head").Select(e => e.Element).Last(e => e.Tag == KnownAtoms.Title).TextContent;
 
     public Element Id(string id) => Document.GetElementById(id) ?? throw new InvalidOperationException($"no #{id}");
 
@@ -116,5 +122,9 @@ internal sealed class Demo : IDisposable
             Interaction.KeyDown(c == ' ' ? UiKey.Space : UiKey.Other, UiModifiers.None, c);
     }
 
-    public void Dispose() => ((IDisposable)Razor).Dispose();
+    public void Dispose()
+    {
+        ((IDisposable)Razor).Dispose();
+        _services.Dispose();
+    }
 }

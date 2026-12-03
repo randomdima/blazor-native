@@ -1,0 +1,354 @@
+/* Generated: UiDemoTests.ThePointerZoneRulesAreTheZonesOfTheScenario (common/tests/BlazorNative.Tests) checks it and writes it anew to .tmp/ on a change. */
+.pz { position: absolute; width: calc(0.78125% + 1px); height: calc(2.08333% + 1px); margin: -1px 0 0 -1px; }
+.pzc0 { left: 0%; }
+.pzc0:hover ~ .ptrfield { --zx: 0.003906; }
+.pzc1 { left: 0.78125%; }
+.pzc1:hover ~ .ptrfield { --zx: 0.011719; }
+.pzc2 { left: 1.5625%; }
+.pzc2:hover ~ .ptrfield { --zx: 0.019531; }
+.pzc3 { left: 2.34375%; }
+.pzc3:hover ~ .ptrfield { --zx: 0.027344; }
+.pzc4 { left: 3.125%; }
+.pzc4:hover ~ .ptrfield { --zx: 0.035156; }
+.pzc5 { left: 3.90625%; }
+.pzc5:hover ~ .ptrfield { --zx: 0.042969; }
+.pzc6 { left: 4.6875%; }
+.pzc6:hover ~ .ptrfield { --zx: 0.050781; }
+.pzc7 { left: 5.46875%; }
+.pzc7:hover ~ .ptrfield { --zx: 0.058594; }
+.pzc8 { left: 6.25%; }
+.pzc8:hover ~ .ptrfield { --zx: 0.066406; }
+.pzc9 { left: 7.03125%; }
+.pzc9:hover ~ .ptrfield { --zx: 0.074219; }
+.pzc10 { left: 7.8125%; }
+.pzc10:hover ~ .ptrfield { --zx: 0.082031; }
+.pzc11 { left: 8.59375%; }
+.pzc11:hover ~ .ptrfield { --zx: 0.089844; }
+.pzc12 { left: 9.375%; }
+.pzc12:hover ~ .ptrfield { --zx: 0.097656; }
+.pzc13 { left: 10.15625%; }
+.pzc13:hover ~ .ptrfield { --zx: 0.105469; }
+.pzc14 { left: 10.9375%; }
+.pzc14:hover ~ .ptrfield { --zx: 0.113281; }
+.pzc15 { left: 11.71875%; }
+.pzc15:hover ~ .ptrfield { --zx: 0.121094; }
+.pzc16 { left: 12.5%; }
+.pzc16:hover ~ .ptrfield { --zx: 0.128906; }
+.pzc17 { left: 13.28125%; }
+.pzc17:hover ~ .ptrfield { --zx: 0.136719; }
+.pzc18 { left: 14.0625%; }
+.pzc18:hover ~ .ptrfield { --zx: 0.144531; }
+.pzc19 { left: 14.84375%; }
+.pzc19:hover ~ .ptrfield { --zx: 0.152344; }
+.pzc20 { left: 15.625%; }
+.pzc20:hover ~ .ptrfield { --zx: 0.160156; }
+.pzc21 { left: 16.40625%; }
+.pzc21:hover ~ .ptrfield { --zx: 0.167969; }
+.pzc22 { left: 17.1875%; }
+.pzc22:hover ~ .ptrfield { --zx: 0.175781; }
+.pzc23 { left: 17.96875%; }
+.pzc23:hover ~ .ptrfield { --zx: 0.183594; }
+.pzc24 { left: 18.75%; }
+.pzc24:hover ~ .ptrfield { --zx: 0.191406; }
+.pzc25 { left: 19.53125%; }
+.pzc25:hover ~ .ptrfield { --zx: 0.199219; }
+.pzc26 { left: 20.3125%; }
+.pzc26:hover ~ .ptrfield { --zx: 0.207031; }
+.pzc27 { left: 21.09375%; }
+.pzc27:hover ~ .ptrfield { --zx: 0.214844; }
+.pzc28 { left: 21.875%; }
+.pzc28:hover ~ .ptrfield { --zx: 0.222656; }
+.pzc29 { left: 22.65625%; }
+.pzc29:hover ~ .ptrfield { --zx: 0.230469; }
+.pzc30 { left: 23.4375%; }
+.pzc30:hover ~ .ptrfield { --zx: 0.238281; }
+.pzc31 { left: 24.21875%; }
+.pzc31:hover ~ .ptrfield { --zx: 0.246094; }
+.pzc32 { left: 25%; }
+.pzc32:hover ~ .ptrfield { --zx: 0.253906; }
+.pzc33 { left: 25.78125%; }
+.pzc33:hover ~ .ptrfield { --zx: 0.261719; }
+.pzc34 { left: 26.5625%; }
+.pzc34:hover ~ .ptrfield { --zx: 0.269531; }
+.pzc35 { left: 27.34375%; }
+.pzc35:hover ~ .ptrfield { --zx: 0.277344; }
+.pzc36 { left: 28.125%; }
+.pzc36:hover ~ .ptrfield { --zx: 0.285156; }
+.pzc37 { left: 28.90625%; }
+.pzc37:hover ~ .ptrfield { --zx: 0.292969; }
+.pzc38 { left: 29.6875%; }
+.pzc38:hover ~ .ptrfield { --zx: 0.300781; }
+.pzc39 { left: 30.46875%; }
+.pzc39:hover ~ .ptrfield { --zx: 0.308594; }
+.pzc40 { left: 31.25%; }
+.pzc40:hover ~ .ptrfield { --zx: 0.316406; }
+.pzc41 { left: 32.03125%; }
+.pzc41:hover ~ .ptrfield { --zx: 0.324219; }
+.pzc42 { left: 32.8125%; }
+.pzc42:hover ~ .ptrfield { --zx: 0.332031; }
+.pzc43 { left: 33.59375%; }
+.pzc43:hover ~ .ptrfield { --zx: 0.339844; }
+.pzc44 { left: 34.375%; }
+.pzc44:hover ~ .ptrfield { --zx: 0.347656; }
+.pzc45 { left: 35.15625%; }
+.pzc45:hover ~ .ptrfield { --zx: 0.355469; }
+.pzc46 { left: 35.9375%; }
+.pzc46:hover ~ .ptrfield { --zx: 0.363281; }
+.pzc47 { left: 36.71875%; }
+.pzc47:hover ~ .ptrfield { --zx: 0.371094; }
+.pzc48 { left: 37.5%; }
+.pzc48:hover ~ .ptrfield { --zx: 0.378906; }
+.pzc49 { left: 38.28125%; }
+.pzc49:hover ~ .ptrfield { --zx: 0.386719; }
+.pzc50 { left: 39.0625%; }
+.pzc50:hover ~ .ptrfield { --zx: 0.394531; }
+.pzc51 { left: 39.84375%; }
+.pzc51:hover ~ .ptrfield { --zx: 0.402344; }
+.pzc52 { left: 40.625%; }
+.pzc52:hover ~ .ptrfield { --zx: 0.410156; }
+.pzc53 { left: 41.40625%; }
+.pzc53:hover ~ .ptrfield { --zx: 0.417969; }
+.pzc54 { left: 42.1875%; }
+.pzc54:hover ~ .ptrfield { --zx: 0.425781; }
+.pzc55 { left: 42.96875%; }
+.pzc55:hover ~ .ptrfield { --zx: 0.433594; }
+.pzc56 { left: 43.75%; }
+.pzc56:hover ~ .ptrfield { --zx: 0.441406; }
+.pzc57 { left: 44.53125%; }
+.pzc57:hover ~ .ptrfield { --zx: 0.449219; }
+.pzc58 { left: 45.3125%; }
+.pzc58:hover ~ .ptrfield { --zx: 0.457031; }
+.pzc59 { left: 46.09375%; }
+.pzc59:hover ~ .ptrfield { --zx: 0.464844; }
+.pzc60 { left: 46.875%; }
+.pzc60:hover ~ .ptrfield { --zx: 0.472656; }
+.pzc61 { left: 47.65625%; }
+.pzc61:hover ~ .ptrfield { --zx: 0.480469; }
+.pzc62 { left: 48.4375%; }
+.pzc62:hover ~ .ptrfield { --zx: 0.488281; }
+.pzc63 { left: 49.21875%; }
+.pzc63:hover ~ .ptrfield { --zx: 0.496094; }
+.pzc64 { left: 50%; }
+.pzc64:hover ~ .ptrfield { --zx: 0.503906; }
+.pzc65 { left: 50.78125%; }
+.pzc65:hover ~ .ptrfield { --zx: 0.511719; }
+.pzc66 { left: 51.5625%; }
+.pzc66:hover ~ .ptrfield { --zx: 0.519531; }
+.pzc67 { left: 52.34375%; }
+.pzc67:hover ~ .ptrfield { --zx: 0.527344; }
+.pzc68 { left: 53.125%; }
+.pzc68:hover ~ .ptrfield { --zx: 0.535156; }
+.pzc69 { left: 53.90625%; }
+.pzc69:hover ~ .ptrfield { --zx: 0.542969; }
+.pzc70 { left: 54.6875%; }
+.pzc70:hover ~ .ptrfield { --zx: 0.550781; }
+.pzc71 { left: 55.46875%; }
+.pzc71:hover ~ .ptrfield { --zx: 0.558594; }
+.pzc72 { left: 56.25%; }
+.pzc72:hover ~ .ptrfield { --zx: 0.566406; }
+.pzc73 { left: 57.03125%; }
+.pzc73:hover ~ .ptrfield { --zx: 0.574219; }
+.pzc74 { left: 57.8125%; }
+.pzc74:hover ~ .ptrfield { --zx: 0.582031; }
+.pzc75 { left: 58.59375%; }
+.pzc75:hover ~ .ptrfield { --zx: 0.589844; }
+.pzc76 { left: 59.375%; }
+.pzc76:hover ~ .ptrfield { --zx: 0.597656; }
+.pzc77 { left: 60.15625%; }
+.pzc77:hover ~ .ptrfield { --zx: 0.605469; }
+.pzc78 { left: 60.9375%; }
+.pzc78:hover ~ .ptrfield { --zx: 0.613281; }
+.pzc79 { left: 61.71875%; }
+.pzc79:hover ~ .ptrfield { --zx: 0.621094; }
+.pzc80 { left: 62.5%; }
+.pzc80:hover ~ .ptrfield { --zx: 0.628906; }
+.pzc81 { left: 63.28125%; }
+.pzc81:hover ~ .ptrfield { --zx: 0.636719; }
+.pzc82 { left: 64.0625%; }
+.pzc82:hover ~ .ptrfield { --zx: 0.644531; }
+.pzc83 { left: 64.84375%; }
+.pzc83:hover ~ .ptrfield { --zx: 0.652344; }
+.pzc84 { left: 65.625%; }
+.pzc84:hover ~ .ptrfield { --zx: 0.660156; }
+.pzc85 { left: 66.40625%; }
+.pzc85:hover ~ .ptrfield { --zx: 0.667969; }
+.pzc86 { left: 67.1875%; }
+.pzc86:hover ~ .ptrfield { --zx: 0.675781; }
+.pzc87 { left: 67.96875%; }
+.pzc87:hover ~ .ptrfield { --zx: 0.683594; }
+.pzc88 { left: 68.75%; }
+.pzc88:hover ~ .ptrfield { --zx: 0.691406; }
+.pzc89 { left: 69.53125%; }
+.pzc89:hover ~ .ptrfield { --zx: 0.699219; }
+.pzc90 { left: 70.3125%; }
+.pzc90:hover ~ .ptrfield { --zx: 0.707031; }
+.pzc91 { left: 71.09375%; }
+.pzc91:hover ~ .ptrfield { --zx: 0.714844; }
+.pzc92 { left: 71.875%; }
+.pzc92:hover ~ .ptrfield { --zx: 0.722656; }
+.pzc93 { left: 72.65625%; }
+.pzc93:hover ~ .ptrfield { --zx: 0.730469; }
+.pzc94 { left: 73.4375%; }
+.pzc94:hover ~ .ptrfield { --zx: 0.738281; }
+.pzc95 { left: 74.21875%; }
+.pzc95:hover ~ .ptrfield { --zx: 0.746094; }
+.pzc96 { left: 75%; }
+.pzc96:hover ~ .ptrfield { --zx: 0.753906; }
+.pzc97 { left: 75.78125%; }
+.pzc97:hover ~ .ptrfield { --zx: 0.761719; }
+.pzc98 { left: 76.5625%; }
+.pzc98:hover ~ .ptrfield { --zx: 0.769531; }
+.pzc99 { left: 77.34375%; }
+.pzc99:hover ~ .ptrfield { --zx: 0.777344; }
+.pzc100 { left: 78.125%; }
+.pzc100:hover ~ .ptrfield { --zx: 0.785156; }
+.pzc101 { left: 78.90625%; }
+.pzc101:hover ~ .ptrfield { --zx: 0.792969; }
+.pzc102 { left: 79.6875%; }
+.pzc102:hover ~ .ptrfield { --zx: 0.800781; }
+.pzc103 { left: 80.46875%; }
+.pzc103:hover ~ .ptrfield { --zx: 0.808594; }
+.pzc104 { left: 81.25%; }
+.pzc104:hover ~ .ptrfield { --zx: 0.816406; }
+.pzc105 { left: 82.03125%; }
+.pzc105:hover ~ .ptrfield { --zx: 0.824219; }
+.pzc106 { left: 82.8125%; }
+.pzc106:hover ~ .ptrfield { --zx: 0.832031; }
+.pzc107 { left: 83.59375%; }
+.pzc107:hover ~ .ptrfield { --zx: 0.839844; }
+.pzc108 { left: 84.375%; }
+.pzc108:hover ~ .ptrfield { --zx: 0.847656; }
+.pzc109 { left: 85.15625%; }
+.pzc109:hover ~ .ptrfield { --zx: 0.855469; }
+.pzc110 { left: 85.9375%; }
+.pzc110:hover ~ .ptrfield { --zx: 0.863281; }
+.pzc111 { left: 86.71875%; }
+.pzc111:hover ~ .ptrfield { --zx: 0.871094; }
+.pzc112 { left: 87.5%; }
+.pzc112:hover ~ .ptrfield { --zx: 0.878906; }
+.pzc113 { left: 88.28125%; }
+.pzc113:hover ~ .ptrfield { --zx: 0.886719; }
+.pzc114 { left: 89.0625%; }
+.pzc114:hover ~ .ptrfield { --zx: 0.894531; }
+.pzc115 { left: 89.84375%; }
+.pzc115:hover ~ .ptrfield { --zx: 0.902344; }
+.pzc116 { left: 90.625%; }
+.pzc116:hover ~ .ptrfield { --zx: 0.910156; }
+.pzc117 { left: 91.40625%; }
+.pzc117:hover ~ .ptrfield { --zx: 0.917969; }
+.pzc118 { left: 92.1875%; }
+.pzc118:hover ~ .ptrfield { --zx: 0.925781; }
+.pzc119 { left: 92.96875%; }
+.pzc119:hover ~ .ptrfield { --zx: 0.933594; }
+.pzc120 { left: 93.75%; }
+.pzc120:hover ~ .ptrfield { --zx: 0.941406; }
+.pzc121 { left: 94.53125%; }
+.pzc121:hover ~ .ptrfield { --zx: 0.949219; }
+.pzc122 { left: 95.3125%; }
+.pzc122:hover ~ .ptrfield { --zx: 0.957031; }
+.pzc123 { left: 96.09375%; }
+.pzc123:hover ~ .ptrfield { --zx: 0.964844; }
+.pzc124 { left: 96.875%; }
+.pzc124:hover ~ .ptrfield { --zx: 0.972656; }
+.pzc125 { left: 97.65625%; }
+.pzc125:hover ~ .ptrfield { --zx: 0.980469; }
+.pzc126 { left: 98.4375%; }
+.pzc126:hover ~ .ptrfield { --zx: 0.988281; }
+.pzc127 { left: 99.21875%; }
+.pzc127:hover ~ .ptrfield { --zx: 0.996094; }
+.pzr0 { top: 0%; }
+.pzr0:hover ~ .ptrfield { --zy: 0.010417; }
+.pzr1 { top: 2.08333%; }
+.pzr1:hover ~ .ptrfield { --zy: 0.03125; }
+.pzr2 { top: 4.16667%; }
+.pzr2:hover ~ .ptrfield { --zy: 0.052083; }
+.pzr3 { top: 6.25%; }
+.pzr3:hover ~ .ptrfield { --zy: 0.072917; }
+.pzr4 { top: 8.33333%; }
+.pzr4:hover ~ .ptrfield { --zy: 0.09375; }
+.pzr5 { top: 10.41667%; }
+.pzr5:hover ~ .ptrfield { --zy: 0.114583; }
+.pzr6 { top: 12.5%; }
+.pzr6:hover ~ .ptrfield { --zy: 0.135417; }
+.pzr7 { top: 14.58333%; }
+.pzr7:hover ~ .ptrfield { --zy: 0.15625; }
+.pzr8 { top: 16.66667%; }
+.pzr8:hover ~ .ptrfield { --zy: 0.177083; }
+.pzr9 { top: 18.75%; }
+.pzr9:hover ~ .ptrfield { --zy: 0.197917; }
+.pzr10 { top: 20.83333%; }
+.pzr10:hover ~ .ptrfield { --zy: 0.21875; }
+.pzr11 { top: 22.91667%; }
+.pzr11:hover ~ .ptrfield { --zy: 0.239583; }
+.pzr12 { top: 25%; }
+.pzr12:hover ~ .ptrfield { --zy: 0.260417; }
+.pzr13 { top: 27.08333%; }
+.pzr13:hover ~ .ptrfield { --zy: 0.28125; }
+.pzr14 { top: 29.16667%; }
+.pzr14:hover ~ .ptrfield { --zy: 0.302083; }
+.pzr15 { top: 31.25%; }
+.pzr15:hover ~ .ptrfield { --zy: 0.322917; }
+.pzr16 { top: 33.33333%; }
+.pzr16:hover ~ .ptrfield { --zy: 0.34375; }
+.pzr17 { top: 35.41667%; }
+.pzr17:hover ~ .ptrfield { --zy: 0.364583; }
+.pzr18 { top: 37.5%; }
+.pzr18:hover ~ .ptrfield { --zy: 0.385417; }
+.pzr19 { top: 39.58333%; }
+.pzr19:hover ~ .ptrfield { --zy: 0.40625; }
+.pzr20 { top: 41.66667%; }
+.pzr20:hover ~ .ptrfield { --zy: 0.427083; }
+.pzr21 { top: 43.75%; }
+.pzr21:hover ~ .ptrfield { --zy: 0.447917; }
+.pzr22 { top: 45.83333%; }
+.pzr22:hover ~ .ptrfield { --zy: 0.46875; }
+.pzr23 { top: 47.91667%; }
+.pzr23:hover ~ .ptrfield { --zy: 0.489583; }
+.pzr24 { top: 50%; }
+.pzr24:hover ~ .ptrfield { --zy: 0.510417; }
+.pzr25 { top: 52.08333%; }
+.pzr25:hover ~ .ptrfield { --zy: 0.53125; }
+.pzr26 { top: 54.16667%; }
+.pzr26:hover ~ .ptrfield { --zy: 0.552083; }
+.pzr27 { top: 56.25%; }
+.pzr27:hover ~ .ptrfield { --zy: 0.572917; }
+.pzr28 { top: 58.33333%; }
+.pzr28:hover ~ .ptrfield { --zy: 0.59375; }
+.pzr29 { top: 60.41667%; }
+.pzr29:hover ~ .ptrfield { --zy: 0.614583; }
+.pzr30 { top: 62.5%; }
+.pzr30:hover ~ .ptrfield { --zy: 0.635417; }
+.pzr31 { top: 64.58333%; }
+.pzr31:hover ~ .ptrfield { --zy: 0.65625; }
+.pzr32 { top: 66.66667%; }
+.pzr32:hover ~ .ptrfield { --zy: 0.677083; }
+.pzr33 { top: 68.75%; }
+.pzr33:hover ~ .ptrfield { --zy: 0.697917; }
+.pzr34 { top: 70.83333%; }
+.pzr34:hover ~ .ptrfield { --zy: 0.71875; }
+.pzr35 { top: 72.91667%; }
+.pzr35:hover ~ .ptrfield { --zy: 0.739583; }
+.pzr36 { top: 75%; }
+.pzr36:hover ~ .ptrfield { --zy: 0.760417; }
+.pzr37 { top: 77.08333%; }
+.pzr37:hover ~ .ptrfield { --zy: 0.78125; }
+.pzr38 { top: 79.16667%; }
+.pzr38:hover ~ .ptrfield { --zy: 0.802083; }
+.pzr39 { top: 81.25%; }
+.pzr39:hover ~ .ptrfield { --zy: 0.822917; }
+.pzr40 { top: 83.33333%; }
+.pzr40:hover ~ .ptrfield { --zy: 0.84375; }
+.pzr41 { top: 85.41667%; }
+.pzr41:hover ~ .ptrfield { --zy: 0.864583; }
+.pzr42 { top: 87.5%; }
+.pzr42:hover ~ .ptrfield { --zy: 0.885417; }
+.pzr43 { top: 89.58333%; }
+.pzr43:hover ~ .ptrfield { --zy: 0.90625; }
+.pzr44 { top: 91.66667%; }
+.pzr44:hover ~ .ptrfield { --zy: 0.927083; }
+.pzr45 { top: 93.75%; }
+.pzr45:hover ~ .ptrfield { --zy: 0.947917; }
+.pzr46 { top: 95.83333%; }
+.pzr46:hover ~ .ptrfield { --zy: 0.96875; }
+.pzr47 { top: 97.91667%; }
+.pzr47:hover ~ .ptrfield { --zy: 0.989583; }

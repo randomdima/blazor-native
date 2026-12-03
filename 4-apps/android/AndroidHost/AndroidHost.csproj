@@ -54,6 +54,12 @@
     <BlazorNativeFontsDependsOn>BlazorNativeAppFonts</BlazorNativeFontsDependsOn>
   </PropertyGroup>
   <Import Project="../../../3-framework/common/BlazorNative.App/BlazorNative.Fonts.targets" />
+  <!-- The app's own static web assets (its wwwroot: UiDemo's host page and stylesheets), as assets that PackedApp copies
+       beside the app, where its host builder finds them as a published app's. A referenced library's (_content/) are not
+       packed. -->
+  <ItemGroup>
+    <AndroidAsset Include="$([System.IO.Path]::GetDirectoryName('$(BlazorNativeAppProject)'))/wwwroot/**" Link="Assets/wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
   <Target Name="BlazorNativeAppFonts">
     <XmlPeek XmlInputPath="$(BlazorNativeAppProject)" Query="/Project/PropertyGroup/BlazorNativeFonts/text()">
       <Output TaskParameter="Result" PropertyName="BlazorNativeFonts" />

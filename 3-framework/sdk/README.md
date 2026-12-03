@@ -6,7 +6,7 @@ This folder is a complete .NET project. It shows what the engine can do: dashboa
 
 ## What is in this folder
 
-- `UiDemo.csproj` and the `.cs` and `.razor` files: the example app.
+- `UiDemo.csproj`, the `.cs` and `.razor` files and `wwwroot/` (its host page and stylesheets): the example app. Its components use only Blazor's API; what they ask of the engine (measuring, frame callbacks, the Tests tab's figures) is behind its own interfaces, `IDemoPage` and `IDemoCosts`, which `EngineServices.cs` implements on the engine. In the Blazor Native repository the same files also build as a Blazor WebAssembly app (`BrowserServices.cs` and the `#else` of `Program.cs`, not compiled here).
 - `lib/`: the Blazor Native assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, `BlazorNative.targets`, and `BlazorNative.Fonts.targets`, which it imports to choose the fonts. The project file imports `BlazorNative.targets`, and that is all it needs to use the assemblies.
 - `Directory.Build.props` and `Directory.Build.targets`: empty. They keep the build settings of any folder above this one out of this project.
 - `.vscode/`: for Visual Studio Code with the C# extension. Launch profiles run the app in Release (the default) or Debug under the debugger; tasks build it, publish it with NativeAOT into `out/`, and run that executable.
@@ -122,7 +122,7 @@ Natively every component is interactive in the app's process, whatever its `@ren
 
 ## What works, and what does not
 
-Components work as in Blazor: parameters, child content, `@bind`, `EventCallback`, cascading values, `@key`, lifecycle methods, and async handlers. These events are raised: `onclick`, `oninput`, `onchange`, `onfocus`, `onblur`, `onkeydown`, `onkeyup`, `onwheel`, and the `onmouse…` and `onpointer…` families. `:preventDefault` and `:stopPropagation` work.
+Components work as in Blazor: parameters, child content, `@bind`, `EventCallback`, cascading values, `@key`, lifecycle methods, and async handlers. These events are raised: `onclick`, `oninput`, `onchange`, `onfocus`, `onblur`, `onkeydown`, `onkeyup`, `onwheel`, and the `onmouse…` and `onpointer…` families. `:preventDefault` and `:stopPropagation` work, read after the element's handler as Blazor WebAssembly reads them: a flag the handler sets acts on its own event, so a component chooses by key (UiDemo's sliders: the arrows step them, Tab still moves on).
 
 The engine supports a large part of CSS, including flexbox, transitions, animations, transforms, `position`, `overflow` scrolling, `:hover`, `:focus-visible` and `:target`. UiDemo is the best guide to what renders well: if something you need is not in it, try it in a small page first.
 
@@ -167,7 +167,7 @@ On Windows:
 dotnet publish -c Release -r win-x64 -o out
 ```
 
-NativeAOT compiles only for the system it runs on: build the Windows executable on Windows and the Linux one on Linux. Ship `out/uidemo` (`uidemo.exe` on Windows) with the `fonts` folder next to it; the other files in `out` (`uidemo.dbg`, or `uidemo.pdb` on Windows) are debug symbols, not needed to run it. Users start it as any program: `./uidemo` on Linux.
+NativeAOT compiles only for the system it runs on: build the Windows executable on Windows and the Linux one on Linux. Ship `out/uidemo` (`uidemo.exe` on Windows) with the `fonts` and `wwwroot` folders next to it; the other files in `out` (`uidemo.dbg`, or `uidemo.pdb` on Windows) are debug symbols, not needed to run it. Users start it as any program: `./uidemo` on Linux.
 
 uidemo's executable is about 6.6 MB on linux-x64, and its fonts 1.2 MB; zipped with this README, about 3.7 MB. Its first frame is up about 60–70 ms after the program starts, against 270 ms under the JIT, since nothing is compiled while it runs.
 
@@ -194,7 +194,7 @@ To ship without NativeAOT instead, as files that run on the .NET 11 runtime and 
 dotnet publish -c Release -p:PublishAot=false -o out
 ```
 
-Users start that build with `dotnet uidemo.dll`. Keep the `fonts` folder next to it. That one folder runs on both Linux and Windows. To open its window faster (about 40% less time to the first frame), publish it for one system with ReadyToRun; the folder then runs on that system only:
+Users start that build with `dotnet uidemo.dll`. Keep the `fonts` and `wwwroot` folders next to it. That one folder runs on both Linux and Windows. To open its window faster (about 40% less time to the first frame), publish it for one system with ReadyToRun; the folder then runs on that system only:
 
 ```sh
 dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishAot=false -p:PublishReadyToRun=true -o out

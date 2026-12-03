@@ -18,8 +18,10 @@ internal sealed class MirroredDemo
     {
         Host = new MirrorHost(width, height, ratio);
         BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
-        builder.HostPageMarkup = UiDemo.DemoShell.Html;
+        builder.HostPageMarkup = UiDemoPage.Markup;
+        UiDemo.DemoServices.AddDemoServices(builder.Services);
         builder.RootComponents.Add<UiDemo.DemoRoot>("#app");
+        builder.RootComponents.Add<Microsoft.AspNetCore.Components.Web.HeadOutlet>("head::after");
         Guest = builder.Build();
         Guest.StartMirrored(Host.GuestChannel);
         Host.Settle(Guest.PumpMirrored);

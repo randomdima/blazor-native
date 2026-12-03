@@ -1,15 +1,14 @@
 @* Styles that follow a cursor over an area, two ways. Pure CSS: no C# runs on a move. A grid of invisible zones lies over
    the area (PointerZones), and while one is hovered its column's and its row's generated rules set the cursor, the zone's
-   centre as fractions of the area, on the field through ~ (DemoShell); each arrow carries its own middle (--x, --y, set once when the field is
+   centre as fractions of the area, on the field through ~ (wwwroot/pointer-zones.css); each arrow carries its own middle (--x, --y, set once when the field is
    built) and turns toward the cursor by atan2(), and the dot moves by calc(). Inline styles: C# computes each arrow's
    turn toward the pointer, or a virtual cursor the arrow keys move, into its style attribute. Either way a move restyles
    and repaints and lays nothing out. The field of arrows fills the area without scrolling, in a grid of square cells as
    large as the area allows, laid out at the arrows' own size and scaled to the area by one transform; the count field
    rebuilds it when it commits a new count (Enter or leaving it), so typing a count builds nothing on the way. *@
 @using System.Globalization
-@using BlazorNative.Components
 @implements IHandleEvent
-@inject UiWindow Window
+@inject IDemoPage Page
 <div class="toolbar">
     <div class="segmented">
         <button class="@(inline ? "seg" : "seg on")" id="ptr-css" @onclick="() => Mode(false)">Pure CSS</button>
@@ -22,7 +21,7 @@
     <span class="muted" id="ptr-grid">@(columns > 0 ? $"{Cells(count)} arrows, {Cells(FieldRows)} × {Cells(columns)}" : ""): @(inline ? "a transform each, computed in C#, toward the cursor" : $"atan2() in CSS toward the hovered one of {ZoneColumns} × {ZoneRows} zones")</span>
 </div>
 <div class="@(inline ? "ptrarea" : "ptrarea pure")" id="ptrarea" tabindex="0" style="@(inline ? Properties : null)" @ref="area"
-     @attributes="@(inline ? inlineHandlers : pureHandlers)" @onpointerleave="Leave" @onkeydown="Key">
+     @attributes="@(inline ? inlineHandlers : pureHandlers)" @onpointerleave="Leave" @onkeydown="Key" @onkeydown:preventDefault="keyTaken">
     @if (!inline)
     {
         <PointerZones />
@@ -48,7 +47,7 @@
 
     /// <summary>The hover zones of pure CSS mode, across and down the area: the cursor's resolution there, 8–10 px a zone.</summary>
     /// <remarks>
-    /// The field is restyled through a rule per column and per row (DemoShell), whose ~ the engine matches against the
+    /// The field is restyled through a rule per column and per row (wwwroot/pointer-zones.css), whose ~ the engine matches against the
     /// hovered elements, not every earlier zone, and a zone change restyles the field, not the later zones
     /// (Performance-Plan.md P20): about 0.1 ms of style and input a move (from 9 ms walking; 200 ms with a rule per zone).
     /// What 6,144 zones cost is their elements: opening the scenario 66–85 ms warm (13 ms at 32 × 12), and up to 4.4 ms
@@ -72,6 +71,13 @@
 
     private ElementReference area, field;
     private bool inline, active;
+
+    /// <summary>
+    /// Whether the last key moved the cursor, which the area's <c>:preventDefault</c> binds: Blazor reads an element's flags
+    /// after its handler and the render that handler caused, so the key that set it keeps the page still and the next, Tab
+    /// among them, is judged anew.
+    /// </summary>
+    private bool keyTaken;
     private double dx, dy, width, height;
 
     private string countText = "240";
@@ -151,7 +157,7 @@
     /// </summary>
     private void Build()
     {
-        UiRect box = field.GetBoundingClientRect(), around = area.GetBoundingClientRect();
+        DemoRect box = Page.GetBoundingClientRect(field), around = Page.GetBoundingClientRect(area);
         (width, height) = (around.Width, around.Height);
         double fieldWidth = Math.Max(box.Width, 1), fieldHeight = Math.Max(box.Height, 1), cell = 0;
         for (int c = 1; c <= count; c++)
@@ -166,10 +172,10 @@
     /// centred in it. For pure CSS, the field's size (--fw, --fh) and the field in the grid's pixels: its size (--gw, --gh)
     /// and the grid's offset in it (--gl, --gt), so that a zone's fractions of the area become the grid's pixels.
     /// </summary>
-    private void Fit(UiRect box)
+    private void Fit(DemoRect box)
     {
         (fittedWidth, fittedHeight) = (box.Width, box.Height);
-        (fittedWindowWidth, fittedWindowHeight) = (Window.InnerWidth, Window.InnerHeight);
+        (fittedWindowWidth, fittedWindowHeight) = (Page.InnerWidth, Page.InnerHeight);
         double gridWidth = columns * ArrowLayoutLength, gridHeight = FieldRows * ArrowLayoutLength;
         double scale = Math.Min(Math.Max(box.Width, 1) / gridWidth, Math.Max(box.Height, 1) / gridHeight);
         double left = (box.Width - gridWidth * scale) / 2, top = (box.Height - gridHeight * scale) / 2;
@@ -183,17 +189,17 @@
     private void Mode(bool inlineStyles)
     {
         inline = inlineStyles;
-        (dx, dy, active) = (0, 0, false);
+        (dx, dy, active, keyTaken) = (0, 0, false, false);
         Tests.Measure(inline ? "arrows by inline styles" : "arrows by pure CSS");
     }
 
     private void Move(PointerEventArgs e)
     {
-        UiRect box = area.GetBoundingClientRect();
+        DemoRect box = Page.GetBoundingClientRect(area);
         if (box.Width <= 0)
             return;
         (width, height) = (box.Width, box.Height);
-        if (columns > 0 && field.GetBoundingClientRect() is var inside && (Math.Abs(inside.Width - fittedWidth) >= 1 || Math.Abs(inside.Height - fittedHeight) >= 1))
+        if (columns > 0 && Page.GetBoundingClientRect(field) is var inside && (Math.Abs(inside.Width - fittedWidth) >= 1 || Math.Abs(inside.Height - fittedHeight) >= 1))
             Fit(inside);                                            // the window was resized since
         Place(e.ClientX - box.X - width / 2, e.ClientY - box.Y - height / 2);
         Tests.Measure("moved the pointer: inline styles");
@@ -209,8 +215,8 @@
     /// </remarks>
     private void Over(PointerEventArgs e)
     {
-        if (columns > 0 && (Window.InnerWidth != fittedWindowWidth || Window.InnerHeight != fittedWindowHeight))
-            Fit(field.GetBoundingClientRect());
+        if (columns > 0 && (Page.InnerWidth != fittedWindowWidth || Page.InnerHeight != fittedWindowHeight))
+            Fit(Page.GetBoundingClientRect(field));
         else
             quiet = true;
         Tests.Measure("moved the pointer: pure CSS");
@@ -234,9 +240,9 @@
         };
         if (e.Key == "Escape" && active)
             Reset("Escape: reset");
-        if (x == 0 && y == 0)
+        keyTaken = x != 0 || y != 0;                                // the arrows move the cursor, not the page
+        if (!keyTaken)
             return;
-        Window.PreventDefault();                                    // the arrows move the cursor, not the page
         Place(dx + x, dy + y);                                      // the size known: keys come faster than frames, and a measure would restyle every arrow now
         Tests.Measure("moved the cursor by key: inline styles");
     }

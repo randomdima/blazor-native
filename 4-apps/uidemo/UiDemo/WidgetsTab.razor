@@ -2,8 +2,6 @@
 @* Controls the engine has no element for, built from boxes: an accordion, switches, a slider dragged or keyed along its
    steps, a colour picker, toasts that animate in and leave on their own, and a modal dialog that Escape closes. The dialog
    takes the focus as it opens and gives it back to its opener as it closes. *@
-@using BlazorNative.Components
-@inject UiWindow Window
 <div class="split" @onkeydown="Escape">
     <div class="column grow">
         <div class="card">
@@ -36,7 +34,7 @@
             <h3>Slider and colour</h3>
             <div class="sliderrow">
                 <span class="meterlabel">Hue</span>
-                <div class="slider" id="hue" tabindex="0" @onpointerdown:stopPropagation="true" @onkeydown="e => Step(e, ref hue, 35)" @onpointerup="() => dragging = null" @onpointerleave="() => dragging = null">
+                <div class="slider" id="hue" tabindex="0" @onpointerdown:stopPropagation="true" @onkeydown="e => Step(e, ref hue, 35)" @onkeydown:preventDefault="stepped" @onpointerup="() => dragging = null" @onpointerleave="() => dragging = null">
                     @for (int i = 0; i <= 35; i++)
                     {
                         int step = i;
@@ -48,7 +46,7 @@
             </div>
             <div class="sliderrow">
                 <span class="meterlabel">Lightness</span>
-                <div class="slider" id="light" tabindex="0" @onpointerdown:stopPropagation="true" @onkeydown="e => Step(e, ref lightness, 20)" @onpointerup="() => dragging = null" @onpointerleave="() => dragging = null">
+                <div class="slider" id="light" tabindex="0" @onpointerdown:stopPropagation="true" @onkeydown="e => Step(e, ref lightness, 20)" @onkeydown:preventDefault="stepped" @onpointerup="() => dragging = null" @onpointerleave="() => dragging = null">
                     @for (int i = 0; i <= 20; i++)
                     {
                         int step = i;
@@ -121,9 +119,15 @@
         Console.WriteLine($"uidemo: {name} {(switches[name] ? "on" : "off")}");
     }
 
+    /// <summary>
+    /// Whether the last key stepped a slider, which the sliders' <c>:preventDefault</c> binds: Blazor reads an element's flags
+    /// after its handler and the render that handler caused, so a stepping key does not scroll the page and Tab still moves on.
+    /// </summary>
+    private bool stepped;
+
     private void Step(KeyboardEventArgs e, ref int value, int max)
     {
-        int? stepped = e.Key switch
+        int? step = e.Key switch
         {
             "ArrowRight" or "ArrowUp" => Math.Min(max, value + 1),
             "ArrowLeft" or "ArrowDown" => Math.Max(0, value - 1),
@@ -131,10 +135,8 @@
             "End" => max,
             _ => null,
         };
-        if (stepped is not { } step)
-            return;
-        value = step;
-        Window.PreventDefault();                                    // the keys step the slider, not scroll the page
+        stepped = step.HasValue;
+        value = step ?? value;
     }
 
     private async Task Toast()
@@ -159,9 +161,9 @@
             return;
         shown = dialog;
         if (dialog)
-            await cancel.FocusAsync();                  // Blazor's own call: answered by the engine, not by script
+            await cancel.FocusAsync();
         else
-            opener.Focus(preventScroll: true);          // the engine's call (UiElementReferenceExtensions)
+            await opener.FocusAsync(preventScroll: true);
     }
 
     private void Close(bool delete)
