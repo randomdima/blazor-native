@@ -2,12 +2,12 @@
 
 Build desktop apps from Razor components that run on Blazor Native's own HTML and CSS engine. There is no browser, WebView or JavaScript: the engine lays out and draws everything itself through Vulkan. The same build runs on Linux (Wayland or X11) and on Windows.
 
-This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events, scrolling, and the scenarios its performance was tested with, each showing what a change cost. It does not need the Blazor Native sources.
+This folder is a complete .NET project. It shows what the engine can do: dashboards, forms, a data grid, widgets, events, scrolling, the scenarios its performance was tested with, each showing what a change cost, and the three ways an app runs: natively, mirrored live to browsers, and as a Blazor WebAssembly app. It does not need the Blazor Native sources.
 
 ## What is in this folder
 
-- `UiDemo.csproj`, the `.cs` and `.razor` files and `wwwroot/` (its host page and stylesheets): the example app. Its components use only Blazor's API; what they ask of the engine (measuring, frame callbacks, the Tests tab's figures) is behind its own interfaces, `IDemoPage` and `IDemoCosts`, which `EngineServices.cs` implements on the engine. In the Blazor Native repository the same files also build as a Blazor WebAssembly app (`BrowserServices.cs` and the `#else` of `Program.cs`, not compiled here).
-- `lib/`: the Blazor Native assemblies with their XML docs, `Vortice.Vulkan.dll`, the fonts, `BlazorNative.targets`, and `BlazorNative.Fonts.targets`, which it imports to choose the fonts. The project file imports `BlazorNative.targets`, and that is all it needs to use the assemblies.
+- `UiDemo.csproj`, the `.cs` and `.razor` files and `wwwroot/` (its host page and stylesheets): the example app. Its components use only Blazor's API; what they ask of the engine (measuring, frame callbacks, the Tests tab's figures, how the app runs) is behind its own interfaces, `IDemoPage`, `IDemoCosts` and `IDemoHost`, which `EngineServices.cs` implements on the engine and `BrowserServices.cs` in a browser. The project builds natively by default; `-p:BlazorNative=false` builds the same files as a stock Blazor WebAssembly app from Microsoft's packages, into `obj/web` and `bin/web`.
+- `lib/`: the Blazor Native assemblies with their XML docs (the web mirror's, `BlazorNative.WebMirror.dll`, among them, its browser script embedded in it), `Vortice.Vulkan.dll`, the fonts, `BlazorNative.targets`, and `BlazorNative.Fonts.targets`, which it imports to choose the fonts. The project file imports `BlazorNative.targets` for the native build, and that is all it needs to use the assemblies.
 - `Directory.Build.props` and `Directory.Build.targets`: empty. They keep the build settings of any folder above this one out of this project.
 - `.vscode/`: for Visual Studio Code with the C# extension. Launch profiles run the app in Release (the default) or Debug under the debugger; tasks build it, publish it with NativeAOT into `out/`, and run that executable.
 
@@ -31,6 +31,50 @@ dotnet run
 The Tests tab shows what each change cost. Those figures come from the engine's diagnostics, which uidemo turns on in the first line of `Program.cs`. They are off in every other app unless you turn them on: remove that line when you copy this project for your own app.
 
 If something the app needs is missing, the app says what is missing and how to install it, then stops. To list everything it found, set `BLAZOR_NATIVE_CHECK=1` before starting it (`BLAZOR_NATIVE_CHECK=1 dotnet run` on Linux; `set BLAZOR_NATIVE_CHECK=1` first on Windows).
+
+## Ways to run the example
+
+The app's Modes tab shows how it was started, the web mirror's address and its viewers, and these commands; the header shows the short form on every tab. Commands are for Linux, in this folder; on Windows, `set NAME=value` first, then the command.
+
+**Native, in a window:**
+
+```sh
+dotnet run -c Release
+```
+
+**The web mirror**, on in every native run of uidemo. The app prints `uidemo: web mirror at http://127.0.0.1:PORT/`: open it in a browser on this machine. The browser shows the app's page live, with the same controls in the same state, and a click, a typed value or a key there acts on the app; the window follows. Every browser and the window share one session. uidemo listens on 127.0.0.1 at a free port, so nothing outside this machine reaches it unasked: the mirror has no login. Elsewhere:
+
+```sh
+BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:8123 dotnet run -c Release    # a fixed port
+BLAZOR_NATIVE_WEB_MIRROR=0.0.0.0:8123 dotnet run -c Release      # every interface: anyone on the network can see and use it
+```
+
+**Headless, a server for browsers:** no window, frames drawn off screen through Vulkan; browsers use the app through the mirror. Ctrl+C stops it.
+
+```sh
+BLAZOR_NATIVE_PLATFORM=Headless dotnet run -c Release
+```
+
+**WebAssembly:** the same components as a stock Blazor WebAssembly app, from Microsoft's packages (the first build downloads them from NuGet). Each browser runs its own copy; nothing native runs.
+
+```sh
+dotnet publish -c Release -p:BlazorNative=false -o out-web
+```
+
+Serve `out-web/wwwroot` with any static file server.
+
+**All at once:** the window, the mirror, and the WebAssembly build served by the mirror at `/web/` on its address (`http://127.0.0.1:PORT/web/`). The native build publishes the WebAssembly one into `web/` beside it first.
+
+```sh
+dotnet run -c Release -p:UiDemoWeb=true
+BLAZOR_NATIVE_PLATFORM=Headless dotnet run -c Release -p:UiDemoWeb=true    # the same with no window
+```
+
+**Turning the mirror off:**
+
+- for one run: `BLAZOR_NATIVE_WEB_MIRROR=off dotnet run -c Release`;
+- in code: remove the `AddWebMirror` call from `Program.cs`;
+- in the build: `dotnet run -c Release -p:BlazorNativeWebMirror=false` leaves `BlazorNative.WebMirror.dll` out, and `Program.cs` and `EngineServices.cs` compile without it (`WEB_MIRROR`, which the project defines otherwise).
 
 ## Starting your own app
 
@@ -133,9 +177,11 @@ BlazorNative.WebMirror.WebMirrorServices.AddWebMirror(builder.Services);   // or
 #endif
 ```
 
-An app whose startup should stay as it is turns it on with `BLAZOR_NATIVE_WEB_MIRROR=on` in its environment, with a port number (`BLAZOR_NATIVE_WEB_MIRROR=8123`), or with an address and port (`127.0.0.1:8123`, `[::1]:8123`). Without an address it listens on every interface. Either way the app prints the URLs to open when it starts: `http://127.0.0.1:PORT/`, and when it listens on every interface the machine's other IPv4 addresses. Open one in a browser. The mirror is in the `BlazorNative.WebMirror` package, which `BlazorNative.Sdk` adds to every native build; `<BlazorNativeWebMirror>false</BlazorNativeWebMirror>` leaves it out. Pages, components and services do not change, and the web build is unaffected.
+An app whose startup should stay as it is turns it on with `BLAZOR_NATIVE_WEB_MIRROR=on` in its environment, with a port number (`BLAZOR_NATIVE_WEB_MIRROR=8123`), or with an address and port (`127.0.0.1:8123`, `[::1]:8123`). Without an address it listens on every interface. For an app that registers it, the variable wins over the startup's options: `off` (or `0`, `false`, `no`) turns it off, a port or an address replaces the one set, and `on` keeps them. Either way the app prints the URLs to open when it starts: `http://127.0.0.1:PORT/`, and when it listens on every interface the machine's other IPv4 addresses. Open one in a browser. The mirror is in the `BlazorNative.WebMirror` package, which `BlazorNative.Sdk` adds to every native build; `<BlazorNativeWebMirror>false</BlazorNativeWebMirror>` leaves it out (in this folder, `lib/BlazorNative.targets` reads the same property). Its browser script is a static web asset of the package, and embedded in its assembly for a project like this one, whose `lib/` references bring no static web assets. Pages, components and services do not change, and the web build is unaffected.
 
-Security. The mirror has no authentication: anyone who can reach its port can see and use the app, and the printed line says so. It is off unless you turn it on, and where it listens is your choice: bind the loopback (`127.0.0.1:PORT`) to keep it to this machine. An app that needs authentication brings its own login flow. Traffic is plain HTTP, unencrypted. The WebSocket accepts only the page's own origin, so another website open in the same browser cannot drive the app. The page in the browser runs one script, the mirror's, which applies the app's changes and sends input back; the app itself still runs no script. Not yet: focus and the caret are not shared between the browser and the window, the browser sends no wheel or pointer moves, and a viewer does not reconnect after the app restarts (reload it).
+`WebMirrorOptions.WebAppFolder` serves a published Blazor WebAssembly build of the app beside the mirror, read-only, at `WebAppPath` (`/web/`), as uidemo does with `-p:UiDemoWeb=true`. Built for `/` as Blazor's templates are, its pages get `/web/` as their `<base href>`. `WebMirrorService` tells the app where it serves (`Urls`, `WebAppUrl`), how many viewers it has (`Viewers`), and when that changes (`Changed`, on the UI thread), as uidemo's Modes tab shows.
+
+Security. The mirror has no authentication: anyone who can reach its port can see and use the app, and the printed line says so. It is off unless you turn it on, and where it listens is your choice: bind the loopback (`127.0.0.1:PORT`) to keep it to this machine, as uidemo does. An app that needs authentication brings its own login flow. Traffic is plain HTTP, unencrypted. The WebSocket accepts only the page's own origin, so another website open in the same browser cannot drive the app. The page in the browser runs one script, the mirror's, which applies the app's changes and sends input back; the app itself still runs no script. Each browser keeps its own hover, scrolling, focus and layout, and the app's own focus and scroll calls reach every browser; a browser that loses its connection reconnects and shows the page as it is then.
 
 ## What works, and what does not
 
@@ -184,7 +230,7 @@ On Windows:
 dotnet publish -c Release -r win-x64 -o out
 ```
 
-NativeAOT compiles only for the system it runs on: build the Windows executable on Windows and the Linux one on Linux. Ship `out/uidemo` (`uidemo.exe` on Windows) with the `fonts` and `wwwroot` folders next to it; the other files in `out` (`uidemo.dbg`, or `uidemo.pdb` on Windows) are debug symbols, not needed to run it. Users start it as any program: `./uidemo` on Linux.
+NativeAOT compiles only for the system it runs on: build the Windows executable on Windows and the Linux one on Linux. Ship `out/uidemo` (`uidemo.exe` on Windows) with the `fonts` and `wwwroot` folders next to it; the other files in `out` (`uidemo.dbg`, or `uidemo.pdb` on Windows) are debug symbols, not needed to run it. Users start it as any program: `./uidemo` on Linux. With `-p:UiDemoWeb=true` the publish also puts the WebAssembly build in `out/web/`; ship that folder too for the mirror's `/web/`.
 
 uidemo's executable is about 6.6 MB on linux-x64, and its fonts 1.2 MB; zipped with this README, about 3.7 MB. Its first frame is up about 60–70 ms after the program starts, against 270 ms under the JIT, since nothing is compiled while it runs.
 
@@ -221,4 +267,4 @@ Use `-r win-x64` for Windows.
 
 ## Licences
 
-The fonts in `lib/fonts/` are the Liberation fonts, under the SIL Open Font License (`lib/fonts/LICENSE`). `Vortice.Vulkan.dll` is under the MIT licence.
+The fonts in `lib/fonts/` are the Liberation fonts and Noto Sans Symbols 2, under the SIL Open Font License (`lib/fonts/LICENSE`). `Vortice.Vulkan.dll` is under the MIT licence. The WebAssembly build takes Microsoft's ASP.NET Core packages from NuGet, under the MIT licence.

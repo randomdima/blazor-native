@@ -11,7 +11,8 @@ using BlazorNative.Mirror;
 namespace BlazorNative.WebMirror;
 
 /// <summary>
-/// The web mirror's server (Web-Mirror-Plan.md WM1): HTTP/1.1, GET and HEAD only, one request per connection; the viewer page and the app's static web assets under its base, read-only; a WebSocket per viewer at
+/// The web mirror's server (Web-Mirror-Plan.md WM1): HTTP/1.1, GET and HEAD only, one request per connection; the viewer page and the app's static web assets under its base, read-only, and the files of
+/// <see cref="WebMirrorOptions.WebAppFolder"/> under <see cref="WebAppPath"/>, read-only too; a WebSocket per viewer at
 /// <see cref="SocketPath"/>, its mirror messages one binary message each.
 /// </summary>
 /// <remarks>
@@ -54,14 +55,16 @@ internal sealed class MirrorHttpServer : IDisposable
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
     private readonly Action<ViewerConnection> _joined, _left;
     private readonly Action<ViewerConnection, byte[]> _received;
-    private readonly string _basePath, _hostPagePath, _origin;
+    private readonly string _basePath, _hostPagePath, _origin, _webAppFolder;
     private readonly byte[] _viewerPage;
     private readonly List<ViewerConnection> _connections = new List<ViewerConnection>();
     private readonly Task _accepting;
 
-    /// <param name="options">Where to listen (<see cref="WebMirrorOptions.Address"/> null: every interface, IPv6 and IPv4), and the viewers' limits.</param>
+    /// <param name="options">The viewers' limits, and the web app served beside them.</param>
+    /// <param name="address">Where to listen; null: every interface, IPv6 and IPv4.</param>
+    /// <param name="port">0: a free one.</param>
     /// <param name="received">A viewer's whole message, on the connection's thread.</param>
-    public MirrorHttpServer(UiAppPage app, WebMirrorOptions options, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
+    public MirrorHttpServer(UiAppPage app, WebMirrorOptions options, IPAddress address, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
     {
         (_app, _options, _joined, _left, _received) = (app, options, joined, left, received);
         var appBase = new Uri(app.Assets.BaseAddress);
@@ -69,7 +72,8 @@ internal sealed class MirrorHttpServer : IDisposable
         _basePath = appBase.AbsolutePath;
         _hostPagePath = app.HostPageUrl is { } hostPage && Uri.TryCreate(hostPage, UriKind.Absolute, out Uri hostPageUri) ? hostPageUri.AbsolutePath : null;
         _viewerPage = Encoding.UTF8.GetBytes(ViewerPage.Of(app.HostPage, _basePath));
-        _listener = Listen(options.Address, options.Port);
+        (WebAppPath, _webAppFolder) = WebAppOf(options, _basePath, app.Name);
+        _listener = Listen(address, port);
         var bound = (IPEndPoint)_listener.LocalEndpoint;
         Port = bound.Port;
         Urls = [.. AddressesToOpen(bound.Address).Select(open => $"http://{new IPEndPoint(open, Port)}{_basePath}")];
@@ -77,6 +81,9 @@ internal sealed class MirrorHttpServer : IDisposable
     }
 
     public int Port { get; }
+
+    /// <summary>Where <see cref="WebMirrorOptions.WebAppFolder"/> is served; null when none is.</summary>
+    public string WebAppPath { get; }
 
     /// <summary>The viewers' URLs a person can open; the loopback's first when bound to every interface.</summary>
     public IReadOnlyList<string> Urls { get; }
@@ -234,6 +241,10 @@ internal sealed class MirrorHttpServer : IDisposable
             return Response.Refuse(400, "Bad Request", "a dot segment, backslash or NUL in the path");
         if (request.Path == SocketPath)
             return Upgrade(request);
+        if (WebAppPath != null && request.Path + "/" == WebAppPath)
+            return Response.Redirect(WebAppPath);
+        if (WebAppPath != null && request.Path.StartsWith(WebAppPath, StringComparison.Ordinal))
+            return WebAppFile(request.Path[WebAppPath.Length..]);
         if (!request.Path.StartsWith(_basePath, StringComparison.Ordinal))
             return Response.Refuse(404, "Not Found", "outside the app's base");
         return Resource(request.Path);
@@ -269,6 +280,46 @@ internal sealed class MirrorHttpServer : IDisposable
         {
             return Response.Refuse(404, "Not Found", "no such asset");
         }
+    }
+
+    /// <summary>The web app's path and folder (full, ending in a separator) when the options name a folder that exists.</summary>
+    private static (string Path, string Folder) WebAppOf(WebMirrorOptions options, string basePath, string app)
+    {
+        if (string.IsNullOrEmpty(options.WebAppFolder))
+            return (null, null);
+        string path = options.WebAppPath;
+        if (path is not { Length: > 1 } || path[0] != '/' || path[^1] != '/' || !SafePath(path) || path == basePath || path.StartsWith(SocketPath, StringComparison.Ordinal))
+            throw new ArgumentException($"WebAppPath {path} is not a path ending in / other than the app's base and the mirror's socket", nameof(options));
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.WebAppFolder)) + Path.DirectorySeparatorChar;
+        if (Directory.Exists(folder))
+            return (path, folder);
+        Console.WriteLine($"{app}: web mirror: nothing at {path}: {folder} does not exist");
+        return (null, null);
+    }
+
+    /// <summary>
+    /// A file of the web app, <paramref name="relative"/> to its folder: a route (no extension) is its <c>index.html</c>;
+    /// an HTML page gets <see cref="WebAppPath"/> as its <c>&lt;base href="/"&gt;</c>, as it was built for the root. No
+    /// policy of the mirror's: the app runs its own scripts, Blazor's runtime among them.
+    /// </summary>
+    private Response WebAppFile(string relative)
+    {
+        string file = Path.GetFullPath(Path.Combine(_webAppFolder, Path.HasExtension(relative) ? relative : "index.html"));
+        if (!file.StartsWith(_webAppFolder, StringComparison.Ordinal) || !File.Exists(file))
+            return Response.Refuse(404, "Not Found", "no such file of the web app");
+        byte[] body;
+        try
+        {
+            body = File.ReadAllBytes(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Response.Refuse(404, "Not Found", "unreadable");
+        }
+        string contentType = Path.GetExtension(file).Equals(".wasm", StringComparison.OrdinalIgnoreCase) ? "application/wasm" : StaticWebAssets.ContentTypeOf(file);
+        if (contentType == "text/html")
+            body = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(body).Replace("<base href=\"/\"", $"<base href=\"{WebAppPath}\""));
+        return Response.Ok(contentType.StartsWith("text/", StringComparison.Ordinal) ? contentType + "; charset=utf-8" : contentType, body);
     }
 
     private static Response Asset(string contentType, byte[] body)
@@ -404,6 +455,13 @@ internal sealed class Response(int status, string reason, string contentType, by
     public string Refusal { get; private init; }
 
     public static Response Ok(string contentType, byte[] body) => new Response(200, "OK", contentType, body);
+
+    public static Response Redirect(string location)
+    {
+        var moved = new Response(301, "Moved Permanently", "text/plain; charset=utf-8", []);
+        moved.Headers.Add("Location: " + location);
+        return moved;
+    }
 
     public static Response Refuse(int status, string reason, string why) => new Response(status, reason, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(reason + "\n")) { Refusal = why };
 

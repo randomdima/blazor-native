@@ -21,13 +21,28 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(BlazorNative)' == 'true'">
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
-    <!-- As BlazorNative.Sdk's package reference adds it: BLAZOR_NATIVE_WEB_MIRROR turns it on (Web-Mirror-Plan.md WM1). -->
-    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
+    <!-- As BlazorNative.Sdk's package reference adds it (Web-Mirror-Plan.md WM1); Program.cs registers it under WEB_MIRROR. -->
+    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" Condition="'$(BlazorNativeWebMirror)' != 'false'" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(BlazorNative)' == 'true' and '$(BlazorNativeWebMirror)' != 'false'">
+    <DefineConstants>$(DefineConstants);WEB_MIRROR</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(BlazorNative)' != 'true'">
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.0" PrivateAssets="all" />
   </ItemGroup>
+  <!-- UiDemoWeb=true: the native build also publishes its WebAssembly build into web/ beside it, which the web mirror
+       serves at /web/ (Program.cs), so one run shows the window, the mirror and the WebAssembly app. -->
+  <Target Name="UiDemoWeb" AfterTargets="Build" Condition="'$(UiDemoWeb)' == 'true' and '$(BlazorNative)' == 'true'">
+    <RemoveDir Directories="$(OutDir)web" />
+    <Exec Command="&quot;$([MSBuild]::ValueOrDefault('$(DOTNET_HOST_PATH)', 'dotnet'))&quot; publish &quot;$(MSBuildProjectFullPath)&quot; -c $(Configuration) -p:BlazorNative=false -p:UiDemoWeb=false -o &quot;$(OutDir)web&quot; --nologo -v q" />
+  </Target>
+  <Target Name="UiDemoWebPublish" AfterTargets="Publish" Condition="'$(UiDemoWeb)' == 'true' and '$(BlazorNative)' == 'true'">
+    <ItemGroup>
+      <_UiDemoWeb Include="$(OutDir)web/**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_UiDemoWeb)" DestinationFiles="@(_UiDemoWeb->'$(PublishDir)web/%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" />
   <Import Project="../../../3-framework/components/BlazorNative.Sdk/Sdk.targets" />
 </Project>

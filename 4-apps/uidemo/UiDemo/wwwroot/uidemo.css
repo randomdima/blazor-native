@@ -21,6 +21,10 @@ header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; back
 .brand { font-weight: bold; font-size: 16px; }
 .hint { flex-grow: 1; color: #9ca3af; font-size: 12px; }
 .current { color: #a5b4fc; }
+.mode { color: #d1d5db; font-size: 12px; }
+.way { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid #f3f4f6; }
+pre.cmd { margin: 0; padding: 6px 8px; border-radius: 6px; background: #f3f4f6; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.modes code { font-size: 12px; }
 .tabpanel { display: flex; flex-direction: column; flex-grow: 1; min-height: 0; }
 .tabs { display: flex; flex-shrink: 0; gap: 4px; padding: 8px 20px 0 20px; overflow-x: auto; overflow-y: hidden; background: #ffffff; border-bottom: 1px solid #d1d5db; }
 .tab { flex-shrink: 0; padding: 8px 16px; white-space: nowrap; border-bottom: 3px solid transparent; color: #4b5563; cursor: pointer; transition: color 150ms, border-bottom-color 150ms; }
@@ -323,7 +327,7 @@ h4 { margin: 8px 0; font-size: 16px; }
 @media (max-width: 640px) {
     header { gap: 12px; padding: 10px 12px; }
     .brand { flex-grow: 1; }
-    .hint { display: none; }
+    .hint, .mode { display: none; }
     .tabs { gap: 0; padding: 4px 4px 0 4px; }
     .tab { padding: 8px 9px; }
     .page { padding: 12px; }

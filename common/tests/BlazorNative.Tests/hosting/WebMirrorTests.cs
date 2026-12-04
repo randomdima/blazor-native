@@ -997,4 +997,121 @@ public class WebMirrorTests
         Assert.Equal(address, parsed?.ToString());
         Assert.Equal(port, parsedPort);
     }
+
+    /// <summary>Whoever runs an app that registers the mirror decides: the variable turns it off, or replaces what it names.</summary>
+    [Theory]
+    [InlineData(null, false, "127.0.0.1", 5000)]
+    [InlineData("", false, "127.0.0.1", 5000)]
+    [InlineData("off", true, null, 0)]
+    [InlineData(" OFF ", true, null, 0)]
+    [InlineData("0", true, null, 0)]
+    [InlineData("no", true, null, 0)]
+    [InlineData("on", false, "127.0.0.1", 5000)]
+    [InlineData("8123", false, "127.0.0.1", 8123)]
+    [InlineData("0.0.0.0:0", false, "0.0.0.0", 0)]
+    [InlineData("[::]:8123", false, "::", 8123)]
+    [InlineData("yes", false, "127.0.0.1", 5000)]
+    public void TheVariableWinsOverTheStartupsOptions(string value, bool off, string address, int port)
+    {
+        (bool isOff, IPAddress endpoint, int endpointPort) = WebMirrorService.EndpointOf(value, new WebMirrorOptions { Address = IPAddress.Loopback, Port = 5000 });
+        Assert.Equal(off, isOff);
+        Assert.Equal(address, endpoint?.ToString());
+        Assert.Equal(port, endpointPort);
+    }
+
+    /// <summary>A companion the app runs on without: a port it cannot listen on leaves the mirror off, not the app stopped.</summary>
+    [Fact]
+    public void APortTakenLeavesTheMirrorOffAndTheAppRunning()
+    {
+        var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        try
+        {
+            using var app = new MirroredApp(limits: options => options.Port = ((IPEndPoint)taken.LocalEndpoint).Port);
+            Assert.Null(app.Url);
+            Assert.Null(app.Mirror.Url);
+            Assert.Empty(app.Mirror.Urls);
+            Assert.Equal(0, app.Mirror.Viewers);
+            Assert.NotNull(app.Document.GetElementById("increment"));
+        }
+        finally
+        {
+            taken.Stop();
+        }
+    }
+
+    [Fact]
+    public void TheMirrorSaysWhereItServesAndWhenItsViewersChange()
+    {
+        using var app = new MirroredApp();
+        Assert.Equal(new[] { app.Url }, app.Mirror.Urls);
+        Assert.Null(app.Mirror.WebAppUrl);
+        var seen = new List<int>();
+        app.Mirror.Changed += () => seen.Add(app.Mirror.Viewers);
+        app.Frame();
+        Assert.Empty(seen);
+
+        using (var viewer = new SocketViewer(app))
+        {
+            viewer.Apply();
+            Assert.Equal(new[] { 1 }, seen);
+            app.Frame();
+            Assert.Equal(new[] { 1 }, seen);
+            Wait(viewer.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None).ContinueWith(_ => (byte[])null));
+        }
+        var clock = Stopwatch.StartNew();
+        while (app.Mirror.Viewers > 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            app.Frame();
+            Thread.Sleep(2);
+        }
+        Assert.Equal(new[] { 1, 0 }, seen);
+    }
+
+    /// <summary>
+    /// A published WebAssembly build served beside the mirror (<see cref="WebMirrorOptions.WebAppFolder"/>): its files
+    /// read-only under its path with no policy of the mirror's, its host page's base made that path, its routes the host
+    /// page; the app's own pages and files as before.
+    /// </summary>
+    [Fact]
+    public void AWebAppIsServedBesideTheMirror()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "bn-web-app-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(folder, "_framework"));
+        File.WriteAllText(Path.Combine(folder, "index.html"), "<!DOCTYPE html><html><head><base href=\"/\" /></head><body><div id=\"app\"></div><script src=\"_framework/blazor.webassembly.js\"></script></body></html>");
+        File.WriteAllBytes(Path.Combine(folder, "_framework", "dotnet.native.wasm"), [0, 0x61, 0x73, 0x6d]);
+        try
+        {
+            using var app = new MirroredApp(limits: options => options.WebAppFolder = folder);
+            int port = app.Port;
+            Assert.Equal($"http://127.0.0.1:{port}/web/", app.Mirror.WebAppUrl);
+
+            (int status, string head, string body) = Raw(port, Get(port, "/web"));
+            Assert.Equal(301, status);
+            Assert.Contains("Location: /web/", head);
+            foreach (string page in (string[])["/web/", "/web/counter", "/web/index.html"])
+            {
+                (status, head, body) = Raw(port, Get(port, page));
+                Assert.Equal(200, status);
+                Assert.Contains("Content-Type: text/html; charset=utf-8", head);
+                Assert.DoesNotContain("Content-Security-Policy", head);
+                Assert.Contains("<base href=\"/web/\" />", body);
+                Assert.Contains("_framework/blazor.webassembly.js", body);
+            }
+            (status, head, _) = Raw(port, Get(port, "/web/_framework/dotnet.native.wasm"));
+            Assert.Equal(200, status);
+            Assert.Contains("Content-Type: application/wasm", head);
+            Assert.Equal(404, Raw(port, Get(port, "/web/_framework/missing.js")).Status);
+            Assert.Equal(400, Raw(port, Get(port, "/web/%2e%2e/%2e%2e/etc/passwd")).Status);
+            Assert.Equal(404, Raw(port, Get(port, "/web//tmp/elsewhere.txt")).Status);
+
+            (status, _, body) = Raw(port, Get(port, "/"));
+            Assert.Equal(200, status);
+            Assert.Contains("mirror.js", body);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

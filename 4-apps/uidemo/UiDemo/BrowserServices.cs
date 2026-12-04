@@ -8,7 +8,19 @@ public static partial class DemoServices
 {
     /// <summary>The demo's services in a browser: stand-ins, as a browser answers them only through JavaScript, which the demo does not use.</summary>
     public static IServiceCollection AddDemoServices(this IServiceCollection services)
-        => services.AddSingleton<IDemoPage, BrowserServices>().AddSingleton<IDemoCosts, BrowserServices>();
+        => services.AddSingleton<IDemoPage, BrowserServices>().AddSingleton<IDemoCosts, BrowserServices>().AddSingleton<IDemoHost, BrowserHost>();
+}
+
+/// <summary><see cref="IDemoHost"/> in a browser: Blazor's WebAssembly runtime, a session per browser, no mirror.</summary>
+public sealed class BrowserHost : IDemoHost
+{
+    public DemoMode Mode => DemoMode.WebAssembly;
+
+    public string Platform => "browser";
+
+    public DemoMirror Mirror => DemoMirror.None;
+
+    public event Action Changed { add { } remove { } }
 }
 
 /// <summary>

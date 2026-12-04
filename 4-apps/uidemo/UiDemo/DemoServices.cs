@@ -40,6 +40,46 @@ public interface IDemoCosts
     DemoUpdateCosts LastUpdate { get; }
 }
 
+/// <summary>How this instance of the demo runs, for the Modes tab and the header: natively or in a browser, and the web mirror.</summary>
+public interface IDemoHost
+{
+    DemoMode Mode { get; }
+
+    /// <summary>The platform drawn on natively (Wayland, Win32, X11, Android, Headless), or <c>browser</c>.</summary>
+    string Platform { get; }
+
+    /// <summary>The web mirror's state as of the last update.</summary>
+    DemoMirror Mirror { get; }
+
+    /// <summary>Raised before a frame, on the renderer's thread, when <see cref="Mirror"/> changed.</summary>
+    event Action Changed;
+}
+
+public enum DemoMode
+{
+    /// <summary>Natively, in a window, drawn through Vulkan.</summary>
+    Window,
+
+    /// <summary>Natively with no window: frames drawn off screen (<c>BLAZOR_NATIVE_PLATFORM=Headless</c>).</summary>
+    Headless,
+
+    /// <summary>Natively, as a view in another app's page (the shell).</summary>
+    View,
+
+    /// <summary>As a Blazor WebAssembly app in a browser, a session of its own.</summary>
+    WebAssembly,
+}
+
+/// <param name="Built">Whether the build carries the mirror at all.</param>
+/// <param name="Urls">Where viewers open it; empty while it serves nothing.</param>
+/// <param name="WebAppUrl">The WebAssembly build served beside it, if any.</param>
+public sealed record DemoMirror(bool Built, IReadOnlyList<string> Urls, int Viewers, string WebAppUrl)
+{
+    public static readonly DemoMirror None = new DemoMirror(false, [], 0, null);
+
+    public bool Serving => Urls.Count > 0;
+}
+
 public readonly record struct DemoRect(double X, double Y, double Width, double Height);
 
 /// <param name="Bytes">Allocated on the UI thread meanwhile.</param>
@@ -51,5 +91,4 @@ public readonly record struct DemoEventCosts(double Milliseconds, long Bytes, in
 public readonly record struct DemoUpdateCosts(bool LaidOut, double StyleMilliseconds, double LayoutMilliseconds, double PaintMilliseconds,
     long StyleBytes, long LayoutBytes, long PaintBytes, int ElementsRestyled, int Boxes, int BlockLayouts, int BoxesClassified, int PaintCommands);
 
-/// <summary>The demo's services; <c>AddDemoServices</c> is in EngineServices.cs natively and in BrowserServices.cs on the web.</summary>
-public static partial class DemoServices;
+/// <summary>The demo's services; <c>AddDemoServices</c> is in EngineServices.cs natively and in BrowserServices.cs on the web.</summary>public static partial class DemoServices;

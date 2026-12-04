@@ -1,0 +1,27 @@
+@* How this instance runs, in the header on every tab; the Modes tab has the rest. Kept current as viewers come and go. *@
+@implements IDisposable
+@inject IDemoHost Host
+<span class="mode" id="mode">@Summary()</span>
+
+@code {
+    protected override void OnInitialized() => Host.Changed += Changed;
+
+    private void Changed() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Host.Changed -= Changed;
+
+    private string Summary()
+    {
+        string mode = Host.Mode switch
+        {
+            DemoMode.Window => $"Native, {Host.Platform} window",
+            DemoMode.Headless => "Native, headless",
+            DemoMode.View => "Native, a view",
+            _ => "WebAssembly in this browser",
+        };
+        DemoMirror mirror = Host.Mirror;
+        if (mirror.Serving)
+            return $"{mode} · mirrored to {mirror.Viewers} {(mirror.Viewers == 1 ? "viewer" : "viewers")}";
+        return mirror.Built && Host.Mode != DemoMode.View ? mode + " · mirror off" : mode;
+    }
+}

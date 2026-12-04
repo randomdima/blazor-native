@@ -469,7 +469,7 @@ void UiDemoProof()
     using DevToolsPage viewer = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-uidemo"), Size.Width, Size.Height, Ratio);
     viewer.Navigate(url);
     Step("after load", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "load")), MirrorScripts(viewer));
-    foreach ((string id, string title) in (ReadOnlySpan<(string, string)>)[("form", "Form"), ("data", "Data"), ("widgets", "Widgets"), ("events", "Events"), ("scroll", "Scrolling"), ("tests", "Tests")])
+    foreach ((string id, string title) in (ReadOnlySpan<(string, string)>)[("form", "Form"), ("data", "Data"), ("widgets", "Widgets"), ("events", "Events"), ("scroll", "Scrolling"), ("tests", "Tests"), ("modes", "Modes")])
     {
         if (Measure(viewer, "#tab-" + id) is not { } tab)
         {

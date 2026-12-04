@@ -1,8 +1,8 @@
 # uidemo
 
-uidemo is a tour of desktop UI built with Razor components. It has tabs of dashboards, forms, data, widgets, events, scrolling and tests.
+uidemo is a tour of desktop UI built with Razor components. It has tabs of dashboards, forms, data, widgets, events, scrolling, tests, and the ways it runs (Modes).
 
-It does not use a browser, WebView or JavaScript. Its own HTML and CSS engine draws everything through Vulkan. The same components also run in a browser as a Blazor WebAssembly app, from the Blazor Native repository (below).
+It does not use a browser, WebView or JavaScript. Its own HTML and CSS engine draws everything through Vulkan. While it runs, browsers can show and use its page too (the web mirror), and the same components also build as a Blazor WebAssembly app that runs in any browser (below, "Ways to run").
 
 The same files run on Linux and on Windows.
 
@@ -57,6 +57,29 @@ If something the app needs is missing, the app says what is missing and how to i
 To list everything the app found, set `BLAZOR_NATIVE_CHECK=1` before starting it:
 - on Linux: `BLAZOR_NATIVE_CHECK=1 dotnet uidemo.dll` (`BLAZOR_NATIVE_CHECK=1 ./uidemo` for an `-aot` build);
 - on Windows: `set BLAZOR_NATIVE_CHECK=1` first, then start the app.
+
+## Ways to run
+
+The Modes tab shows how the running app was started, the web mirror's address and how many browsers are viewing it, and these commands. The header shows the short form on every tab. Commands are for Linux; on Windows, `set NAME=value` first, then start the app.
+
+| Way | Command | What you get | Off |
+|---|---|---|---|
+| Native window | `dotnet uidemo.dll` (`./uidemo` for an `-aot` build) | The app in its window, drawn through Vulkan. | Close the window or press Ctrl+C. |
+| Web mirror | On with every native run | The app prints `uidemo: web mirror at http://127.0.0.1:PORT/`. Open that URL in a browser on the same machine: it shows the app's page live, and a click, a typed value or a key there acts on the app. Every browser and the window share one session. | `BLAZOR_NATIVE_WEB_MIRROR=off dotnet uidemo.dll` |
+| Web mirror at a fixed port | `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:8123 dotnet uidemo.dll` | As above, at `http://127.0.0.1:8123/`. | As above. |
+| Web mirror for other machines | `BLAZOR_NATIVE_WEB_MIRROR=0.0.0.0:8123 dotnet uidemo.dll` | Every network interface; the app prints this machine's addresses. | As above. |
+| Headless, a server for browsers | `BLAZOR_NATIVE_PLATFORM=Headless dotnet uidemo.dll` | No window: the app draws off screen and browsers use it through the mirror. Needs Vulkan, not a desktop session. | Ctrl+C. |
+| WebAssembly | Built from the source (below) | The same components running in the browser itself, each browser tab a session of its own; nothing native runs. | |
+| All at once | A WebAssembly build's `wwwroot` folder in `web/wwwroot` beside the app, then `dotnet uidemo.dll` | The window, the mirror, and the WebAssembly app at `http://127.0.0.1:PORT/web/` on the mirror's address. | Each as above. |
+
+The mirror has no login: anyone who can reach its address and port can see and use the app, and traffic is plain HTTP. That is why uidemo listens on this machine only (127.0.0.1) unless told otherwise. `BLAZOR_NATIVE_WEB_MIRROR` takes `off`, `on` (uidemo's own choice), a port (`8123`), or an address and port (`127.0.0.1:8123`, `[::1]:8123`, `0.0.0.0:8123`); it wins over what the app's startup sets.
+
+From the source (the Blazor Native SDK's uidemo project, or the repository's `4-apps/uidemo/UiDemo`), in the project's folder:
+
+- **Native, with the mirror:** `dotnet run -c Release`; add `BLAZOR_NATIVE_PLATFORM=Headless` before it for no window.
+- **WebAssembly:** `dotnet publish -c Release -p:BlazorNative=false -o out-web`, then serve `out-web/wwwroot` with any static file server.
+- **All at once:** `dotnet run -c Release -p:UiDemoWeb=true`. The native build also publishes the WebAssembly build into `web/` beside it, and the mirror serves it at `/web/`.
+- **Without the mirror:** at run time `BLAZOR_NATIVE_WEB_MIRROR=off`; in code, remove the `AddWebMirror` call from `Program.cs`; in the build, `-p:BlazorNativeWebMirror=false` leaves the mirror's assembly out and compiles the call out with it.
 
 ## Android (preview)
 

@@ -158,8 +158,11 @@ public static class UiHost
         }
     }
 
-    /// <summary>The platform's name: OsNet on os.net, else the desktop's (<see cref="DesktopPlatform"/>).</summary>
-    internal static string PlatformName => UiPlatform.OnOsNet ? "OsNet" : DesktopPlatform;
+    /// <summary>
+    /// The name of the platform a window opens on in this process: OsNet on os.net, else the desktop's (<see cref="DesktopPlatform"/>),
+    /// <c>Headless</c> for none; null when there is none.
+    /// </summary>
+    public static string PlatformName => UiPlatform.OnOsNet ? "OsNet" : DesktopPlatform;
 
     /// <summary>
     /// The desktop platform's name: Win32 on Windows; Android there; on Linux Wayland in a Wayland session, else X11 with an X

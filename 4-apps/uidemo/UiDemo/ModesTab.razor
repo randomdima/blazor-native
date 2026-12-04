@@ -1,0 +1,99 @@
+@* The ways the demo runs: how this instance runs, the web mirror's state, and each way's command and how to turn it off.
+   The commands are run in the project's folder. *@
+@implements IDisposable
+@inject IDemoHost Host
+
+<div class="split modes">
+    <div class="column side">
+        <div class="card" id="modes-now">
+            <h3>This instance</h3>
+            @switch (Host.Mode)
+            {
+                case DemoMode.Window:
+                    <p>Native, in a window on @Host.Platform. Blazor Native lays out and draws this page itself through Vulkan, in the app's process: no browser, no JavaScript.</p>
+                    break;
+                case DemoMode.Headless:
+                    <p>Native and headless: no window, each frame drawn off screen through Vulkan. Browsers see and use it through the web mirror.</p>
+                    break;
+                case DemoMode.View:
+                    <p>Native, as a view in another app's page. That app's web mirror, when on, shows this view in a frame.</p>
+                    break;
+                default:
+                    <p>In this browser, as a Blazor WebAssembly app: Blazor's runtime runs the same components here, and this tab is a session of its own. The Tests tab's figures are the engine's, so there are none here.</p>
+                    break;
+            }
+        </div>
+        <div class="card" id="modes-mirror">
+            <h3>Web mirror</h3>
+            @if (mirror.Serving)
+            {
+                <p>On, at:</p>
+                @foreach (string url in mirror.Urls)
+                {
+                    <pre class="cmd">@url</pre>
+                }
+                <p><span class="figure" id="modes-viewers">@mirror.Viewers</span> @(mirror.Viewers == 1 ? "viewer" : "viewers") now.</p>
+                <p>A browser at that address shows this page live: the same controls in the same state. A click, a typed value or a key there acts on this app, and the window follows. In a browser, this panel is the native app's: you are one of the viewers.</p>
+                <p class="muted">No login: whoever can reach the address can see and use the app. This demo listens on this machine only unless told otherwise.</p>
+                @if (mirror.WebAppUrl != null)
+                {
+                    <p>The WebAssembly build of the same app, each browser a session of its own:</p>
+                    <pre class="cmd">@mirror.WebAppUrl</pre>
+                }
+            }
+            else if (Host.Mode == DemoMode.WebAssembly)
+            {
+                <p>Not here: a browser is a viewer of a native app's mirror, and this one runs the app itself.</p>
+            }
+            else if (Host.Mode == DemoMode.View)
+            {
+                <p>Not this view's own: the page that shows it has the mirror.</p>
+            }
+            else if (mirror.Built)
+            {
+                <p>Off (<code>BLAZOR_NATIVE_WEB_MIRROR=off</code>).</p>
+            }
+            else
+            {
+                <p>Not in this build: the startup registers none, or it was built with <code>-p:BlazorNativeWebMirror=false</code>.</p>
+            }
+        </div>
+    </div>
+    <div class="card grow" id="modes-ways">
+        <h3>Ways to run it</h3>
+        <p class="muted">In the project's folder. Each native way runs one app; the mirror's viewers share it, while each WebAssembly tab runs its own.</p>
+        @foreach (DemoWays.Way way in DemoWays.All)
+        {
+            <div class="way">
+                <b>@way.Title</b>
+                @if (way.Text != null)
+                {
+                    <span>@way.Text</span>
+                }
+                @foreach (string command in way.Commands)
+                {
+                    <pre class="cmd">@command</pre>
+                }
+                <span class="muted">@way.Off</span>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private DemoMirror mirror;
+
+    protected override void OnInitialized()
+    {
+        mirror = Host.Mirror;
+        Host.Changed += Changed;
+    }
+
+    private void Changed() => InvokeAsync(() =>
+    {
+        mirror = Host.Mirror;
+        StateHasChanged();
+    });
+
+    public void Dispose() => Host.Changed -= Changed;
+}

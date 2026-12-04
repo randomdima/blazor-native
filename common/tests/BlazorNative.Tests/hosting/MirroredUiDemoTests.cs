@@ -36,9 +36,11 @@ public class MirroredUiDemoTests
         demo.Press(UiKey.Other, '7');
         Assert.NotNull(demo.Document.GetElementById("page-tests"));
         demo.Press(UiKey.ArrowRight);
+        Assert.NotNull(demo.Document.GetElementById("page-modes"));
+        demo.Press(UiKey.ArrowRight);
         Assert.NotNull(demo.Document.GetElementById("page-dashboard"));
         demo.Press(UiKey.End);
-        Assert.Equal("Tests", demo.Text("current"));
+        Assert.Equal("Modes", demo.Text("current"));
     }
 
     [Fact]

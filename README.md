@@ -19,6 +19,16 @@ The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.n
 
 The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([common/Design.md](common/Design.md)). os.net consumes it as packages.
 
+## Ways to run an app
+
+One Blazor app, unchanged components, three ways; UiDemo shows all three, and its Modes tab says which one it is in ([4-apps/uidemo/UiDemo/README.md](4-apps/uidemo/UiDemo/README.md)):
+
+- **Native:** the app in its own process, drawn by the engine through Vulkan: in a window (`dotnet run`), or headless with no window (`BLAZOR_NATIVE_PLATFORM=Headless`).
+- **Web mirror:** the native app also serves its live page to browsers. Every browser shows the same controls in the same state, and its input acts on the one app. On by `builder.Services.AddWebMirror()` in the native startup or by `BLAZOR_NATIVE_WEB_MIRROR`, which also turns it `off` and wins over the startup's address and port; no login, so bind it as wide as you mean it to reach ([Web-Mirror-Plan.md](common/Web-Mirror-Plan.md)). Headless with the mirror on, the app is a server for browsers.
+- **WebAssembly:** the same project built as a stock Blazor WebAssembly app (`-p:BlazorNative=false`), each browser running its own copy; no native code ([Hosting-Model-Plan.md](common/Hosting-Model-Plan.md) HM8).
+
+They run at once: UiDemo's `dotnet run --project 4-apps/uidemo/UiDemo -c Release -p:UiDemoWeb=true` opens the window, mirrors it on 127.0.0.1, and serves its WebAssembly build at `/web/` on the mirror's address.
+
 ## Layout
 
 Four layers, each depending only on the ones below it, split into feature slices, and a root `common/` for what spans them; the rules are in [Structure-Plan.md](common/Structure-Plan.md), and `Test` checks them. Each folder's README lists its slices.

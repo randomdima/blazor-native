@@ -1,6 +1,10 @@
 #if BLAZOR_NATIVE
 using BlazorNative;
+using BlazorNative.App;
 using BlazorNative.Components;
+#if WEB_MIRROR
+using BlazorNative.WebMirror;
+#endif
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,7 +16,46 @@ public static partial class DemoServices
     public static IServiceCollection AddDemoServices(this IServiceCollection services)
         => services.AddSingleton<EngineServices>()
             .AddSingleton<IDemoPage>(static s => s.GetRequiredService<EngineServices>())
-            .AddSingleton<IDemoCosts>(static s => s.GetRequiredService<EngineServices>());
+            .AddSingleton<IDemoCosts>(static s => s.GetRequiredService<EngineServices>())
+            .AddSingleton<IDemoHost, EngineHost>();
+}
+
+/// <summary>
+/// <see cref="IDemoHost"/> natively: the platform the host opens (<see cref="UiHost.PlatformName"/>), or a view's seat,
+/// and the web mirror when startup registered it (<c>AddWebMirror</c>). One started only by <c>BLAZOR_NATIVE_WEB_MIRROR</c>
+/// is the host's own, not in the container, so it is not seen here.
+/// </summary>
+public sealed class EngineHost : IDemoHost
+{
+#if WEB_MIRROR
+    private readonly WebMirrorService _mirror;
+
+    public EngineHost(UiWindow window, IServiceProvider services)
+    {
+        Mode = ModeOf();
+        _mirror = services.GetService<WebMirrorService>();
+        // Raised after an update or at the host's start; the components render before the next frame, as in any frame callback.
+        if (_mirror != null)
+            _mirror.Changed += () => window.RequestAnimationFrame(_ => Changed?.Invoke());
+    }
+
+    public DemoMirror Mirror => _mirror == null ? DemoMirror.None : new DemoMirror(true, _mirror.Urls, _mirror.Viewers, _mirror.WebAppUrl);
+
+    public event Action Changed;
+#else
+    public EngineHost() => Mode = ModeOf();
+
+    public DemoMirror Mirror => DemoMirror.None;
+
+    public event Action Changed { add { } remove { } }
+#endif
+
+    private static DemoMode ModeOf()
+        => UiViewSeat.Current != null ? DemoMode.View : UiHost.PlatformName == "Headless" ? DemoMode.Headless : DemoMode.Window;
+
+    public DemoMode Mode { get; }
+
+    public string Platform => Mode == DemoMode.View ? "a view" : UiHost.PlatformName ?? "none";
 }
 
 /// <summary>

@@ -8,6 +8,11 @@ namespace BlazorNative.WebMirror;
 /// The web mirror registered by an app's native startup (Web-Mirror-Plan.md WM1), under <c>#if BLAZOR_NATIVE</c> as the
 /// rest of it: <c>builder.Services.AddWebMirror();</c>. Pages, components and services do not change.
 /// </summary>
+/// <remarks>
+/// <c>BLAZOR_NATIVE_WEB_MIRROR</c> wins over the startup's options, so whoever runs the app decides: <c>off</c> (or
+/// <c>0</c>, <c>false</c>, <c>no</c>) serves nothing, a port or <c>address:port</c> replaces what it names, <c>on</c>
+/// keeps the options.
+/// </remarks>
 public static class WebMirrorServices
 {
     /// <summary>
@@ -65,4 +70,17 @@ public sealed class WebMirrorOptions
 
     /// <summary>The largest message a viewer may send (a field's value crosses whole with each event on it); a larger one, or more than 16 of them a second, closes its connection.</summary>
     public int MaxMessageBytes { get; set; } = 1 << 20;
+
+    /// <summary>
+    /// A published Blazor WebAssembly build of the app (its <c>wwwroot</c>), served read-only at <see cref="WebAppPath"/>
+    /// beside the mirror: each browser there runs the app itself, a session of its own. Null, the default, serves none.
+    /// </summary>
+    /// <remarks>
+    /// Built for <c>/</c>, as Blazor's templates are: its HTML pages are served with <c>&lt;base href="/"&gt;</c> as
+    /// <see cref="WebAppPath"/>, and a path without an extension under it is its <c>index.html</c>, the app's routes.
+    /// </remarks>
+    public string WebAppFolder { get; set; }
+
+    /// <summary>Where <see cref="WebAppFolder"/> is served: an absolute path ending in <c>/</c>, outside the app's own base.</summary>
+    public string WebAppPath { get; set; } = "/web/";
 }

@@ -20,7 +20,8 @@ namespace BlazorNative.WebMirror;
 /// <remarks>
 /// <para>
 /// Started by <see cref="WebMirrorServices.AddWebMirror"/>, or by <c>BLAZOR_NATIVE_WEB_MIRROR</c> for an app that does not
-/// register it (<c>on</c>, a port, or <c>address:port</c>). With no viewer it costs one check after each update, and the document's feed is
+/// register it (<c>on</c>, a port, or <c>address:port</c>); for one that does, the variable's <c>off</c>, port or address
+/// wins over its options. With no viewer it costs one check after each update, and the document's feed is
 /// off; from the first viewer's join on, the app writes its elements' event attributes into the document
 /// (<see cref="UiAppPage.MarkEvents"/>), one attribute per handler and flag as they render, and they stay after the last
 /// viewer leaves.
@@ -52,28 +53,55 @@ public sealed class WebMirrorService : IUiPageCompanion
     private const string Variable = "BLAZOR_NATIVE_WEB_MIRROR";
 
     /// <summary>The mirror as <c>BLAZOR_NATIVE_WEB_MIRROR</c> asks for it: <c>on</c>, a port, or <c>address:port</c> (<c>[address]:port</c> for IPv6).</summary>
-    public WebMirrorService() : this(OptionsOf(Environment.GetEnvironmentVariable(Variable)))
+    public WebMirrorService() : this(new WebMirrorOptions())
     {
     }
 
-    public WebMirrorService(WebMirrorOptions options) => _options = options ?? throw new ArgumentNullException(nameof(options));
+    /// <summary>The mirror with <paramref name="options"/>, unless <c>BLAZOR_NATIVE_WEB_MIRROR</c> says otherwise (<see cref="WebMirrorServices"/>).</summary>
+    public WebMirrorService(WebMirrorOptions options)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        (_off, _address, _port) = EndpointOf(Environment.GetEnvironmentVariable(Variable), options);
+    }
 
-    /// <summary>The viewers' URL once attached: the app's base on the server, the loopback's when bound to every interface.</summary>
+    private readonly bool _off;
+    private readonly IPAddress _address;
+    private readonly int _port;
+
+    /// <summary>The viewers' URL once attached: the app's base on the server, the loopback's when bound to every interface; null while it serves nothing.</summary>
     public string Url { get; private set; }
+
+    /// <summary>Every URL a viewer can open once attached (<see cref="Url"/> first; bound to every interface, this machine's other IPv4 addresses too); empty while it serves nothing.</summary>
+    public IReadOnlyList<string> Urls { get; private set; } = [];
+
+    /// <summary>The URL of <see cref="WebMirrorOptions.WebAppFolder"/> beside <see cref="Url"/>; null when none is served.</summary>
+    public string WebAppUrl { get; private set; }
 
     /// <summary>The viewers connected now, as of the last update.</summary>
     public int Viewers => _viewers;
+
+    /// <summary>Raised on the UI thread once the mirror serves (<see cref="Urls"/>), and after each update in which <see cref="Viewers"/> changed.</summary>
+    public event Action Changed;
 
     /// <summary>The fan-out, for measuring; null before <see cref="Attach"/>.</summary>
     internal MirrorFanOut FanOut => _fanOut;
 
     internal MirrorHttpServer Server => _server;
 
-    private static WebMirrorOptions OptionsOf(string value)
+    /// <summary>The variable over <paramref name="options"/>: off, or the address and port it names in place of theirs.</summary>
+    internal static (bool Off, IPAddress Address, int Port) EndpointOf(string value, WebMirrorOptions options)
     {
+        if (string.IsNullOrWhiteSpace(value))
+            return (false, options.Address, options.Port);
+        if (value.Trim().ToLowerInvariant() is "0" or "off" or "false" or "no")
+            return (true, null, 0);
         if (!TryEndpointOf(value, out IPAddress address, out int port))
-            Console.WriteLine($"{Variable}={value} is not on, a port from 1024, or address:port ([address]:port for IPv6): serving on every interface at a free port");
-        return new WebMirrorOptions { Address = address, Port = port };
+        {
+            Console.WriteLine($"{Variable}={value} is not on, off, a port from 1024, or address:port ([address]:port for IPv6): serving as the app's startup says");
+            return (false, options.Address, options.Port);
+        }
+        bool on = value.Trim().Equals("on", StringComparison.OrdinalIgnoreCase);
+        return (false, address ?? options.Address, on ? options.Port : port);
     }
 
     /// <summary>
@@ -108,18 +136,40 @@ public sealed class WebMirrorService : IUiPageCompanion
         if (_app != null)
             throw new InvalidOperationException("the web mirror is attached to a page already");
         _app = app;
+        if (_off)
+        {
+            Console.WriteLine($"{app.Name}: web mirror off ({Variable}={Environment.GetEnvironmentVariable(Variable)})");
+            return;
+        }
+        try
+        {
+            _server = new MirrorHttpServer(app, _options, _address, _port, Joined, Left, Received);
+        }
+        catch (Exception e) when (e is SocketException or PlatformNotSupportedException)
+        {
+            // A companion: the app runs on without it (the port taken, a runtime without sockets).
+            Console.WriteLine($"{app.Name}: web mirror off: it could not listen on {_address?.ToString() ?? "every interface"} port {_port}: {e.Message}");
+            return;
+        }
         _fanOut = new MirrorFanOut(app.Page.Document);
         _fanOut.NavigationRequested += url => _app.Navigate?.Invoke(url);
-        _server = new MirrorHttpServer(app, _options, Joined, Left, Received);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;
         app.Page.AfterUpdate += Flush;
         app.Page.Interaction.Called += Called;
-        Url = _server.Urls[0];
+        Urls = _server.Urls;
+        Url = Urls[0];
+        if (_server.WebAppPath != null)
+            WebAppUrl = new Uri(new Uri(Url), _server.WebAppPath).AbsoluteUri;
         if (_options.Started != null)
             _options.Started(Url);
         else
-            Console.WriteLine($"{app.Name}: web mirror at {string.Join(" and ", _server.Urls)} (no authentication: anyone who can reach port {_server.Port} can see and drive the app)");
+        {
+            Console.WriteLine($"{app.Name}: web mirror at {string.Join(" and ", Urls)} (no authentication: anyone who can reach port {_server.Port} can see and drive the app)");
+            if (WebAppUrl != null)
+                Console.WriteLine($"{app.Name}: the WebAssembly build at {WebAppUrl}");
+        }
+        Changed?.Invoke();
     }
 
     private void Joined(ViewerConnection viewer)
@@ -143,12 +193,15 @@ public sealed class WebMirrorService : IUiPageCompanion
         if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
             return;
         TakeViewers();
+        int viewers = _viewers;
         _viewers = _fanOut.Viewers;
         SetLocation();
         _fanOut.Flush();
         if (_domFile != null && _viewers > 0)
             _domWritten = WriteDocument(_app.Page.Document, _domFile, _domWritten);
         FlushFrames();
+        if (_viewers != viewers)
+            Changed?.Invoke();
     }
 
     /// <summary>Frames waiting for their view given it once it is open; each view's changes sent to its frames; a closed view's frames told.</summary>
