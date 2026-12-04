@@ -138,7 +138,8 @@ public sealed class BlazorNativeViews : IDisposable
         AssemblyLoadContext context = app.Path != null ? new GuestContext(name, app.AppDirectory) : null;
         var connection = new UiViewConnection(name, guest, app.AppName, app.AppDirectory) { AssetsRegistered = assets => _assets[name] = assets, StartPath = startPath };
         if (context != null)
-            _assets[name] = StaticWebAssets.Find(app.AppDirectory, app.AppName, connection.BaseAddress);   // paths the host reads (ER18)
+            _assets[name] = StaticWebAssets.Find(app.AppDirectory, app.AppName, connection.BaseAddress) is { Layout: not StaticWebAssetsLayout.None } found
+                ? found : new ViewFiles(connection.BaseAddress, app.AppDirectory);       // paths the host reads (ER18); a DOM-API app's files beside it
         string start = string.IsNullOrEmpty(startPath) ? null : connection.BaseAddress + startPath.TrimStart('/');
         var applier = new MirrorApplier(host, _text, _page.Diagnostics, _page.Resources, connection.BaseAddress, start);
         var view = new UiView(this, name, applier, context);
@@ -193,12 +194,20 @@ public sealed class BlazorNativeViews : IDisposable
         {
             Assembly main = context.LoadFromAssemblyPath(app.Path);
             Type channelType = context.LoadFromAssemblyName(new AssemblyName("BlazorNative.Mirror")).GetType("BlazorNative.Mirror.MirrorChannel", throwOnError: true);
-            Type connectionType = context.LoadFromAssemblyName(new AssemblyName("BlazorNative.Components")).GetType("BlazorNative.Components.UiViewConnection", throwOnError: true);
             object channel = Activator.CreateInstance(channelType, parts.Inbox, parts.Outbox, parts.Arrived, parts.PeerArrived);
-            object connection = Activator.CreateInstance(connectionType, name, channel, app.AppName, app.AppDirectory);
-            connectionType.GetProperty(nameof(UiViewConnection.StartPath))!.SetValue(connection, startPath);
             MethodInfo entry = main.EntryPoint ?? throw new InvalidOperationException($"{app.Path} has no entry point");
             Func<int> startup = () => Invoke(entry, []);
+            Assembly components = context.LoadFromAssemblyName(new AssemblyName("BlazorNative.Components"));
+            if (AssemblyLoadContext.GetLoadContext(components) != context)
+            {
+                // An app on the DOM API has no components beside it, and would get the host's: its own engine's seat instead.
+                Type seatType = context.LoadFromAssemblyName(new AssemblyName("BlazorNative.App")).GetType("BlazorNative.App.UiViewSeat", throwOnError: true);
+                object seat = Activator.CreateInstance(seatType, channel, UiViewConnection.ViewBase(name));
+                return (int)seatType.GetMethod(nameof(UiViewSeat.Run))!.MakeGenericMethod(typeof(int)).Invoke(null, [seat, startup])!;
+            }
+            Type connectionType = components.GetType("BlazorNative.Components.UiViewConnection", throwOnError: true);
+            object connection = Activator.CreateInstance(connectionType, name, channel, app.AppName, app.AppDirectory);
+            connectionType.GetProperty(nameof(UiViewConnection.StartPath))!.SetValue(connection, startPath);
             return (int)connectionType.GetMethod(nameof(UiViewConnection.Run))!.MakeGenericMethod(typeof(int)).Invoke(null, [connection, startup])!;
         }
         catch (TargetInvocationException e) when (e.InnerException != null)

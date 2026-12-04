@@ -67,6 +67,18 @@ namespace BlazorNative.Mirror
 
         public Document Document => _feed.Document;
 
+        /// <summary>
+        /// Marks <paramref name="element"/> as listening to every event the engine raises, by the <c>on…</c> attributes the
+        /// host reads (Blazor's event attributes), so the host sends each one back: for a document whose listeners are added
+        /// in code, which no attribute names (an app on the DOM API). Every pointer move then crosses.
+        /// </summary>
+        public static void ListenToEverything(Element element)
+        {
+            ArgumentNullException.ThrowIfNull(element);
+            for (int type = 0; type <= (int)UiEventType.LostPointerCapture; type++)
+                element.SetAttribute("on" + System.Text.Encoding.UTF8.GetString(MirrorNames.Event((UiEventType)type)), "");
+        }
+
         /// <summary>The batches sent.</summary>
         public int Batches => _sent;
 

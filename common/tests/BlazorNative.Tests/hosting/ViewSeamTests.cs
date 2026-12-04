@@ -228,6 +228,69 @@ public class ViewSeamTests
     }
 
     /// <summary>
+    /// An app on the DOM API that calls <see cref="UiHost.Run"/> itself (the C# samples' shape, Tech-Debt S103) runs as the
+    /// view it was started as, with no window: its page mirrored, its listeners run by clicks in the view, its title and an
+    /// image beside its page read by the host; closed from the host, its run returns.
+    /// </summary>
+    [Fact]
+    public void AnAppOnTheDomApiRunsAsItsViewThroughUiHostRun()
+    {
+        string root = Directory.CreateTempSubdirectory("bn-view-dom-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "mark.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"#15803d\" /></svg>");
+            int code = -1;
+            using BlazorNativeHost host = StartShell(builder => builder.Views.Add("dom", _ =>
+            {
+                var text = (TextPort)TextPorts.Vendored;
+                var page = new UiPage(Path.Combine(root, "dom.html"), """
+                    <!DOCTYPE html>
+                    <html><head><title>Clicks: 0</title></head>
+                    <body><button id="more">More</button><img src="mark.svg" alt="" /></body></html>
+                    """, text, new GlyphCache(text));
+                int clicks = 0;
+                Element title = page.Document.DocumentElement!.FirstElementChild!.FirstElementChild!;
+                page.Document.GetElementById("more")!.AddEventListener(UiEventType.Click, _ => title.TextContent = $"Clicks: {++clicks}");
+                return code = UiHost.Run("dom", page);
+            }));
+            BlazorNativeViews views = Views(host);
+            Until(host, () => Tabs(host).SequenceEqual(["Clicks: 0"]), "the DOM app's title in its tab");
+            UiView view = views["dom"];
+            Assert.Equal(BlazorNativeHost.Origin + "apps/dom/", view.Applier.Location);
+            Element image = Images(view.Applier.Document).Single();
+            Until(host, () => view.Applier.View!.Layout.Images!.TryGet(image, out _, out _), "the image beside its page");
+
+            Click(host, view, view.Applier.Document.GetElementById("more")!);
+            Until(host, () => Tabs(host).SequenceEqual(["Clicks: 1"]), "its listener's new title");
+
+            view.Close();
+            Assert.True(Ended(view.Unloaded!), "the DOM app's run did not return when its view closed");
+            Assert.Equal(0, code);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The settings sample (a DOM-API app without the components) loaded by path, in a context of its own: its engine's
+    /// own seat runs it as the view, and a click in the view runs its listener.
+    /// </summary>
+    [Fact]
+    public void TheDomApiSampleLoadedByPathRunsAsAView()
+    {
+        using BlazorNativeHost host = StartShell(builder => builder.Configuration["Apps:settings"] = Built("Settings", "settings"));
+        BlazorNativeViews views = Views(host);
+        Until(host, () => views["settings"]?.Applier.Document.GetElementById("larger") != null && views["settings"].Applier.View != null, "the settings view");
+        UiView view = views["settings"];
+        Click(host, view, view.Applier.Document.GetElementById("larger")!);
+        Until(host, () => view.Applier.Document.GetElementById("size")!.TextContent == "18", "the size its listener set");
+        view.Close();
+        Assert.True(Ended(view.Unloaded!), "the guest's thread did not end, or its context did not unload");
+    }
+
+    /// <summary>
     /// A frame's <c>src</c> below <c>/apps/{name}/</c> (Tech-Debt S103) opens the view at that route, and is followed both
     /// ways while it is open: the guest navigating is what the host sees (<see cref="UiView.Url"/>), its own links and
     /// history its own; the host naming another route has the guest go there. A view's <c>&lt;base href="/"&gt;</c> is its

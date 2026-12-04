@@ -44,7 +44,8 @@ public static class UiHost
     public static UiPage LoadPage(string app, string path, string markup = null, string fonts = null, bool display = true)
     {
         UiStartup.Mark("runtime");
-        UiSystemCheck.Begin(display);
+        if (UiViewSeat.Current == null)
+            UiSystemCheck.Begin(display);
         (TextPort text, GlyphCache glyphs) = LoadText(fonts);
         UiStartup.Mark("fonts");
         UiPage page = markup != null ? new UiPage(path, markup, text, glyphs) : new UiPage(path, text, glyphs);
@@ -261,10 +262,13 @@ public static class UiHost
     /// <summary>
     /// Shows <paramref name="page"/> on the platform's screen or window (Cross-Platform-Plan.md §4) for
     /// <paramref name="seconds"/> (0: until the app is asked to stop), with a new device; a device lost once is made anew.
-    /// Returns the exit code: 0, or 3 when there is no display or Vulkan failed.
+    /// Returns the exit code: 0, or 3 when there is no display or Vulkan failed. An app started as a view
+    /// (<see cref="UiViewSeat.Current"/>) runs its page as that view instead, with no window.
     /// </summary>
     public static int Run(string app, UiPage page, int seconds = 0, string device = null, bool mailbox = false)
     {
+        if (UiViewSeat.Current is { } seat)
+            return seat.RunPage(app, page, seconds);
         UiSystemCheck.Result check = UiSystemCheck.Run(app);
         if (!check.Display || !check.Vulkan)
             return 3;

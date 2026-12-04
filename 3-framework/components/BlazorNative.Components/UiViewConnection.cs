@@ -1,3 +1,4 @@
+using BlazorNative.App;
 using BlazorNative.Images;
 using BlazorNative.Mirror;
 
@@ -66,7 +67,10 @@ public sealed class UiViewConnection
 
     internal void Register(IResourcePort assets) => AssetsRegistered?.Invoke(assets);
 
-    /// <summary>Runs <paramref name="startup"/> (an app's entry point) on this thread as the view <paramref name="connection"/> names.</summary>
+    /// <summary>
+    /// Runs <paramref name="startup"/> (an app's entry point) on this thread as the view <paramref name="connection"/> names:
+    /// an app on the DOM API that calls <c>UiHost.Run</c> itself runs its page as the view too (<see cref="UiViewSeat"/>).
+    /// </summary>
     public static T Run<T>(UiViewConnection connection, Func<T> startup)
     {
         ArgumentNullException.ThrowIfNull(startup);
@@ -74,7 +78,8 @@ public sealed class UiViewConnection
         t_current = connection;
         try
         {
-            return startup();
+            UiViewSeat seat = connection == null ? null : new UiViewSeat(connection.Channel, connection.BaseAddress) { AssetsRegistered = connection.Register };
+            return UiViewSeat.Run(seat, startup);
         }
         finally
         {
