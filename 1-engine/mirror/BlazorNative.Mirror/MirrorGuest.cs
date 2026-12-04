@@ -340,17 +340,39 @@ namespace BlazorNative.Mirror
             if (Closed)
                 return;
             Flush();
-            if (!_channel.Closed)
-            {
-                var close = new MirrorWriter();
-                close.Begin(MirrorMessage.Close);
-                close.String(reason);
-                _channel.Send(close.Message);
-                _channel.Close();
-            }
+            Close(_channel, reason);
             _feed.Dispose();
             (Closed, CloseReason) = (true, reason);
         }
+
+        /// <summary>
+        /// Ends the view from the guest's end <paramref name="channel"/>, with no mirror on it: the host is told
+        /// <paramref name="reason"/>, then the end closes; nothing once it is closed. What a runner says for an app that failed
+        /// before its mirror existed.
+        /// </summary>
+        public static void Close(MirrorChannel channel, string reason)
+        {
+            ArgumentNullException.ThrowIfNull(channel);
+            if (channel.Closed)
+                return;
+            var close = new MirrorWriter();
+            close.Begin(MirrorMessage.Close);
+            close.String(reason ?? "the guest closed");
+            channel.Send(close.Message);
+            channel.Close();
+        }
+
+        /// <summary>The reason a guest whose app threw <paramref name="failure"/> gives its host: the type and the message's first line, not the stack.</summary>
+        public static string FailedReason(Exception failure)
+        {
+            ArgumentNullException.ThrowIfNull(failure);
+            string message = failure.Message;
+            int end = message.IndexOfAny(['\r', '\n']);
+            return $"the app failed: {failure.GetType().Name}: {(end < 0 ? message : message[..end])}";
+        }
+
+        /// <summary>The reason a guest whose app returned <paramref name="code"/> without closing its view gives its host.</summary>
+        public static string EndedReason(int code) => $"the app ended with code {code}";
 
         /// <summary>Stops mirroring: the feed ends, the host is told the guest closed the view unless it closed it, and the channel closes.</summary>
         public void Dispose()

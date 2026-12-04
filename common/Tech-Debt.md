@@ -77,7 +77,7 @@ What apps and component libraries commonly need and the engine lacks (Design.md 
 
 ## Platforms and hosting
 
-Found while building Cross-Platform-Plan.md X0–X5: the seam (`2-platforms/common/BlazorNative.Platform`) and the platforms; and Hosting-Model-Plan.md's native build (W26–W29) and hosting services (W30, W31) and local URLs (W32, W33) and UiDemo under the contract (W37, W38); and Mirror-Plan.md's theme into views (W34) and view seam (W36); and Web-Mirror-Plan.md's web mirror (W42–W44); and the review of both mirrors for os.net's Desktop-Plan (its §5.1, DN1–DN7: W51, W54–W59, all fixed; Mirror-Plan §9 and Web-Mirror-Plan §9).
+Found while building Cross-Platform-Plan.md X0–X5: the seam (`2-platforms/common/BlazorNative.Platform`) and the platforms; and Hosting-Model-Plan.md's native build (W26–W29) and hosting services (W30, W31) and local URLs (W32, W33) and UiDemo under the contract (W37, W38); and Mirror-Plan.md's theme into views (W34) and view seam (W36); and Web-Mirror-Plan.md's web mirror (W42–W44); and the review of both mirrors for os.net's Desktop-Plan (its §5.1, DN1–DN7: W51, W54–W59, all fixed; Mirror-Plan §9 and Web-Mirror-Plan §9); and os.net's desktop (W60, W61, fixed; Hosting-Model-Plan §9, Mirror-Plan §9).
 
 | ID | Where | Problem | Fix | Size | Phase |
 |---|---|---|---|---|---|

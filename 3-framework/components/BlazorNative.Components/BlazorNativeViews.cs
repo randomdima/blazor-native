@@ -170,21 +170,29 @@ public sealed class BlazorNativeViews : IDisposable
         return view;
     }
 
+    /// <remarks>
+    /// An app that did not close its view says why it ended through <paramref name="channel"/>, the guest's end in the
+    /// host's context, so its reason is the host's encoding even where the app's engine never loaded. A view the app's
+    /// mirror closed has its end of the queues closed already, and the host reads nothing after that.
+    /// </remarks>
     private static void RunGuest(string name, Func<int> run, MirrorChannel channel)
     {
+        string reason = null;
         try
         {
             int code = run();
             if (code != 0)
                 Console.WriteLine($"view {name}: its app ended with {code}");
+            reason = MirrorGuest.EndedReason(code);
         }
         catch (Exception e)
         {
             Console.WriteLine($"view {name}: its app failed: {e}");
+            reason = MirrorGuest.FailedReason(e);
         }
         finally
         {
-            channel.Close();                                        // an app that ended without a word ends its view
+            MirrorGuest.Close(channel, reason);
         }
     }
 

@@ -11,7 +11,8 @@ namespace BlazorNative.Mirror
     /// </summary>
     /// <remarks>
     /// An empty message marks its sender's end closed (<see cref="Close"/>; a guest's runner closes for a guest that ended
-    /// without a word): the receiver sees <see cref="PeerClosed"/> once it has read what came before. Each end is used
+    /// without closing its view, saying how it ended, <see cref="MirrorGuest.Close(MirrorChannel, string)"/>): the receiver
+    /// sees <see cref="PeerClosed"/> once it has read what came before, and nothing sent after it. Each end is used
     /// from one thread; the two ends may be on two.
     /// </remarks>
     public sealed class MirrorChannel

@@ -71,6 +71,11 @@ public sealed class UiViewSeat(MirrorChannel channel, string baseAddress)
                     Channel.Wait(Timeout.Infinite);
             }
         }
+        catch (Exception e)
+        {
+            MirrorGuest.Close(Channel, MirrorGuest.FailedReason(e));    // before the mirror's own close says only that it closed
+            throw;
+        }
         finally
         {
             mirror.Dispose();

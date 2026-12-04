@@ -316,6 +316,11 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
                     channel.Wait(Timeout.Infinite);
             }
         }
+        catch (Exception e)
+        {
+            MirrorGuest.Close(channel, MirrorGuest.FailedReason(e));    // before the mirror's own close says only that it closed
+            throw;
+        }
         finally
         {
             Mirror?.Dispose();

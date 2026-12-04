@@ -449,6 +449,54 @@ public class ViewSeamTests
         Assert.Equal(2, Volatile.Read(ref bad));
     }
 
+    /// <summary>
+    /// An app whose startup fails, added by its startup or loaded by path (its load failing before any engine type exists
+    /// in its context), that fails while its view runs, or that returns a code without a view: its view's end reason says
+    /// so and why, not only the console (Tech-Debt W61, os.net's desktop).
+    /// </summary>
+    [Fact]
+    public void AnAppThatFailsAtStartSaysWhyInItsViewsEndReason()
+    {
+        string root = Directory.CreateTempSubdirectory("bn-view-broken-").FullName;
+        try
+        {
+            string broken = Path.Combine(root, "broken.dll");
+            File.WriteAllBytes(broken, [.. "not an assembly"u8]);
+            BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+            builder.Views.Add("thrower", _ => throw new PlatformNotSupportedException("no display here"));
+            builder.Views.Add("coder", _ => 3);
+            builder.Views.Add("broken", broken);
+            var text = (TextPort)TextPorts.Vendored;
+            builder.Views.Add("running", _ =>
+            {
+                var page = new UiPage(Path.Combine(root, "running.html"), "<!DOCTYPE html><html><head></head><body></body></html>", text, new GlyphCache(text))
+                {
+                    WantsFrame = () => throw new InvalidOperationException("lost its state\nat a second line"),
+                };
+                return UiHost.Run("running", page);
+            });
+            using BlazorNativeHost host = builder.Build();
+            host.Start(text, new GlyphCache(text));
+            BlazorNativeViews views = Views(host);
+            UiView thrower = views.Open("thrower"), coder = views.Open("coder"), loaded = views.Open("broken"), running = views.Open("running");
+            Until(host, () => views.Views.Count == 0, "the four views ended");
+
+            Assert.Equal(MirrorState.Ended, thrower.State);
+            Assert.Equal("the app failed: PlatformNotSupportedException: no display here", thrower.Applier.EndReason);
+            Assert.Equal("the app ended with code 3", coder.Applier.EndReason);
+            Assert.Equal(MirrorState.Ended, loaded.State);
+            Assert.StartsWith("the app failed: BadImageFormatException: ", loaded.Applier.EndReason);
+            Assert.DoesNotContain("\n", loaded.Applier.EndReason);
+            // Failed while mirrored: its reason goes before its mirror's own close, and only its message's first line.
+            Assert.Equal("the app failed: InvalidOperationException: lost its state", running.Applier.EndReason);
+            Assert.True(Ended(loaded.Unloaded!), "the broken app's context did not unload");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void ArrivalsAndWakesEndTheWaitsThatReplacedPolling()
     {
