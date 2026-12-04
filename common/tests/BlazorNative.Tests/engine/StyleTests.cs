@@ -302,6 +302,43 @@ public class CascadeTests
         Assert.Equal("block", Value(e[8].FirstElementChild!, CssProperty.Display));   // a flex item is blockified
     }
 
+    /// <summary>
+    /// What a restyle allocates does not depend on how many entries the document's other elements put in the
+    /// matched-properties cache before it (Tech-Debt S104: its dictionary grew in whichever restyle first passed its size).
+    /// </summary>
+    [Fact]
+    public void ARestylesBytesDoNotDependOnWhatOtherElementsCached()
+    {
+        var bytes = new List<long>();
+        for (int others = 0; others <= 120; others += 4)
+        {
+            var markup = new System.Text.StringBuilder("<!DOCTYPE html><html><head><style>#panel.on { color: #ff0000 }");
+            for (int i = 0; i < 20; i++)
+                markup.Append($" .c{i} {{ width: {i}px }}");
+            for (int i = 0; i < others; i++)
+                markup.Append($" .o{i} {{ height: {i}px }}");
+            markup.Append("</style></head><body><div id=\"panel\">");
+            for (int i = 0; i < 20; i++)
+                markup.Append($"<div class=\"c{i}\"></div>");
+            markup.Append("</div>");
+            for (int i = 0; i < others; i++)
+                markup.Append($"<div class=\"o{i}\"></div>");
+            markup.Append("</body></html>");
+            var diagnostics = new Diagnostics();
+            Document document = MarkupParser.Parse(markup.ToString(), "page.html", new AtomTable(), diagnostics)!;
+            string css = ((TextNode)document.DocumentElement!.FirstElementChild!.FirstElementChild!.FirstChild!).Data;
+            var sheets = new List<CssStyleSheet> { UserAgentStyleSheet.Parse(document.Atoms, diagnostics), CssStyleSheet.Parse(css, "page.html", CssOrigin.Author, document.Atoms, diagnostics) };
+            var engine = new StyleEngine(document.Atoms, sheets, 800, 600, diagnostics);
+            engine.Style(document);
+            Tree.ById(document, "panel").SetAttribute(document.Atoms.Intern("class"), "on");     // 20 new keys under its new colour
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            engine.Style(document);
+            bytes.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        bytes.RemoveAt(0);                                              // the first pays for what runs first
+        Assert.True(bytes.Max() - bytes.Min() < 512, string.Join(", ", bytes));
+    }
+
     [Fact]
     public void TheFilterAndTheCacheChangeNothing()
     {

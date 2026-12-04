@@ -65,7 +65,10 @@ namespace BlazorNative.Style
         private readonly int[] _signatureCounts = new int[64];
         private ulong _ancestorSignature;
 
-        private readonly Dictionary<CacheKey, (ComputedStyle Style, CustomProperties Custom)> _cache = new Dictionary<CacheKey, (ComputedStyle, CustomProperties)>();
+        // Sized to its capacity, so an insert never grows it: what a restyle allocates must not depend on how many entries
+        // the document's other elements put in before (Tech-Debt S104: a growth from 89 to 197 entries, 15 KB, fell in
+        // whichever restyle first passed 89).
+        private readonly Dictionary<CacheKey, (ComputedStyle Style, CustomProperties Custom)> _cache = new Dictionary<CacheKey, (ComputedStyle, CustomProperties)>(CacheCapacity);
         private int _cacheCapacity = CacheCapacity;
         private int _hitsSinceClear;
         private int[] _keyScratch = new int[16];
@@ -1005,7 +1008,10 @@ namespace BlazorNative.Style
                 {
                     // Doubled only where the cache earns it: a page of mostly unique keys would pay for keys never hit.
                     if (_hitsSinceClear >= _cache.Count && _cacheCapacity < MaxMatchedPropertiesCapacity)
+                    {
                         _cacheCapacity *= 2;
+                        _cache.EnsureCapacity(_cacheCapacity);
+                    }
                     ClearCache();
                 }
                 _cache[Own(key)] = (style, custom);
