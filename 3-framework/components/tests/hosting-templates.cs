@@ -27,7 +27,9 @@
 //            button is then clicked in both, natively by the headless platform's input script
 //            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
 //            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
-//            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). A page not
+//            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). Then the web mirror
+//            (Web-Mirror-Plan.md WM1, MirrorProof): Counter natively with BLAZOR_NATIVE_WEB_MIRROR=on, viewers in Chromium,
+//            the DOMs equal after load, after native clicks and for a viewer that joins late. A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -45,6 +47,7 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BlazorNative.Tests;
@@ -108,11 +111,14 @@ if (run)
     Directory.CreateDirectory(proof);
 }
 var results = new List<PageResult>();
+var mirrorResults = new List<MirrorResult>();
 int failures = 0;
 foreach (Template template in templates)
     failures += Check(template);
 if (results.Count > 0)
     failures += Report();
+if (mirrorResults.Count > 0)
+    failures += ReportMirror();
 Console.WriteLine(failures == 0 ? $"templates: {templates.Length} passed" : $"templates: {failures} failure(s)");
 return failures == 0 ? 0 : 1;
 
@@ -309,7 +315,94 @@ string Prove(Template template, string web, string app)
     else if (restored != scrolled)
         backResult = backResult with { Note = $"Chromium's Back restored {restored} px, not {scrolled}" };
     results.Add(backResult);
+    MirrorProof(template, app, x, y);
     return null;
+}
+
+// The web mirror (Web-Mirror-Plan.md WM1): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=on, its startup unchanged,
+// and its button clicked twice by the input script at the point Chromium measured. A viewer opens the printed URL in
+// headless Chromium before the first click, a second one between the clicks; after load and after each click the
+// document the app writes as text (BLAZOR_NATIVE_WEB_MIRROR_DOM) must equal each viewer's DOM serialized the same way
+// (MirrorDom), and no Blazor script may have run in a viewer.
+void MirrorProof(Template template, string app, double x, double y)
+{
+    string folder = Path.Combine(proof, $"{template.Name}-mirror");
+    Directory.CreateDirectory(folder);
+    string dom = Path.Combine(folder, "native-dom.txt");
+    File.Delete(dom);
+    Dictionary<string, string> environment = NativeEnvironment("counter", Path.Combine(folder, "native.png"), $"wait 9000; click {x},{y}; wait 5000; click {x},{y}");
+    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "on";
+    environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
+    using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
+    void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(template.Name, step, equal, note));
+    string url = native.WaitFor("web mirror at ", TimeSpan.FromSeconds(60)) is { } line ? line[line.IndexOf("http://", StringComparison.Ordinal)..].Split(' ')[0] : null;
+    if (url is null)
+    {
+        Step("start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
+        return;
+    }
+    using DevToolsPage first = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-1"), Size.Width, Size.Height, Ratio);
+    first.Navigate(url);
+    Step("after load", MirrorEqual(dom, [first], 0, Path.Combine(folder, "load")), MirrorScripts(first));
+    if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(30)) is null)
+    {
+        Step("first native click", false, "the input script did not click");
+        return;
+    }
+    Step("after a native click", MirrorEqual(dom, [first], 1, Path.Combine(folder, "click1")), null);
+    using DevToolsPage second = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-2"), Size.Width, Size.Height, Ratio);
+    second.Navigate(url);
+    Step("a second viewer joins late", MirrorEqual(dom, [first, second], 1, Path.Combine(folder, "late")), MirrorScripts(second));
+    if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(30), skip: 1) is null)
+    {
+        Step("second native click", false, "the input script did not click again");
+        return;
+    }
+    Step("both after another native click", MirrorEqual(dom, [first, second], 2, Path.Combine(folder, "click2")), null);
+}
+
+// Whether the app's document as text and each viewer's DOM become equal within 15 s, Counter's status showing `count`
+// (Razor writes "Current count: " and the number as two text nodes); both
+// written beside `file` when they do not.
+static bool MirrorEqual(string dom, DevToolsPage[] viewers, int count, string file)
+{
+    var clock = Stopwatch.StartNew();
+    string native = null;
+    string[] seen = new string[viewers.Length];
+    while (clock.Elapsed < TimeSpan.FromSeconds(15))
+    {
+        native = File.Exists(dom) ? File.ReadAllText(dom) : null;
+        for (int i = 0; i < viewers.Length; i++)
+            seen[i] = viewers[i].Evaluate(MirrorDom)?.GetValue<string>();
+        if (native is not null && Regex.IsMatch(native, $"\"Current count: \"\\n *\"{count}\"\\n") && seen.All(viewer => viewer == native))
+            return true;
+        Thread.Sleep(200);
+    }
+    File.WriteAllText(file + ".native.txt", native ?? "");
+    for (int i = 0; i < viewers.Length; i++)
+        File.WriteAllText(file + $".viewer{i + 1}.txt", seen[i] ?? "");
+    return false;
+}
+
+// A note when a viewer ran a script of the app's (Blazor's boot script defines Blazor); null when none did.
+static string MirrorScripts(DevToolsPage viewer) => viewer.Evaluate("typeof Blazor")?.GetValue<string>() == "undefined" ? null : "Blazor's script ran in the viewer";
+
+
+// Prints the web mirror's steps, adds them to proof.md, and counts those that failed.
+int ReportMirror()
+{
+    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1)\n\n| Template | Step | Result |\n|---|---|---|\n");
+    int failed = 0;
+    foreach (MirrorResult r in mirrorResults)
+    {
+        bool ok = r.Equal && r.Note is null;
+        failed += ok ? 0 : 1;
+        string outcome = (r.Equal ? "equal" : "failed: not equal") + (r.Note is { } note ? "; " + note : "");
+        table.AppendLine($"| {r.Template} | {r.Step} | {outcome} |");
+        Console.WriteLine($"{r.Template} web mirror, {r.Step}: {outcome}");
+    }
+    File.AppendAllText(Path.Combine(proof, "proof.md"), table.ToString());
+    return failed;
 }
 
 // Where Chromium shot a page: navigated to, its content there (`ready`), the app's runtime fetched and settled.
@@ -582,6 +675,77 @@ sealed record PageResult(string Template, string Page, bool Matches, double Over
 // A region left out of a comparison, in CSS px, and why.
 readonly record struct Mask(Rect Region, string Why);
 
+// A step of the web mirror's proof: whether the app's document and its viewers' were equal, and what else went wrong.
+sealed record MirrorResult(string Template, string Step, bool Equal, string Note);
+
+// A native app running headless while the proof drives viewers beside it: its output kept, waited on by line, and
+// stopped as a window's close does when disposed.
+sealed class NativeRun : IDisposable
+{
+    private readonly Process _process;
+    private readonly List<string> _lines = [];
+
+    private NativeRun(Process process, string log) => (_process, Log) = (process, log);
+
+    public string Log { get; }
+
+    public static NativeRun Start(string app, Dictionary<string, string> environment, string log)
+    {
+        var start = new ProcessStartInfo(app) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(app) };
+        start.Environment["BLAZOR_NATIVE_PLATFORM"] = "Headless";
+        foreach ((string variable, string value) in environment)
+            start.Environment[variable] = value;
+        var run = new NativeRun(Process.Start(start), log);
+        DataReceivedEventHandler line = (_, e) =>
+        {
+            if (e.Data is not null)
+                lock (run._lines)
+                    run._lines.Add(e.Data);
+        };
+        run._process.OutputDataReceived += line;
+        run._process.ErrorDataReceived += line;
+        run._process.BeginOutputReadLine();
+        run._process.BeginErrorReadLine();
+        return run;
+    }
+
+    // The first line holding `text` after `skip` such lines, within `timeout`; null if none came or the app exited.
+    public string WaitFor(string text, TimeSpan timeout, int skip = 0)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            lock (_lines)
+            {
+                string found = _lines.Where(l => l.Contains(text, StringComparison.Ordinal)).Skip(skip).FirstOrDefault();
+                if (found is not null)
+                    return found;
+            }
+            if (_process.HasExited)
+                return null;
+            Thread.Sleep(50);
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        if (!_process.HasExited)
+        {
+            if (OperatingSystem.IsWindows())
+                _process.Kill(true);
+            else
+                _ = Posix.kill(_process.Id, Posix.SIGTERM);
+        }
+        if (!_process.WaitForExit(30_000))
+            _process.Kill(true);
+        _process.WaitForExit();
+        lock (_lines)
+            File.WriteAllLines(Log, _lines);
+        _process.Dispose();
+    }
+}
+
 // What the proof compares, and what it expects (Hosting-Model-Plan.md HM9).
 static class Proof
 {
@@ -605,6 +769,19 @@ static class Proof
 
     // The strip at the right edge where the engine draws the root's overlay thumb, in CSS px (ScrollState's inset and size, rounded up).
     public const int ThumbStrip = 12;
+
+    // The viewer's twin of the web mirror's DomText (3-framework/webmirror): one line per node, two spaces a level, an
+    // element's attributes in order, strings as JSON.stringify writes them; the doctype left out.
+    public const string MirrorDom = """
+        (() => { const q = s => JSON.stringify(s); const out = [];
+          const walk = (n, d) => { const pad = ' '.repeat(2 * d);
+            if (n.nodeType === 3) { out.push(pad + q(n.data)); return; }
+            if (n.nodeType === 8) { out.push(pad + '<!--' + q(n.data) + '-->'); return; }
+            if (n.nodeType !== 1) return;
+            let line = pad + '<' + n.localName; for (const a of n.attributes) line += ' ' + a.name + '=' + q(a.value); out.push(line + '>');
+            for (const c of n.childNodes) walk(c, d + 1); };
+          for (const c of document.childNodes) walk(c, 0); return out.length ? out.join('\n') + '\n' : ''; })()
+        """;
 
     public static readonly TemplatePage[] Pages =
     [

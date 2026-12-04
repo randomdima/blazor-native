@@ -6,7 +6,7 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 
 ## 1. Goals
 
-- **Managed only.** Everything that runs on the CPU is .NET: no native engine, no WebView, no script.
+- **Managed only.** Everything that runs on the CPU is .NET: no native engine, no WebView, no script. The web mirror ([Web-Mirror-Plan.md](Web-Mirror-Plan.md)) shows an app's document in browsers too: its applier script runs only in the viewer's browser, as `blazor.web.js` does for Blazor Server, while the engine and the app's native code run none and only send and take bytes over a socket (the user accepted this distinction on 2026-12-04).
 - **Vulkan is the platform.** The engine draws only through Vulkan, on whatever device the runtime offers. Without a working Vulkan device an app has no UI: os.net shows its text console, a desktop app reports why (`UiSystemCheck`). There is no CPU or software fallback renderer (Tech-Debt S42).
 - **No work when nothing changes,** and no allocations per frame once warm. Style, layout and display-list building run on change, never every frame.
 - **Engine logic tested on stock .NET,** the Vulkan backend included, through lavapipe.

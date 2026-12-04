@@ -122,6 +122,21 @@ Natively every component is interactive in the app's process, whatever its `@ren
 
 Blazor's own templates (`dotnet new blazorwasm`, `dotnet new blazor` with WebAssembly or Server interactivity), changed only as above, render their Home, Counter and Weather pages natively as Chromium renders them, within the engine's reference budgets, and Counter's button counts in both.
 
+### The app's page in a browser too (preview)
+
+A native app can serve its live page to browsers on the same machine while its window stays open: the web mirror. Each browser shows the same controls in the same state and follows every change. A click, a typed value or a key in the browser runs the app's handlers, and the window follows. Layout, fonts and pixels are each side's own. Turn it on in the native startup:
+
+```csharp
+#if BLAZOR_NATIVE
+var builder = BlazorNative.Components.BlazorNativeHostBuilder.CreateDefault(args);
+BlazorNative.WebMirror.WebMirrorServices.AddWebMirror(builder.Services);   // or options => options.Port = 8123
+#endif
+```
+
+An app whose startup should stay as it is turns it on with `BLAZOR_NATIVE_WEB_MIRROR=on` in its environment, or with a port number (`BLAZOR_NATIVE_WEB_MIRROR=8123`). Either way the app prints the viewers' URL when it starts, `http://127.0.0.1:PORT/?bn-token=...`. Open it in a browser. The mirror is in the `BlazorNative.WebMirror` package, which `BlazorNative.Sdk` adds to every native build; `<BlazorNativeWebMirror>false</BlazorNativeWebMirror>` leaves it out. Pages, components and services do not change, and the web build is unaffected.
+
+Security. The server listens on the loopback only. The URL's token is new on every run and is needed for every request; it is kept in a cookie after the first. The WebSocket accepts only the page's own origin. Anyone who has the URL can see and use the app, so do not share it. The page in the browser runs one script, the mirror's, which applies the app's changes and sends input back; the app itself still runs no script. Not yet: focus and the caret are not shared between the browser and the window, the browser sends no wheel or pointer moves, and a viewer does not reconnect after the app restarts (reload it).
+
 ## What works, and what does not
 
 Components work as in Blazor: parameters, child content, `@bind`, `EventCallback`, cascading values, `@key`, lifecycle methods, and async handlers. These events are raised: `onclick`, `oninput`, `onchange`, `onfocus`, `onblur`, `onkeydown`, `onkeyup`, `onwheel`, and the `onmouse…` and `onpointer…` families. `:preventDefault` and `:stopPropagation` work, read after the element's handler as Blazor WebAssembly reads them: a flag the handler sets acts on its own event, so a component chooses by key (UiDemo's sliders: the arrows step them, Tab still moves on).

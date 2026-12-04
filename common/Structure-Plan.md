@@ -32,6 +32,7 @@ Each layer is split into slices by feature; a feature keeps its slice name in ev
 | text, fonts | `text/` | | | |
 | rendering | `vulkan/` | `common/` (surfaces, pacing) | | |
 | views of other apps (mirror) | `mirror/` | | `components/` (a Razor app headless, `BlazorNativeHost.StartMirrored`; the view seam, `UiViewConnection`, `BlazorNativeViews`) | `shell/` (the sample shell) |
+| an app's page in browsers (web mirror) | `mirror/` (`MirrorFanOut`) | | `webmirror/` (the loopback server, the viewer page and its applier script) | |
 | platform seam | | `common/` | | |
 | Wayland, Win32, X11 | | `wayland/`, `win32/`, `x11/` | | |
 | no window (headless) | | `headless/` | | |

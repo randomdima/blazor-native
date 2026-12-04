@@ -4,7 +4,7 @@ A native app keeps running and drawing its own window through Vulkan, and at the
 
 It builds on [Mirror-Plan.md](Mirror-Plan.md), whose mutation feed, encoding and event path already carry a live document between two sides, and on [Hosting-Model-Plan.md](Hosting-Model-Plan.md), whose contract it keeps: the mirror is switched on in startup, and pages and components know nothing of it. Its stages are WM1–WM6.
 
-**Status (2026-12-04): planned.**
+**Status (2026-12-04): WM1 done (§9), with WM3's first part pulled forward for a demo: clicks, a control's input and change, and keys from a browser act on the app.** Next: WM2, and the rest of WM3.
 
 ## 1. Starting point
 
@@ -142,10 +142,10 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
 
 ## 7. Open decisions
 
-- The server: `HttpListener` or a small socket listener (WM1).
-- One shared encoding for viewers in step, or one per viewer (WM1, by measurement).
-- The startup API's shape and the environment variable's name (WM1).
-- Where the feed fan-out lives: `MutationFeed` with several subscribers, or a fan-out above one subscriber (WM1).
+- ~~The server: `HttpListener` or a small socket listener (WM1).~~ Decided at WM1 (§9): a small socket listener.
+- ~~One shared encoding for viewers in step, or one per viewer (WM1, by measurement).~~ Decided at WM1 (§9): one shared encoding.
+- ~~The startup API's shape and the environment variable's name (WM1).~~ Decided at WM1 (§9): `builder.Services.AddWebMirror()`, and `BLAZOR_NATIVE_WEB_MIRROR`.
+- ~~Where the feed fan-out lives: `MutationFeed` with several subscribers, or a fan-out above one subscriber (WM1).~~ Decided at WM1 (§9): above it, `MirrorFanOut` in the mirror slice.
 - Whether the applier turns off browser behaviours that would change control state on their own (autofill, spellcheck, native validation), or reports them (WM2).
 - Nested documents: a connection per view, or the shell forwarding each guest's stream (WM5).
 - Remote: a companion package with Kestrel, a mapping for apps that host ASP.NET already, or both; the roles' and viewport policy's shape (WM6).
@@ -165,3 +165,62 @@ On stock .NET, native side headless, viewers in headless Chromium:
 ## 9. Results
 
 Each stage's result is added here when it is done.
+
+### WM1 result: a transport and a snapshot (2026-12-04)
+
+With WM3's first part pulled forward, at the user's request for a demo: a browser's clicks, a control's input and change, and keys act on the app.
+
+- **Turning it on (§7).** In the native startup, `builder.Services.AddWebMirror()` (`BlazorNative.WebMirror.WebMirrorServices`, options: the port, and a callback for the URL in place of printing it). For an app whose startup must stay as it is, `BLAZOR_NATIVE_WEB_MIRROR=on`, or a port (`=8123`). BlazorNative.Sdk references the package in every native build (`BlazorNativeWebMirror=false` leaves it out), and `BlazorNativeHost` loads it by name when the variable asks and no registration did. The app prints `NAME: web mirror at http://127.0.0.1:PORT/?bn-token=…`. Pages, components and services are untouched; the template proof adds nothing to the apps' startup, and the tree check's rule on 4-apps components holds. How a host reaches it: `IUiPageCompanion` and `UiAppPage` in `BlazorNative.App`, a service `BlazorNativeHost.Start` attaches to its page (the page, its static web assets, the app's address, the host page's markup). Views (`RunAsView`) are not mirrored.
+- **Where it lives.** Layer 1, beside the mirror: `MutationFeed.Describe` (the records that build the document as it stands, with the feed's ids, right after a take) and `MirrorFanOut` (`1-engine/mirror`). The record encoding moved out of `MirrorGuest` into `MirrorRecords` and `MirrorNameTable`, an event's decoding and control state into `MirrorEvent`; both are shared. Layer 3, a slice of its own: `3-framework/webmirror/BlazorNative.WebMirror` (package `BlazorNative.WebMirror`, in Pack), with the server, the viewer page, the wiring (`WebMirrorService`) and the applier `wwwroot/mirror.js`: a static web asset at `_content/BlazorNative.WebMirror/mirror.js`, also embedded for an app whose build has no static web assets.
+- **Fan-out above the feed (§7).** The feed keeps one subscriber. `MirrorFanOut` subscribes when the first viewer joins and disposes the feed when the last leaves. With no viewer, the mutation points cost what they cost without a mirror, and its flush returns at once, allocating nothing (`MirrorFanOutTests`, `WebMirrorTests`: 1,000 flushes, 0 B). At each flush it takes the feed once. A viewer that joined since gets the document: the subscription's first take when the feed is new, else `Describe`. Each viewer is a connection of the encoding's own: batches from 1, every name defined in its own stream before use, its own acknowledgements. Several subscribers in the feed would each have needed their own pending records and releases held until all had read them; above it, one take serves all.
+- **One encoding for all (§7, measured below).** The names table is shared, so a batch's records are the same bytes for every viewer in step. A viewer's message is its own header (sequence, the names it has not been sent yet, an `Acknowledge`) and those records, copied into one array per viewer, as the threads it crosses to need anyway. Encoding per viewer is kept as an internal switch (`EncodesPerViewer`), for the measurement only.
+- **The server (§7): a small socket listener, not `HttpListener`.** It binds a free loopback port with no race (`HttpListener` takes prefixes, so a free port must be guessed first), needs no URL reservation on Windows, runs under NativeAOT, and its refusals are all in one file to read and test. HTTP/1.1, GET and HEAD, one request a connection; after the upgrade `WebSocket.CreateFromStream`, each mirror message one binary WebSocket message. Refused: a request without the run's token, or with a `Host` other than the loopback at its port (403, against DNS rebinding). The token is 32 random bytes in the URL's query, then a cookie `bn-mirror-PORT` (`HttpOnly`, `SameSite=Strict`), compared in fixed time. Also refused: a WebSocket whose `Origin` is not `http://` and the `Host` (403); a path with a `.` or `..` segment, a backslash or NUL once decoded (400); anything but GET and HEAD (405). Assets are read only through `StaticWebAssets`, which keeps every file under its roots. The viewer page carries `Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Only the applier runs (no inline script or handler attribute), and nothing frames the page.
+- **The viewer page.** For an app with a host page, the host page with every script left out (natively none runs) and the applier added before `</head>`; for an app that renders the whole document, a page with only its `<base href>` and the applier. Served for the base, the host page's URL and any route of the app (a path without an extension). The first batch replaces the page's tree with the app's, head and body, and keeps the doctype.
+- **The applier** (`mirror.js`, about 400 lines, no build step). It decodes `MirrorEncoding` (versions 1 to 3; a version outside them replaces the page with a message naming it). It applies the tree, attributes, text, comments, a control's value, checkedness and chosen option, and `Location` by `history.replaceState`: the app's URL under the app's base becomes the same path under the viewer's, and the token leaves the address bar. Its `script` elements are made by parsing, so they never run; an element under `svg` is made again in SVG's namespace. Back to the app, as the encoding's events: a click on any element (a link's own following and a form's submission prevented: the app navigates); `input` and `change` with the control's value and selection, checkedness or chosen option; `keydown` and `keyup` on the focused element. Newer wins, as N5's applier does: the app's value for a control is dropped while the app has not acknowledged the event that carried this viewer's change to it.
+- **Events in the app.** `WebMirrorService` queues a viewer's messages (64 KB at most) and hands them to the UI thread, which dispatches them before the page's update (`UiPage.BeforeUpdate`) through `MirrorFanOut.Receive`:
+  1. what came before each event is flushed to every viewer;
+  2. an event whose target was released after the last batch that viewer had applied is dropped (each viewer's batches are mapped to the fan-out's flushes);
+  3. the control takes the event's state;
+  4. the event runs the listeners (`EventDispatcher`).
+
+  The viewer's next batch starts with its acknowledgement. A malformed message closes that viewer's connection only. After the update (`UiPage.AfterUpdate`), joins and leaves are taken in and the fan-out flushes.
+- **Threading.** The fan-out and the document are the UI thread's. Viewers join, leave and send on the server's threads, through queues that wake the page (`UiPage.Wake`). Each viewer's messages go to its own queue and sending task, so the UI thread never waits on a socket. A socket's failure ends that viewer.
+- **Found** (Engineering-Notes, "Viewers in a browser"):
+  - a browser's `value` on a checkbox or radio writes the attribute, so the applier sets it only on controls in the value mode;
+  - a script made by `innerHTML` stays inert when moved into the document;
+  - cookies are shared across a host's ports.
+- **Measurements** (`WebMirrorCostTests`, Release, this machine, two runs; UiDemo's dashboard in a window's document, 681 atoms; N5's batch of 56 edits: 4 meter texts and titles, 48 bars' inline heights; medians of 60):
+
+  | Viewers | One encoding | One per viewer | Bytes a viewer a batch |
+  |---|---|---|---|
+  | 1 | 4.7–5.3 µs | 4.5–5.1 µs | 804 |
+  | 2 | 4.9–5.5 µs | 8.8–9.9 µs | 804 |
+
+  A flush is the take, the encoding and a message per viewer. With one encoding a second viewer costs 0.2 µs, its header and copy; encoding per viewer doubles the time. The bytes are the same either way, and N5's guest encodes the same batch in about the same time (ER34: 4.7–5.2 µs). A viewer's first batch, the dashboard whole, is 45,109 B, made in 0.09–0.11 ms. All far within N5's 1 ms.
+- **Proof.**
+  - `MirrorFanOutTests` (5):
+    - `Describe` after random edits rebuilds an equal document with the feed's ids, and throws with records pending.
+    - 40 seeds of 300 random edits, with up to three viewers joining and leaving at random flushes, with one encoding and one per viewer: each viewer's document (the engine's applier over the bytes) equals the original after every flush, and so does its URL.
+    - Each viewer has its own sequence and names, and viewers in step get the same record bytes.
+    - The feed is off with no viewer, and on again from nothing.
+  - `WebMirrorTests` (12, real WebSockets on the loopback):
+    - an app registered by `AddWebMirror` gives a viewer the document, then each change, one mirror message per WebSocket message;
+    - a late viewer joins equal, and both follow;
+    - a viewer's click runs Counter's handler, every viewer sees the count, the clicker's batch acknowledges its event, and a click on a released id is dropped;
+    - the app closing sends a close message, then the WebSocket's close; the last viewer leaving turns the feed off;
+    - no allocation per frame with no viewer;
+    - the refusals above, each by a raw request; the viewer page; the document's text against `JSON.stringify`.
+  - The templates proof (`hosting-templates.cs`, `Templates -p:TemplatesRun=true`, `MirrorProof`): each of Blazor's three templates, published natively and changed only in its startup as HM9 changes it, runs headless at Counter with `BLAZOR_NATIVE_WEB_MIRROR=on`. Its input script clicks the button twice, 9 s after the first frame and 5 s later, where Chromium measured it. A viewer opens the printed URL in headless Chromium before the first click, a second between the clicks. The app writes its document as text after each batch (`BLAZOR_NATIVE_WEB_MIRROR_DOM`, `DomText`), and each viewer's DOM is serialized the same way by a script (elements, attributes in order, text, comments). After load, after the first click, when the second viewer joins and after the second click, the texts were equal for all three templates, with Counter's count at 0, 1, 1 and 2, and Blazor's script ran in no viewer: 12 of 12 steps. The pages' pixel comparisons still all match.
+  - UiDemo headless with the mirror on (`BLAZOR_NATIVE_WEB_MIRROR=on`), a viewer in headless Chromium driven over DevTools: the DOMs were equal after load, after a native click on the Form tab, after the viewer's own click on it, after "Jane Doe" typed key by key into the name field (the native preview showed it; the browser's field kept every character), after the terms checkbox and after the Dashboard tab.
+  - With no viewer, UiDemo's figures are unchanged: `UiDemoFiguresTests` alone on master and on this branch writes the same 48 lines but for Razor's bytes in two of them (84 KB against 82, 38 against 42), which vary between runs of one build (Engineering-Notes, Measuring); every count (renders, DOM edits, elements restyled, boxes, commands) is equal.
+- **Gates:**
+  - `Test`: the tree checks clean, 2,383 passed.
+  - `Templates -p:TemplatesRun=true`, after `Pack` (which now makes `BlazorNative.WebMirror`): 3 passed, every page within the budgets, the mirror's 12 steps equal.
+  - UiDemo headless for 5 s with the mirror off: 8 frames, nothing about the mirror. With it on: the same, and the URL printed.
+  - UiDemo's web build: published, with no trace of the mirror.
+- **Left:**
+  - For WM2: control state both ways beyond the event's (the caret and selection when the app sets a value; focus; `open`); the app's focus and scroll calls sent to viewers; browser behaviours that change control state.
+  - For WM3: events only where the document listens (a window's document carries no listener marks today); declared `:preventDefault` and `:stopPropagation` in the browser; the engine's default actions for a viewer's events (focus, checking by a click alone); wheel and pointer moves; Back and Forward from a viewer's history.
+  - For WM4: back-pressure, reconnect, limits.
+  - Tech-Debt W42–W44.
+- **For a consumer:** a new package, `BlazorNative.WebMirror`; changes in `BlazorNative`, `BlazorNative.Mirror`, `BlazorNative.App`, `BlazorNative.Components` and `BlazorNative.Sdk`, which now references `BlazorNative.WebMirror`. The encoding stays version 3.
