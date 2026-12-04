@@ -92,7 +92,7 @@ What the template asks, and where this repository stands:
 | Chromium references | `1-engine/common/tests/reference` (pages, expected), harness in `1-engine/common/tests/harness` | `UiReference`, `UiReferenceCheck` |
 | Text references | `1-engine/text/tests` (data and its harness) | by hand, after a font or page text change |
 | Benchmarks | `common/tests/perf`, run by `common/tools/perf.cs` | `Perf` |
-| On a target | os.net's tiers, from the packages (CLAUDE.md) | os.net's `Unit`, `VenusTest` |
+| On a target | a consumer's own pipeline (os.net's guest), from the packages; not a gate here (CLAUDE.md) | the consumer's |
 
 The template's goal is unit tests per slice (`<slice>/tests/unit`), gathered by one runner per layer in `<layer>/common/tests`. `BlazorNative.Tests` is one project that reaches every layer: some of its engine tests load UiDemo or a `UiWindow`, the hosting tests reference the Wayland platform and the app, the Razor tests the samples. Splitting it is R3.
 
