@@ -824,6 +824,8 @@ namespace BlazorNative.Mirror
             _out.Utf8(MirrorNames.Event(e.Type));
             _out.Float((float)e.X);
             _out.Float((float)e.Y);
+            for (int i = 0; i < 4; i++)
+                _out.Float(0);                                      // the guest's layout is this nested document's: no box to map by
             _out.Int(e.Button);
             _out.Utf8(MirrorNames.Key(e.Key));
             _out.UInt(e.Text);

@@ -347,7 +347,8 @@ public class WebMirrorTests
     private static byte[] Click(int seen, int sequence, int target, string type = "click") => Event(seen, sequence, target, type);
 
     /// <summary>An events message of one event of <paramref name="type"/> on <paramref name="target"/>, with the target's state as <paramref name="state"/> writes it (none without).</summary>
-    internal static byte[] Event(int seen, int sequence, int target, string type, Action<MirrorWriter> state = null)
+    /// <param name="box">The target's box in the viewer (x, y, width, height), the point being (10, 10); null for none.</param>
+    internal static byte[] Event(int seen, int sequence, int target, string type, Action<MirrorWriter> state = null, float[] box = null)
     {
         var writer = new MirrorWriter();
         writer.Begin(MirrorMessage.Events);
@@ -358,6 +359,8 @@ public class WebMirrorTests
         writer.String(type);
         writer.Float(10);
         writer.Float(10);
+        for (int i = 0; i < 4; i++)
+            writer.Float(box?[i] ?? 0);                         // all 0: no box, the point as it is
         writer.Int(0);
         writer.Utf8([]);
         writer.UInt(0);

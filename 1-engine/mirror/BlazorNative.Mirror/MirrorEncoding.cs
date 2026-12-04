@@ -89,7 +89,8 @@ namespace BlazorNative.Mirror
     /// </para>
     /// <para>
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM
-    /// event type (<c>click</c>), x and y (CSS px, floats), the button (signed), the DOM key name (<c>Enter</c>; empty for
+    /// event type (<c>click</c>), x and y (CSS px, floats), since version 5 the target's border box in the sender's layout
+    /// (x, y, width, height: CSS px, floats; all 0 where the receiver lays the document out as the sender did), the button (signed), the DOM key name (<c>Enter</c>; empty for
     /// another), the character typed, modifiers (1 Shift, 2 Control, 4 Alt, 8 Meta), the wheel's notches x and y (signed),
     /// touch (a byte), and the target's control state: a byte, 0 none, 1 text (value, anchor, focus), 2 checkable (a byte;
     /// on a <c>details</c> or <c>dialog</c>, whether it is open: a browser's own toggle, Web-Mirror-Plan.md WM2), 3 select
@@ -101,15 +102,16 @@ namespace BlazorNative.Mirror
     /// <para>
     /// Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1. Version 2 (N6) had no
     /// <c>Location</c> record and no Navigate message. Version 3 (Web-Mirror-Plan.md WM1) had no <c>History</c> record.
+    /// Version 4 had no target's box in an <c>Event</c>: read, its point is taken as it is.
     /// </para>
     /// </remarks>
     public static class MirrorEncoding
     {
         /// <summary>The version this side writes.</summary>
-        public const int Version = 4;
+        public const int Version = 5;
 
         /// <summary>The versions this side reads.</summary>
-        public const int OldestRead = 1, NewestRead = 4;
+        public const int OldestRead = 1, NewestRead = 5;
 
         public const int HeaderLength = 8;
 

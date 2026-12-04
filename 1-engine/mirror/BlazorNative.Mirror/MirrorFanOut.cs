@@ -44,6 +44,13 @@ namespace BlazorNative.Mirror
 
         public Document Document { get; }
 
+        /// <summary>
+        /// The view that lays <see cref="Document"/> out: a viewer's point is mapped into its client rect of the event's
+        /// target (<see cref="MirrorEvent.MapInto"/>), as a viewer lays the page out at its own size and listeners measure
+        /// here. Null leaves points as the viewer's.
+        /// </summary>
+        public DocumentView View { get; set; }
+
         /// <summary>The viewers, those waiting for their first batch included.</summary>
         public int Viewers => _viewers.Count + _joining.Count;
 
@@ -183,6 +190,8 @@ namespace BlazorNative.Mirror
                 e.TakeState(element, Stale(viewer, e.Option, seen) ? null : _feed.NodeOf(e.Option) as Element);
                 if (!e.Known)
                     continue;                                       // a type the engine does not raise (a details' toggle) brings its state alone
+                if (View != null && View.TryGetBoundingClientRect(element, out (float X, float Y, float Width, float Height) box))
+                    e.MapInto(box);
                 e.Dispatch(_dispatcher, element);
                 handled++;
             }

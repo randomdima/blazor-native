@@ -11,8 +11,8 @@
 (() => {
     "use strict";
 
-    const OLDEST = 1, NEWEST = 4;                               // the encoding versions read, as MirrorEncoding's
-    const VERSION = 4;                                          // the version written
+    const OLDEST = 1, NEWEST = 5;                               // the encoding versions read, as MirrorEncoding's
+    const VERSION = 5;                                          // the version written
     const BATCH = 1, EVENTS = 2, CLOSE = 4, NAVIGATE = 5;
     const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
     const DOCUMENT = 1;
@@ -473,6 +473,13 @@
         w.string(type);
         w.float(event.clientX ?? 0);
         w.float(event.clientY ?? 0);
+        // The target's box here, which the app maps the point through into its own layout of the target: this page is
+        // laid out at this window's size, the app's at its own, and the app's listeners measure there. All 0: no point.
+        const box = event.clientX === undefined ? null : target.getBoundingClientRect();
+        w.float(box?.x ?? 0);
+        w.float(box?.y ?? 0);
+        w.float(box?.width ?? 0);
+        w.float(box?.height ?? 0);
         w.int(event.button ?? 0);
         const key = event.key ?? "";
         w.string(KEYS.has(key) ? key : "");

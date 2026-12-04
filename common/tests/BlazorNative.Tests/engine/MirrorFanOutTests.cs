@@ -222,8 +222,8 @@ public class MirrorFanOutTests
             w.UInt(sequence);
             w.UInt(1);
             w.Utf8("keydown"u8);
-            w.Float(0);
-            w.Float(0);
+            for (int i = 0; i < 6; i++)
+                w.Float(0);                                     // the point, and no box
             w.Int(-1);
             w.Utf8("a"u8);
             w.UInt(text);
@@ -352,6 +352,31 @@ public class MirrorFanOutTests
         Assert.Equal(0, clicks);
         fanOut.Receive(viewer.Handle, WebMirrorTests.Event(viewer.Handle.Batches, 2, id, "click"));
         Assert.Equal(1, clicks);
+    }
+
+    /// <summary>
+    /// A viewer lays the page out at its own size, so its point is mapped into the app's layout through the target's box:
+    /// the same place within the target, scaled with it, where the app's listeners measure the target. A point with no box,
+    /// or a fan-out with no view, is taken as the viewer's.
+    /// </summary>
+    [Fact]
+    public void AViewersPointIsMappedIntoTheAppsLayoutOfItsTarget()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(
+            """<html><head><style>#pad { position: absolute; left: 100px; top: 50px; width: 200px; height: 100px; }</style></head><body><div id="pad"></div></body></html>""");
+        using var fanOut = new MirrorFanOut(document) { View = view };
+        Element pad = document.GetElementById("pad")!;
+        var points = new List<(double X, double Y)>();
+        pad.AddEventListener(UiEventType.PointerMove, e => points.Add((e.X, e.Y)));
+        var viewer = new Viewer(fanOut);
+        fanOut.Flush();
+        int seen = viewer.Handle.Batches;
+        // The viewer's pad at (0, 0), 40 by 20, the point (10, 10) a quarter across and half down: in the app's pad, (150, 100).
+        fanOut.Receive(viewer.Handle, WebMirrorTests.Event(seen, 1, pad.FeedId, "pointermove", box: [0, 0, 40, 20]));
+        fanOut.Receive(viewer.Handle, WebMirrorTests.Event(seen, 2, pad.FeedId, "pointermove"));
+        fanOut.View = null;
+        fanOut.Receive(viewer.Handle, WebMirrorTests.Event(seen, 3, pad.FeedId, "pointermove", box: [0, 0, 40, 20]));
+        Assert.Equal([(150, 100), (10, 10), (10, 10)], points);
     }
 
     /// <summary>

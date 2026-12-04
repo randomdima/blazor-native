@@ -155,7 +155,7 @@ public sealed class WebMirrorService : IUiPageCompanion
             Console.WriteLine($"{app.Name}: web mirror off: it could not listen on {_address?.ToString() ?? "every interface"} port {_port}: {e.Message}");
             return;
         }
-        _fanOut = new MirrorFanOut(app.Page.Document);
+        _fanOut = new MirrorFanOut(app.Page.Document) { View = app.Page.View };
         _fanOut.NavigationRequested += url => _app.Navigate?.Invoke(url);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;

@@ -55,6 +55,7 @@ internal sealed class FrameMirror : IDisposable
             if (_interaction != null)
                 _interaction.Called += _called;
         }
+        FanOut.View = Applier.View;                                 // the nested document's view, made when the host first shows it
         FanOut.SetLocation(Applier.Url ?? Applier.Location, Applier.Location);
         FanOut.Flush();
     }

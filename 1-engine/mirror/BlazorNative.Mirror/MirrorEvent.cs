@@ -12,6 +12,7 @@ namespace BlazorNative.Mirror
         public bool Known;                                          // a type the engine raises
         public UiEventType Type;
         public float X, Y;
+        public float BoxX, BoxY, BoxWidth, BoxHeight;               // the target's border box where the sender laid it out
         public int Button, Text, DeltaX, DeltaY;
         public UiKey Key;
         public UiModifiers Modifiers;
@@ -29,6 +30,8 @@ namespace BlazorNative.Mirror
             var e = new MirrorEvent { Sequence = reader.Id(), Target = reader.Id() };
             e.Known = MirrorNames.Event(reader.Utf8(), out e.Type);
             (e.X, e.Y) = (reader.Float(), reader.Float());
+            if (reader.Version >= 5)
+                (e.BoxX, e.BoxY, e.BoxWidth, e.BoxHeight) = (reader.Float(), reader.Float(), reader.Float(), reader.Float());
             e.Button = reader.Int();
             e.Key = MirrorNames.Key(reader.Utf8());
             uint text = reader.UInt();
@@ -90,6 +93,23 @@ namespace BlazorNative.Mirror
         /// <summary>A <c>details</c> or <c>dialog</c>, whose state 2 is its <c>open</c> attribute: a viewer's browser opens and closes them itself (Web-Mirror-Plan.md WM2).</summary>
         private static bool Openable(Element element)
             => element.Document.Atoms.Name(element.Tag) is "details" or "dialog";
+
+        /// <summary>
+        /// The point moved from the sender's layout into <paramref name="box"/>, the target's border box in the receiver's:
+        /// at the same place within the target, scaled by the two boxes' sizes, so a listener that measures the target or
+        /// what holds it finds the point where the sender's pointer was (Web-Mirror-Plan.md WM4). As it came when the sender
+        /// gave no box; an axis the sender's box is empty in keeps its offset from the box's edge.
+        /// </summary>
+        public void MapInto((float X, float Y, float Width, float Height) box)
+        {
+            if (BoxWidth == 0 && BoxHeight == 0 && BoxX == 0 && BoxY == 0)
+                return;
+            X = Map(X, BoxX, BoxWidth, box.X, box.Width);
+            Y = Map(Y, BoxY, BoxHeight, box.Y, box.Height);
+
+            static float Map(float at, float from, float fromSize, float to, float toSize)
+                => to + (fromSize > 0 ? (at - from) * toSize / fromSize : at - from);
+        }
 
         public readonly void Dispatch(EventDispatcher dispatcher, Element element)
             => dispatcher.Dispatch(Type, element, X, Y, Button, Key, Modifiers, Text, DeltaX, DeltaY, Touch);
