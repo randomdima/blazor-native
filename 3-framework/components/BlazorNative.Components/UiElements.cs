@@ -39,7 +39,7 @@ public static class UiElementReferenceExtensions
     /// <summary>
     /// Gives the element the focus, as the DOM's <c>focus()</c>: only a focusable, rendered element takes it, and it is
     /// scrolled into view unless <paramref name="preventScroll"/>. Returns whether it has the focus; during a render batch,
-    /// when the focus moves after it, true.
+    /// when the focus moves after it, and before the page's first layout, when it moves once the page is laid out, true.
     /// </summary>
     public static bool Focus(this ElementReference reference, bool preventScroll = false) => Focus(reference, preventScroll, null);
 
@@ -54,6 +54,14 @@ public static class UiElementReferenceExtensions
                 guest.Mirror.Focus(mirrored, preventScroll);
                 done?.Invoke(true);
             });
+            return true;
+        }
+        DomRenderer owner = (reference.Context as UiElementContext)?.Renderer;
+        if (owner != null && !owner.JSRuntime.LaidOut && owner.ElementOf(reference) != null)
+        {
+            // Before the page's first layout (an app's first render; a whole-document component's comes before the page and its
+            // interaction exist) nothing is rendered to take the focus: it is given once the page is laid out.
+            owner.JSRuntime.WhenLaidOut(() => Focus(reference, preventScroll, done));
             return true;
         }
         if (!Resolve(reference, out _, out _, out DomRenderer renderer))

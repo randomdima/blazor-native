@@ -14,7 +14,7 @@ namespace BlazorNative.Components;
 /// <remarks>
 /// A call whose result is an <see cref="IJSObjectReference"/> (a module's <c>import</c>) gets a reference whose calls complete
 /// the same way, so an app's interop does nothing rather than fail. During a render batch a focus call's task completes when
-/// the focus moves, after the batch.
+/// the focus moves, after the batch; before the page's first layout, once it is laid out.
 /// </remarks>
 public sealed class UiJSRuntime : IJSRuntime
 {
@@ -30,6 +30,7 @@ public sealed class UiJSRuntime : IJSRuntime
 
     private readonly HashSet<string> _reported = new HashSet<string>();
     private string _pendingSelector;
+    private readonly List<Action> _whenLaidOut = new List<Action>();
 
     internal DomRenderer Renderer { get; private set; }
 
@@ -45,7 +46,11 @@ public sealed class UiJSRuntime : IJSRuntime
     {
         Renderer = null;
         _pendingSelector = null;
+        _whenLaidOut.Clear();
     }
+
+    /// <summary>A call on an element made before the page was first laid out (<see cref="LaidOut"/>): made once it has been.</summary>
+    internal void WhenLaidOut(Action call) => _whenLaidOut.Add(call);
 
     /// <summary>The names of the calls that completed unanswered, each once, in no order.</summary>
     public IReadOnlyCollection<string> Unanswered
@@ -126,11 +131,21 @@ public sealed class UiJSRuntime : IJSRuntime
     }
 
     /// <summary>Whether the page has been laid out at a size: what its first frame does. A mirrored page's host lays it out before it focuses.</summary>
-    private bool LaidOut => Renderer?.Mirror != null || Renderer?.Interaction?.View.Layout.ViewportWidth > 0;
+    internal bool LaidOut => Renderer?.Mirror != null || Renderer?.Interaction?.View.Layout.ViewportWidth > 0;
 
-    /// <summary>Runs a focus by selector asked for before the page was first laid out, once it has been (the host calls it before each frame).</summary>
+    /// <summary>
+    /// Before each frame (the host calls it): an element's focus and a focus by selector asked for before the page was first
+    /// laid out, once it has been.
+    /// </summary>
     internal void RunPending()
     {
+        if (_whenLaidOut.Count > 0 && LaidOut)
+        {
+            Action[] calls = [.. _whenLaidOut];
+            _whenLaidOut.Clear();
+            foreach (Action call in calls)
+                call();
+        }
         if (_pendingSelector is not { } selector || !LaidOut)
             return;
         _pendingSelector = null;

@@ -1,0 +1,20 @@
+@* The whole document, focusing its field from its first OnAfterRenderAsync, as a desktop's page does on start. *@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>Focusing</title></head>
+<body><input id="field" @ref="field" /><span id="done">@done</span></body>
+</html>
+
+@code {
+    private ElementReference field;
+    private string done = "waiting";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        await field.FocusAsync();
+        done = "focused";
+        StateHasChanged();
+    }
+}

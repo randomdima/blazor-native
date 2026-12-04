@@ -524,6 +524,23 @@ public class HostingModelTests
         public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
     }
 
+    /// <summary>
+    /// <c>FocusAsync</c> from a whole-document component's first render, made before the page and its interaction exist,
+    /// focuses once they do (os.net's desktop waited for the first layout in its own code), and its task completes.
+    /// </summary>
+    [Fact]
+    public void AWholeDocumentsFirstRenderFocusesItsField()
+    {
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        builder.RootComponents.AddDocument<HostedFocusingDocument>();
+        using BlazorNativeHost host = builder.Build();
+        var text = (TextPort)TextPorts.Vendored;
+        host.Start(text, new GlyphCache(text));
+        FirstFrames(host);
+        Assert.Same(Id(host, "field"), host.Page.Interaction.Focused);
+        Assert.Equal("focused", Id(host, "done").TextContent);
+    }
+
     [Fact]
     public void ARootComponentRendersTheWholeDocument()
     {
