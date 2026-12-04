@@ -51,7 +51,7 @@ public sealed class DomRenderer : Renderer
     private readonly ServiceProvider _ownServices;                                  // made here when none were given: disposed with the renderer
 
     /// <summary>Element calls made during a render batch (<see cref="AfterBatch"/>), run once it ends.</summary>
-    private readonly List<Action> _afterBatch = new List<Action>();
+    private readonly List<Action> _afterBatch = new List<Action>(), _afterNextBatch = new List<Action>();
     private int _batchDepth;
 
     /// <param name="document">What the components render into.</param>
@@ -276,6 +276,12 @@ public sealed class DomRenderer : Renderer
         return false;
     }
 
+    /// <summary>
+    /// Runs <paramref name="call"/> once the next batch is in the document, before what that batch's components ask for
+    /// after it (their <c>OnAfterRender</c>): where Blazor's script resets the scroll after a navigation's batch.
+    /// </summary>
+    internal void AfterNextBatch(Action call) => _afterNextBatch.Add(call);
+
     private void RunAfterBatch()
     {
         // In order; a call may render, and its batch's components queue more.
@@ -312,6 +318,13 @@ public sealed class DomRenderer : Renderer
         {
             _applyTicks += Stopwatch.GetTimestamp() - start;
             _applyBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+        }
+        if (_afterNextBatch.Count > 0)
+        {
+            Action[] calls = [.. _afterNextBatch];
+            _afterNextBatch.Clear();
+            foreach (Action call in calls)
+                call();
         }
         return Task.CompletedTask;
     }

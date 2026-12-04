@@ -37,8 +37,14 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
     private int _current, _document;
     private DomRenderer _renderer;
 
-    /// <summary>A history entry: its URL as the browser's address bar has it, its state, and the load of the app it belongs to.</summary>
-    private sealed record Entry(string Uri, string State, int Document);
+    /// <summary>
+    /// A history entry: its URL as the browser's address bar has it, its state, the load of the app it belongs to, and the
+    /// document's scroll position (CSS px) when it was left.
+    /// </summary>
+    private sealed record Entry(string Uri, string State, int Document)
+    {
+        public (float X, float Y) Scroll { get; set; }
+    }
 
     /// <param name="baseUri">The app's base, ending in '/'.</param>
     /// <param name="uri">Where it starts, within the base.</param>
@@ -167,30 +173,70 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
     /// <summary>
     /// The browser's part of an internal navigation, as Blazor's script does it: a fragment of the page the address shows
     /// adds or replaces an entry and targets its element, without <see cref="NavigationManager.LocationChanged"/> (Blazor's
-    /// own <see cref="NavigationManager.Uri"/> stays); any other URL adds or replaces an entry, then the location changes.
+    /// own <see cref="NavigationManager.Uri"/> stays); any other URL adds or replaces an entry, then the location changes,
+    /// and the document scrolls to its top after the next batch when the path changed (<c>resetScrollAfterNextBatch</c>).
     /// </summary>
     private void Commit(string absoluteUri, string state, bool replace, bool intercepted)
     {
         bool samePage = IsSamePageWithHash(absoluteUri);
+        bool samePath = IsSamePath(absoluteUri, Current.Uri);
         var entry = new Entry(absoluteUri, state, Current.Document);
         if (replace)
             _history[_current] = entry;
         else
             Push(entry);
         if (samePage)
+        {
             ScrollToHash(absoluteUri);
-        else
-            SetLocation(absoluteUri, state, intercepted);
+            return;
+        }
+        if (!samePath)
+            _renderer?.AfterNextBatch(() => ScrollDocument((0, 0), layout: false));
+        SetLocation(absoluteUri, state, intercepted);
     }
+
+    /// <summary>Whether two URLs differ at most in their query and fragment: Blazor's test before it resets the scroll.</summary>
+    private static bool IsSamePath(string a, string b)
+        => System.Uri.TryCreate(a, UriKind.Absolute, out System.Uri x) && System.Uri.TryCreate(b, UriKind.Absolute, out System.Uri y)
+           && string.Equals(x.GetLeftPart(UriPartial.Path), y.GetLeftPart(UriPartial.Path), StringComparison.Ordinal);
 
     private void Push(Entry entry)
     {
+        SaveScroll();
         _history.RemoveRange(_current + 1, _history.Count - _current - 1);
         _history.Add(entry);
         _current++;
     }
 
-    /// <summary>A browser's <c>popstate</c>, as Blazor's script handles it: the handlers asked, then the location changes; another document's entry loads the app again.</summary>
+    /// <summary>The document's scroll position kept in the entry being left, as a browser keeps it for its traversal.</summary>
+    private void SaveScroll()
+    {
+        if (_renderer?.Interaction?.View is { Document.DocumentElement: { } root } view)
+        {
+            (int x, int y) = view.Scroll.Offset(root);
+            Current.Scroll = (x / view.DeviceScale, y / view.DeviceScale);
+        }
+    }
+
+    /// <summary>
+    /// The document scrolled to <paramref name="position"/> (CSS px), clamped; after a layout brought up to date when
+    /// <paramref name="layout"/>, so a position restored is clamped by the content just rendered, not the last frame's.
+    /// </summary>
+    private void ScrollDocument((float X, float Y) position, bool layout)
+    {
+        if (_renderer?.Interaction?.View is not { Document.DocumentElement: { } root } view)
+            return;
+        if (layout)
+            view.EnsureLayout();
+        view.Scroll.ScrollTo(root, (int)MathF.Round(position.X * view.DeviceScale), (int)MathF.Round(position.Y * view.DeviceScale));
+    }
+
+    /// <summary>
+    /// A browser's <c>popstate</c>, as Blazor's script handles it: the handlers asked, then the location changes; another
+    /// document's entry loads the app again, at its top. Within a load the entry's scroll position comes back once the
+    /// location change rendered, as Chromium's <c>history.scrollRestoration</c> <c>auto</c> restores it after Blazor's first
+    /// batch: a page whose first batch is shorter (still loading) stays clamped, a fragment's element is not scrolled to.
+    /// </summary>
     private async Task GoAsync(int steps)
     {
         if (!CanGo(steps))
@@ -199,16 +245,19 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
         Entry entry = _history[target];
         if (entry.Document != Current.Document)
         {
+            SaveScroll();
             _current = target;
             Load(entry);
             return;
         }
         if (!await AskAsync(entry.Uri, entry.State, intercepted: false) || target >= _history.Count || _history[target] != entry)
             return;
+        SaveScroll();
         _current = target;
         SetLocation(entry.Uri, entry.State, intercepted: true);         // Blazor's popstate handler says intercepted, though it asked the handlers not
         if (entry.Uri.Contains('#'))
             ScrollToHash(entry.Uri);
+        _renderer?.AfterBatch(() => ScrollDocument(entry.Scroll, layout: true));
     }
 
     private void SetLocation(string absoluteUri, string state, bool intercepted)
@@ -307,12 +356,21 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
     /// <summary>Interception is always on: every link within the base navigates in place (<see cref="BlazorNativeHost"/>).</summary>
     Task INavigationInterception.EnableNavigationInterceptionAsync() => Task.CompletedTask;
 
-    /// <summary>The fragment's element becomes <c>:target</c> and is scrolled into view, as the browser does; nothing without one.</summary>
+    /// <summary>
+    /// The fragment's element becomes <c>:target</c> and is scrolled into view, as Blazor's <c>scrollToElement</c> does each
+    /// time (its target unchanged too), against the layout of what was just rendered; nothing without one.
+    /// </summary>
     Task IScrollToLocationHash.RefreshScrollPositionForHash(string locationAbsolute)
     {
         int hash = locationAbsolute.IndexOf('#');
-        if (hash >= 0 && _renderer?.Interaction is { } interaction)
-            _renderer.AfterBatch(() => interaction.SetTarget(System.Uri.UnescapeDataString(locationAbsolute[(hash + 1)..])));
+        if (hash >= 0 && hash < locationAbsolute.Length - 1 && _renderer?.Interaction is { } interaction)
+            _renderer.AfterBatch(() =>
+            {
+                interaction.View.EnsureLayout();
+                interaction.SetTarget(System.Uri.UnescapeDataString(locationAbsolute[(hash + 1)..]));
+                if (interaction.Target is { } target)
+                    interaction.ScrollIntoView(target, start: true);
+            });
         return Task.CompletedTask;
     }
 }

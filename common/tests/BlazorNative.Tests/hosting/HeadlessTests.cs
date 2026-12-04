@@ -106,10 +106,19 @@ public class HeadlessTests
     [InlineData("key Alt+Other", false)]
     [InlineData("key Hyper+ArrowLeft", false)]
     [InlineData("key 7", false)]
-    public void AnInputScriptIsWaitsClicksAndKeys(string script, bool valid)
+    [InlineData("wheel 640,400 -3", true)]
+    [InlineData("wheel 640,400 0", false)]
+    [InlineData("wheel 640,400", false)]
+    [InlineData("wheel 640,400 1.5", false)]
+    public void AnInputScriptIsWaitsClicksKeysAndWheels(string script, bool valid)
     {
         Assert.Equal(valid, HeadlessStep.TryParse(script, out HeadlessStep[] steps));
-        if (script == "click 10,20")
+        if (script.StartsWith("wheel", StringComparison.Ordinal))
+        {
+            if (valid)
+                Assert.Equal([new HeadlessStep(HeadlessStepKind.Wheel, 0, 640, 400, Notches: -3)], steps);
+        }
+        else if (script == "click 10,20")
             Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20)], steps);
         else if (script.StartsWith("click 10,20 3", StringComparison.Ordinal))
             Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20, Button: 3), new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Key: UiKey.ArrowLeft, Modifiers: UiModifiers.Alt)], steps);

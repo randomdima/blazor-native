@@ -340,6 +340,62 @@ public class HostingModelTests
         Assert.Equal("c", host.Navigation.HistoryEntryState);
     }
 
+    /// <summary>
+    /// The document's scroll position across navigations (Tech-Debt W30), as Blazor WebAssembly's script with Chromium's
+    /// <c>history.scrollRestoration</c> <c>auto</c> (probed on the template made long, Engineering-Notes.md): a new entry at
+    /// another path starts at the top, or at its fragment's element; a query alone or a replacement of the same path keeps
+    /// the position; back and forward restore each entry's, a fragment's entry too; a forced load starts at the top.
+    /// </summary>
+    [Fact]
+    public void NavigationsScrollToTheTopOrTheFragmentAndTheHistoryRestoresEachEntrysPosition()
+    {
+        using BlazorNativeHost host = Start(builder => builder.HostPageMarkup = HostPage.Replace("<style>", "<style>article { padding-bottom: 3000px; } "));
+        Element root = host.Page.Document.DocumentElement;
+        int ScrollY() => host.Page.View.Scroll.Offset(root).Y;
+        void ScrollTo(int y)
+        {
+            host.Page.View.Scroll.ScrollTo(root, 0, y);
+            Frame(host);
+            Assert.Equal(y, ScrollY());
+        }
+
+        ScrollTo(1000);
+        NavigateTo(host, "weather", new NavigationOptions());
+        PumpUntil(host, () => Id(host, "forecast")?.TextContent == "Mild");
+        Assert.Equal(0, ScrollY());
+        ScrollTo(500);
+        NavigateTo(host, "weather?day=2", new NavigationOptions());
+        Assert.Equal(500, ScrollY());
+        NavigateTo(host, "weather?day=3", new NavigationOptions { ReplaceHistoryEntry = true });
+        Assert.Equal(500, ScrollY());
+
+        int EndY() => Math.Min(host.Page.View.Layout.BoxOf(Id(host, "end")).Y / 64, host.Page.View.Scroll.Range(root).Y);
+        NavigateTo(host, "counter#end", new NavigationOptions());                 // another path with a fragment: its element
+        Assert.True(EndY() > 1000);
+        Assert.Equal(EndY(), ScrollY());
+        ScrollTo(200);
+
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal(Base + "weather?day=3", host.Navigation.Uri);
+        Assert.Equal(500, ScrollY());
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal(Base + "weather", host.Navigation.Uri);
+        Assert.Equal(500, ScrollY());
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal(Base, host.Navigation.Uri);
+        Assert.Equal(1000, ScrollY());
+        for (int i = 0; i < 3; i++)
+            Key(host, UiKey.ArrowRight, UiModifiers.Alt);
+        Assert.Equal(Base + "counter#end", host.Navigation.Uri);
+        Assert.Equal(200, ScrollY());                                             // the entry's position, not its fragment's
+
+        NavigateTo(host, "#end", new NavigationOptions());                        // a fragment of another page (the base's): its element
+        Assert.Equal(EndY(), ScrollY());
+
+        NavigateTo(host, "counter", new NavigationOptions { ForceLoad = true });
+        Assert.Equal(0, host.Page.View.Scroll.Offset(host.Page.Document.DocumentElement).Y);
+    }
+
     /// <summary>Location-changing handlers (NavigationLock's) hold back and forward too, told the target's state and that it was not intercepted.</summary>
     [Fact]
     public void LocationChangingHandlersHoldBackAndForward()

@@ -28,8 +28,9 @@ public sealed class HeadlessPlatform : UiPlatform
     /// The variable that scripts input (Hosting-Model-Plan.md HM9): steps separated by <c>;</c>, run in order from the first
     /// frame on: <c>wait MS</c> waits that long, <c>click X,Y [BUTTON]</c> clicks a button (the DOM's number: 0 the primary,
     /// 3 back, 4 forward; 0 when left out) at a point in CSS px, <c>key [MODIFIER+]...KEY</c> presses and releases a key
-    /// (<c>key Alt+ArrowLeft</c>; the engine's key names, modifiers Shift, Control, Alt, Meta). Each click and key is reported
-    /// (<c>APP: headless: clicked at X,Y</c>, <c>APP: headless: pressed KEY</c>), so a test knows when to look.
+    /// (<c>key Alt+ArrowLeft</c>; the engine's key names, modifiers Shift, Control, Alt, Meta), <c>wheel X,Y NOTCHES</c> turns
+    /// the wheel there (positive down). Each click, key and wheel is reported (<c>APP: headless: clicked at X,Y</c>,
+    /// <c>APP: headless: pressed KEY</c>, <c>APP: headless: wheel N at X,Y</c>), so a test knows when to look.
     /// </summary>
     public const string InputVariable = "BLAZOR_NATIVE_HEADLESS_INPUT";
 
@@ -94,15 +95,21 @@ public sealed class HeadlessPlatform : UiPlatform
                 continue;
             }
             input.Taken(Stopwatch.GetTimestamp());
+            int x = (int)MathF.Round(step.X * _ratio), y = (int)MathF.Round(step.Y * _ratio);
             if (step.Kind == HeadlessStepKind.Key)
             {
                 input.Key(step.Key, step.Modifiers, 0, down: true);
                 input.Key(step.Key, step.Modifiers, 0, down: false);
                 Console.WriteLine($"{_app}: headless: pressed {(step.Modifiers != UiModifiers.None ? step.Modifiers.ToString().Replace(", ", "+") + "+" : "")}{step.Key}");
             }
+            else if (step.Kind == HeadlessStepKind.Wheel)
+            {
+                input.PointerMove(x, y);
+                input.Wheel(0, step.Notches, x, y);
+                Console.WriteLine($"{_app}: headless: wheel {step.Notches} at {Css(step.X)},{Css(step.Y)}");
+            }
             else
             {
-                int x = (int)MathF.Round(step.X * _ratio), y = (int)MathF.Round(step.Y * _ratio);
                 input.PointerMove(x, y);
                 input.PointerButton(step.Button, down: true, x, y);
                 input.PointerButton(step.Button, down: false, x, y);
@@ -126,7 +133,7 @@ public sealed class HeadlessPlatform : UiPlatform
         _size = (Math.Max(1, (int)MathF.Round(width * _ratio)), Math.Max(1, (int)MathF.Round(height * _ratio)));
         string script = Input ?? Environment.GetEnvironmentVariable(InputVariable);
         if (script is { Length: > 0 } && !HeadlessStep.TryParse(script, out _steps))
-            return $"{InputVariable} is \"{script}\", not steps such as \"wait 500; click 120,48; key Alt+ArrowLeft\"";
+            return $"{InputVariable} is \"{script}\", not steps such as \"wait 500; click 120,48; wheel 640,400 5; key Alt+ArrowLeft\"";
         _app = app;
         if ((FramePath ?? Environment.GetEnvironmentVariable(FrameVariable)) is { Length: > 0 } path)
         {
@@ -142,7 +149,7 @@ public sealed class HeadlessPlatform : UiPlatform
     }
 
     public override string OpenFix(string reason) => reason.StartsWith(InputVariable, StringComparison.Ordinal)
-        ? $"write {InputVariable} as steps separated by ';', each \"wait MS\", \"click X,Y [BUTTON]\" in CSS px or \"key [MODIFIER+]KEY\", or unset it"
+        ? $"write {InputVariable} as steps separated by ';', each \"wait MS\", \"click X,Y [BUTTON]\" or \"wheel X,Y NOTCHES\" in CSS px, or \"key [MODIFIER+]KEY\", or unset it"
         : $"set {SizeVariable} to the width and height in CSS px, such as 1280x800, or unset it";
 
     /// <summary>A size as <c>WIDTHxHEIGHT</c>, each side from 1 to 16384.</summary>
@@ -174,14 +181,16 @@ internal enum HeadlessStepKind : byte
     Wait,
     Click,
     Key,
+    Wheel,
 }
 
-/// <summary>A step of <see cref="HeadlessPlatform.InputVariable"/>'s script: a wait in milliseconds, a click of a button at a point in CSS px, or a key.</summary>
-internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMilliseconds, float X, float Y, int Button = 0, UiKey Key = UiKey.Other, UiModifiers Modifiers = UiModifiers.None)
+/// <summary>A step of <see cref="HeadlessPlatform.InputVariable"/>'s script: a wait in milliseconds, a click of a button or a wheel's notches at a point in CSS px, or a key.</summary>
+internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMilliseconds, float X, float Y, int Button = 0, UiKey Key = UiKey.Other, UiModifiers Modifiers = UiModifiers.None, int Notches = 0)
 {
     /// <summary>
     /// Steps separated by <c>;</c>: <c>wait MS</c> (0 to 600,000), <c>click X,Y [BUTTON]</c> (finite, not negative; a button
-    /// from 0 to 4), or <c>key [MODIFIER+]KEY</c> (a named key, not <c>Other</c>).
+    /// from 0 to 4), <c>wheel X,Y NOTCHES</c> (the point as a click's; notches a whole number, not 0), or
+    /// <c>key [MODIFIER+]KEY</c> (a named key, not <c>Other</c>).
     /// </summary>
     public static bool TryParse(string script, out HeadlessStep[] steps)
     {
@@ -192,11 +201,12 @@ internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMill
             string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words is ["wait", string ms] && int.TryParse(ms, NumberStyles.None, CultureInfo.InvariantCulture, out int wait) && wait <= 600_000)
                 parsed.Add(new HeadlessStep(HeadlessStepKind.Wait, wait, 0, 0));
-            else if (words is ["click", string point, ..] && words.Length <= 3 && point.Split(',') is [string xs, string ys]
-                && float.TryParse(xs, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float x) && float.IsFinite(x)
-                && float.TryParse(ys, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float y) && float.IsFinite(y)
+            else if (words is ["click", string point, ..] && words.Length <= 3 && ParsePoint(point) is { } clickAt
                 && ParseButton(words.Length == 3 ? words[2] : "0") is { } button)
-                parsed.Add(new HeadlessStep(HeadlessStepKind.Click, 0, x, y, button));
+                parsed.Add(new HeadlessStep(HeadlessStepKind.Click, 0, clickAt.X, clickAt.Y, button));
+            else if (words is ["wheel", string at, string count] && ParsePoint(at) is { } wheelAt
+                && int.TryParse(count, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int notches) && notches != 0)
+                parsed.Add(new HeadlessStep(HeadlessStepKind.Wheel, 0, wheelAt.X, wheelAt.Y, Notches: notches));
             else if (words is ["key", string chord] && ParseKey(chord) is { } key)
                 parsed.Add(new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Key: key.Key, Modifiers: key.Modifiers));
             else
@@ -205,6 +215,11 @@ internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMill
         steps = [.. parsed];
         return true;
     }
+
+    private static (float X, float Y)? ParsePoint(string text)
+        => text.Split(',') is [string xs, string ys]
+           && float.TryParse(xs, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float x) && float.IsFinite(x)
+           && float.TryParse(ys, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float y) && float.IsFinite(y) ? (x, y) : null;
 
     private static int? ParseButton(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int button) && button <= 4 ? button : null;
 

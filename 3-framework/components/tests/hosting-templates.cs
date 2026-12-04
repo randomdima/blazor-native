@@ -25,8 +25,9 @@
 //            The two are compared with the reference harness's budgets (ChromiumFrames: at most 2% of pixels off by more
 //            than 8 of 255, 0.2% by more than 32), the Web Apps' Weather table left out (its rows are random). Counter's
 //            button is then clicked in both, natively by the headless platform's input script
-//            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home's
-//            Counter link is followed and Back taken (Chromium's history, natively Alt+Left), Home compared again. A page not
+//            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
+//            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
+//            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -140,6 +141,7 @@ int Check(Template template)
     Console.WriteLine($"{template.Name}: web build unchanged with BlazorNative.Sdk ({withSdk.Count} files)");
 
     AddNativeStart(Path.Combine(projectFolder, "Program.cs"), template.Document);
+    File.AppendAllText(Directory.EnumerateFiles(folder, "Home.razor", SearchOption.AllDirectories).Single(), LongHome);
     // The web app as changed, for the proof: published before the native build restores the project for its runtime.
     string web = Path.Combine(root, template.Name + "-web");
     if (browser is not null && !Dotnet(["publish", project, "-o", web, .. buildOptions]))
@@ -251,7 +253,7 @@ string Prove(Template template, string web, string app)
         string file = Path.Combine(proof, $"{template.Name}-{(page.Route.Length == 0 ? "home" : page.Route)}");
         if (Shoot(chromium, server.BaseAddress + page.Route, page.Ready, file + ".chromium.png") is { } notShown)
             return notShown;
-        Rect? mask = template.Document is not null && page.RandomRows is { } rows ? Measure(chromium, rows) : null;
+        Mask? mask = template.Document is not null && page.RandomRows is { } rows && Measure(chromium, rows) is { } table ? new Mask(table, "the table left out (its rows are random)") : null;
         string failure = RunHeadless(app, NativeEnvironment(page.Route, file + ".native.png", null), "first frame presented", 2000, file + ".native.log", out _);
         results.Add(Compare(template, "/" + page.Route, file, failure, mask));
     }
@@ -276,25 +278,36 @@ string Prove(Template template, string web, string app)
         result = result with { Note = NativeCount(counter, status) };
     results.Add(result);
 
-    // A NavLink followed, then Back (Tech-Debt W30): Home again in both, natively by Alt+Left from the input script, in
-    // Chromium by its history; the pointer stays over the Counter link.
+    // Home scrolled down, a NavLink followed, then Back (Tech-Debt W30): Home again in both at the position it was left at,
+    // natively by the wheel and Alt+Left from the input script, in Chromium by scrollTo and its history. The sidebar is
+    // sticky, so the link stays where it was measured; the pointer stays over it, which shows the engine's overlay thumb
+    // (Chromium's are hidden), so its strip is left out. A Web App's Home is not scrolled: blazor.web.js's enhanced
+    // navigation fetches the page after popstate, and whether Chromium's restore meets the old page or the new one is a
+    // race (both seen, Engineering-Notes.md).
+    int scrolled = template.Document is null ? ScrolledBy : 0;
     string back = Path.Combine(proof, $"{template.Name}-back");
     if (Shoot(chromium, server.BaseAddress, Pages[0].Ready, back + ".start.chromium.png") is { } noHome)
         return noHome;
     Rect link = Measure(chromium, ".nav-link[href='counter']") ?? throw new InvalidOperationException("Home has no .nav-link[href='counter'] in Chromium");
     (double lx, double ly) = (Math.Round(link.X + link.Width / 2), Math.Round(link.Y + link.Height / 2));
+    chromium.Evaluate($"window.scrollTo({{ top: {scrolled}, behavior: 'instant' }})");
     chromium.Click(lx, ly);
     bool followed = chromium.WaitFor(Pages[1].Ready, TimeSpan.FromSeconds(15));
     chromium.Evaluate("history.back()");
     bool returned = followed && chromium.WaitFor(Pages[0].Ready, TimeSpan.FromSeconds(15));
     chromium.WaitForQuiet(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
-    Thread.Sleep(500);
+    Thread.Sleep(1000);                                         // Bootstrap's smooth scrolling settled
+    double restored = chromium.Evaluate("window.scrollY").GetValue<double>();
     File.WriteAllBytes(back + ".chromium.png", chromium.Screenshot());
-    string backed = RunHeadless(app, NativeEnvironment("", back + ".native.png", $"wait 500; click {lx},{ly}; wait 500; key Alt+ArrowLeft"),
+    string wheel = scrolled > 0 ? $"wheel {Size.Width / 2},{Size.Height / 2} {scrolled / WheelStep}; wait 300; " : "";
+    string backed = RunHeadless(app, NativeEnvironment("", back + ".native.png", $"wait 500; {wheel}click {lx},{ly}; wait 500; key Alt+ArrowLeft"),
         ": headless: pressed", 1000, back + ".native.log", out _);
-    PageResult backResult = Compare(template, "/ → /counter → back", back, backed, null);
+    var thumb = new Mask(new Rect(Size.Width - ThumbStrip, 0, ThumbStrip, Size.Height), "the overlay thumb's strip left out");
+    PageResult backResult = Compare(template, $"/ at {scrolled} px → /counter → back", back, backed, thumb);
     if (!returned)
         backResult = backResult with { Note = "Chromium did not show Counter, then Home, within 15 s each" };
+    else if (restored != scrolled)
+        backResult = backResult with { Note = $"Chromium's Back restored {restored} px, not {scrolled}" };
     results.Add(backResult);
     return null;
 }
@@ -337,16 +350,16 @@ static Dictionary<string, string> NativeEnvironment(string route, string png, st
 // The native frame `file`.native.png against Chromium's `file`.chromium.png with the reference budgets, pixels under
 // `mask` (CSS px) left out of both; the diff written as `file`.diff.png (white: same, blue: within 8, orange: within 32,
 // red: more).
-PageResult Compare(Template template, string page, string file, string failure, Rect? mask)
+PageResult Compare(Template template, string page, string file, string failure, Mask? mask)
 {
-    var result = new PageResult(template.Name, page, false, 0, 0, 0, mask is not null, failure, null);
+    var result = new PageResult(template.Name, page, false, 0, 0, 0, mask?.Why, failure, null);
     if (failure is not null)
         return result with { Failure = $"the native run {failure}" };
     (int width, int height, uint[] native) = Png.Read(file + ".native.png");
     (int chromiumWidth, int chromiumHeight, uint[] chromium) = Png.Read(file + ".chromium.png");
     if ((width, height) != (chromiumWidth, chromiumHeight))
         return result with { Failure = $"the native frame is {width}x{height}, Chromium's {chromiumWidth}x{chromiumHeight}" };
-    (int left, int top, int right, int bottom) = mask is { } m ? Device(m) : (0, 0, 0, 0);
+    (int left, int top, int right, int bottom) = mask is { } m ? Device(m.Region) : (0, 0, 0, 0);
     int over8 = 0, over32 = 0, worst = 0, counted = 0;
     var diff = new uint[native.Length];
     for (int y = 0; y < height; y++)
@@ -419,8 +432,8 @@ int Report()
             (outcome, failed) = ("over the budgets (2%, 0.2%), and Expected lists no difference", failed + 1);
         else
             outcome = $"differs: {known}";
-        if (r.Masked)
-            outcome += "; the table left out (its rows are random)";
+        if (r.Masked is { } masked)
+            outcome += "; " + masked;
         if (r.Note is { } count)
             outcome += "; " + count;
         string line = r.Failure is not null ? $"| {r.Template} | {r.Page} | | | | {outcome} |"
@@ -564,7 +577,10 @@ sealed record TemplatePage(string Route, string Ready, string RandomRows);
 readonly record struct Rect(double X, double Y, double Width, double Height);
 
 // A page compared: the shares of pixels off, whether that is within the budgets, a failure to run, and what the click found.
-sealed record PageResult(string Template, string Page, bool Matches, double Over8, double Over32, int Worst, bool Masked, string Failure, string Note);
+sealed record PageResult(string Template, string Page, bool Matches, double Over8, double Over32, int Worst, string Masked, string Failure, string Note);
+
+// A region left out of a comparison, in CSS px, and why.
+readonly record struct Mask(Rect Region, string Why);
 
 // What the proof compares, and what it expects (Hosting-Model-Plan.md HM9).
 static class Proof
@@ -580,6 +596,15 @@ static class Proof
 
     // The reference harness's budgets (ChromiumFrames), in percent of the pixels compared.
     public const double Budget8 = 2.0, Budget32 = 0.2;
+
+    // What Home gets at its end, so that it scrolls: a tall block, then a paragraph a fragment can name.
+    public const string LongHome = "\n<div style=\"height: 1500px\"></div>\n<p id=\"end\">The end of a long page.</p>\n";
+
+    // How far Home is scrolled before its link is followed, in CSS px: whole wheel notches of the engine's (Interaction.WheelStep).
+    public const int WheelStep = 60, ScrolledBy = 10 * WheelStep;
+
+    // The strip at the right edge where the engine draws the root's overlay thumb, in CSS px (ScrollState's inset and size, rounded up).
+    public const int ThumbStrip = 12;
 
     public static readonly TemplatePage[] Pages =
     [
