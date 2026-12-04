@@ -130,6 +130,12 @@ namespace BlazorNative.Mirror
         public string Location => _location;
 
         /// <summary>
+        /// Raised on the host's thread when the guest's base becomes <see cref="Location"/>, in its first batch, before the
+        /// view reads its sheets, images and faces: what serves the view's resources can follow the base there.
+        /// </summary>
+        public event Action<MirrorApplier> LocationChanged;
+
+        /// <summary>
         /// Where the guest's navigation is, as it last said (a browser's frame's <c>contentWindow.location</c>); null before
         /// it said. A guest navigating changes it; <see cref="Follow"/> asks it to.
         /// </summary>
@@ -516,8 +522,11 @@ namespace BlazorNative.Mirror
                 case MirrorOp.Location:
                 {
                     string url = reader.String(), at = reader.String();
-                    if (View == null && at != null)
+                    if (View == null && at != null && at != _location)
+                    {
                         _location = at;                             // resources resolve against it from the view's making on
+                        LocationChanged?.Invoke(this);
+                    }
                     if (url != Url)
                         (Url, _locationChanged) = (url, true);
                     break;

@@ -137,11 +137,18 @@ public sealed class BlazorNativeViews : IDisposable
         (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
         AssemblyLoadContext context = app.Path != null ? new GuestContext(name, app.AppDirectory) : null;
         var connection = new UiViewConnection(name, guest, app.AppName, app.AppDirectory) { AssetsRegistered = assets => _assets[name] = assets, StartPath = startPath };
-        if (context != null)
-            _assets[name] = StaticWebAssets.Find(app.AppDirectory, app.AppName, connection.BaseAddress) is { Layout: not StaticWebAssetsLayout.None } found
-                ? found : new ViewFiles(connection.BaseAddress, app.AppDirectory);       // paths the host reads (ER18); a DOM-API app's files beside it
+        StaticWebAssets found = context != null ? StaticWebAssets.Find(app.AppDirectory, app.AppName, connection.BaseAddress) : null;
+        if (found is { Layout: StaticWebAssetsLayout.None })
+        {
+            _assets[name] = new ViewFiles(connection.BaseAddress, app.AppDirectory);    // a DOM-API app's files beside it
+            found = null;
+        }
+        else if (found != null)
+            _assets[name] = found;                                  // paths the host reads (ER18)
         string start = string.IsNullOrEmpty(startPath) ? null : connection.BaseAddress + startPath.TrimStart('/');
         var applier = new MirrorApplier(host, _text, _page.Diagnostics, _page.Resources, connection.BaseAddress, start);
+        if (found != null)
+            applier.LocationChanged += based => _assets[name] = found.At(based.Location);     // its host page's base, below the view's root
         var view = new UiView(this, name, applier, context);
         applier.HeadChanged += _ => Changed?.Invoke(view);
         applier.UrlChanged += _ => Changed?.Invoke(view);

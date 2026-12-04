@@ -274,6 +274,50 @@ public class ViewSeamTests
     }
 
     /// <summary>
+    /// A guest loaded by path whose host page's <c>&lt;base href&gt;</c> is not <c>/</c> (Tech-Debt S103) has its static
+    /// web assets read by the host under that base, where the guest resolves them: UiDemo published with
+    /// <c>&lt;base href="/sub/"&gt;</c> gets its own sheet at <c>/apps/uidemo/sub/uidemo.css</c>.
+    /// </summary>
+    [Fact]
+    public void AGuestLoadedByPathHasItsAssetsReadUnderItsHostPagesBase()
+    {
+        string built = Path.GetDirectoryName(Built("UiDemo", "uidemo"))!;
+        string root = Directory.CreateTempSubdirectory("bn-view-base-").FullName;
+        try
+        {
+            // Published, as a publish lays it out: the app's wwwroot beside it, no development manifest.
+            foreach (string file in Directory.EnumerateFiles(built, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(built, file);
+                if (relative.StartsWith("uidemo.staticwebassets.", StringComparison.Ordinal))
+                    continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, relative))!);
+                File.Copy(file, Path.Combine(root, relative));
+            }
+            string source = Repository.Path("4-apps", "uidemo", "UiDemo", "wwwroot"), web = Path.Combine(root, "wwwroot");
+            Directory.CreateDirectory(web);
+            foreach (string sheet in (string[])["uidemo.css", "pointer-zones.css"])
+                File.Copy(Path.Combine(source, sheet), Path.Combine(web, sheet), overwrite: true);
+            File.WriteAllText(Path.Combine(web, "index.html"), File.ReadAllText(Path.Combine(source, "index.html")).Replace("<base href=\"/\" />", "<base href=\"/sub/\" />"));
+
+            using BlazorNativeHost host = StartShell(builder => builder.Configuration["Apps:uidemo"] = Path.Combine(root, "uidemo.dll"));
+            BlazorNativeViews views = Views(host);
+            Until(host, () => views["uidemo"]?.Applier.View != null, "the view");
+            UiView view = views["uidemo"];
+            Assert.Equal(BlazorNativeHost.Origin + "apps/uidemo/sub/", view.Applier.Location);
+            Element body = view.Applier.Document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+            Assert.Equal(KnownAtoms.Body, body.Tag);
+            Until(host, () => body.Style?.BackgroundColor.Rgba == 0xEEF1F6FFu, "uidemo.css read under the base");
+            view.Close();
+            Assert.True(Ended(view.Unloaded!));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// The settings sample (a DOM-API app without the components) loaded by path, in a context of its own: its engine's
     /// own seat runs it as the view, and a click in the view runs its listener.
     /// </summary>
