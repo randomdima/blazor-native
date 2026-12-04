@@ -162,6 +162,9 @@ public sealed class UiDispatcher : Dispatcher
     /// </summary>
     public Action Queued { get; set; }
 
+    /// <summary>Queues <paramref name="work"/> for the next <see cref="Drain"/>, from any thread, the UI thread's own included.</summary>
+    internal void Post(Action work) => Enqueue(work);
+
     private void Enqueue(Action work)
     {
         lock (_queue)

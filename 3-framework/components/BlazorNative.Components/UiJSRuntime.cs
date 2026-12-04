@@ -40,6 +40,13 @@ public sealed class UiJSRuntime : IJSRuntime
         Renderer = renderer;
     }
 
+    /// <summary>The renderer is gone (the app loaded again): a focus by selector waiting for it goes too; the next renderer may attach.</summary>
+    internal void Detach()
+    {
+        Renderer = null;
+        _pendingSelector = null;
+    }
+
     /// <summary>The names of the calls that completed unanswered, each once, in no order.</summary>
     public IReadOnlyCollection<string> Unanswered
     {

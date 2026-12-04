@@ -97,7 +97,8 @@ namespace BlazorNative.Mirror
         /// <summary>
         /// The view a frame's <c>src</c> names: the one added under it, else the one added under the longest source ending in
         /// <c>/</c> it lies under (<c>/apps/{name}/</c> holds <c>/apps/{name}/counter</c>). An absolute URL is matched by its
-        /// path, a fragment or query left out.
+        /// path, a fragment or query left out. A frame resolved to a view has its guest follow the source
+        /// (<see cref="MirrorApplier.Follow"/>), so <c>/apps/{name}/counter</c> shows the guest's counter.
         /// </summary>
         public MirrorApplier Find(string source)
         {
@@ -133,7 +134,10 @@ namespace BlazorNative.Mirror
             }
             if (applier == null)
                 return _otherwise?.Invoke(frame, source);
-            return applier.State == MirrorState.Open ? applier.Show(_host, frame) : null;
+            if (applier.State != MirrorState.Open)
+                return null;
+            applier.Follow(source);
+            return applier.Show(_host, frame);
         }
     }
 }

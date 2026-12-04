@@ -227,6 +227,69 @@ public class ViewSeamTests
         }
     }
 
+    /// <summary>
+    /// A frame's <c>src</c> below <c>/apps/{name}/</c> (Tech-Debt S103) opens the view at that route, and is followed both
+    /// ways while it is open: the guest navigating is what the host sees (<see cref="UiView.Url"/>), its own links and
+    /// history its own; the host naming another route has the guest go there. A view's <c>&lt;base href="/"&gt;</c> is its
+    /// own root.
+    /// </summary>
+    [Fact]
+    public void AViewOpensAtItsFramesRouteAndFollowsItBothWays()
+    {
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        builder.HostPageMarkup = """
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; } iframe { display: block; border: 0; width: 800px; height: 600px; }</style></head>
+            <body><iframe id="view" src="/apps/routes/counter"></iframe></body></html>
+            """;
+        builder.Views.Add("routes", _ =>
+        {
+            BlazorNativeHostBuilder guest = BlazorNativeHostBuilder.CreateDefault();
+            guest.HostPageMarkup = """
+                <!DOCTYPE html>
+                <html><head><base href="/" /><style>#blazor-error-ui { display: none; }</style></head>
+                <body><div id="app"></div></body></html>
+                """;
+            guest.RootComponents.Add<HostedRoutes>("#app");
+            guest.RootComponents.Add<Microsoft.AspNetCore.Components.Web.HeadOutlet>("head::after");
+            using BlazorNativeHost app = guest.Build();
+            return app.Run();
+        });
+        using BlazorNativeHost host = builder.Build();
+        var text = (TextPort)TextPorts.Vendored;
+        host.Start(text, new GlyphCache(text));
+        BlazorNativeViews views = Views(host);
+        const string Routes = BlazorNativeHost.Origin + "apps/routes/";
+        Until(host, () => views["routes"] is { } opened && opened.Url == Routes + "counter" && opened.Applier.Document?.GetElementById("counter") != null
+            && opened.Applier.View != null, "the view at its frame's route");
+        UiView view = views["routes"];
+        Assert.Equal(Routes, view.Applier.Location);
+        Assert.Equal("Counter", view.Title);
+        Element frame = host.Page.Document.GetElementById("view")!;
+        DocumentView shown = host.Page.View.Frames.ViewOf(frame);
+
+        // The guest follows a link of its own: the host sees where it is; its frame neither loads the link nor changes its src.
+        Click(host, view, view.Applier.Document.GetElementById("nav-weather")!);
+        Until(host, () => view.Url == Routes + "weather" && view.Applier.Document.GetElementById("forecast") != null, "the guest's navigation");
+        Assert.Same(shown, host.Page.View.Frames.ViewOf(frame));
+        Assert.Equal("/apps/routes/counter", frame.GetAttribute("src"));
+
+        // Back and forward in the view, by the host's keys (FocusOnNavigate put the focus in it) and a mouse's buttons over it.
+        Until(host, () => host.Page.Interaction.InnermostFocused?.Document == view.Applier.Document, "the focus in the view");
+        host.Page.Interaction.KeyDown(UiKey.ArrowLeft, UiModifiers.Alt);
+        host.Page.Interaction.KeyUp(UiKey.ArrowLeft, UiModifiers.Alt);
+        Until(host, () => view.Url == Routes + "counter", "back by Alt+Left");
+        host.Page.Interaction.PointerMove(400, 300);
+        host.Page.Interaction.PointerDown(4, 400, 300);
+        host.Page.Interaction.PointerUp(4, 400, 300);
+        Until(host, () => view.Url == Routes + "weather", "forward by the mouse's button");
+
+        // The host's frame names another route under the view: the guest goes there, in the same view.
+        frame.SetAttribute("src", "/apps/routes/");
+        Until(host, () => view.Url == Routes && view.Applier.Document.GetElementById("home") != null, "the frame's new route");
+        Assert.Same(shown, host.Page.View.Frames.ViewOf(frame));
+    }
+
     [Fact]
     public void ArrivalsAndWakesEndTheWaitsThatReplacedPolling()
     {

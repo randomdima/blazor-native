@@ -1,0 +1,23 @@
+@page "/fragile"
+@* A page that fails as it starts while its singleton says so, and a scoped service to tell one load from the next (HostingModelTests). *@
+@inject HostedFragile.Switch Failing
+@inject HostedFragile.Scoped Load
+<h1 id="fragile">Recovered</h1>
+<p id="load">@Load.Id</p>
+@code {
+    public sealed class Switch
+    {
+        public bool Fail { get; set; }
+    }
+
+    public sealed class Scoped
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    protected override void OnInitialized()
+    {
+        if (Failing.Fail)
+            throw new InvalidOperationException("the page broke as it started");
+    }
+}

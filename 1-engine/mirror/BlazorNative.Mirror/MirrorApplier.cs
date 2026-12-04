@@ -92,7 +92,8 @@ namespace BlazorNative.Mirror
         }
 
         private readonly IResourcePort _resources;
-        private readonly string _location;
+        private string _location, _requested;
+        private bool _locationChanged;
         private readonly ImageStore _images = new ImageStore();
         private bool _visible = true, _visibleSent = true;
         private float _sentScale = 1;
@@ -112,22 +113,30 @@ namespace BlazorNative.Mirror
         /// What the view's linked sheets, images and fonts are read through: its guest's static web assets and the host's own
         /// (a theme sheet, Mirror-Plan.md N3; Embedding-Requirements.md ER18); none: only its style elements apply.
         /// </param>
-        /// <param name="location">The view's URL, which its links resolve against (<c>/apps/{name}/</c>).</param>
-        public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null, IResourcePort resources = null, string location = null)
+        /// <param name="location">The view's URL, which its links resolve against (<c>/apps/{name}/</c>) until its guest says its base.</param>
+        /// <param name="url">Where the guest starts, if the host started it at a URL; else <paramref name="location"/>.</param>
+        public MirrorApplier(MirrorChannel channel, ITextPort text, Diagnostics diagnostics = null, IResourcePort resources = null, string location = null, string url = null)
         {
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _text = text ?? throw new ArgumentNullException(nameof(text));
             _diagnostics = diagnostics ?? new Diagnostics();
-            (_resources, _location) = (resources ?? NoResources.Instance, location);
+            (_resources, _location, _requested) = (resources ?? NoResources.Instance, location, url ?? location);
             _onEvent = OnEvent;
             Document = new Document(new AtomTable());
             _nodes[MutationFeed.DocumentId] = Document;
-            // Empty now: every image is met later, decoded off the host's thread and placed at an Apply (TakeArrived).
-            _images.LoadAsync(Document, _location, _resources, _diagnostics, follow: true).GetAwaiter().GetResult();
         }
 
-        /// <summary>The view's URL, which its relative URLs resolve against.</summary>
+        /// <summary>The base the view's relative URLs resolve against: its guest's (<c>Location</c> records), else the one it was made with.</summary>
         public string Location => _location;
+
+        /// <summary>
+        /// Where the guest's navigation is, as it last said (a browser's frame's <c>contentWindow.location</c>); null before
+        /// it said. A guest navigating changes it; <see cref="Follow"/> asks it to.
+        /// </summary>
+        public string Url { get; private set; }
+
+        /// <summary>Raised on the host's thread after an <see cref="Apply"/> that changed <see cref="Url"/>.</summary>
+        public event Action<MirrorApplier> UrlChanged;
 
         /// <summary>The view's title: the text of its head's last <c>title</c> (Blazor's <c>PageTitle</c>), stripped and collapsed as HTML's <c>document.title</c>; null for none.</summary>
         public string Title { get; private set; }
@@ -269,6 +278,11 @@ namespace BlazorNative.Mirror
                 LastApplyMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 if (ReadHead())
                     HeadChanged?.Invoke(this);
+                if (_locationChanged)
+                {
+                    _locationChanged = false;
+                    UrlChanged?.Invoke(this);
+                }
             }
             applied |= _images.TakeArrived();
             if (_queue.Count == 0 && _channel.PeerClosed)
@@ -499,6 +513,15 @@ namespace BlazorNative.Mirror
                     _measureNew = true;
                     break;
                 }
+                case MirrorOp.Location:
+                {
+                    string url = reader.String(), at = reader.String();
+                    if (View == null && at != null)
+                        _location = at;                             // resources resolve against it from the view's making on
+                    if (url != Url)
+                        (Url, _locationChanged) = (url, true);
+                    break;
+                }
                 default:
                     throw new MirrorFormatException($"a batch holds an unknown record ({(byte)op})");
             }
@@ -584,6 +607,8 @@ namespace BlazorNative.Mirror
         /// </summary>
         private void MakeView()
         {
+            // Over no element: every image is met by layout, decoded off the host's thread and placed at an Apply (TakeArrived).
+            _images.LoadAsync(new Document(Document.Atoms), _location, _resources, _diagnostics, follow: true).GetAwaiter().GetResult();
             var sheets = new DocumentSheets(Document, _location, "(view)", _resources, _diagnostics);
             // Its own @font-face faces, read as a framed document's are (Hosting-Model-Plan.md HM7); a face in a sheet the guest adds later is not (Tech-Debt S99).
             ITextPort text = _text.ForDocument(sheets.List, _location, _resources, _diagnostics);
@@ -620,6 +645,8 @@ namespace BlazorNative.Mirror
                 return;
             uint bit = 1u << (int)e.Type;
             bool listened = false;
+            if (e.Type == UiEventType.Click && LinkOf(e.Target) is { } link && !link.GetAttribute(KnownAtoms.Href).StartsWith('#'))
+                e.PreventDefault();                                 // the guest's link handling follows it, not the frame (Tech-Debt S97)
             for (Element element = e.Target; element != null; element = e.Bubbles ? element.Parent as Element : null)
             {
                 if (!_ids.TryGetValue(element, out int id))
@@ -635,6 +662,13 @@ namespace BlazorNative.Mirror
             listened |= e.Type is UiEventType.Input or UiEventType.Change;
             if (listened && _ids.TryGetValue(e.Target, out int target))
                 Send(e, target);
+        }
+
+        private static Element LinkOf(Element element)
+        {
+            while (element != null && !element.IsLink)
+                element = element.Parent as Element;
+            return element;
         }
 
         private void Send(UiEventArgs e, int target)
@@ -684,6 +718,25 @@ namespace BlazorNative.Mirror
             _channel.Send(_out.Message);
             if (_unansweredSince < 0)
                 _unansweredSince = Clock();
+        }
+
+        /// <summary>
+        /// The host's frame now names <paramref name="source"/> (its <c>src</c>, under the view), resolved against
+        /// <see cref="Location"/>: unless the guest is there (or, before it said where it is, starts there), it is asked to
+        /// navigate (<see cref="MirrorMessage.Navigate"/>), as a frame's document follows its source.
+        /// </summary>
+        public void Follow(string source)
+        {
+            if (State != MirrorState.Open || string.IsNullOrEmpty(source) || _location == null
+                || !System.Uri.TryCreate(new System.Uri(_location), source, out System.Uri resolved))
+                return;
+            string url = resolved.AbsoluteUri;
+            if (url == (Url ?? _requested))
+                return;
+            _requested = url;
+            _out.Begin(MirrorMessage.Navigate);
+            _out.String(url);
+            _channel.Send(_out.Message);
         }
 
         // ---- frames ----

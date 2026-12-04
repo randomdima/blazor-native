@@ -28,6 +28,14 @@ public sealed class UiWindow
         Renderer = renderer;
     }
 
+    /// <summary>The renderer is gone (the app loaded again, <see cref="BlazorNativeHost"/>): its frame callbacks with it; the next renderer may attach.</summary>
+    internal void Detach()
+    {
+        Renderer = null;
+        _callbacks.Clear();
+        _running.Clear();
+    }
+
     /// <summary>The text copied or cut last, which Ctrl+V pastes.</summary>
     /// <remarks>The process's own clipboard until the system's is reached (Tech-Debt W5).</remarks>
     public string Clipboard

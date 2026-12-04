@@ -45,6 +45,12 @@ public sealed class UiViewConnection
 
     public string AppDirectory { get; }
 
+    /// <summary>
+    /// Where the app starts, relative to the view's base (<c>weather?day=2</c>): the rest of the frame's <c>src</c> below
+    /// <c>/apps/{name}/</c>, as a browser's frame loads it (Tech-Debt S103); null or empty for the base.
+    /// </summary>
+    public string StartPath { get; init; }
+
     /// <summary>The view's base address, <c>{origin}apps/{name}/</c>: the app's own, its links and assets under it.</summary>
     public string BaseAddress => ViewBase(Name);
 

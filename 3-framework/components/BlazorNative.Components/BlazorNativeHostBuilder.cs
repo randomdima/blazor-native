@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using BlazorNative.App;
+using BlazorNative.Dom;
+using BlazorNative.Parsing;
 
 namespace BlazorNative.Components;
 
@@ -28,8 +30,7 @@ public sealed class BlazorNativeHostBuilder
         View = UiViewConnection.Current;
         if (View?.AppName is { } viewApp)
             AppName = viewApp;
-        if (View == null)
-            StartPath = Environment.GetEnvironmentVariable(StartVariable);
+        StartPath = View != null ? View.StartPath : Environment.GetEnvironmentVariable(StartVariable);
         HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), View?.BaseAddress ?? BlazorNativeHost.Origin);
         Configuration = new ConfigurationManager();
         // As Server reads the content root's settings, and WebAssembly its static web assets' (wwwroot): both, the environment's after.
@@ -93,8 +94,9 @@ public sealed class BlazorNativeHostBuilder
 
     /// <summary>
     /// Where the app starts, relative to its base (<c>counter</c>, <c>/weather?day=2</c>): what a browser's address bar
-    /// gives a web app. Unless set, <see cref="StartVariable"/>'s value for an app in a window (a view's host chooses its
-    /// own); the base itself when empty. A path that leaves the base is reported, and the app starts at the base.
+    /// gives a web app. Unless set, <see cref="StartVariable"/>'s value for an app in a window, and a view's
+    /// <see cref="UiViewConnection.StartPath"/> (the rest of its frame's <c>src</c>); the base itself when empty. A path
+    /// that leaves the base is reported, and the app starts at the base.
     /// </summary>
     public string StartPath { get; set; }
 
@@ -114,6 +116,7 @@ public sealed class BlazorNativeHostBuilder
     /// <summary>The host: the services built, with Blazor's hosting services that the app has not registered itself.</summary>
     public BlazorNativeHost Build()
     {
+        string hostPage = FollowHostPageBase();
         var navigation = new UiNavigationManager(HostEnvironment.BaseAddress, StartUri(HostEnvironment.BaseAddress, StartPath, AppName));
         Services.AddUiComponents();
         Services.TryAddSingleton(navigation);
@@ -127,7 +130,66 @@ public sealed class BlazorNativeHostBuilder
         AddResourcePreloading(Services);
         ServeAssetsToHttpClients(Services, StaticWebAssets);
         ServiceProvider provider = Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = HostEnvironment.IsDevelopment() });
-        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup, StaticWebAssets, View, _views);
+        return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, hostPage, StaticWebAssets, View, _views);
+    }
+
+    /// <summary>
+    /// The host page's <c>base</c> (Tech-Debt W31), as WebAssembly takes its base from <c>document.baseURI</c>: its path,
+    /// to its last '/', becomes the app's base under the app's root (the origin's, a view's <c>/apps/{name}/</c>, so a
+    /// view's <c>&lt;base href="/"&gt;</c> is its own root), and with it <see cref="HostEnvironment"/>'s base address,
+    /// <see cref="StaticWebAssets"/>' and the routes'. The host page's markup, read here; null for an app that renders the
+    /// whole document, whose base is its root (<c>BasePath</c> renders it from the navigation's).
+    /// </summary>
+    private string FollowHostPageBase()
+    {
+        if (RootComponents.Document != null)
+            return HostPageMarkup;
+        string root = HostEnvironment.BaseAddress;
+        string markup = HostPageMarkup;
+        if (markup == null)
+        {
+            try
+            {
+                markup = System.Text.Encoding.UTF8.GetString(StaticWebAssets.Load(StaticWebAssets.Locate(HostPage, root), null)).TrimStart('﻿');
+            }
+            catch (IOException)
+            {
+                return null;                                    // the host reports it when it reads the page
+            }
+        }
+        if (BaseHref(markup) is not { } href)
+            return markup;
+        var origin = new Uri(BlazorNativeHost.Origin);
+        if (!Uri.TryCreate(new Uri(origin, HostPage), href, out Uri resolved) || !string.Equals(resolved.GetLeftPart(UriPartial.Authority), origin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine($"{AppName}: the host page's <base href=\"{href}\"> is not on the app's origin: the app's base stays {root}");
+            return markup;
+        }
+        string path = resolved.AbsolutePath;
+        string baseAddress = root + path[..(path.LastIndexOf('/') + 1)].TrimStart('/');
+        if (baseAddress != root)
+        {
+            HostEnvironment.BaseAddress = baseAddress;
+            StaticWebAssets = StaticWebAssets.At(baseAddress);
+        }
+        return markup;
+    }
+
+    /// <summary>The <c>href</c> of the first <c>base</c> element with one in the markup's head, as HTML takes it; null for none, or markup the engine does not read.</summary>
+    private static string BaseHref(string markup)
+    {
+        Document document = MarkupParser.Parse(markup, "host page", new AtomTable(), new Diagnostics());
+        for (Element head = document?.DocumentElement?.FirstElementChild; head != null; head = head.NextElementSibling)
+        {
+            if (head.Tag != KnownAtoms.Head)
+                continue;
+            for (Element e = head.FirstElementChild; e != null; e = e.NextElementSibling)
+            {
+                if (e.Tag == KnownAtoms.Base && e.GetAttribute(KnownAtoms.Href) is { } href)
+                    return href;
+            }
+        }
+        return null;
     }
 
     /// <summary><paramref name="path"/> made absolute on <paramref name="baseAddress"/>; the base for none, or for one that leaves it.</summary>
@@ -216,8 +278,11 @@ public sealed class BlazorNativeHostEnvironment(string environment, string baseA
     /// <summary>Development, Staging, Production or another: <c>DOTNET_ENVIRONMENT</c>, else <c>ASPNETCORE_ENVIRONMENT</c>, else Production.</summary>
     public string Environment { get; set; } = environment;
 
-    /// <summary>The app's base URI, ending in '/', as WebAssembly's <c>BaseAddress</c>: what an <c>HttpClient</c> for the app's own files is based on.</summary>
-    public string BaseAddress { get; } = baseAddress;
+    /// <summary>
+    /// The app's base URI, ending in '/', as WebAssembly's <c>BaseAddress</c>: what an <c>HttpClient</c> for the app's own
+    /// files is based on. The app's root until <see cref="BlazorNativeHostBuilder.Build"/> reads the host page's <c>base</c>.
+    /// </summary>
+    public string BaseAddress { get; internal set; } = baseAddress;
 
     public bool IsEnvironment(string name) => string.Equals(Environment, name, StringComparison.OrdinalIgnoreCase);
 

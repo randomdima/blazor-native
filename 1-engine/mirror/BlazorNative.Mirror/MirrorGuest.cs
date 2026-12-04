@@ -48,6 +48,7 @@ namespace BlazorNative.Mirror
         private readonly Dictionary<Element, Rect> _rects = new Dictionary<Element, Rect>();
         private readonly List<Element> _measure = new List<Element>();
         private bool _frameAsked;
+        private string _url, _base, _sentUrl, _sentBase;
 
         private struct Rect
         {
@@ -120,6 +121,19 @@ namespace BlazorNative.Mirror
             return false;
         }
 
+        /// <summary>
+        /// Where the guest's navigation is, and the base its relative URLs resolve against: sent with the next batch when
+        /// either changed, so the host sees where the view is (<c>MirrorApplier.Url</c>) and resolves the view's resources
+        /// as the guest does.
+        /// </summary>
+        public void SetLocation(string url, string baseUri) => (_url, _base) = (url, baseUri);
+
+        /// <summary>
+        /// Raised in <see cref="Receive"/> when the host's frame now names another URL under the view (its <c>src</c>
+        /// changed): the guest is to navigate there, as a frame's document follows its source.
+        /// </summary>
+        public event Action<string> NavigationRequested;
+
         // ---- batches ----
 
         /// <summary>
@@ -131,6 +145,17 @@ namespace BlazorNative.Mirror
         {
             if (Closed)
                 return false;
+            if (!ReferenceEquals(_url, _sentUrl) || !ReferenceEquals(_base, _sentBase))
+            {
+                if (_url != _sentUrl || _base != _sentBase)
+                {
+                    Begin();
+                    _batch.Op(MirrorOp.Location);
+                    _batch.String(_url);
+                    _batch.String(_base);
+                }
+                (_sentUrl, _sentBase) = (_url, _base);
+            }
             Encode(_feed.Take());
             foreach ((MirrorOp op, Element element, bool flag) in _calls)
             {
@@ -298,6 +323,9 @@ namespace BlazorNative.Mirror
                         break;
                     case MirrorMessage.Close:
                         (Closed, CloseReason) = (true, reader.String());
+                        break;
+                    case MirrorMessage.Navigate:
+                        NavigationRequested?.Invoke(reader.String());
                         break;
                     default:
                         throw new MirrorFormatException($"a guest does not take {kind} messages");

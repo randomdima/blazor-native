@@ -52,6 +52,9 @@ namespace BlazorNative
 
             /// <summary>The source's fragment, scrolled to once the document is first laid out, as a browser does on load.</summary>
             public string Fragment;
+
+            /// <summary>Where a link followed in the nested document leads, resolved at the next update; the frame's <c>src</c> is unchanged, as a browser's.</summary>
+            public string Navigation;
         }
 
         /// <summary>A list composed into <see cref="_composed"/>: as it was then, where its transforms start, and how it was placed.</summary>
@@ -222,21 +225,50 @@ namespace BlazorNative
                 frame = new Frame();
                 _frames.Add(element, frame);
             }
-            if (frame.Resolved && string.Equals(frame.Source, source, StringComparison.Ordinal))
+            bool sourceChanged = !frame.Resolved || !string.Equals(frame.Source, source, StringComparison.Ordinal);
+            if (!sourceChanged && frame.Navigation == null)
                 return frame;
             changed = true;
-            (frame.Resolved, frame.Source, frame.Interaction, frame.Fragment) = (true, source, null, null);
-            frame.View = string.IsNullOrEmpty(source) || _resolver == null || _depth >= MaxDepth ? null : _resolver(element, source);
+            string shown = sourceChanged ? source : frame.Navigation;      // a new src wins over a link followed before it
+            (DocumentView before, Interaction interaction) = (frame.View, frame.Interaction);
+            (frame.Resolved, frame.Source, frame.Navigation, frame.Interaction, frame.Fragment) = (true, source, null, null, null);
+            frame.View = string.IsNullOrEmpty(shown) || _resolver == null || _depth >= MaxDepth ? null : _resolver(element, shown);
             if (frame.View is { } view)
             {
-                view.TransparentCanvas = true;
-                view.Frames._depth = _depth + 1;
-                frame.Interaction = new Interaction(view, view.Style);
-                frame.Interaction.Nest(_host, element);
-                int hash = source.IndexOf('#');
-                frame.Fragment = hash >= 0 && hash < source.Length - 1 ? source[(hash + 1)..] : null;
+                if (view == before && interaction != null)
+                    frame.Interaction = interaction;                    // the same document under another URL (a view's route): its focus and hover kept
+                else
+                    frame.Interaction = NewInteraction(element, view);
+                int hash = shown.IndexOf('#');
+                frame.Fragment = hash >= 0 && hash < shown.Length - 1 ? shown[(hash + 1)..] : null;
             }
             return frame;
+        }
+
+        // Its own method: a lambda capturing FrameOf's parameter would allocate its closure on every FrameOf.
+        private Interaction NewInteraction(Element element, DocumentView view)
+        {
+            view.TransparentCanvas = true;
+            view.Frames._depth = _depth + 1;
+            var interaction = new Interaction(view, view.Style);
+            interaction.Nest(_host, element);
+            interaction.NavigationRequested += href => Follow(element, view, href);
+            return interaction;
+        }
+
+        /// <summary>
+        /// A link followed in <paramref name="frame"/>'s document (<see cref="Interaction.NavigationRequested"/>): the frame
+        /// navigates, as a browser's frame does for a link without a <c>target</c>, at the host's next update (which follows
+        /// the input that followed it), through the resolver, to <paramref name="href"/> resolved relative to that document
+        /// (its sheets' location and resource port); the element's <c>src</c> stays.
+        /// </summary>
+        private void Follow(Element frame, DocumentView from, string href)
+        {
+            if (!_frames.TryGetValue(frame, out Frame shown) || shown.View != from)
+                return;
+            int end = href.AsSpan().IndexOfAny('#', '?');
+            string url = end >= 0 ? href[..end] : href, rest = end >= 0 ? href[end..] : "";
+            shown.Navigation = from.Sheets is { } sheets ? sheets.Resources.Locate(url.Length > 0 ? url : sheets.BaseLocation, sheets.BaseLocation) + rest : href;
         }
 
         /// <summary>Whether a list composed was painted again since, or the frames shown are others.</summary>

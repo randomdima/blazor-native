@@ -243,6 +243,206 @@ public class HostingModelTests
         Assert.NotNull(Id(host, "counter"));
     }
 
+    private static void Key(BlazorNativeHost host, UiKey key, UiModifiers modifiers)
+    {
+        host.Page.Interaction.KeyDown(key, modifiers);
+        host.Page.Interaction.KeyUp(key, modifiers);
+        Frame(host);
+    }
+
+    private static void Button(BlazorNativeHost host, int button)
+    {
+        host.Page.Interaction.PointerDown(button, 400, 500);
+        host.Page.Interaction.PointerUp(button, 400, 500);
+        Frame(host);
+    }
+
+    private static void NavigateTo(BlazorNativeHost host, string uri, NavigationOptions options)
+    {
+        OnUi(host, () => host.Navigation.NavigateTo(uri, options));
+        Frame(host);
+    }
+
+    /// <summary>Runs <paramref name="action"/> as the components' own work, on the UI thread under the dispatcher.</summary>
+    private static void OnUi(BlazorNativeHost host, Action action) => host.Renderer.Dispatcher.InvokeAsync(action).GetAwaiter().GetResult();
+
+    private const string Base = "https://blazor-native.invalid/";
+
+    /// <summary>
+    /// Back and forward (Tech-Debt W30) through the host's keys and a mouse's buttons, as a browser's: Alt+Left and Alt+Right,
+    /// buttons 3 and 4 on their release; LocationChanged says intercepted, as Blazor's popstate handler does; at the
+    /// history's end the key is the page's.
+    /// </summary>
+    [Fact]
+    public void BackAndForwardStepThroughTheHistoryByKeysAndButtons()
+    {
+        using BlazorNativeHost host = Start();
+        var changes = new List<(string Uri, bool Intercepted)>();
+        host.Navigation.LocationChanged += (_, e) => changes.Add((e.Location, e.IsNavigationIntercepted));
+        Click(host, Id(host, "nav-counter"));
+        Click(host, Id(host, "nav-weather"));
+        Assert.Equal([Base, Base + "counter", Base + "weather"], host.Navigation.History);
+        Assert.Equal(2, host.Navigation.HistoryIndex);
+
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal(Base + "counter", host.Navigation.Uri);
+        Assert.Equal("Counter", Id(host, "counter").TextContent);
+        Button(host, 3);
+        Assert.Equal(Base, host.Navigation.Uri);
+        Assert.Equal("Hello, world!", Id(host, "home").TextContent);
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);                              // the history's start: nothing
+        Assert.Equal(Base, host.Navigation.Uri);
+        Key(host, UiKey.ArrowRight, UiModifiers.Alt);
+        Button(host, 4);
+        Assert.Equal(Base + "weather", host.Navigation.Uri);
+        Assert.Equal(2, host.Navigation.HistoryIndex);
+        Assert.All(changes, change => Assert.True(change.Intercepted));
+        Assert.Equal([Base + "counter", Base + "weather", Base + "counter", Base, Base + "counter", Base + "weather"], changes.Select(change => change.Uri));
+
+        // A new navigation drops what was ahead.
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Click(host, Id(host, "nav-home"));
+        Assert.Equal([Base, Base + "counter", Base], host.Navigation.History);
+        Assert.False(host.Navigation.CanGo(1));
+    }
+
+    /// <summary>
+    /// As Blazor WebAssembly's: NavigateTo returns before the location changes, which then changes with
+    /// <see cref="NavigationManager.LocationChanged"/> raised after <see cref="NavigationManager.Uri"/> is set; each entry
+    /// keeps its <see cref="NavigationManager.HistoryEntryState"/>, and a replacing navigation keeps what is ahead.
+    /// </summary>
+    [Fact]
+    public void NavigationByCodeChangesTheLocationLaterAndEachEntryKeepsItsState()
+    {
+        using BlazorNativeHost host = Start();
+        string seenInEvent = null;
+        host.Navigation.LocationChanged += (_, e) => seenInEvent = $"{host.Navigation.Uri} {host.Navigation.HistoryEntryState} {e.HistoryEntryState}";
+        string during = null;
+        OnUi(host, () =>
+        {
+            host.Navigation.NavigateTo("counter", new NavigationOptions { HistoryEntryState = "a" });
+            during = host.Navigation.Uri;
+        });
+        Assert.Equal(Base, during);
+        Assert.Null(seenInEvent);
+        Frame(host);
+        Assert.Equal($"{Base}counter a a", seenInEvent);
+
+        NavigateTo(host, "weather", new NavigationOptions { HistoryEntryState = "b" });
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal("a", host.Navigation.HistoryEntryState);
+        NavigateTo(host, "secret", new NavigationOptions { HistoryEntryState = "c", ReplaceHistoryEntry = true });
+        Assert.Equal([Base, Base + "secret", Base + "weather"], host.Navigation.History);
+        Key(host, UiKey.ArrowRight, UiModifiers.Alt);
+        Assert.Equal(Base + "weather", host.Navigation.Uri);
+        Assert.Equal("b", host.Navigation.HistoryEntryState);
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal("c", host.Navigation.HistoryEntryState);
+    }
+
+    /// <summary>Location-changing handlers (NavigationLock's) hold back and forward too, told the target's state and that it was not intercepted.</summary>
+    [Fact]
+    public void LocationChangingHandlersHoldBackAndForward()
+    {
+        using BlazorNativeHost host = Start();
+        NavigateTo(host, "counter", new NavigationOptions { HistoryEntryState = "kept" });
+        Click(host, Id(host, "nav-weather"));
+        var asked = new List<(string Target, string State, bool Intercepted)>();
+        bool hold = true;
+        using IDisposable handler = host.Navigation.RegisterLocationChangingHandler(context =>
+        {
+            asked.Add((context.TargetLocation, context.HistoryEntryState, context.IsNavigationIntercepted));
+            if (hold)
+                context.PreventNavigation();
+            return ValueTask.CompletedTask;
+        });
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal(Base + "weather", host.Navigation.Uri);
+        Assert.Equal(2, host.Navigation.HistoryIndex);
+        hold = false;
+        Button(host, 3);
+        Assert.Equal(Base + "counter", host.Navigation.Uri);
+        NavigateTo(host, "secret", new NavigationOptions());                     // as WebAssembly's: the URL as the caller gave it
+        Assert.Equal([(Base + "counter", "kept", false), (Base + "counter", "kept", false), ("secret", null, false)], asked);
+    }
+
+    /// <summary>
+    /// A forced load (Tech-Debt W30) renders the root components anew in a new scope at its URL, in a new history entry
+    /// (the same URL's own); back to an entry of the earlier load loads the app again there.
+    /// </summary>
+    [Fact]
+    public void AForcedLoadRendersTheAppAgainInANewScope()
+    {
+        using BlazorNativeHost host = Start(builder => builder.Services.AddSingleton<HostedFragile.Switch>().AddScoped<HostedFragile.Scoped>());
+        Navigate(host, "counter");
+        Click(host, Id(host, "increment"));
+        Assert.Equal("Current count: 1", Id(host, "count").TextContent);
+        Guid first = host.Services.GetRequiredService<HostedFragile.Scoped>().Id;
+        Element app = Id(host, "app");
+
+        NavigateTo(host, "counter", new NavigationOptions { ForceLoad = true });
+        Assert.Equal("Current count: 0", Id(host, "count").TextContent);
+        Assert.NotSame(app, Id(host, "app"));                                     // the host page built again
+        Assert.NotEqual(first, host.Services.GetRequiredService<HostedFragile.Scoped>().Id);
+        Assert.Equal([Base, Base + "counter"], host.Navigation.History);         // the URL it was at: its entry replaced
+        Assert.Equal("Counter", host.Renderer.Window.Title);
+
+        NavigateTo(host, "fragile", new NavigationOptions { ForceLoad = true });
+        Click(host, Id(host, "nav-counter"));
+        Assert.Equal([Base, Base + "counter", Base + "fragile", Base + "counter"], host.Navigation.History);
+        Guid third = host.Services.GetRequiredService<HostedFragile.Scoped>().Id;
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);                              // the same load's entry: in place
+        Assert.Equal(third.ToString(), Id(host, "load").TextContent);
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);                              // the second load's: loaded again
+        Assert.Equal("Current count: 0", Id(host, "count").TextContent);
+        Assert.NotEqual(third, host.Services.GetRequiredService<HostedFragile.Scoped>().Id);
+        Key(host, UiKey.ArrowLeft, UiModifiers.Alt);
+        Assert.Equal("Hello, world!", Id(host, "home").TextContent);
+        Assert.Equal(0, host.Navigation.HistoryIndex);
+        Assert.Equal(4, host.Navigation.History.Count);
+    }
+
+    /// <summary>An app that failed as it started starts again from the error UI's Reload, as a browser's location.reload().</summary>
+    [Fact]
+    public void TheErrorUisReloadStartsAFailedAppAgain()
+    {
+        var failing = new HostedFragile.Switch { Fail = true };
+        using BlazorNativeHost host = Start(builder => builder.Services.AddSingleton(failing).AddScoped<HostedFragile.Scoped>());
+        Navigate(host, "fragile");
+        Element errorUi = Id(host, "blazor-error-ui");
+        Assert.True(Shown(errorUi));
+        Assert.Null(Id(host, "fragile"));
+
+        failing.Fail = false;
+        Click(host, errorUi.FirstElementChild!);                                  // its Reload
+        Assert.Equal("Recovered", Id(host, "fragile").TextContent);
+        Assert.False(Shown(Id(host, "blazor-error-ui")));
+        Assert.Equal(Base + "fragile", host.Navigation.Uri);
+        Assert.Equal([Base, Base + "fragile"], host.Navigation.History);
+        Click(host, Id(host, "nav-counter"));                                     // and goes on
+        Assert.Equal("Counter", Id(host, "counter").TextContent);
+    }
+
+    /// <summary>
+    /// A host page's base (Tech-Debt W31), as WebAssembly takes document.baseURI: the navigation's base, the routes matched
+    /// under it, the host environment's address and the static web assets'.
+    /// </summary>
+    [Fact]
+    public void AHostPagesBaseIsTheAppsBase()
+    {
+        using BlazorNativeHost host = Start(builder => builder.HostPageMarkup = HostPage.Replace("<base href=\"/\" />", "<base href=\"/tools/notes/\" />"));
+        const string Tools = Base + "tools/notes/";
+        Assert.Equal(Tools, host.Navigation.BaseUri);
+        Assert.Equal(Tools, host.Navigation.Uri);
+        Assert.Equal(Tools, host.Services.GetRequiredService<BlazorNativeHostEnvironment>().BaseAddress);
+        Assert.Equal(Tools, host.StaticWebAssets.BaseAddress);
+        Assert.Equal("Hello, world!", Id(host, "home").TextContent);
+        Click(host, Id(host, "nav-counter"));
+        Assert.Equal(Tools + "counter", host.Navigation.Uri);
+        Assert.Equal("Counter", Id(host, "counter").TextContent);
+        Assert.True(Id(host, "nav-counter").HasClass("active"));
+    }
+
     private sealed class SignedIn : AuthenticationStateProvider
     {
         public override Task<AuthenticationState> GetAuthenticationStateAsync()
@@ -291,6 +491,19 @@ public class HostingModelTests
         Click(host, Id(host, "increment"));
         Assert.Equal("Current count: 1", Id(host, "count").TextContent);
         Assert.Equal("Counter", host.Renderer.Window.Title);
+
+        // A Web App's Refresh() stays in place, as blazor.web.js's enhanced refresh keeps interactive components; Refresh(true) loads it again.
+        OnUi(host, () => host.Navigation.Refresh());
+        Frame(host);
+        Assert.Same(html, document.DocumentElement);
+        Assert.Equal("Current count: 1", Id(host, "count").TextContent);
+        OnUi(host, () => host.Navigation.Refresh(forceReload: true));
+        Frame(host);
+        Assert.NotSame(html, document.DocumentElement);
+        Assert.Same(document, host.Page.Document);
+        Assert.Equal("Current count: 0", Id(host, "count").TextContent);
+        Assert.Equal(0x0A141EFFu, Id(host, "counter").Style!.Color.Rgba);        // the new head's stylesheet
+        Assert.Equal([BlazorNativeHost.Origin, BlazorNativeHost.Origin + "counter"], host.Navigation.History);
 
         static List<string> Children(Element element)
         {

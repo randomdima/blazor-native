@@ -1,5 +1,6 @@
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Images;
 using BlazorNative.Layout;
 
 namespace BlazorNative.Tests;
@@ -499,5 +500,64 @@ public class FrameInteractionTests
         Assert.Null(interaction.Focused);
         Assert.DoesNotContain(page.Take(), e => e.StartsWith("in:", StringComparison.Ordinal) || e.Contains("blur"));
         Assert.False(page.In("n1").State.HasFlag(ElementState.Focus));
+    }
+
+    /// <summary>Documents at URLs, relative ones resolved against the document's, as a browser's are.</summary>
+    private sealed class UrlResources(Dictionary<string, string> files) : IResourcePort
+    {
+        public byte[] Load(string url, string documentLocation)
+            => files.TryGetValue(Locate(url, documentLocation), out string text) ? System.Text.Encoding.UTF8.GetBytes(text) : throw new FileNotFoundException(url);
+
+        public string Locate(string url, string documentLocation) => new Uri(new Uri(documentLocation ?? Pages), url).AbsoluteUri;
+    }
+
+    private const string Pages = "https://pages.invalid/";
+
+    /// <summary>
+    /// A link followed in a frame (Tech-Debt S97) navigates the frame, as a browser's frame does: the link resolved against
+    /// the frame's document, loaded through the host's resolver, its fragment targeted; the element's <c>src</c> stays, and
+    /// a new <c>src</c> wins over it.
+    /// </summary>
+    [Fact]
+    public void ALinkFollowedInAFrameNavigatesTheFrame()
+    {
+        var resources = new UrlResources(new Dictionary<string, string>
+        {
+            [Pages + "docs/a.html"] = """
+                <!DOCTYPE html>
+                <html><head><style>html, body { margin: 0; } a { display: block; width: 100px; height: 40px; }</style></head>
+                <body><a id="next" href="b.html#end">next</a></body></html>
+                """,
+            [Pages + "docs/b.html"] = """
+                <!DOCTYPE html>
+                <html><head><style>html, body { margin: 0; } div { height: 300px; }</style></head>
+                <body><div id="start">b</div><div id="end">end</div></body></html>
+                """,
+            [Pages + "c.html"] = Empty,
+        });
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>html, body { margin: 0; } iframe { display: block; border: 0; width: 300px; height: 200px; }</style></head>
+            <body><iframe id="f" src="docs/a.html"></iframe></body></html>
+            """, v => v.Frames.Resolver = DocumentLoader.Resolver(Pages + "host.html", TextPorts.Vendored, resources, new Diagnostics()));
+        var interaction = new Interaction(view, view.Style);
+        view.Update(800, 600);
+        Element frame = Tree.ById(document, "f");
+        Assert.NotNull(view.Frames.ViewOf(frame)!.Document.GetElementById("next"));
+
+        interaction.PointerMove(20, 20);
+        interaction.PointerDown(Interaction.PrimaryButton, 20, 20);
+        interaction.PointerUp(Interaction.PrimaryButton, 20, 20);
+        view.Update(800, 600);
+        DocumentView b = view.Frames.ViewOf(frame)!;
+        Element end = b.Document.GetElementById("end")!;
+        Assert.True(end.State.HasFlag(ElementState.Target));
+        Assert.Equal((0, 300), b.Scroll.Offset(b.Document.DocumentElement!));
+        Assert.Equal("docs/a.html", frame.GetAttribute("src"));
+        Assert.Same(b, view.Frames.ViewOf(frame));                                // followed once
+
+        frame.SetAttribute("src", "c.html");
+        view.Update(800, 600);
+        Assert.NotNull(view.Frames.ViewOf(frame)!.Document.GetElementById("ep"));
     }
 }

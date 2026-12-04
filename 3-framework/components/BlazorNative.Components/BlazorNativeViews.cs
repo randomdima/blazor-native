@@ -35,7 +35,7 @@ public sealed class BlazorNativeViews : IDisposable
     private readonly Dictionary<string, UiView> _open = new Dictionary<string, UiView>(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IResourcePort> _assets = new ConcurrentDictionary<string, IResourcePort>(StringComparer.Ordinal);
     private MirrorViews _mirror;
-    private readonly List<string> _openAtAttach = new List<string>();
+    private readonly List<(string Name, string Start)> _openAtAttach = new List<(string, string)>();
     private UiPage _page;
     private ITextPort _text;
 
@@ -50,7 +50,7 @@ public sealed class BlazorNativeViews : IDisposable
     /// <summary>The names of the apps that can be opened.</summary>
     public IReadOnlyCollection<string> Apps => _apps.Keys;
 
-    /// <summary>Raised on the host's UI thread when a view opened, its title or icon changed, or it closed or ended.</summary>
+    /// <summary>Raised on the host's UI thread when a view opened, its title, icon or URL changed, or it closed or ended.</summary>
     public event Action<UiView> Changed;
 
     /// <summary>
@@ -117,11 +117,12 @@ public sealed class BlazorNativeViews : IDisposable
     public UiView this[string name] => _open.TryGetValue(name, out UiView view) ? view : null;
 
     /// <summary>
-    /// Opens the view of the app named <paramref name="name"/>, starting it, or gives the one open; null for an app not
-    /// added. Frames whose <c>src</c> is under <see cref="UiView.Source"/> show it. Asked before the host's page exists (a
-    /// component rendering the whole document is made before it), it opens once the page does, and is null now.
+    /// Opens the view of the app named <paramref name="name"/>, starting it at <paramref name="startPath"/> (relative to the
+    /// view's base; its base when null), or gives the one open; null for an app not added. Frames whose <c>src</c> is under
+    /// <see cref="UiView.Source"/> show it, its guest following the rest of their <c>src</c>. Asked before the host's page
+    /// exists (a component rendering the whole document is made before it), it opens once the page does, and is null now.
     /// </summary>
-    public UiView Open(string name)
+    public UiView Open(string name, string startPath = null)
     {
         if (_open.TryGetValue(name, out UiView open))
             return open;
@@ -129,18 +130,20 @@ public sealed class BlazorNativeViews : IDisposable
             return null;
         if (_mirror == null)
         {
-            if (!_openAtAttach.Contains(name))
-                _openAtAttach.Add(name);
+            if (!_openAtAttach.Exists(waiting => waiting.Name == name))
+                _openAtAttach.Add((name, startPath));
             return null;
         }
         (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
         AssemblyLoadContext context = app.Path != null ? new GuestContext(name, app.AppDirectory) : null;
-        var connection = new UiViewConnection(name, guest, app.AppName, app.AppDirectory) { AssetsRegistered = assets => _assets[name] = assets };
+        var connection = new UiViewConnection(name, guest, app.AppName, app.AppDirectory) { AssetsRegistered = assets => _assets[name] = assets, StartPath = startPath };
         if (context != null)
             _assets[name] = StaticWebAssets.Find(app.AppDirectory, app.AppName, connection.BaseAddress);   // paths the host reads (ER18)
-        var applier = new MirrorApplier(host, _text, _page.Diagnostics, _page.Resources, connection.BaseAddress);
+        string start = string.IsNullOrEmpty(startPath) ? null : connection.BaseAddress + startPath.TrimStart('/');
+        var applier = new MirrorApplier(host, _text, _page.Diagnostics, _page.Resources, connection.BaseAddress, start);
         var view = new UiView(this, name, applier, context);
         applier.HeadChanged += _ => Changed?.Invoke(view);
+        applier.UrlChanged += _ => Changed?.Invoke(view);
         applier.Trouble += (_, trouble) => Troubled(view, trouble);
         view.Arrivals = host.OnArrival(_page.Wake);
         _open.Add(name, view);
@@ -148,7 +151,7 @@ public sealed class BlazorNativeViews : IDisposable
         _mirror.Add(view.Source, applier);
         var parts = host.PeerParts;
         Func<int> run = context == null ? () => UiViewConnection.Run(connection, () => app.Main([]))
-            : () => RunInContext(context, app, name, parts);
+            : () => RunInContext(context, app, name, startPath, parts);
         view.Thread = new Thread(() => RunGuest(name, run, guest))
         {
             IsBackground = true,
@@ -183,7 +186,7 @@ public sealed class BlazorNativeViews : IDisposable
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "a context exists only for an app added by path, which requires unreferenced code")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "as above: the app's own copies of the engine's types, found by name")]
-    private static int RunInContext(AssemblyLoadContext context, Registered app, string name,
+    private static int RunInContext(AssemblyLoadContext context, Registered app, string name, string startPath,
         (ConcurrentQueue<byte[]> Inbox, ConcurrentQueue<byte[]> Outbox, ManualResetEventSlim Arrived, ManualResetEventSlim PeerArrived) parts)
     {
         try
@@ -193,6 +196,7 @@ public sealed class BlazorNativeViews : IDisposable
             Type connectionType = context.LoadFromAssemblyName(new AssemblyName("BlazorNative.Components")).GetType("BlazorNative.Components.UiViewConnection", throwOnError: true);
             object channel = Activator.CreateInstance(channelType, parts.Inbox, parts.Outbox, parts.Arrived, parts.PeerArrived);
             object connection = Activator.CreateInstance(connectionType, name, channel, app.AppName, app.AppDirectory);
+            connectionType.GetProperty(nameof(UiViewConnection.StartPath))!.SetValue(connection, startPath);
             MethodInfo entry = main.EntryPoint ?? throw new InvalidOperationException($"{app.Path} has no entry point");
             Func<int> startup = () => Invoke(entry, []);
             return (int)connectionType.GetMethod(nameof(UiViewConnection.Run))!.MakeGenericMethod(typeof(int)).Invoke(null, [connection, startup])!;
@@ -274,8 +278,8 @@ public sealed class BlazorNativeViews : IDisposable
             after?.Invoke();
             _mirror.Shown();
         };
-        foreach (string name in _openAtAttach)
-            Open(name);
+        foreach ((string name, string start) in _openAtAttach)
+            Open(name, start);
         _openAtAttach.Clear();
     }
 
@@ -284,7 +288,7 @@ public sealed class BlazorNativeViews : IDisposable
 
     private const string AppsPrefix = "/apps/";
 
-    /// <summary>A frame's path no view holds: the app it names under <c>/apps/{name}/</c>, opened.</summary>
+    /// <summary>A frame's path no view holds: the app it names under <c>/apps/{name}/</c>, opened at the rest of the path.</summary>
     private void OpenAt(string path)
     {
         if (!path.StartsWith(AppsPrefix, StringComparison.Ordinal))
@@ -292,7 +296,7 @@ public sealed class BlazorNativeViews : IDisposable
         int end = path.IndexOf('/', AppsPrefix.Length);
         string name = Uri.UnescapeDataString(end < 0 ? path[AppsPrefix.Length..] : path[AppsPrefix.Length..end]);
         if (name.Length > 0)
-            Open(name);
+            Open(name, end < 0 ? null : path[(end + 1)..]);
     }
 
     /// <summary>Closes every view (the host is ending); their guests end on their threads.</summary>
@@ -380,6 +384,9 @@ public sealed class UiView
 
     /// <summary>The URL of the guest's icon (its <c>link rel="icon"</c>), which the host's page reads through the guest's assets; null for none.</summary>
     public string Icon => Applier.Icon;
+
+    /// <summary>Where the guest's navigation is (its address, under <see cref="Source"/>), as a browser's frame's <c>contentWindow.location</c>; null before its first batch.</summary>
+    public string Url => Applier.Url;
 
     /// <summary>Whether the host showed the view in its last frame (Embedding-Requirements.md ER8).</summary>
     public bool Visible => Applier.Visible;

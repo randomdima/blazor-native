@@ -72,6 +72,15 @@ public sealed class StaticWebAssets : IResourcePort
         return new StaticWebAssets(baseAddress, File.Exists(runtime) ? runtime : null, Directory.Exists(webRoot) ? webRoot : null, File.Exists(endpoints) ? endpoints : null);
     }
 
+    private StaticWebAssets(StaticWebAssets assets, string baseAddress)
+    {
+        _base = new Uri(baseAddress.EndsWith('/') ? baseAddress : baseAddress + "/", UriKind.Absolute);
+        (_roots, _tree, _webRoot, _routes, _labels, Layout) = (assets._roots, assets._tree, assets._webRoot, assets._routes, assets._labels, assets.Layout);
+    }
+
+    /// <summary>The same assets served at <paramref name="baseAddress"/>: an app whose host page's <c>base</c> moves it (Tech-Debt W31).</summary>
+    public StaticWebAssets At(string baseAddress) => string.Equals(baseAddress, BaseAddress, StringComparison.Ordinal) ? this : new StaticWebAssets(this, baseAddress);
+
     public StaticWebAssetsLayout Layout { get; }
 
     /// <summary>The URL the assets are served at, ending in '/': the app's base.</summary>

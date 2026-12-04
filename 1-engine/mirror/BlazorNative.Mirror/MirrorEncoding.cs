@@ -18,6 +18,9 @@ namespace BlazorNative.Mirror
 
         /// <summary>Either way: the view is closed, with a reason.</summary>
         Close = 4,
+
+        /// <summary>Host to guest, since version 3: the frame's source changed to a URL under the view; the guest navigates there.</summary>
+        Navigate = 5,
     }
 
     /// <summary>A record's operation within a message; its fields follow in the order the encoding's summary gives.</summary>
@@ -46,6 +49,7 @@ namespace BlazorNative.Mirror
         Blur,
         ScrollIntoView,
         Measure,
+        Location,
 
         // Events and Frame.
         Event = 64,
@@ -74,7 +78,8 @@ namespace BlazorNative.Mirror
     /// <c>SetText</c> id text, <c>SetValue</c> id value, <c>Check</c> and <c>Uncheck</c> id, <c>Select</c> id anchor
     /// focus, <c>ChooseOption</c> id option, <c>Release</c> id. Then the guest's own: <c>Acknowledge</c> event (the
     /// records after it answer that event), <c>Focus</c> id preventScroll, <c>Blur</c> id, <c>ScrollIntoView</c> id
-    /// alignToTop, <c>Measure</c> id.
+    /// alignToTop, <c>Measure</c> id, and since version 3 <c>Location</c> url base (where the guest's navigation is, and the
+    /// base its relative URLs resolve against: its host page's <c>base</c>, within the view).
     /// </para>
     /// <para>
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM
@@ -83,17 +88,21 @@ namespace BlazorNative.Mirror
     /// touch (a byte), and the target's control state: a byte, 0 none, 1 text (value, anchor, focus), 2 checkable (a byte),
     /// 3 select (the chosen option's id, 0 for none). Frame: the last batch sequence applied, the viewport's width and
     /// height (CSS px, floats); since version 2 the device pixel ratio (a float) and a flags byte (1: the view is shown,
-    /// Embedding-Requirements.md ER8); then <c>Rect</c> records: id, x, y, width, height. Close: the reason.
+    /// Embedding-Requirements.md ER8); then <c>Rect</c> records: id, x, y, width, height. Close: the reason. Navigate: the
+    /// absolute URL.
     /// </para>
-    /// <para>Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1.</para>
+    /// <para>
+    /// Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1. Version 2 (N6) had no
+    /// <c>Location</c> record and no Navigate message.
+    /// </para>
     /// </remarks>
     public static class MirrorEncoding
     {
         /// <summary>The version this side writes.</summary>
-        public const int Version = 2;
+        public const int Version = 3;
 
         /// <summary>The versions this side reads.</summary>
-        public const int OldestRead = 1, NewestRead = 2;
+        public const int OldestRead = 1, NewestRead = 3;
 
         public const int HeaderLength = 8;
 
@@ -111,7 +120,7 @@ namespace BlazorNative.Mirror
             if (version < OldestRead || version > NewestRead)
                 throw new MirrorFormatException($"a mirror message of encoding version {version}; this side reads versions {OldestRead} to {NewestRead}");
             var kind = (MirrorMessage)message[6];
-            if (kind is < MirrorMessage.Batch or > MirrorMessage.Close)
+            if (kind is < MirrorMessage.Batch or > MirrorMessage.Navigate)
                 throw new MirrorFormatException($"a mirror message of unknown kind {message[6]}");
             return kind;
         }

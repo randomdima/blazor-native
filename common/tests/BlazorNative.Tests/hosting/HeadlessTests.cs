@@ -101,13 +101,20 @@ public class HeadlessTests
     [InlineData("wait -5", false)]
     [InlineData("wait 600001", false)]
     [InlineData("tap 1,2", false)]
-    public void AnInputScriptIsWaitsAndClicks(string script, bool valid)
+    [InlineData("click 10,20 3; key Alt+ArrowLeft", true)]
+    [InlineData("click 10,20 5", false)]
+    [InlineData("key Alt+Other", false)]
+    [InlineData("key Hyper+ArrowLeft", false)]
+    [InlineData("key 7", false)]
+    public void AnInputScriptIsWaitsClicksAndKeys(string script, bool valid)
     {
         Assert.Equal(valid, HeadlessStep.TryParse(script, out HeadlessStep[] steps));
         if (script == "click 10,20")
-            Assert.Equal([new HeadlessStep(true, 0, 10, 20)], steps);
+            Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20)], steps);
+        else if (script.StartsWith("click 10,20 3", StringComparison.Ordinal))
+            Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20, Button: 3), new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Key: UiKey.ArrowLeft, Modifiers: UiModifiers.Alt)], steps);
         else if (valid)
-            Assert.Equal([new HeadlessStep(false, 0, 0, 0), new HeadlessStep(true, 0, 10.5f, 20.25f), new HeadlessStep(false, 500, 0, 0)], steps);
+            Assert.Equal([new HeadlessStep(HeadlessStepKind.Wait, 0, 0, 0), new HeadlessStep(HeadlessStepKind.Click, 0, 10.5f, 20.25f), new HeadlessStep(HeadlessStepKind.Wait, 500, 0, 0)], steps);
     }
 
     /// <summary>

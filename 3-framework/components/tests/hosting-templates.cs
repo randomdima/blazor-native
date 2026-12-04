@@ -25,7 +25,8 @@
 //            The two are compared with the reference harness's budgets (ChromiumFrames: at most 2% of pixels off by more
 //            than 8 of 255, 0.2% by more than 32), the Web Apps' Weather table left out (its rows are random). Counter's
 //            button is then clicked in both, natively by the headless platform's input script
-//            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared. A page not
+//            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home's
+//            Counter link is followed and Back taken (Chromium's history, natively Alt+Left), Home compared again. A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -274,6 +275,27 @@ string Prove(Template template, string web, string app)
     else if (clicked is null)
         result = result with { Note = NativeCount(counter, status) };
     results.Add(result);
+
+    // A NavLink followed, then Back (Tech-Debt W30): Home again in both, natively by Alt+Left from the input script, in
+    // Chromium by its history; the pointer stays over the Counter link.
+    string back = Path.Combine(proof, $"{template.Name}-back");
+    if (Shoot(chromium, server.BaseAddress, Pages[0].Ready, back + ".start.chromium.png") is { } noHome)
+        return noHome;
+    Rect link = Measure(chromium, ".nav-link[href='counter']") ?? throw new InvalidOperationException("Home has no .nav-link[href='counter'] in Chromium");
+    (double lx, double ly) = (Math.Round(link.X + link.Width / 2), Math.Round(link.Y + link.Height / 2));
+    chromium.Click(lx, ly);
+    bool followed = chromium.WaitFor(Pages[1].Ready, TimeSpan.FromSeconds(15));
+    chromium.Evaluate("history.back()");
+    bool returned = followed && chromium.WaitFor(Pages[0].Ready, TimeSpan.FromSeconds(15));
+    chromium.WaitForQuiet(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
+    Thread.Sleep(500);
+    File.WriteAllBytes(back + ".chromium.png", chromium.Screenshot());
+    string backed = RunHeadless(app, NativeEnvironment("", back + ".native.png", $"wait 500; click {lx},{ly}; wait 500; key Alt+ArrowLeft"),
+        ": headless: pressed", 1000, back + ".native.log", out _);
+    PageResult backResult = Compare(template, "/ → /counter → back", back, backed, null);
+    if (!returned)
+        backResult = backResult with { Note = "Chromium did not show Counter, then Home, within 15 s each" };
+    results.Add(backResult);
     return null;
 }
 

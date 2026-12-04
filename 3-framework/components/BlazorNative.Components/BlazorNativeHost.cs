@@ -14,8 +14,10 @@ namespace BlazorNative.Components;
 /// <summary>
 /// A native Blazor app built by <see cref="BlazorNativeHostBuilder"/>: its page with the root components mounted, Blazor's
 /// hosting services, and <see cref="UiHost"/>'s loop (Hosting-Model-Plan.md HM2). What blazor.web.js does in a browser
-/// beyond the renderer, the host does natively: a click on a link within the app navigates in place, the page's title
-/// becomes the window's, and an unhandled error shows <c>#blazor-error-ui</c>.
+/// beyond the renderer, and what the browser does around it, the host does natively: a click on a link within the app
+/// navigates in place, Alt+Left and Alt+Right and a mouse's back and forward buttons step through the history, the page's
+/// title becomes the window's, an unhandled error shows <c>#blazor-error-ui</c>, and a forced load or the error UI's
+/// Reload loads the app again: its root components removed and rendered anew in a new scope.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -37,14 +39,20 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     private const string ErrorUiId = "blazor-error-ui";
 
+    /// <summary>The DOM's buttons a browser steps back and forward by.</summary>
+    private const int BackButton = 3, ForwardButton = 4;
+
     private readonly ServiceProvider _provider;
-    private readonly AsyncServiceScope _scope;
+    private AsyncServiceScope _scope;
     private readonly UiRootComponents _roots;
-    private readonly string _app, _hostPage, _hostPageMarkup;
-    private readonly Action<UiEventArgs> _onClick;
+    private readonly string _app, _hostPage;
+    private string _hostPageMarkup;
+    private readonly Action<UiEventArgs> _onClick, _onKeyDown, _onPointerUp;
     private Element _listened;
     private string _titleText;
-    private bool _failed, _reloadReported, _disposed;
+    private bool _failed, _disposed;
+    private (string Uri, string State)? _load;
+    private MirrorChannel _channel;
 
     private readonly UiViewConnection _view;
     private readonly BlazorNativeViews _views;
@@ -60,7 +68,9 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         Navigation = navigation;
         StaticWebAssets = assets;
         (_roots, _app, _hostPage, _hostPageMarkup) = (roots, app, hostPage, hostPageMarkup);
-        _onClick = OnClick;
+        (_onClick, _onKeyDown, _onPointerUp) = (OnClick, OnKeyDown, OnPointerUp);
+        navigation.Loading = Load;
+        navigation.RefreshesInPlace = roots.Document != null;
         if (assets.Labels.Count > 0)
             _resourceAssets = new ResourceAssetCollection([.. assets.Labels.Select(asset => new ResourceAsset(asset.Route,
                 [new ResourceAssetProperty("label", asset.Label), new ResourceAssetProperty("integrity", asset.Integrity ?? "")]))]);
@@ -145,14 +155,12 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         Document document = NewDocument(out string location, rendered, channel: null);
         var page = new UiPage(location, document, _views?.Resources(StaticWebAssets) ?? StaticWebAssets, text, glyphs);
         _views?.Attach(page, text);
-        Renderer.UiDispatcher.Queued = page.Wake;
-        Renderer.Interaction = page.Interaction;
-        Renderer.Window.Page = page;
-        Mount(rendered);
-        page.WantsFrame = _views != null ? () => Renderer.Window.FrameRequested || _views.WantsFrame : () => Renderer.Window.FrameRequested;
-        page.BeforeFrame = Pump;
-        page.WhileSuspended = Renderer.RunQueued;
         Page = page;
+        Wire();
+        Mount(rendered);
+        page.WantsFrame = _views != null ? () => Renderer.Window.FrameRequested || _load != null || _views.WantsFrame : () => Renderer.Window.FrameRequested || _load != null;
+        page.BeforeFrame = Pump;
+        page.WhileSuspended = () => Renderer.RunQueued();
         Follow();
         return page;
     }
@@ -169,11 +177,13 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         if (Page != null || Mirror != null)
             throw new InvalidOperationException("the host has started");
         var rendered = new List<Task>();
+        _channel = channel;
         NewDocument(out _, rendered, channel);
-        Renderer.UiDispatcher.Queued = channel.Wake;            // RunMirrored's wait ends for work queued from other threads
-        Mirror = Renderer.Mirror;
+        Mirror.NavigationRequested += url => Navigation.NavigateTo(url);
+        Wire();
         Mount(rendered);
         Follow();
+        Mirror.SetLocation(Navigation.Address, Navigation.BaseUri);
         Mirror.Flush();
         return Mirror;
     }
@@ -183,19 +193,21 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// One step of a mirrored app: the host's messages (events dispatched on the app's elements), the components' queued
-    /// work, the frame callbacks when the host showed a frame, then one batch of what changed. Whether anything was
-    /// received or sent.
+    /// work, a load of the app asked for, the frame callbacks when the host showed a frame, then one batch of what changed,
+    /// with where its navigation is. Whether anything was received or sent.
     /// </summary>
     public bool PumpMirrored()
     {
         int handled = Mirror.Receive();
         Renderer.RunQueued();
+        LoadIfAsked();
         Follow();
         if (Mirror.TakeFrameShown())
         {
             Renderer.JSRuntime.RunPending();
             Renderer.Pump();
         }
+        Mirror.SetLocation(Navigation.Address, Navigation.BaseUri);
         bool sent = Mirror.Flush(wantsFrame: Renderer.Window.FrameRequested);
         return handled > 0 || sent;
     }
@@ -239,19 +251,44 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         {
             location = Navigation.BaseUri;
             document = new Document(new AtomTable());
-            Renderer = NewRenderer(document, channel);
+            if (channel != null)
+                Mirror = new MirrorGuest(document, channel);
+            Renderer = NewRenderer(document);
             rendered.Add(Renderer.AddComponentAsync(whole.ComponentType, document, whole.Parameters));
             return document;
         }
-        location = StaticWebAssets.Locate(_hostPage, Navigation.BaseUri);
+        location = HostPageLocation;
+        document = ParseHostPage(location, new AtomTable());
+        if (channel != null)
+            Mirror = new MirrorGuest(document, channel);
+        Renderer = NewRenderer(document);
+        return document;
+    }
+
+    private string HostPageLocation => StaticWebAssets.Locate(_hostPage, Navigation.BaseUri);
+
+    /// <summary>The host page parsed with <paramref name="atoms"/>, its diagnostics printed: read through the static web assets once, then kept for a load again.</summary>
+    private Document ParseHostPage(string location, AtomTable atoms)
+    {
+        _hostPageMarkup ??= HostPage(location);
         var diagnostics = new Diagnostics();
-        document = MarkupParser.Parse(_hostPageMarkup ?? HostPage(location), Path.GetFileName(location), new AtomTable(), diagnostics);
+        Document document = MarkupParser.Parse(_hostPageMarkup, Path.GetFileName(location), atoms, diagnostics);
         foreach (Diagnostic diagnostic in diagnostics)
             Console.WriteLine($"{_app}: {diagnostic}");
-        if (document == null)
-            throw new InvalidOperationException($"the host page {location} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
-        Renderer = NewRenderer(document, channel);
-        return document;
+        return document ?? throw new InvalidOperationException($"the host page {location} is not markup the engine reads (Design.md §3.5): {diagnostics[diagnostics.Count - 1]}");
+    }
+
+    /// <summary>The renderer's ties to the page or the view: its queued work wakes the loop; in a window, its interaction and window.</summary>
+    private void Wire()
+    {
+        if (Page != null)
+        {
+            Renderer.UiDispatcher.Queued = Page.Wake;
+            Renderer.Interaction = Page.Interaction;
+            Renderer.Window.Page = Page;
+        }
+        else
+            Renderer.UiDispatcher.Queued = _channel.Wake;       // RunMirrored's wait ends for work queued from other threads
     }
 
     /// <summary>Mounts the root components by selector, then reports any first render that failed.</summary>
@@ -272,11 +309,9 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         }
     }
 
-    private DomRenderer NewRenderer(Document document, MirrorChannel channel)
+    private DomRenderer NewRenderer(Document document)
     {
-        var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets };
-        if (channel != null)
-            renderer.Mirror = new MirrorGuest(document, channel);
+        var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets, Mirror = Mirror };
         renderer.UnhandledException += OnUnhandledException;
         Navigation.Attach(renderer);
         return renderer;
@@ -318,13 +353,14 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Before each frame (the page's <see cref="UiPage.BeforeFrame"/>): the components' queued work, the window's title from
-    /// the page's, the link handling on the document's root element, a focus by selector that waited for the first frame,
-    /// then the window's frame callbacks.
+    /// Before each frame (the page's <see cref="UiPage.BeforeFrame"/>): the components' queued work, a load of the app asked
+    /// for (<see cref="UiNavigationManager"/>), the window's title from the page's, the listeners on the document's root
+    /// element, a focus by selector that waited for the first frame, then the window's frame callbacks.
     /// </summary>
     public void Pump()
     {
         Renderer.RunQueued();
+        LoadIfAsked();
         Follow();
         Renderer.JSRuntime.RunPending();
         Renderer.Pump();
@@ -335,13 +371,38 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         Element root = Renderer.Document.DocumentElement;
         if (root != _listened)
         {
-            _listened?.RemoveEventListener(UiEventType.Click, _onClick);
-            root?.AddEventListener(UiEventType.Click, _onClick);
-            if (Mirror != null)
-                root?.SetAttribute("onclick", "");                     // the host sends clicks back for the links (Mirror-Plan.md N5)
+            Listen(_listened, false);
+            Listen(root, true);
             _listened = root;
         }
         FollowTitle(root);
+    }
+
+    /// <summary>
+    /// The listeners blazor.web.js and the browser have on the document, on its root element: a link's click, and the
+    /// history's keys and buttons. A mirrored root says so in its attributes, so the host sends those events back
+    /// (Mirror-Plan.md N5).
+    /// </summary>
+    private void Listen(Element root, bool on)
+    {
+        if (root == null)
+            return;
+        if (!on)
+        {
+            root.RemoveEventListener(UiEventType.Click, _onClick);
+            root.RemoveEventListener(UiEventType.KeyDown, _onKeyDown);
+            root.RemoveEventListener(UiEventType.PointerUp, _onPointerUp);
+            return;
+        }
+        root.AddEventListener(UiEventType.Click, _onClick);
+        root.AddEventListener(UiEventType.KeyDown, _onKeyDown);
+        root.AddEventListener(UiEventType.PointerUp, _onPointerUp);
+        if (Mirror != null)
+        {
+            root.SetAttribute("onclick", "");
+            root.SetAttribute("onkeydown", "");
+            root.SetAttribute("onpointerup", "");
+        }
     }
 
     /// <summary>The window's title from the head's last <c>title</c> (the class's remarks say why the last), when its text changed.</summary>
@@ -379,9 +440,10 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// A click that reached the document's root, as blazor.web.js's listener on the document: on the error UI's dismiss it
-    /// hides the error UI; on a link within the app's base it navigates in place (<see cref="UiNavigationManager"/>); a link
-    /// elsewhere, or for another window, does nothing and is reported once. A component that prevented the click's default
-    /// keeps it; a link to a fragment of the page is the engine's (<c>:target</c>, scrolled into view).
+    /// hides the error UI, on its Reload it loads the app again; on a link within the app's base it navigates in place
+    /// (<see cref="UiNavigationManager"/>: one to a fragment of the page adds an entry and targets its element), its URL
+    /// resolved against the base as the browser resolves it against the document's; a link elsewhere, or for another
+    /// window, does nothing and is reported once. A component that prevented the click's default keeps it.
     /// </summary>
     private void OnClick(UiEventArgs e)
     {
@@ -391,7 +453,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         while (anchor != null && !anchor.IsLink)
             anchor = anchor.Parent as Element;
         string href = anchor?.GetAttribute(KnownAtoms.Href);
-        if (href == null || href.StartsWith('#'))
+        if (href == null)
             return;
         // Never the engine's own following, which loads a file as the document (htmlview's).
         e.PreventDefault();
@@ -412,7 +474,26 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             Navigation.ReportUnopened(absolute);
             return;
         }
-        Navigation.Navigate(absolute, null, intercepted: true);
+        Navigation.Follow(absolute);
+    }
+
+    /// <summary>The browser's back and forward keys (Alt+Left, Alt+Right), where the page did not prevent them and the history goes that way.</summary>
+    private void OnKeyDown(UiEventArgs e)
+    {
+        if (e.DefaultPrevented || e.Modifiers != UiModifiers.Alt || e.Key is not (UiKey.ArrowLeft or UiKey.ArrowRight))
+            return;
+        int steps = e.Key == UiKey.ArrowLeft ? -1 : 1;
+        if (!Navigation.CanGo(steps))
+            return;
+        e.PreventDefault();
+        Navigation.Go(steps);
+    }
+
+    /// <summary>A mouse's back and forward buttons on their release, as Chromium steps there, where the page did not prevent it.</summary>
+    private void OnPointerUp(UiEventArgs e)
+    {
+        if (!e.DefaultPrevented && e.Button is BackButton or ForwardButton)
+            Navigation.Go(e.Button == BackButton ? -1 : 1);
     }
 
     /// <summary>
@@ -426,7 +507,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             SetDisplay(errorUi, "block");
     }
 
-    /// <summary>Once an error was shown, a click on its <c>.dismiss</c> hides it; its <c>.reload</c> cannot load the app again here and is reported once.</summary>
+    /// <summary>Once an error was shown, a click on its <c>.dismiss</c> hides it; one on its <c>.reload</c> loads the app again, as <c>location.reload()</c>.</summary>
     private bool ErrorUiClick(UiEventArgs e)
     {
         if (!_failed || Renderer.Document.GetElementById(ErrorUiId) is not { } errorUi)
@@ -440,11 +521,8 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             e.PreventDefault();
             if (element.HasClass("dismiss"))
                 SetDisplay(errorUi, "none");
-            else if (!_reloadReported)
-            {
-                _reloadReported = true;
-                Console.WriteLine($"{_app}: the error UI's reload does nothing natively: restart the app (reported once)");
-            }
+            else
+                Navigation.Reload();
             return true;
         }
         return false;
@@ -457,6 +535,76 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
                     return true;
             }
             return false;
+        }
+    }
+
+    /// <summary>The navigation's ask to load the app again (<see cref="UiNavigationManager.Loading"/>): done before the next frame or pump, out of any event's dispatch.</summary>
+    private void Load(string uri, string state)
+    {
+        _load = (uri, state);
+        if (Page != null)
+            Page.Wake();
+        else
+            _channel?.Wake();
+    }
+
+    /// <summary>
+    /// The app loaded again, as a browser loads the page again: its root components removed with their renderer and their
+    /// scope's services, the document emptied and built again (the host page parsed again, or the whole document rendered
+    /// anew) in the same page or view, and the root components rendered in a new scope at the location asked for. An app
+    /// that failed starts again; singletons stay, as they are the process's natively.
+    /// </summary>
+    private void LoadIfAsked()
+    {
+        if (_load is not { } load)
+            return;
+        _load = null;
+        Console.WriteLine($"{_app}: loaded again at {load.Uri}");
+        DomRenderer old = Renderer;
+        Document document = old.Document;
+        old.Dispose();
+        old.Window.Detach();
+        old.JSRuntime.Detach();
+        _scope.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _scope = _provider.CreateAsyncScope();
+        while (document.FirstChild != null)
+            document.RemoveChild(document.FirstChild);
+        Navigation.Restart(load.Uri, load.State);
+        Renderer = NewRenderer(document);
+        Wire();
+        var rendered = new List<Task>();
+        if (_roots.Document is { } whole)
+            rendered.Add(Renderer.AddComponentAsync(whole.ComponentType, document, whole.Parameters));
+        else
+            Copy(ParseHostPage(HostPageLocation, document.Atoms), document, document);
+        (_failed, _titleText) = (false, null);
+        Mount(rendered);
+        Follow();
+    }
+
+    /// <summary><paramref name="from"/>'s children copied into <paramref name="to"/>, made by <paramref name="document"/>, whose atoms they were parsed with.</summary>
+    private static void Copy(ParentNode from, ParentNode to, Document document)
+    {
+        for (Node child = from.FirstChild; child != null; child = child.NextSibling)
+        {
+            switch (child)
+            {
+                case Element element:
+                {
+                    Element copy = document.CreateElement(element.Tag);
+                    for (int i = 0; i < element.AttributeCount; i++)
+                        copy.SetAttribute(element.AttributeName(i), element.AttributeValue(i));
+                    to.AppendChild(copy);
+                    Copy(element, copy, document);
+                    break;
+                }
+                case TextNode text:
+                    to.AppendChild(document.CreateText(text.Data));
+                    break;
+                case Comment comment:
+                    to.AppendChild(document.CreateComment(comment.Data));
+                    break;
+            }
         }
     }
 
@@ -483,7 +631,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             return;
         _disposed = true;
         _views?.Dispose();
-        _listened?.RemoveEventListener(UiEventType.Click, _onClick);
+        Listen(_listened, false);
         _listened = null;
         if (Renderer != null)
             await Renderer.DisposeAsync();
