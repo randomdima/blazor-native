@@ -99,11 +99,28 @@ namespace BlazorNative.Animation
 
         // ---- starting and stopping, as the cascade changes ----
 
-        /// <remarks>An element with nothing running and nothing to start gets no record (Performance-Plan.md P2).</remarks>
-        private void OnRestyled(Element element, ComputedStyle before, ComputedStyle after)
+        /// <remarks>
+        /// An element with nothing running and nothing to start gets no record (Performance-Plan.md P2), nor one that is not
+        /// rendered: display none on it or an ancestor ends what runs there and starts nothing (CSS Animations 1 §3), and an
+        /// element without a box before or after the change does not transition (CSS Transitions 1 §3).
+        /// </remarks>
+        private void OnRestyled(Element element, ComputedStyle before, ComputedStyle after, Unrendered unrendered)
         {
             _elements.TryGetValue(element, out Animated animated);
-            ComputedStyle previous = animated != null && before == animated.Shown ? animated.Base : before;
+            if (animated != null && after == animated.Shown)
+                after = animated.Base;                          // an unchanged element whose rendering flipped
+            if ((unrendered & Unrendered.Now) != 0)
+            {
+                if (animated != null)
+                {
+                    Forget(element);
+                    element.Style = after;
+                    StylesReplaced++;
+                }
+                return;
+            }
+            ComputedStyle previous = (unrendered & Unrendered.Before) != 0 ? null
+                : animated != null && before == animated.Shown ? animated.Base : before;
             long now = Clock();
             if (animated != null)
             {
@@ -122,7 +139,7 @@ namespace BlazorNative.Animation
                 return;
             if (animated.Transitions.Count == 0 && animated.Animations.Count == 0)
             {
-                _elements.Remove(element);
+                Forget(element);
                 return;
             }
             _elements[element] = animated;
@@ -144,6 +161,16 @@ namespace BlazorNative.Animation
             animated.Shown = after.PrivateCopy(animated.Groups);
             element.Style = animated.Shown;                     // the descendants about to be restyled inherit what is shown
             Write(element, animated, now);
+        }
+
+        private void Forget(Element element)
+        {
+            _elements.Remove(element);
+            if (_elements.Count == 0)
+            {
+                NeedsFrames = false;                        // Apply, which sets it each frame, runs only while some element is animated
+                _nextFrameAt = long.MaxValue;
+            }
         }
 
         /// <summary>Transitions stopped and started by the change; <paramref name="animated"/> is made when the first starts.</summary>

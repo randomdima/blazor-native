@@ -1,5 +1,6 @@
 using System;
 using BlazorNative.Css;
+using BlazorNative.Dom;
 
 namespace BlazorNative.Style
 {
@@ -68,6 +69,25 @@ namespace BlazorNative.Style
 
         Layout,
     }
+
+    /// <summary>
+    /// Whether a restyled element is rendered: an element whose own or an ancestor's display is none has no box, and runs
+    /// no animation or transition (CSS Animations 1 §3, CSS Transitions 1 §3).
+    /// </summary>
+    [Flags]
+    public enum Unrendered : byte
+    {
+        None = 0,
+
+        /// <summary>Its own or an ancestor's display is none after this restyle.</summary>
+        Now = 1,
+
+        /// <summary>Its own or an ancestor's display was none before this restyle.</summary>
+        Before = 2,
+    }
+
+    /// <summary>An element's restyle: its style before and after, the cascade's both, and whether it is rendered.</summary>
+    public delegate void RestyledHandler(Element element, ComputedStyle before, ComputedStyle after, Unrendered unrendered);
 
     /// <summary>
     /// The custom properties in effect on an element, inherited down the tree: immutable. An element that declares its own

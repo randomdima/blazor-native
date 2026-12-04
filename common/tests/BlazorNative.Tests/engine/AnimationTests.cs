@@ -72,6 +72,91 @@ public class AnimationTests
         Assert.False(view.Animations.NeedsFrames);
     }
 
+    /// <summary>The Server template's hidden reconnect dialog holds an infinite animation (Tech-Debt S105).</summary>
+    private const string HiddenMarkup = """
+        <!DOCTYPE html>
+        <html><head><style>
+        @keyframes spin { to { opacity: 0.5 } }
+        #dialog { display: none; }
+        #dialog.open { display: block; }
+        #spinner { height: 10px; animation: spin 1s linear infinite; }
+        #spinner.gone { display: none; }
+        #tint { height: 10px; color: #000000; transition: color 1s linear; }
+        #tint.on { color: #ffffff; }
+        </style></head>
+        <body><div id="dialog"><div><div id="spinner"></div></div><div id="tint"></div></div></body></html>
+        """;
+
+    [Fact]
+    public void NothingAnimatesOrTransitionsWithoutABox()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = MarkupPage.Load(HiddenMarkup, v => v.Animations.Clock = () => now);
+        int @class = document.Atoms.Intern("class");
+        Element dialog = Id(document, "dialog"), spinner = Id(document, "spinner"), tint = Id(document, "tint");
+        Assert.Equal(0, view.Animations.Count);                         // an ancestor's display is none
+        Assert.False(view.NeedsFrames);
+
+        tint.SetAttribute(@class, "on");
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.Count);                         // no transition without a box
+        Assert.Equal(0xFFFFFFFFu, tint.Style!.Color.Rgba);
+
+        dialog.SetAttribute(@class, "open");
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(1, view.Animations.Count);                         // the spinner starts; the tint had no box before
+        Assert.True(view.NeedsFrames);
+        now += 500;
+        view.Update(400, 300);
+        Assert.Equal(0.75f, spinner.Style![CssProperty.Opacity].Number, 3);
+
+        spinner.SetAttribute(@class, "gone");                           // its own display
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.Count);
+        Assert.False(view.NeedsFrames);
+        Assert.Equal(1, spinner.Style![CssProperty.Opacity].Number);
+
+        spinner.SetAttribute(@class, "");
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(1, view.Animations.Count);                         // starts again from its beginning
+        Assert.Equal(1, spinner.Style![CssProperty.Opacity].Number);
+
+        dialog.SetAttribute(@class, "");                                // an ancestor's display, the spinner's style unchanged
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.Count);
+        Assert.False(view.NeedsFrames);
+        Assert.Equal(1, spinner.Style![CssProperty.Opacity].Number);
+        now += 100;
+        Assert.Equal(ViewChange.None, view.Update(400, 300));
+    }
+
+    [Fact]
+    public void ATransitionEndsWhenAnAncestorLosesItsBox()
+    {
+        long now = 0;
+        (Document document, DocumentView view) = MarkupPage.Load(HiddenMarkup.Replace("#dialog { display: none; }", "#dialog.closed { display: none; }"),
+            v => v.Animations.Clock = () => now);
+        int @class = document.Atoms.Intern("class");
+        Element tint = Id(document, "tint");
+        Id(document, "spinner").SetAttribute(@class, "gone");
+        tint.SetAttribute(@class, "on");
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(1, view.Animations.Count);
+        Assert.Equal(0x000000FFu, tint.Style!.Color.Rgba);              // starts where it was
+        Id(document, "dialog").SetAttribute(@class, "closed");
+        now += 100;
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.Count);
+        Assert.False(view.NeedsFrames);
+        Assert.Equal(0xFFFFFFFFu, tint.Style!.Color.Rgba);
+    }
+
     [Fact]
     public void ATransitionItemNamingAShorthandBecomesOneItemPerLonghand()
     {

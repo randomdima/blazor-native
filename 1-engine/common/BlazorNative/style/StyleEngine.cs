@@ -532,7 +532,12 @@ namespace BlazorNative.Style
         /// An element got a new computed style (Interaction-Plan.md U3.6): before and after, the cascade's both. The animator
         /// starts transitions and animations here; it may replace the element's style with an animated one afterwards.
         /// </summary>
-        public Action<Element, ComputedStyle, ComputedStyle> Restyled { get; set; }
+        /// <remarks>
+        /// Also called, its style unchanged, for each element of a subtree whose root's display turned to or from none
+        /// (Tech-Debt S105): those naming an animation when it is rendered again, every one when it stops being rendered,
+        /// so what runs there ends and starts again. Then before and after are its style as it stands, possibly the animator's.
+        /// </remarks>
+        public RestyledHandler Restyled { get; set; }
 
         /// <summary>
         /// The <c>@keyframes</c> named <paramref name="name"/> (an atom) in the sheets, outside an <c>@media</c> or in one that
@@ -594,7 +599,7 @@ namespace BlazorNative.Style
                 document.SiblingScans.Begin();
             try
             {
-                Visit(root, null, CustomProperties.Empty, ChildRestyle.None, inFlex: false, inFlexBefore: false);
+                Visit(root, null, CustomProperties.Empty, ChildRestyle.None, inFlex: false, inFlexBefore: false, Unrendered.None);
             }
             finally
             {
@@ -633,17 +638,32 @@ namespace BlazorNative.Style
         /// <summary>Groups some of whose properties inherit: a child's style reads them from its parent's.</summary>
         private static readonly int InheritingGroups = AllGroups & ~NonInheritedGroups;
 
-        private void MeasureRestyled(Element element, ComputedStyle before)
+        private void CallRestyled(Element element, ComputedStyle before, ComputedStyle after, Unrendered unrendered)
         {
+            if (!PerformanceDiagnostics.Enabled)
+            {
+                Restyled(element, before, after, unrendered);
+                return;
+            }
             ElementsChanged++;
             long allocated = GC.GetAllocatedBytesForCurrentThread();
-            Restyled(element, before, element.Style);
+            Restyled(element, before, after, unrendered);
             RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
 
+        private static Unrendered UnrenderedOf(Unrendered parent, ComputedStyle before, ComputedStyle after)
+            => parent | (before?.Display.Keyword == CssKeywords.None ? Unrendered.Before : 0)
+                      | (after.Display.Keyword == CssKeywords.None ? Unrendered.Now : 0);
+
+        /// <summary>Rendered before and not now, or the reverse.</summary>
+        private static bool Flipped(Unrendered unrendered) => unrendered is Unrendered.Now or Unrendered.Before;
+
+        /// <param name="fromParent">Which children the parent's new style restyles.</param>
         /// <param name="inFlex">Whether the nearest ancestor that makes a box is a flex container, which blockifies the element (<see cref="ChildrenInFlex"/>).</param>
         /// <param name="inFlexBefore"><paramref name="inFlex"/> as it was when the element was last styled.</param>
-        private void Visit(Element element, ComputedStyle parent, CustomProperties parentCustom, ChildRestyle fromParent, bool inFlex, bool inFlexBefore)
+        /// <param name="parentUnrendered">Whether the parent is rendered, after this pass and before it.</param>
+        private void Visit(Element element, ComputedStyle parent, CustomProperties parentCustom, ChildRestyle fromParent, bool inFlex, bool inFlexBefore,
+            Unrendered parentUnrendered)
         {
             NodeFlags flags = element.Flags;
             bool subtree = fromParent == ChildRestyle.Subtrees || (flags & NodeFlags.StyleDirty) != 0 || element.Style == null
@@ -652,6 +672,7 @@ namespace BlazorNative.Style
                            || (fromParent == ChildRestyle.TakingNonInherited && element.Style.TakesParentsNonInherited);
             ChildRestyle toChildren = ChildRestyle.None;
             bool childrenInFlex, childrenInFlexBefore;
+            Unrendered unrendered;
             if (restyle)
             {
                 ComputedStyle before = element.Style;
@@ -674,13 +695,10 @@ namespace BlazorNative.Style
                     generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
                     change = generated;
-                if (Restyled != null && (change != StyleChange.None || (_keyframesFlipped && NamesAnimation(element.Style))))
-                {
-                    if (PerformanceDiagnostics.Enabled)
-                        MeasureRestyled(element, before);
-                    else
-                        Restyled(element, before, element.Style);
-                }
+                unrendered = UnrenderedOf(parentUnrendered, before, element.Style);
+                if (Restyled != null && (change != StyleChange.None || (_keyframesFlipped && NamesAnimation(element.Style))
+                                         || (Flipped(unrendered) && ReachesAnimator(element.Style, unrendered))))
+                    CallRestyled(element, before, element.Style, unrendered);
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)
@@ -696,14 +714,23 @@ namespace BlazorNative.Style
                     toChildren = ChildRestyle.All;
             }
             else
-                childrenInFlex = childrenInFlexBefore = ChildrenInFlex(element.Style, inFlex);
-            bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
+            {
+                ComputedStyle style = element.Style;
+                childrenInFlex = childrenInFlexBefore = ChildrenInFlex(style, inFlex);
+                unrendered = UnrenderedOf(parentUnrendered, style, style);
+                if (Restyled != null && Flipped(unrendered) && ReachesAnimator(style, unrendered))
+                {
+                    Restyled(element, style, style, unrendered);
+                    toChildren = ChildrenAffected(style, element.Style);
+                }
+            }
+            bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0 || Flipped(unrendered);
             element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty | NodeFlags.StyleAttributeOnly);
             if (!descend)
                 return;
             Enter(element);
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore);
+                Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore, unrendered);
             Leave(element);
         }
 
@@ -713,6 +740,13 @@ namespace BlazorNative.Style
         /// </summary>
         private static bool ChildrenInFlex(ComputedStyle style, bool inFlex)
             => style.Display.Keyword == CssKeywords.Contents ? inFlex : style.IsFlexContainer;
+
+        /// <summary>
+        /// Whether an element whose rendering flipped has anything for the animator: what may run on it to end, or an
+        /// animation it names to start.
+        /// </summary>
+        private static bool ReachesAnimator(ComputedStyle style, Unrendered unrendered)
+            => unrendered == Unrendered.Now || NamesAnimation(style);
 
         /// <summary>
         /// What a child's style can have taken from <paramref name="before"/> that <paramref name="after"/> changes: what the
