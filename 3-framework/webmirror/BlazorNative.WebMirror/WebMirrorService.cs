@@ -21,13 +21,15 @@ namespace BlazorNative.WebMirror;
 /// <para>
 /// Started by <see cref="WebMirrorServices.AddWebMirror"/>, or by <c>BLAZOR_NATIVE_WEB_MIRROR</c> for an app that does not
 /// register it (<c>on</c>, a port, or <c>address:port</c>). With no viewer it costs one check after each update, and the document's feed is
-/// off; the app writes its elements' event attributes into the document from the start (<see cref="UiAppPage.MarkEvents"/>),
-/// one attribute per handler and flag as they render.
+/// off; from the first viewer's join on, the app writes its elements' event attributes into the document
+/// (<see cref="UiAppPage.MarkEvents"/>), one attribute per handler and flag as they render, and they stay after the last
+/// viewer leaves.
 /// </para>
 /// <para>
 /// The UI thread owns the document and the fan-out: viewers join and leave on the server's threads and are taken in after
 /// the page's next update (<see cref="UiPage.AfterUpdate"/>), which a join wakes. Messages go to each viewer's queue and
-/// its own sending task, so a slow or gone viewer never blocks the app.
+/// its own sending task, so a slow or gone viewer never blocks the app; the queue is bounded, and a viewer too far behind
+/// is dropped and reconnects for a fresh snapshot (WM4, <see cref="WebMirrorOptions.MaxQueuedBytes"/>).
 /// </para>
 /// </remarks>
 public sealed class WebMirrorService : IUiPageCompanion
@@ -45,7 +47,7 @@ public sealed class WebMirrorService : IUiPageCompanion
     private readonly List<FrameMirror> _frames = new List<FrameMirror>();
     private string _domFile, _domWritten;
     private int _viewers;
-    private bool _disposed;
+    private bool _eventsMarked, _disposed;
 
     private const string Variable = "BLAZOR_NATIVE_WEB_MIRROR";
 
@@ -108,8 +110,7 @@ public sealed class WebMirrorService : IUiPageCompanion
         _app = app;
         _fanOut = new MirrorFanOut(app.Page.Document);
         _fanOut.NavigationRequested += url => _app.Navigate?.Invoke(url);
-        app.MarkEvents?.Invoke();
-        _server = new MirrorHttpServer(app, _options.Address, _options.Port, Joined, Left, Received);
+        _server = new MirrorHttpServer(app, _options, Joined, Left, Received);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;
         app.Page.AfterUpdate += Flush;
@@ -143,7 +144,7 @@ public sealed class WebMirrorService : IUiPageCompanion
             return;
         TakeViewers();
         _viewers = _fanOut.Viewers;
-        _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
+        SetLocation();
         _fanOut.Flush();
         if (_domFile != null && _viewers > 0)
             _domWritten = WriteDocument(_app.Page.Document, _domFile, _domWritten);
@@ -200,7 +201,7 @@ public sealed class WebMirrorService : IUiPageCompanion
         if (_fanOut == null || _events.IsEmpty)
             return;
         TakeViewers();
-        _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
+        SetLocation();
         while (_events.TryDequeue(out (ViewerConnection From, byte[] Message) received))
         {
             if (received.From.Viewer == null)
@@ -216,6 +217,9 @@ public sealed class WebMirrorService : IUiPageCompanion
             }
         }
     }
+
+    private void SetLocation()
+        => _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress, _app.HistoryIndex?.Invoke() ?? -1, _app.Navigating?.Invoke() != true);
 
     /// <summary>The app's focus, blur and scroll calls on the window's document, repeated in every viewer (Web-Mirror-Plan.md §4); viewers' own focus otherwise stays theirs.</summary>
     private void Called(UiCall call, Element element, bool flag) => Forward(_fanOut, call, element, flag);
@@ -265,6 +269,12 @@ public sealed class WebMirrorService : IUiPageCompanion
             {
                 _waiting.Add(joined);                               // given its view at the flush, once the view is open
                 continue;
+            }
+            if (!_eventsMarked)
+            {
+                // Before the fan-out's first take, so the joiner's document has them; they stay once written.
+                _eventsMarked = true;
+                _app.MarkEvents?.Invoke();
             }
             joined.FanOut = _fanOut;
             joined.Viewer = _fanOut.Add(joined.Send);

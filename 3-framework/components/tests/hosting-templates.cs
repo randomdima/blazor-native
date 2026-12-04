@@ -28,12 +28,13 @@
 //            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
 //            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
 //            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). Then the web mirror
-//            (Web-Mirror-Plan.md WM1, WM3; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers
+//            (Web-Mirror-Plan.md WM1, WM3, WM4; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers
 //            in Chromium, the DOMs equal after load, after native clicks, for a viewer that joins late, after each viewer's
-//            click, its Home link and its Back; a page added to each template (HeldPage) whose held link and box the
-//            viewer clicks (HeldProof); UiDemo's tabs driven from a viewer (UiDemoProof); and control state both ways
-//            (WM2, MirrorStateProof) on another added page (MirrorState.razor beside Counter); the sample shell's views
-//            mirrored as frames, driven from the viewer and natively (WM5, ShellProof). A page not
+//            click, its Home link, its Back and its socket closed (it connects again); a page added to each template
+//            (HeldPage) whose held link and box the viewer clicks (HeldProof); UiDemo's tabs driven from a viewer
+//            (UiDemoProof); control state both ways (WM2, MirrorStateProof) on another added page (MirrorState.razor
+//            beside Counter); the sample shell's views mirrored as frames, driven from the viewer and natively (WM5,
+//            ShellProof). A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -359,6 +360,8 @@ void MirrorProof(Template template, string app, double x, double y)
         return;
     }
     using DevToolsPage first = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-1"), Size.Width, Size.Height, Ratio);
+    first.Send("Page.enable");                                  // without it the script below never runs
+    first.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = KeptSockets });
     first.Navigate(url);
     Step("after load", MirrorEqual(dom, [first], Count(0), Path.Combine(folder, "load")), MirrorScripts(first));
     if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(30)) is null)
@@ -392,6 +395,16 @@ void MirrorProof(Template template, string app, double x, double y)
     Step("the first viewer's Home link", MirrorEqual(dom, [first, second], "Hello, world!", Path.Combine(folder, "viewer-link"), "/"), null);
     first.Evaluate("history.back()");
     Step("Back in the first viewer", MirrorEqual(dom, [first, second], Count(0), Path.Combine(folder, "viewer-back"), "/counter"), null);
+
+    // WM4: the first viewer's socket closed under it while the second clicks; it connects again, takes the document as it
+    // stands, and its address and history are as they were.
+    double entries = first.Evaluate("history.length")?.GetValue<double>() ?? -1;
+    first.Evaluate("window.bnSockets.at(-1).close()");
+    second.Click(Math.Round(button.X + button.Width / 2), Math.Round(button.Y + button.Height / 2));
+    bool again = MirrorEqual(dom, [first, second], Count(1), Path.Combine(folder, "viewer-reconnect"), "/counter");
+    string reconnect = first.Evaluate("window.bnSockets.length")?.GetValue<double>() != 2 ? "the first viewer did not connect again"
+        : first.Evaluate("history.length")?.GetValue<double>() != entries ? "the first viewer's history changed" : null;
+    Step("the first viewer's socket closed: it connects again", again && reconnect is null, reconnect);
 }
 
 // The template's held page (HeldPage) native with the mirror on and one viewer: its link and its box, clicked in the
@@ -813,7 +826,7 @@ static string MirrorScripts(DevToolsPage viewer) => viewer.Evaluate("typeof Blaz
 // Prints the web mirror's steps, adds them to proof.md, and counts those that failed.
 int ReportMirror()
 {
-    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1–WM3, WM5)\n\n| Template | Step | Result |\n|---|---|---|\n");
+    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1–WM5)\n\n| Template | Step | Result |\n|---|---|---|\n");
     int failed = 0;
     foreach (MirrorResult r in mirrorResults)
     {
@@ -1262,6 +1275,13 @@ static class Proof
             get() { return handler.get.call(this); },
             set(f) { handler.set.call(this, e => setTimeout(() => f.call(this, e), delay)); } });
         })();
+        """;
+
+    // A viewer's WebSockets kept where the proof can close one (window.bnSockets), to see the viewer connect again.
+    public const string KeptSockets = """
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) { super(...args); (window.bnSockets ??= []).push(this); }
+        };
         """;
 
     public static readonly TemplatePage[] Pages =

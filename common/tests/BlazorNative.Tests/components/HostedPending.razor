@@ -1,0 +1,15 @@
+@page "/pending"
+@* A navigation away that its handler answers later (Web-Mirror-Plan.md WM4): it waits for the test's Answer. *@
+@using Microsoft.AspNetCore.Components.Routing
+<h1 id="pending">Pending</h1>
+<NavigationLock OnBeforeInternalNavigation="Hold" />
+@code {
+    /// <summary>The test's answer to the navigation waiting: true lets it go on.</summary>
+    public static TaskCompletionSource<bool> Answer = new TaskCompletionSource<bool>();
+
+    private async Task Hold(LocationChangingContext context)
+    {
+        if (!await Answer.Task)
+            context.PreventNavigation();
+    }
+}

@@ -181,13 +181,16 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     /// </summary>
     private void AttachCompanions(UiPage page)
     {
-        var app = new UiAppPage(_app, page, StaticWebAssets, () => Navigation.Uri)
+        // The address bar's URL, a fragment link's included, as the history's entries hold it.
+        var app = new UiAppPage(_app, page, StaticWebAssets, () => Navigation.Address)
         {
             HostPage = _roots.Document == null ? _hostPageMarkup : null,
             HostPageUrl = _roots.Document == null ? HostPageLocation : null,
             MarkEvents = MarkEvents,
             Navigate = NavigateFromViewer,
             Views = _views?.Mirror,
+            HistoryIndex = () => Navigation.HistoryIndex,
+            Navigating = () => Navigation.Navigating,
         };
         var companions = new List<IUiPageCompanion>(_provider.GetServices<IUiPageCompanion>());
         if (WebMirrorAsked(Environment.GetEnvironmentVariable(WebMirrorVariable)))

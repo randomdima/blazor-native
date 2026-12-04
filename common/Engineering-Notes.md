@@ -395,7 +395,16 @@ Found at WM3, a viewer's input:
 - **A checkbox is toggled before its click is dispatched.** HTML's legacy-pre-activation behaviour: during the click's listeners `checked` already reads the new value, and a `preventDefault` puts it back after dispatch. The applier sends a prevented click on a checkbox or radio without control state, else the app would take the toggled value the browser then reverts.
 - **Wheel listeners on the document are passive by default** in Chromium, so their `preventDefault` is ignored. The applier's listeners are added with `passive: false`, for `@onwheel:preventDefault`.
 - **A document-level capture listener sees events that do not bubble** (`focus`, `blur`, `pointerenter`, `pointerleave`): capture runs for every event; only the bubbling phase depends on `bubbles`.
-- **A browser's Back and Forward come as `popstate` only for entries the page made itself** (`pushState`, `replaceState`); the applier marks its entries (`{ bn: true }`) and keeps one entry per URL the app showed, so Back is a step of the page, which it sends to the app as a Navigate. Going back past the first entry leaves the viewer page, as any page's Back does.
+- **A browser's Back and Forward come as `popstate` only for entries the page made itself** (`pushState`, `replaceState`); the applier marks its entries (`{ bn: true }`), so Back is a step of the page, which it sends to the app as a Navigate. Going back past the first entry leaves the viewer page, as any page's Back does. Since WM4 each entry also holds the app's history index, and the page steps, replaces or pushes as the app did.
+
+Found at WM4, robustness:
+
+- **`history.go` is asynchronous**: it returns at once, and the step's `popstate` comes later, after other messages may have arrived. The applier marks the step as its own, follows the app's last `Location` when the `popstate` comes (not sending it back as the viewer's Navigate), and gives up after a second if none comes (an entry that was not there).
+- **A stalled loopback socket takes about 1.8 MB before a send waits** (2026-12-04, a client with a 4 KB receive buffer, the server's send buffer autotuned): the kernel's buffers, which the mirror's queue limit does not count. Per stalled viewer that is memory outside the app's heap.
+- **A completed `Channel` keeps its unread items** as long as the channel is reachable: `TryComplete` stops writes, not storage. The viewer's sending task reads what is left when it ends, so a dropped viewer's queue is freed then, not when the last reference to its connection goes.
+- **`CancellationTokenSource.CancelAsync` runs the token's callbacks off the caller's thread**: the UI thread cancels a dropped viewer's token, and the WebSocket's abort, which a cancelled send performs, runs on the pool.
+- **`<base href="/">` makes `href="#end"` the base's root with that fragment**, in a browser and natively: from another page than the root the link navigates there; on the root it is a fragment of the page.
+- **A test loop's frame cost on UiDemo's dashboard keeps falling over its first thousands of frames** (tiered JIT, 750 µs to 90 µs in `WebMirrorCostTests`): measure after a warm-up of some thousands, and compare phases measured after it.
 
 Found at WM2, control state both ways:
 

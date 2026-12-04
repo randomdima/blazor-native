@@ -141,6 +141,9 @@ namespace BlazorNative.Mirror
         /// </summary>
         public string Url { get; private set; }
 
+        /// <summary>The entry of the guest's history <see cref="Url"/> is at, as its last <c>History</c> record said (a web mirror's, version 4); -1 before.</summary>
+        public int HistoryIndex { get; private set; } = -1;
+
         /// <summary>Raised on the host's thread after an <see cref="Apply"/> that changed <see cref="Url"/>.</summary>
         public event Action<MirrorApplier> UrlChanged;
 
@@ -531,6 +534,9 @@ namespace BlazorNative.Mirror
                         (Url, _locationChanged) = (url, true);
                     break;
                 }
+                case MirrorOp.History:
+                    HistoryIndex = reader.Id();
+                    break;
                 default:
                     throw new MirrorFormatException($"a batch holds an unknown record ({(byte)op})");
             }

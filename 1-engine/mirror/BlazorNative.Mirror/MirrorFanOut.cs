@@ -31,6 +31,8 @@ namespace BlazorNative.Mirror
         private readonly EventDispatcher _dispatcher = new EventDispatcher();
         private MutationFeed _feed;
         private string _url, _base, _sentUrl, _sentBase;
+        private int _index = -1, _sentIndex = -1;
+        private bool _settled = true;
         private int _flushes;                                       // flushes that sent or could have: a batch's epoch
         private int[] _releasedAt = new int[64];                    // by id: the epoch whose batch released it last
 
@@ -75,8 +77,16 @@ namespace BlazorNative.Mirror
                 Unsubscribe();
         }
 
-        /// <summary>Where the document's app is, and the base its relative URLs resolve against: sent with the next batch when either changed, and in every first batch.</summary>
-        public void SetLocation(string url, string baseUri) => (_url, _base) = (url, baseUri);
+        /// <summary>
+        /// Where the document's app is, and the base its relative URLs resolve against: sent with the next batch when either
+        /// changed, and in every first batch. <paramref name="historyIndex"/>: the entry of the app's history it is at (-1
+        /// for an app that does not say), sent with it as a <c>History</c> record, so a viewer's history replaces where the
+        /// app's replaced and steps where it stepped (Web-Mirror-Plan.md WM4). <paramref name="settled"/>: false while a
+        /// navigation is under way (a handler awaiting), which holds back the answer owed to a viewer's Navigate, so the
+        /// viewer is not told the old URL first.
+        /// </summary>
+        public void SetLocation(string url, string baseUri, int historyIndex = -1, bool settled = true)
+            => (_url, _base, _index, _settled) = (url, baseUri, historyIndex, settled);
 
         /// <summary>
         /// The app asked to focus <paramref name="element"/> (Blazor's <c>FocusAsync</c>, <c>FocusOnNavigate</c>): every viewer
@@ -111,10 +121,10 @@ namespace BlazorNative.Mirror
             {
                 _feed = MutationFeed.Subscribe(Document);
                 _names.Clear();
-                (_sentUrl, _sentBase) = (null, null);
+                (_sentUrl, _sentBase, _sentIndex) = (null, null, -1);
             }
             ReadOnlySpan<Mutation> changes = _feed.Take();
-            bool moved = !string.Equals(_url, _sentUrl, StringComparison.Ordinal) || !string.Equals(_base, _sentBase, StringComparison.Ordinal);
+            bool moved = !string.Equals(_url, _sentUrl, StringComparison.Ordinal) || !string.Equals(_base, _sentBase, StringComparison.Ordinal) || _index != _sentIndex;
             if (_viewers.Count > 0)
                 Send(_viewers, changes, moved);
             if (_joining.Count > 0)
@@ -125,7 +135,7 @@ namespace BlazorNative.Mirror
                 _joining.Clear();
             }
             _calls.Clear();
-            (_sentUrl, _sentBase) = (_url, _base);
+            (_sentUrl, _sentBase, _sentIndex) = (_url, _base, _index);
         }
 
         /// <summary>
@@ -181,18 +191,19 @@ namespace BlazorNative.Mirror
         }
 
         private bool Stale(MirrorViewer viewer, int id, int seen)
-            => id <= 0 || seen <= 0 || seen > viewer.Epochs.Count || id < _releasedAt.Length && _releasedAt[id] > viewer.Epochs[seen - 1];
+            => id <= 0 || !viewer.TryEpochOf(seen, out int epoch) || id < _releasedAt.Length && _releasedAt[id] > epoch;
 
         private void Send(List<MirrorViewer> viewers, ReadOnlySpan<Mutation> records, bool location)
         {
+            location &= _url != null;
             if (EncodesPerViewer)
             {
                 foreach (MirrorViewer viewer in viewers)
                 {
                     int known = viewer.Names.Count;
                     Encode(records, location, viewer.Names);
-                    if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed)
-                        Send(viewer, viewer.Names, known);
+                    if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed && _settled)
+                        Send(viewer, viewer.Names, known, location);
                 }
                 return;
             }
@@ -200,20 +211,28 @@ namespace BlazorNative.Mirror
             Encode(records, location, _names);
             foreach (MirrorViewer viewer in viewers)
             {
-                if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed)
-                    Send(viewer, _names, defined);
+                if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed && _settled)
+                    Send(viewer, _names, defined, location);
+            }
+        }
+
+        private void WriteLocation(MirrorWriter writer)
+        {
+            writer.Op(MirrorOp.Location);
+            writer.String(_url);
+            writer.String(_base);
+            if (_index >= 0)
+            {
+                writer.Op(MirrorOp.History);
+                writer.UInt(_index);
             }
         }
 
         private void Encode(ReadOnlySpan<Mutation> records, bool location, MirrorNameTable names)
         {
             _records.Clear();
-            if (location && _url != null)
-            {
-                _records.Op(MirrorOp.Location);
-                _records.String(_url);
-                _records.String(_base);
-            }
+            if (location)
+                WriteLocation(_records);
             foreach (ref readonly Mutation record in records)
             {
                 MirrorRecords.Write(_records, record, names);
@@ -238,9 +257,10 @@ namespace BlazorNative.Mirror
 
         /// <summary>
         /// The viewer's message: its batch header, the names of <paramref name="names"/> it lacks below <paramref name="defined"/>
-        /// (those the records define themselves come after), then the records.
+        /// (those the records define themselves come after), then the records; where the app is, when owed and the records
+        /// do not say it (<paramref name="location"/>).
         /// </summary>
-        private void Send(MirrorViewer viewer, MirrorNameTable names, int defined)
+        private void Send(MirrorViewer viewer, MirrorNameTable names, int defined, bool location)
         {
             _header.Begin(MirrorMessage.Batch);
             _header.UInt(++viewer.Batches);
@@ -258,14 +278,13 @@ namespace BlazorNative.Mirror
                 _header.UInt(viewer.Answered);
                 viewer.Answered = 0;
             }
-            if (viewer.LocationOwed && _url != null)
+            if (viewer.LocationOwed && _settled)
             {
-                _header.Op(MirrorOp.Location);
-                _header.String(_url);
-                _header.String(_base);
+                if (!location && _url != null)
+                    WriteLocation(_header);
+                viewer.LocationOwed = false;
             }
-            viewer.LocationOwed = false;
-            viewer.Epochs.Add(_flushes);
+            viewer.AddEpoch(_flushes);
             var message = new byte[_header.Length + _records.Length];
             _header.Message.CopyTo(message);
             _records.Message.CopyTo(message.AsSpan(_header.Length));
@@ -308,8 +327,37 @@ namespace BlazorNative.Mirror
         /// <summary>It asked to navigate: its next batch says where the app is, whether it moved or not.</summary>
         internal bool LocationOwed { get; set; }
 
-        /// <summary>By its batch's sequence - 1: the fan-out's flush that sent it, against which a release is newer or not.</summary>
-        internal List<int> Epochs { get; } = new List<int>();
+        /// <summary>
+        /// Its last batches' epochs, the fan-out's flush that sent each, against which a release is newer or not; the oldest
+        /// dropped past twice <see cref="EpochsKept"/>, so a long connection holds a bounded list.
+        /// </summary>
+        private readonly List<int> _epochs = new List<int>();
+        private int _epochsFrom;                                    // the sequence of the batch before _epochs[0]
+
+        /// <summary>How many batches back a viewer's event may say it had applied and still be dispatched; older is stale.</summary>
+        internal const int EpochsKept = 2048;
+
+        internal void AddEpoch(int flush)
+        {
+            if (_epochs.Count == 2 * EpochsKept)
+            {
+                _epochs.RemoveRange(0, EpochsKept);
+                _epochsFrom += EpochsKept;
+            }
+            _epochs.Add(flush);
+        }
+
+        /// <summary>The flush that sent its batch <paramref name="sequence"/>; false for one not sent, or no longer kept.</summary>
+        internal bool TryEpochOf(int sequence, out int epoch)
+        {
+            int at = sequence - 1 - _epochsFrom;
+            bool kept = at >= 0 && at < _epochs.Count;
+            epoch = kept ? _epochs[at] : 0;
+            return kept;
+        }
+
+        /// <summary>The batch epochs it holds now (for tests).</summary>
+        internal int EpochsHeld => _epochs.Count;
 
         /// <summary>The batches sent to it: the last one's sequence.</summary>
         public int Batches { get; internal set; }

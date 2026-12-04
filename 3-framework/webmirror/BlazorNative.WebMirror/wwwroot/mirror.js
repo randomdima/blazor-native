@@ -1,17 +1,18 @@
-// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1–WM3). Runs only in a viewer's browser, as
+// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1–WM4). Runs only in a viewer's browser, as
 // blazor.web.js does for Blazor Server; the native app runs no script. It reads the app's batches in the mirror's
 // encoding (MirrorEncoding.cs) from a WebSocket and applies them to this document: the tree, attributes, text, the head,
 // control state (WM2: value, caret and selection, checkedness, the chosen option, a details' or dialog's open), the app's
 // focus and scroll calls, and the app's URL in the address bar and this page's history. It sends back, as the
 // encoding's events, what the document listens to (its elements' event attributes, kept as data), a control's input
 // and change with its state, a details' or dialog's own toggle, and keys to the focused element; Back and Forward as
-// Navigate messages. The app's handlers run natively and their changes come back as batches. In a frame of a viewer's
-// page it mirrors the view the frame shows, over a connection of its own (WM5).
+// Navigate messages. The app's handlers run natively and their changes come back as batches. It reconnects when the
+// socket drops, and holds a pointer move to the next animation frame (WM4). In a frame of a viewer's page it mirrors the
+// view the frame shows, over a connection of its own (WM5).
 (() => {
     "use strict";
 
-    const OLDEST = 1, NEWEST = 3;                               // the encoding versions read, as MirrorEncoding's
-    const VERSION = 3;                                          // the version written
+    const OLDEST = 1, NEWEST = 4;                               // the encoding versions read, as MirrorEncoding's
+    const VERSION = 4;                                          // the version written
     const BATCH = 1, EVENTS = 2, CLOSE = 4, NAVIGATE = 5;
     const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
     const DOCUMENT = 1;
@@ -20,6 +21,7 @@
     const framed = window.top !== window;
     let frameBase = null;                                       // a framed view's base path, from its Location
 
+    // Per connection: a connection's first batch describes the document whole and starts them again (start).
     const nodes = new Map();                                    // the app's node ids to this document's nodes
     const ids = new WeakMap();
     const names = [];                                           // the connection's names, by index
@@ -31,7 +33,7 @@
     let applied = 0;                                            // the last batch applied
     let sent = 0;                                               // the last event sent
     let acknowledged = 0;                                       // the last event whose answer has begun
-    const changedBy = new WeakMap();                            // a control to the last event that carried its state
+    let changedBy = new WeakMap();                              // a control to the last event that carried its state
 
     // Newer wins (Mirror-Plan.md ER12): a control's state from the app is dropped while the app has not yet answered the
     // event that carried this viewer's change to it; the answer brings the app's value.
@@ -39,19 +41,36 @@
         return (changedBy.get(control) ?? 0) > acknowledged;
     }
 
-    const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/_blazor-native/mirror${framed ? "?frame=" + encodeURIComponent(location.pathname) : ""}`);
-    socket.binaryType = "arraybuffer";
-    socket.onmessage = event => {
-        try {
-            read(new Uint8Array(event.data));
-        } catch (error) {
-            fail(error.message);
-        }
-    };
-    socket.onclose = event => console.info(`Blazor Native web mirror: the connection closed (${event.code}${event.reason ? ": " + event.reason : ""})`);
+    // Reconnect (Web-Mirror-Plan.md WM4): after the socket drops (the app restarted, the network, or the app dropped this
+    // viewer for falling behind), a new connection after a delay doubling from 250 ms to 8 s, which takes a fresh snapshot.
+    const SOCKET = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/_blazor-native/mirror${framed ? "?frame=" + encodeURIComponent(location.pathname) : ""}`;
+    let socket = null;
+    let retry = 0;                                              // ms before the next attempt; 0 once a batch came
+    let failed = false;                                         // a message this viewer cannot read: no reconnecting
+
+    function connect() {
+        socket = new WebSocket(SOCKET);
+        socket.binaryType = "arraybuffer";
+        socket.onmessage = event => {
+            try {
+                read(new Uint8Array(event.data));
+            } catch (error) {
+                fail(error.message);
+            }
+        };
+        socket.onclose = event => {
+            heldMove = null;
+            if (failed)
+                return;
+            retry = Math.min(Math.max(2 * retry, 250), 8000);
+            console.info(`Blazor Native web mirror: the connection closed (${event.code}${event.reason ? ": " + event.reason : ""}); connecting again in ${retry} ms`);
+            setTimeout(connect, retry);
+        };
+    }
 
     function fail(message) {
         console.error(`Blazor Native web mirror: ${message}`);
+        failed = true;
         socket.close();
         const body = document.createElement("body");
         body.textContent = `This page mirrors a Blazor Native app, and cannot show it: ${message}`;
@@ -123,6 +142,7 @@
         if (sequence === 1)
             start();
         applied = sequence;
+        let moved = null;                                       // the batch's Location: [url, base, the app's history index]
         while (!reader.end) {
             const op = reader.byte();
             switch (op) {
@@ -146,14 +166,25 @@
                 case 34: { const element = node(reader.uint()); call(() => element.blur()); break; }
                 case 35: { const element = node(reader.uint()), start = reader.byte() !== 0; element.scrollIntoView({ block: start ? "start" : "nearest", inline: "nearest" }); break; }
                 case 36: reader.uint(); break;                                          // a measurement: never asked of viewers
-                case 37: { const url = reader.string(), base = reader.string(); follow(url, base); break; }
+                case 37: { const url = reader.string(), base = reader.string(); if (base !== null) frameBase = new URL(base).pathname; moved = [url, base, undefined]; break; }
+                case 38: { const index = reader.uint(); if (moved !== null) moved[2] = index; break; }
                 default: throw new Error(`a mirror batch holds an unknown record ${op}`);
             }
         }
+        if (moved !== null)
+            follow(...moved);
+        retry = 0;
     }
 
-    // The first batch describes the whole document: this page's tree goes, its doctype stays.
+    // A connection's first batch describes the whole document: this page's tree goes, its doctype stays, and what the
+    // last connection numbered or named starts again.
     function start() {
+        names.length = 0;
+        marks.length = 0;
+        sent = 0;
+        acknowledged = 0;
+        changedBy = new WeakMap();
+        fresh = true;
         nodes.clear();
         for (const child of [...document.childNodes])
             if (child.nodeType !== Node.DOCUMENT_TYPE_NODE)
@@ -405,9 +436,31 @@
         return Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) / (mode === 0 ? 100 : mode === 1 ? 3 : 1)));
     }
 
+    // A listened pointer move waits for the next frame, where a later one replaces it (Web-Mirror-Plan.md WM4): moves come
+    // at the input's rate, and the app needs the latest; any other event sends it first, so the order holds.
+    let heldMove = null;
     function send(type, event, target) {
         if (calling && FOCUS_EVENTS.has(type))
             return;
+        if (type === "pointermove") {
+            if (heldMove === null)
+                requestAnimationFrame(sendMove);
+            heldMove = [event, target];
+            return;
+        }
+        sendMove();
+        write(type, event, target);
+    }
+
+    function sendMove() {
+        if (heldMove === null)
+            return;
+        const [event, target] = heldMove;
+        heldMove = null;
+        write("pointermove", event, target);
+    }
+
+    function write(type, event, target) {
         const id = target && ids.get(target);
         if (id === undefined || socket.readyState !== WebSocket.OPEN)
             return;
@@ -490,39 +543,92 @@
     document.addEventListener("reset", event => event.preventDefault(), true);
     document.addEventListener("invalid", event => event.preventDefault(), true);
 
+
     // ---- the app's URL and this page's history ----
 
     let appBase = null;                                         // the app's base, as its last Location said
-    let popped = false;                                         // Back or Forward sent to the app, its URL not yet back
+    let fresh = false;                                          // the connection's first Location not yet followed
 
-    // The app's URL on this server: the same path under the app's base; the address bar follows without loading a page.
-    // A new URL is a new entry of this page's history, but for the first and for the app's answer to Back or Forward.
-    function follow(url, base) {
-        if (base !== null)
-            frameBase = new URL(base).pathname;
+    // This page's history entries since the connection's first Location, in order, each with the app's history index and
+    // the URL there (Web-Mirror-Plan.md WM4). Entries from before (another connection's, the page's before a reload) are
+    // never stepped to: their generation is another.
+    let entries = [];
+    let generation = 0;
+    let stepping = null;                                        // a step this script took, its popstate not yet come: the Location to follow after
+
+    // Where this page's history is among entries; -1 at an entry not of this connection.
+    function position() {
+        const state = history.state;
+        return state?.bn === true && state.generation === generation && state.position < entries.length ? state.position : -1;
+    }
+
+    // The app's URL on this server: the same path under the app's base; the address bar follows without loading a page,
+    // and this page's history follows the app's: its entry replaced where the app replaced (or did not take this viewer's
+    // step), a step back or forward where this page has the entry of the app's index and URL (the app's own Back, or its
+    // refusal of this viewer's), a new entry where the app went past this one.
+    function follow(url, base, index, step = true) {
         if (url === null || base === null || !url.startsWith(base))
             return;
         appBase = base;
-        const here = new URL(url.slice(base.length), location.origin + new URL(base).pathname);
-        if (history.state?.bn !== true || popped)
-            history.replaceState({ bn: true }, "", here.href);
-        else if (here.href !== location.href)
-            history.pushState({ bn: true }, "", here.href);
-        popped = false;
+        const here = new URL(url.slice(base.length), location.origin + new URL(base).pathname).href;
+        if (stepping !== null) {
+            stepping.then = [url, base, index];
+            return;
+        }
+        const at = fresh ? -1 : position();
+        fresh = false;
+        if (at < 0) {
+            generation++;
+            entries = [{ index, here }];
+            history.replaceState({ bn: true, generation, position: 0 }, "", here);
+            return;
+        }
+        const current = entries[at];
+        if (index === undefined ? here === current.here : index === current.index) {
+            entries[at] = { index, here };
+            history.replaceState(history.state, "", here);
+            return;
+        }
+        const target = index === undefined ? -1 : entries.findIndex(entry => entry.index === index && entry.here === here);
+        if (step && target >= 0) {
+            stepping = { then: [url, base, index], timer: setTimeout(stepped, 1000) };
+            history.go(target - at);
+        } else if (index === undefined || index > current.index) {
+            entries.length = at + 1;
+            entries.push({ index, here });
+            history.pushState({ bn: true, generation, position: at + 1 }, "", here);
+        } else {
+            entries[at] = { index, here };
+            history.replaceState(history.state, "", here);
+        }
+    }
+
+    // The step arrived (its popstate), or did not within a second: the app's last Location followed where this page is,
+    // with no step again.
+    function stepped() {
+        clearTimeout(stepping.timer);
+        const then = stepping.then;
+        stepping = null;
+        follow(...then, false);
     }
 
     // Back or Forward here: the app goes to that entry's URL (by its own history's step when that entry is there), and
     // every side follows.
     window.addEventListener("popstate", event => {
+        if (stepping !== null) {
+            stepped();
+            return;
+        }
         if (event.state?.bn !== true || appBase === null || socket.readyState !== WebSocket.OPEN)
             return;
         const under = location.origin + new URL(appBase).pathname;
         if (!location.href.startsWith(under))
             return;
-        popped = true;
         const w = new Writer();
         w.header(NAVIGATE);
         w.string(appBase + location.href.slice(under.length));
         socket.send(new Uint8Array(w.bytes));
     });
+
+    connect();
 })();

@@ -46,4 +46,23 @@ public sealed class WebMirrorOptions
     /// interface); unless set, the URLs are printed on the console.
     /// </summary>
     public Action<string> Started { get; set; }
+
+    /// <summary>
+    /// The most viewers' WebSockets at once, each frame of a viewer's page one of its own (Web-Mirror-Plan.md WM5);
+    /// another is refused (503) until one closes.
+    /// </summary>
+    public int MaxViewers { get; set; } = 32;
+
+    /// <summary>
+    /// The most bytes queued for a viewer and not yet taken by its socket. A viewer that falls further behind (a stalled
+    /// tab, a slow link under a flood of changes) is dropped, its queue freed, and its script reconnects for a fresh
+    /// snapshot (Web-Mirror-Plan.md WM4); a message alone in the queue is always taken, however large.
+    /// </summary>
+    public int MaxQueuedBytes { get; set; } = 4 << 20;
+
+    /// <summary>The most messages a viewer may send in a second; more closes its connection.</summary>
+    public int MaxMessagesPerSecond { get; set; } = 400;
+
+    /// <summary>The largest message a viewer may send (a field's value crosses whole with each event on it); a larger one, or more than 16 of them a second, closes its connection.</summary>
+    public int MaxMessageBytes { get; set; } = 1 << 20;
 }

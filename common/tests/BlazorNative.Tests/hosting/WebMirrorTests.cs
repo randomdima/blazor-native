@@ -49,7 +49,7 @@ public class WebMirrorTests
         public readonly WebMirrorService Mirror;
         public string Url;
 
-        public MirroredApp(string start = "counter")
+        public MirroredApp(string start = "counter", Action<WebMirrorOptions> limits = null)
         {
             BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
             builder.HostPageMarkup = HostPage;
@@ -60,6 +60,7 @@ public class WebMirrorTests
             {
                 options.Address = IPAddress.Loopback;
                 options.Started = url => Url = url;
+                limits?.Invoke(options);
             });
             Host = builder.Build();
             var text = (TextPort)TextPorts.Vendored;
@@ -346,7 +347,7 @@ public class WebMirrorTests
     private static byte[] Click(int seen, int sequence, int target, string type = "click") => Event(seen, sequence, target, type);
 
     /// <summary>An events message of one event of <paramref name="type"/> on <paramref name="target"/>, with the target's state as <paramref name="state"/> writes it (none without).</summary>
-    private static byte[] Event(int seen, int sequence, int target, string type, Action<MirrorWriter> state = null)
+    internal static byte[] Event(int seen, int sequence, int target, string type, Action<MirrorWriter> state = null)
     {
         var writer = new MirrorWriter();
         writer.Begin(MirrorMessage.Events);
@@ -391,12 +392,14 @@ public class WebMirrorTests
     public void TheWindowsDocumentSaysWhatItListensToAndAViewerSendsOnlyThat()
     {
         using var app = new MirroredApp();
+        Assert.Null(app.Document.GetElementById("increment").GetAttribute("onclick"));      // none until a viewer joins
+        Assert.Null(app.Document.DocumentElement.GetAttribute("onclick"));
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
         Assert.Equal("", app.Document.GetElementById("increment").GetAttribute("onclick"));
         Assert.Equal("", app.Document.DocumentElement.GetAttribute("onclick"));
         Assert.Null(app.Document.DocumentElement.GetAttribute("onkeydown"));
         Assert.DoesNotContain("onclick", DomText.Of(app.Document));
-        using var viewer = new SocketViewer(app);
-        viewer.Apply();
         Element button = viewer.Applier.Document.GetElementById("increment");
         Assert.Null(button.GetAttribute("onclick"));
 
@@ -635,6 +638,236 @@ public class WebMirrorTests
         for (int i = 0; i < 1000; i++)
             app.Mirror.Flush();
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private const string UpgradeHeaders = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+
+    /// <summary>A viewer that upgrades and then never reads, its receive window a few KB: a stalled tab.</summary>
+    private static Socket Stalled(int port)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { ReceiveBufferSize = 4096 };
+        socket.Connect(IPAddress.Loopback, port);
+        socket.Send(Encoding.ASCII.GetBytes(Get(port, MirrorHttpServer.SocketPath, extra: UpgradeHeaders + $"Origin: http://127.0.0.1:{port}\r\n")));
+        var head = new byte[256];
+        int read = socket.Receive(head);
+        Assert.StartsWith("HTTP/1.1 101", Encoding.ASCII.GetString(head, 0, read));
+        return socket;
+    }
+
+    /// <summary>Each frame's flood: <paramref name="count"/> elements' attribute rewritten with a KB of text.</summary>
+    private static Action<int> Flood(MirroredApp app, int count)
+    {
+        Element body = app.Document.GetElementById("app")!.Parent as Element, flood = app.Document.CreateElement("div");
+        body.AppendChild(flood);
+        for (int i = 0; i < count; i++)
+            flood.AppendChild(app.Document.CreateElement("span"));
+        string kilobyte = new string('x', 1024);
+        return frame =>
+        {
+            for (Element span = flood.FirstElementChild; span != null; span = span.NextElementSibling)
+                span.SetAttribute("data-flood", kilobyte + frame);
+        };
+    }
+
+    /// <summary>
+    /// A stalled viewer under a flood (WM4): the app's frames never wait on it, its queue never passes the limit by more
+    /// than a message, and once past it the viewer is dropped and its queue freed; a viewer reading beside it stays equal.
+    /// </summary>
+    [Fact]
+    public void AStalledViewerNeitherBlocksTheAppNorGrowsPastItsLimit()
+    {
+        const int Limit = 256 << 10;
+        using var app = new MirroredApp(limits: options => options.MaxQueuedBytes = Limit);
+        using var reading = new SocketViewer(app);
+        reading.Apply();
+        var received = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
+        Task reader = Task.Run(async () =>
+        {
+            while (await Receive(reading.Socket) is { } message)
+                received.Enqueue(message);
+        });
+        ViewerConnection[] before = app.Mirror.Server.Connections;
+        using Socket stalled = Stalled(app.Port);
+        while (app.Mirror.Viewers < 2)
+            app.Frame();
+        ViewerConnection connection = app.Mirror.Server.Connections.Except(before).Single();
+
+        Action<int> flood = Flood(app, 32);
+        long most = 0;
+        double slowest = 0;
+        int frames = 0;
+        for (; frames < 4000 && connection.Ended == null; frames++)
+        {
+            flood(frames);
+            long start = Stopwatch.GetTimestamp();
+            app.Frame();
+            slowest = Math.Max(slowest, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            most = Math.Max(most, connection.Queued);
+            Assert.True(connection.Queued <= Limit + 64 * 1024, $"{connection.Queued} B queued");
+        }
+        Assert.NotNull(connection.Ended);
+        Assert.Contains("not keeping up", connection.Ended);
+        var clock = Stopwatch.StartNew();
+        while (app.Mirror.Viewers > 1 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        Assert.Equal(1, app.Mirror.Viewers);
+        Assert.True(slowest < 250, $"a frame took {slowest} ms");
+        Console.WriteLine($"WM4 stalled viewer: dropped after {frames} frames of ~33 KB, at most {most} B queued; slowest frame {slowest:F1} ms");
+
+        while (MirrorTests.Describe(reading.Applier.Document) != MirrorTests.Describe(app.Document))
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "the reading viewer did not catch up");
+            app.Frame();
+            while (received.TryDequeue(out byte[] message))
+                reading.Send(message);
+        }
+    }
+
+    /// <summary>
+    /// A viewer whose socket drops (WM4): the app lets it go, keeps changing, and the same viewer connecting again gets
+    /// the document as it stands, equal, with where the app's history is.
+    /// </summary>
+    [Fact]
+    public void AViewerConnectingAgainGetsAnEqualDocument()
+    {
+        using var app = new MirroredApp();
+        var viewer = new SocketViewer(app);
+        viewer.Apply();
+        viewer.Socket.Abort();
+        app.Click("increment");
+        var clock = Stopwatch.StartNew();
+        while (app.Mirror.Viewers > 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        Assert.Equal(0, app.Mirror.Viewers);
+        Assert.Null(app.Document.Feed);
+        viewer.Dispose();
+        app.Click("increment");
+        app.Frame();
+
+        using var again = new SocketViewer(app);
+        Assert.Equal(MirrorTests.Describe(app.Document), again.Apply());
+        Assert.Equal("Current count: 2", again.Applier.Document.GetElementById("count").TextContent);
+        Assert.Equal((App + "counter", 0), (again.Applier.Url, again.Applier.HistoryIndex));
+    }
+
+    /// <summary>
+    /// The limits close the offending connection alone (WM4): a viewer past the most allowed is refused (503), one sending
+    /// too many messages a second or too large a message is closed with the reason, and the others' clicks still count.
+    /// </summary>
+    [Fact]
+    public void LimitsCloseOnlyTheOffendingConnection()
+    {
+        using var app = new MirroredApp(limits: options =>
+        {
+            options.MaxViewers = 2;
+            options.MaxMessagesPerSecond = 20;
+            options.MaxMessageBytes = 4096;
+        });
+        int port = app.Port;
+        using var flooding = new SocketViewer(app);
+        using var other = new SocketViewer(app);
+        flooding.Apply();
+        other.Apply();
+        int button = app.Document.GetElementById("increment").FeedId;
+        string upgrade = Get(port, MirrorHttpServer.SocketPath, extra: UpgradeHeaders + $"Origin: http://127.0.0.1:{port}\r\n");
+        Assert.Equal(503, Raw(port, upgrade).Status);
+
+        for (int i = 1; i <= 30; i++)
+            flooding.Post(Click(1, i, 99_999));
+        Assert.Contains("more than 20 messages a second", CloseReason(flooding));
+        other.Post(Click(1, 1, button));
+        other.ApplyUntil(() => other.Applier.Document.GetElementById("count").TextContent == "Current count: 1");
+
+        var clock = Stopwatch.StartNew();
+        while (app.Mirror.Viewers > 1 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        using var large = new SocketViewer(app);                // a place again
+        large.Apply();
+        large.Post(new byte[5000]);
+        Assert.Contains("a message over 4096 B", CloseReason(large));
+        other.Post(Click(other.Applier.LastBatch, 2, button));
+        other.ApplyUntil(() => other.Applier.Document.GetElementById("count").TextContent == "Current count: 2");
+    }
+
+    /// <summary>The reason of the close message the viewer gets next, the batches before it read past.</summary>
+    private static string CloseReason(SocketViewer viewer)
+    {
+        for (int i = 0; i < 50; i++)
+        {
+            byte[] message = viewer.Next();
+            if (MirrorEncoding.KindOf(message) == MirrorMessage.Close)
+            {
+                var reader = new MirrorReader(message, out _);
+                return reader.String();
+            }
+        }
+        Assert.Fail("no close message in 50");
+        return null;
+    }
+
+    /// <summary>
+    /// The viewer's history follows the app's (WM4): each Location carries the app's history index, a push, a replace and
+    /// a step alike; a Back the app answers later (a handler awaiting) is answered only once it settled, whether the app
+    /// went or stayed, so the viewer is never told the old URL first. A fragment link moves the address and scrolls the
+    /// viewer to its element.
+    /// </summary>
+    [Fact]
+    public void TheViewersHistoryFollowsTheAppsAndAPendingBackIsAnsweredOnceSettled()
+    {
+        HostedPending.Answer = new TaskCompletionSource<bool>();
+        using var app = new MirroredApp();
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        Assert.Equal((App + "counter", 0), (viewer.Applier.Url, viewer.Applier.HistoryIndex));
+        viewer.Post(Navigate(App + "pending"));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App + "pending");
+        Assert.Equal(1, viewer.Applier.HistoryIndex);
+
+        viewer.Post(Navigate(App + "counter"));                 // its Back, which the page's handler answers later
+        Task<byte[]> next = Receive(viewer.Socket);
+        for (int i = 0; i < 50; i++)
+        {
+            app.Frame();
+            Thread.Sleep(2);
+        }
+        Assert.False(next.IsCompleted, "the viewer was told something while the app was still deciding");
+        Assert.True(app.Host.Navigation.Navigating);
+        HostedPending.Answer.SetResult(false);
+        var clock = Stopwatch.StartNew();
+        while (!next.IsCompleted && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        Assert.Equal(["Location " + App + "pending", "History 1"], MirrorFanOutTests.Locations(Wait(next)));
+        viewer.Send(Wait(next));
+        Assert.False(app.Host.Navigation.Navigating);
+
+        HostedPending.Answer = new TaskCompletionSource<bool>();
+        HostedPending.Answer.SetResult(true);
+        viewer.Post(Navigate(App + "counter"));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App + "counter");
+        Assert.Equal((0, 2), (viewer.Applier.HistoryIndex, app.Host.Navigation.History.Count));
+    }
+
+    /// <summary>
+    /// A link to a fragment of the page clicked in a viewer (WM4): the app adds an entry and targets the element, the
+    /// viewer's address shows the fragment with the app's history index, and the viewer is scrolled to the element.
+    /// </summary>
+    [Fact]
+    public void AFragmentLinkMovesTheAddressAndScrollsTheViewer()
+    {
+        using var app = new MirroredApp("");
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        Assert.Equal((App, 0), (viewer.Applier.Url, viewer.Applier.HistoryIndex));
+        viewer.Post(Click(1, 1, app.Document.GetElementById("fragment").FeedId));
+        var calls = new List<string>();
+        for (int i = 0; i < 10 && (viewer.Applier.Url != App + "#end" || calls.Count == 0); i++)
+        {
+            byte[] message = viewer.Next();
+            viewer.Send(message);
+            calls.AddRange(MirrorFanOutTests.Calls(message));
+        }
+        Assert.Equal((App + "#end", 1), (viewer.Applier.Url, viewer.Applier.HistoryIndex));
+        Assert.Equal([$"ScrollIntoView {app.Document.GetElementById("end").FeedId} 1"], calls);
     }
 
     /// <summary>A raw request's status line and headers, and its body.</summary>

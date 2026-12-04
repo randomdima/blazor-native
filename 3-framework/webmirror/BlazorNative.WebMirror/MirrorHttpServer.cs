@@ -27,6 +27,11 @@ namespace BlazorNative.WebMirror;
 /// or a NUL is refused (400); assets are found only through <see cref="StaticWebAssets"/>, which keeps every file under
 /// its roots.
 /// </para>
+/// <para>
+/// Limits (WM4): at most <see cref="MaxRequests"/> requests served at once and <see cref="WebMirrorOptions.MaxViewers"/>
+/// viewers (503 for another); each viewer's own in <see cref="ViewerConnection"/>. Over one, that connection closes,
+/// never the app.
+/// </para>
 /// </remarks>
 internal sealed class MirrorHttpServer : IDisposable
 {
@@ -39,7 +44,12 @@ internal sealed class MirrorHttpServer : IDisposable
     private const int MaxRequestBytes = 16 * 1024;
     private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>The most requests served at once, viewers' WebSockets apart; another connection is closed unanswered.</summary>
+    internal const int MaxRequests = 64;
+
     private readonly UiAppPage _app;
+    private readonly WebMirrorOptions _options;
+    private int _requests, _viewerSlots;
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
     private readonly Action<ViewerConnection> _joined, _left;
@@ -49,17 +59,17 @@ internal sealed class MirrorHttpServer : IDisposable
     private readonly List<ViewerConnection> _connections = new List<ViewerConnection>();
     private readonly Task _accepting;
 
+    /// <param name="options">Where to listen (<see cref="WebMirrorOptions.Address"/> null: every interface, IPv6 and IPv4), and the viewers' limits.</param>
     /// <param name="received">A viewer's whole message, on the connection's thread.</param>
-    /// <param name="address">Where to listen; null for every interface, IPv6 and IPv4.</param>
-    public MirrorHttpServer(UiAppPage app, IPAddress address, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
+    public MirrorHttpServer(UiAppPage app, WebMirrorOptions options, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
     {
-        (_app, _joined, _left, _received) = (app, joined, left, received);
+        (_app, _options, _joined, _left, _received) = (app, options, joined, left, received);
         var appBase = new Uri(app.Assets.BaseAddress);
         _origin = appBase.GetLeftPart(UriPartial.Authority);
         _basePath = appBase.AbsolutePath;
         _hostPagePath = app.HostPageUrl is { } hostPage && Uri.TryCreate(hostPage, UriKind.Absolute, out Uri hostPageUri) ? hostPageUri.AbsolutePath : null;
         _viewerPage = Encoding.UTF8.GetBytes(ViewerPage.Of(app.HostPage, _basePath));
-        _listener = Listen(address, port);
+        _listener = Listen(options.Address, options.Port);
         var bound = (IPEndPoint)_listener.LocalEndpoint;
         Port = bound.Port;
         Urls = [.. AddressesToOpen(bound.Address).Select(open => $"http://{new IPEndPoint(open, Port)}{_basePath}")];
@@ -70,6 +80,16 @@ internal sealed class MirrorHttpServer : IDisposable
 
     /// <summary>The viewers' URLs a person can open; the loopback's first when bound to every interface.</summary>
     public IReadOnlyList<string> Urls { get; }
+
+    /// <summary>The viewers' connections open now.</summary>
+    internal ViewerConnection[] Connections
+    {
+        get
+        {
+            lock (_connections)
+                return [.. _connections];
+        }
+    }
 
     /// <summary>A listener on <paramref name="address"/>; for null or IPv6's any, dual-mode IPv6, else IPv4's any where IPv6 is unavailable.</summary>
     private static TcpListener Listen(IPAddress address, int port)
@@ -136,13 +156,19 @@ internal sealed class MirrorHttpServer : IDisposable
             {
                 return;
             }
+            if (Interlocked.Increment(ref _requests) > MaxRequests)
+            {
+                Interlocked.Decrement(ref _requests);
+                client.Dispose();
+                continue;
+            }
             _ = Task.Run(() => Serve(client));
         }
     }
 
     private async Task Serve(TcpClient client)
     {
-        bool upgraded = false;
+        bool upgraded = false, counted = true;
         try
         {
             NetworkStream stream = client.GetStream();
@@ -157,10 +183,27 @@ internal sealed class MirrorHttpServer : IDisposable
             Response response = Answer(request);
             if (response.Upgrade)
             {
-                await stream.WriteAsync(response.Head(), _stopping.Token);
-                upgraded = true;
-                await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }), FrameOf(request));
-                return;
+                if (Interlocked.Increment(ref _viewerSlots) > _options.MaxViewers)
+                {
+                    Interlocked.Decrement(ref _viewerSlots);
+                    response = Response.Refuse(503, "Service Unavailable", $"{_options.MaxViewers} viewers connected already");
+                }
+                else
+                {
+                    Interlocked.Decrement(ref _requests);
+                    counted = false;
+                    try
+                    {
+                        await stream.WriteAsync(response.Head(), _stopping.Token);
+                        upgraded = true;
+                        await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }), FrameOf(request));
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _viewerSlots);
+                    }
+                    return;
+                }
             }
             if (response.Refusal != null && response.Status != 404)
                 Console.WriteLine($"{_app.Name}: web mirror: refused {request.Method} {request.Path}: {response.Refusal}");
@@ -173,6 +216,8 @@ internal sealed class MirrorHttpServer : IDisposable
         }
         finally
         {
+            if (counted)
+                Interlocked.Decrement(ref _requests);
             if (!upgraded)
                 client.Dispose();
         }
@@ -305,7 +350,7 @@ internal sealed class MirrorHttpServer : IDisposable
     /// <summary>A viewer's WebSocket: joined to the app's fan-out until either side closes it.</summary>
     private async Task Run(TcpClient client, WebSocket socket, string frame)
     {
-        var viewer = new ViewerConnection(socket, _received) { Frame = frame };
+        var viewer = new ViewerConnection(socket, _options, _received) { Frame = frame };
         lock (_connections)
             _connections.Add(viewer);
         _joined(viewer);
@@ -315,6 +360,8 @@ internal sealed class MirrorHttpServer : IDisposable
         }
         finally
         {
+            if (viewer.Ended != null)
+                Console.WriteLine($"{_app.Name}: web mirror: a viewer's connection was closed: {viewer.Ended}");
             viewer.Closed = true;
             _left(viewer);
             lock (_connections)
@@ -429,12 +476,22 @@ internal sealed class Request
 
 /// <summary>
 /// One viewer's WebSocket: the fan-out's messages queued (<see cref="Send"/>, from the UI thread, never blocking) and
-/// sent by a task of its own; the viewer's messages handed to <paramref name="received"/> whole; its close ends it.
+/// sent by a task of its own; the viewer's messages handed to <c>received</c> whole; its close ends it.
 /// </summary>
-internal sealed class ViewerConnection(WebSocket socket, Action<ViewerConnection, byte[]> received)
+/// <remarks>
+/// Its limits (Web-Mirror-Plan.md WM4, <see cref="WebMirrorOptions"/>): a viewer more than
+/// <see cref="WebMirrorOptions.MaxQueuedBytes"/> behind is dropped, its socket aborted off the UI thread and its queue
+/// freed with it, for its script to reconnect to a fresh snapshot; a message over
+/// <see cref="WebMirrorOptions.MaxMessageBytes"/>, or more than <see cref="WebMirrorOptions.MaxMessagesPerSecond"/> or 16
+/// times the largest message's bytes in a second, closes the connection. Each ends this connection only.
+/// </remarks>
+internal sealed class ViewerConnection(WebSocket socket, WebMirrorOptions limits, Action<ViewerConnection, byte[]> received)
 {
     private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly CancellationTokenSource _abort = new CancellationTokenSource();
     private readonly TaskCompletionSource _done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    private long _queued;
+    private string _ended;
 
     /// <summary>Its viewer in the fan-out, once the UI thread took it in; the UI thread's alone.</summary>
     public MirrorViewer Viewer { get; set; }
@@ -449,20 +506,57 @@ internal sealed class ViewerConnection(WebSocket socket, Action<ViewerConnection
 
     public Task Done => _done.Task;
 
-    public void Send(byte[] message) => _queue.Writer.TryWrite(message);
+    /// <summary>The bytes queued and not yet taken by the socket.</summary>
+    public long Queued => Interlocked.Read(ref _queued);
+
+    /// <summary>Why the connection was ended on this side, over a limit; null while open, or when the viewer left or the app closed.</summary>
+    public string Ended => Volatile.Read(ref _ended);
+
+    public void Send(byte[] message)
+    {
+        if (_abort.IsCancellationRequested)
+            return;
+        long queued = Interlocked.Add(ref _queued, message.Length);
+        if (queued > message.Length && queued > limits.MaxQueuedBytes)
+        {
+            Interlocked.Add(ref _queued, -message.Length);
+            Abort($"more than {limits.MaxQueuedBytes} B queued: the viewer is not keeping up");
+            return;
+        }
+        if (!_queue.Writer.TryWrite(message))
+            Interlocked.Add(ref _queued, -message.Length);
+    }
 
     /// <summary>A mirror close message with the reason, then the WebSocket's close.</summary>
     public void Close(string reason)
     {
-        _queue.Writer.TryWrite(MirrorEncoding.Close(reason));
+        byte[] close = MirrorEncoding.Close(reason);
+        Interlocked.Add(ref _queued, close.Length);
+        _queue.Writer.TryWrite(close);
         _queue.Writer.TryComplete();
+    }
+
+    /// <summary>Over a limit: the reason kept for the log, the viewer told when it reads on (<see cref="Close"/>).</summary>
+    private void Refuse(string reason)
+    {
+        Interlocked.CompareExchange(ref _ended, reason, null);
+        Close(reason);
+    }
+
+    /// <summary>Ended with what is queued unsent: the socket aborted on the pool, as the caller is the UI thread.</summary>
+    private void Abort(string reason)
+    {
+        Interlocked.CompareExchange(ref _ended, reason, null);
+        _queue.Writer.TryComplete();
+        _ = _abort.CancelAsync();
     }
 
     public async Task Run(CancellationToken stopping)
     {
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(stopping, _abort.Token);
         try
         {
-            Task sending = Sending(stopping), receiving = Receiving(stopping);
+            Task sending = Sending(ending.Token), receiving = Receiving(ending.Token);
             await Task.WhenAny(sending, receiving);
             _queue.Writer.TryComplete();
             Closed = true;
@@ -474,40 +568,62 @@ internal sealed class ViewerConnection(WebSocket socket, Action<ViewerConnection
         }
     }
 
-    private async Task Sending(CancellationToken stopping)
+    private async Task Sending(CancellationToken ending)
     {
         try
         {
-            await foreach (byte[] message in _queue.Reader.ReadAllAsync(stopping))
-                await socket.SendAsync(message, WebSocketMessageType.Binary, endOfMessage: true, stopping);
+            await foreach (byte[] message in _queue.Reader.ReadAllAsync(ending))
+            {
+                await socket.SendAsync(message, WebSocketMessageType.Binary, endOfMessage: true, ending);
+                Interlocked.Add(ref _queued, -message.Length);
+            }
             if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", stopping);
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", ending);
         }
         catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
         {
         }
+        finally
+        {
+            // What a dropped viewer had queued goes now, not when the last reference to this connection does.
+            while (_queue.Reader.TryRead(out byte[] unsent))
+                Interlocked.Add(ref _queued, -unsent.Length);
+        }
     }
 
-    /// <summary>The most a viewer's message may hold; a larger one ends the connection.</summary>
-    private const int MaxMessageBytes = 64 * 1024;
-
-    private async Task Receiving(CancellationToken stopping)
+    private async Task Receiving(CancellationToken ending)
     {
-        var buffer = new byte[MaxMessageBytes];
-        int length = 0;
+        int most = limits.MaxMessageBytes;
+        var buffer = new byte[Math.Min(16 << 10, most)];
+        int length = 0, messages = 0;
+        long bytes = 0, second = Environment.TickCount64;
         try
         {
             while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
             {
-                ValueWebSocketReceiveResult part = await socket.ReceiveAsync(buffer.AsMemory(length), stopping);
+                if (length == buffer.Length)
+                {
+                    if (length >= most)
+                    {
+                        Refuse($"a message over {most} B");
+                        return;
+                    }
+                    Array.Resize(ref buffer, (int)Math.Min(2L * length, most));
+                }
+                ValueWebSocketReceiveResult part = await socket.ReceiveAsync(buffer.AsMemory(length), ending);
                 if (part.MessageType == WebSocketMessageType.Close)
                     return;
                 length += part.Count;
                 if (!part.EndOfMessage)
-                {
-                    if (length == buffer.Length)
-                        return;
                     continue;
+                long now = Environment.TickCount64;
+                if (now - second >= 1000)
+                    (second, messages, bytes) = (now, 0, 0);
+                bytes += length;
+                if (++messages > limits.MaxMessagesPerSecond || bytes > 16L * most)
+                {
+                    Refuse(messages > limits.MaxMessagesPerSecond ? $"more than {limits.MaxMessagesPerSecond} messages a second" : $"more than {16L * most} B a second");
+                    return;
                 }
                 if (part.MessageType == WebSocketMessageType.Binary)
                     received(this, buffer.AsSpan(0, length).ToArray());

@@ -160,8 +160,9 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
             _ = FollowAsync(absoluteUri);
             return;
         }
+        Interlocked.Increment(ref _navigating);
         using (_renderer.UiDispatcher.Enter())
-            _ = FollowAsync(absoluteUri);
+            _ = Settle(() => FollowAsync(absoluteUri));
     }
 
     private async Task FollowAsync(string absoluteUri)
@@ -315,9 +316,32 @@ public sealed class UiNavigationManager : NavigationManager, INavigationIntercep
     private void Later(Func<Task> navigation)
     {
         if (_renderer == null)
+        {
             _ = navigation();
-        else
-            _renderer.UiDispatcher.Post(() => _ = navigation());
+            return;
+        }
+        Interlocked.Increment(ref _navigating);
+        _renderer.UiDispatcher.Post(() => _ = Settle(navigation));
+    }
+
+    private int _navigating;
+
+    /// <summary>
+    /// Whether a navigation is under way: posted and not yet done, its handlers perhaps awaiting (a <c>NavigationLock</c>'s).
+    /// For the host, never components (the web mirror holds a viewer's answer until it settles, Web-Mirror-Plan.md WM4).
+    /// </summary>
+    public bool Navigating => Volatile.Read(ref _navigating) > 0;
+
+    private async Task Settle(Func<Task> navigation)
+    {
+        try
+        {
+            await navigation();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _navigating);
+        }
     }
 
     /// <summary>Whether <paramref name="absoluteUri"/> is within the app's base: a route of the app, not a place elsewhere.</summary>

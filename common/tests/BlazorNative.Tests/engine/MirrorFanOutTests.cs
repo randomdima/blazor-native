@@ -184,9 +184,14 @@ public class MirrorFanOutTests
     }
 
     /// <summary>A batch's calls for its receiver (focus, blur, scrolling into view), in order, as <c>"Focus ID FLAG"</c>, <c>"Blur ID"</c>; its records read past.</summary>
-    internal static List<string> Calls(byte[] batch)
+    internal static List<string> Calls(byte[] batch) => Read(batch, calls: true);
+
+    /// <summary>A batch's locations, as <c>"Location URL"</c> and <c>"History INDEX"</c>, in order.</summary>
+    internal static List<string> Locations(byte[] batch) => Read(batch, calls: false);
+
+    private static List<string> Read(byte[] batch, bool calls)
     {
-        var calls = new List<string>();
+        var found = new List<string>();
         var reader = new MirrorReader(batch, out MirrorMessage kind);
         Assert.Equal(MirrorMessage.Batch, kind);
         reader.UInt();
@@ -202,13 +207,80 @@ public class MirrorFanOutTests
                 case MirrorOp.Insert or MirrorOp.Select: reader.Id(); reader.Id(); reader.Id(); break;
                 case MirrorOp.SetAttribute: reader.Id(); reader.Id(); reader.String(); break;
                 case MirrorOp.Remove or MirrorOp.Check or MirrorOp.Uncheck or MirrorOp.Release or MirrorOp.Acknowledge or MirrorOp.Measure: reader.Id(); break;
-                case MirrorOp.Location: reader.String(); reader.String(); break;
-                case MirrorOp.Focus or MirrorOp.ScrollIntoView: calls.Add($"{op} {reader.Id()} {reader.Byte()}"); break;
-                case MirrorOp.Blur: calls.Add($"{op} {reader.Id()}"); break;
+                case MirrorOp.Location: { string url = reader.String(); reader.String(); if (!calls) found.Add($"{op} {url}"); break; }
+                case MirrorOp.History: { int index = reader.Id(); if (!calls) found.Add($"{op} {index}"); break; }
+                case MirrorOp.Focus or MirrorOp.ScrollIntoView: { string call = $"{op} {reader.Id()} {reader.Byte()}"; if (calls) found.Add(call); break; }
+                case MirrorOp.Blur: { string call = $"{op} {reader.Id()}"; if (calls) found.Add(call); break; }
                 default: Assert.Fail($"an unknown record {op}"); break;
             }
         }
-        return calls;
+        return found;
+    }
+
+    /// <summary>
+    /// The app's history index crosses after its URL (WM4): a push, a replace and a step each tell every viewer, a joiner
+    /// in its first batch. A viewer's Navigate answered while the app's navigation is under way waits for it to settle,
+    /// so the viewer is not told the old URL first.
+    /// </summary>
+    [Fact]
+    public void TheHistoryIndexCrossesAndAnAnswerWaitsForTheNavigationToSettle()
+    {
+        const string App = "https://app.invalid/";
+        Document document = MutationFeedTests.Parse();
+        using var fanOut = new MirrorFanOut(document);
+        fanOut.SetLocation(App + "a", App, 0);
+        var viewer = new Viewer(fanOut);
+        fanOut.Flush();
+        Assert.Equal(["Location https://app.invalid/a", "History 0"], Locations(viewer.Messages[^1]));
+        viewer.Apply();
+        foreach ((string url, int index) in (ReadOnlySpan<(string, int)>)[(App + "b", 1), (App + "c", 1), (App + "a", 0)])
+        {
+            fanOut.SetLocation(url, App, index);
+            fanOut.Flush();
+            viewer.Apply();
+            Assert.Equal((url, index), (viewer.Applier.Url, viewer.Applier.HistoryIndex));
+        }
+        var late = new Viewer(fanOut);
+        fanOut.Flush();
+        late.Apply();
+        Assert.Equal((App + "a", 0), (late.Applier.Url, late.Applier.HistoryIndex));
+
+        int batches = viewer.Handle.Batches;
+        Assert.Equal(1, fanOut.Receive(viewer.Handle, Navigate(App + "b")));
+        fanOut.SetLocation(App + "a", App, 0, settled: false);
+        fanOut.Flush();
+        fanOut.Flush();
+        Assert.Equal(batches, viewer.Handle.Batches);           // nothing owed is said while the app is still deciding
+        fanOut.SetLocation(App + "a", App, 0);
+        fanOut.Flush();
+        Assert.Equal(["Location https://app.invalid/a", "History 0"], Locations(viewer.Messages[^1]));
+        Assert.Equal(1, late.Handle.Batches);
+    }
+
+    /// <summary>
+    /// A viewer's batch epochs are bounded for a connection's life (WM4): an event that says it had applied a batch long
+    /// gone is stale, one on a recent batch is dispatched.
+    /// </summary>
+    [Fact]
+    public void AViewersEpochsAreBoundedAndAnEventOnAnOldBatchIsStale()
+    {
+        Document document = MutationFeedTests.Parse();
+        using var fanOut = new MirrorFanOut(document);
+        Element body = document.DocumentElement!;
+        int clicks = 0;
+        body.AddEventListener(UiEventType.Click, _ => clicks++);
+        var viewer = new Viewer(fanOut);
+        for (int i = 0; i < 3 * MirrorViewer.EpochsKept; i++)
+        {
+            body.SetAttribute("data-step", i.ToString());
+            fanOut.Flush();
+        }
+        Assert.InRange(viewer.Handle.EpochsHeld, MirrorViewer.EpochsKept, 2 * MirrorViewer.EpochsKept);
+        int id = body.FeedId;
+        fanOut.Receive(viewer.Handle, WebMirrorTests.Event(1, 1, id, "click"));
+        Assert.Equal(0, clicks);
+        fanOut.Receive(viewer.Handle, WebMirrorTests.Event(viewer.Handle.Batches, 2, id, "click"));
+        Assert.Equal(1, clicks);
     }
 
     /// <summary>

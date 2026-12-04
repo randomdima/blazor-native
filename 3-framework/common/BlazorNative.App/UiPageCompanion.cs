@@ -22,7 +22,7 @@ public sealed class UiAppPage(string name, UiPage page, StaticWebAssets assets, 
     /// <summary>The app's files by URL; its <see cref="StaticWebAssets.BaseAddress"/> is the app's base.</summary>
     public StaticWebAssets Assets { get; } = assets;
 
-    /// <summary>The app's address now (Blazor's <c>NavigationManager.Uri</c>), read on the UI thread.</summary>
+    /// <summary>The app's address now, as a browser's address bar shows it (its history entry's URL, after a link to a fragment too), read on the UI thread.</summary>
     public Func<string> Location { get; } = location;
 
     /// <summary>The host page's markup and its absolute URL, for an app mounted into one; null for an app that renders the whole document.</summary>
@@ -41,4 +41,10 @@ public sealed class UiAppPage(string name, UiPage page, StaticWebAssets assets, 
 
     /// <summary>The other apps' views the page shows in its frames (Mirror-Plan.md N6), on the UI thread; null for a page that shows none.</summary>
     public BlazorNative.Mirror.MirrorViews Views { get; init; }
+
+    /// <summary>The entry of the app's history <see cref="Location"/> is at, from 0, read on the UI thread; null for an app that does not say.</summary>
+    public Func<int> HistoryIndex { get; init; }
+
+    /// <summary>Whether a navigation is under way (its handlers awaiting), read on the UI thread; null for an app whose navigations are never pending.</summary>
+    public Func<bool> Navigating { get; init; }
 }

@@ -53,6 +53,7 @@ namespace BlazorNative.Mirror
         ScrollIntoView,
         Measure,
         Location,
+        History,
 
         // Events and Frame.
         Event = 64,
@@ -81,8 +82,10 @@ namespace BlazorNative.Mirror
     /// <c>SetText</c> id text, <c>SetValue</c> id value, <c>Check</c> and <c>Uncheck</c> id, <c>Select</c> id anchor
     /// focus, <c>ChooseOption</c> id option, <c>Release</c> id. Then the guest's own: <c>Acknowledge</c> event (the
     /// records after it answer that event), <c>Focus</c> id preventScroll, <c>Blur</c> id, <c>ScrollIntoView</c> id
-    /// alignToTop, <c>Measure</c> id, and since version 3 <c>Location</c> url base (where the guest's navigation is, and the
-    /// base its relative URLs resolve against: its host page's <c>base</c>, within the view).
+    /// alignToTop, <c>Measure</c> id, since version 3 <c>Location</c> url base (where the guest's navigation is, and the
+    /// base its relative URLs resolve against: its host page's <c>base</c>, within the view), and since version 4
+    /// <c>History</c> index (the entry of the guest's history that <c>Location</c> is at, from 0; after a <c>Location</c>,
+    /// written by the web mirror for a browser viewer's history to follow, Web-Mirror-Plan.md WM4).
     /// </para>
     /// <para>
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM
@@ -97,16 +100,16 @@ namespace BlazorNative.Mirror
     /// </para>
     /// <para>
     /// Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1. Version 2 (N6) had no
-    /// <c>Location</c> record and no Navigate message.
+    /// <c>Location</c> record and no Navigate message. Version 3 (Web-Mirror-Plan.md WM1) had no <c>History</c> record.
     /// </para>
     /// </remarks>
     public static class MirrorEncoding
     {
         /// <summary>The version this side writes.</summary>
-        public const int Version = 3;
+        public const int Version = 4;
 
         /// <summary>The versions this side reads.</summary>
-        public const int OldestRead = 1, NewestRead = 3;
+        public const int OldestRead = 1, NewestRead = 4;
 
         public const int HeaderLength = 8;
 
