@@ -8,7 +8,9 @@ namespace BlazorNative.WebMirror;
 /// <summary>
 /// A native app's window document, live in browsers on this machine (Web-Mirror-Plan.md WM1): a server on the loopback
 /// serves the viewer page and a WebSocket per viewer; each viewer gets the document as it stands when it joins, then
-/// every change after a settled render, applied in its browser by the applier script. Read-only: viewers send nothing yet.
+/// every change after a settled render, applied in its browser by the applier script. A viewer's clicks, a control's input
+/// and change with its state, and keys to its focused element come back as events, dispatched natively before the next
+/// update (WM3's first part).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -29,6 +31,7 @@ public sealed class WebMirrorService : IUiPageCompanion
 
     private readonly WebMirrorOptions _options;
     private readonly ConcurrentQueue<ViewerConnection> _joins = new ConcurrentQueue<ViewerConnection>(), _leaves = new ConcurrentQueue<ViewerConnection>();
+    private readonly ConcurrentQueue<(ViewerConnection, byte[])> _events = new ConcurrentQueue<(ViewerConnection, byte[])>();
     private UiAppPage _app;
     private MirrorFanOut _fanOut;
     private MirrorHttpServer _server;
@@ -65,8 +68,9 @@ public sealed class WebMirrorService : IUiPageCompanion
             throw new InvalidOperationException("the web mirror is attached to a page already");
         _app = app;
         _fanOut = new MirrorFanOut(app.Page.Document);
-        _server = new MirrorHttpServer(app, _options.Port, Joined, Left);
+        _server = new MirrorHttpServer(app, _options.Port, Joined, Left, Received);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
+        app.Page.BeforeUpdate += Receive;
         app.Page.AfterUpdate += Flush;
         Url = _server.ViewerUrl;
         if (_options.Started != null)
@@ -95,6 +99,49 @@ public sealed class WebMirrorService : IUiPageCompanion
     {
         if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0)
             return;
+        TakeViewers();
+        _viewers = _fanOut.Viewers;
+        _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
+        _fanOut.Flush();
+        if (_domFile != null && _viewers > 0)
+            WriteDocument();
+    }
+
+    /// <summary>
+    /// On the UI thread before each update: the viewers' events, dispatched on their targets as a native event's listeners
+    /// see them, so what they render is in this frame. A malformed message closes its viewer's connection only.
+    /// </summary>
+    public void Receive()
+    {
+        if (_fanOut == null || _events.IsEmpty)
+            return;
+        TakeViewers();
+        _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
+        while (_events.TryDequeue(out (ViewerConnection From, byte[] Message) received))
+        {
+            if (received.From.Viewer == null)
+                continue;
+            try
+            {
+                _fanOut.Receive(received.From.Viewer, received.Message);
+            }
+            catch (MirrorFormatException e)
+            {
+                Console.WriteLine($"{_app.Name}: web mirror: a viewer's message was refused, its connection closed: {e.Message}");
+                received.From.Close(e.Message);
+            }
+        }
+    }
+
+    private void Received(ViewerConnection viewer, byte[] message)
+    {
+        _events.Enqueue((viewer, message));
+        _app.Page.Wake();
+    }
+
+    /// <summary>Viewers that left dropped, those that joined added.</summary>
+    private void TakeViewers()
+    {
         while (_leaves.TryDequeue(out ViewerConnection gone))
         {
             if (gone.Viewer == null)
@@ -110,11 +157,6 @@ public sealed class WebMirrorService : IUiPageCompanion
             joined.Viewer = _fanOut.Add(joined.Send);
             Console.WriteLine($"{_app.Name}: web mirror: a viewer joined ({_fanOut.Viewers} now)");
         }
-        _viewers = _fanOut.Viewers;
-        _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
-        _fanOut.Flush();
-        if (_domFile != null && _viewers > 0)
-            WriteDocument();
     }
 
     /// <summary>The document as text where <see cref="DomVariable"/> names, when it changed: written whole, then moved over the last.</summary>
@@ -143,7 +185,10 @@ public sealed class WebMirrorService : IUiPageCompanion
             return;
         _disposed = true;
         if (_app != null)
+        {
+            _app.Page.BeforeUpdate -= Receive;
             _app.Page.AfterUpdate -= Flush;
+        }
         _server?.Dispose();
         _fanOut?.Dispose();
     }

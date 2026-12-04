@@ -46,15 +46,17 @@ internal sealed class MirrorHttpServer : IDisposable
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
     private readonly Action<ViewerConnection> _joined, _left;
+    private readonly Action<ViewerConnection, byte[]> _received;
     private readonly byte[] _token;
     private readonly string _basePath, _hostPagePath, _origin;
     private readonly byte[] _viewerPage;
     private readonly List<ViewerConnection> _connections = new List<ViewerConnection>();
     private readonly Task _accepting;
 
-    public MirrorHttpServer(UiAppPage app, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left)
+    /// <param name="received">A viewer's whole message, on the connection's thread.</param>
+    public MirrorHttpServer(UiAppPage app, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
     {
-        (_app, _joined, _left) = (app, joined, left);
+        (_app, _joined, _left, _received) = (app, joined, left, received);
         var appBase = new Uri(app.Assets.BaseAddress);
         _origin = appBase.GetLeftPart(UriPartial.Authority);
         _basePath = appBase.AbsolutePath;
@@ -238,7 +240,7 @@ internal sealed class MirrorHttpServer : IDisposable
     /// <summary>A viewer's WebSocket: joined to the app's fan-out until either side closes it.</summary>
     private async Task Run(TcpClient client, WebSocket socket)
     {
-        var viewer = new ViewerConnection(socket);
+        var viewer = new ViewerConnection(socket, _received);
         lock (_connections)
             _connections.Add(viewer);
         _joined(viewer);
@@ -388,9 +390,9 @@ internal sealed class Request
 
 /// <summary>
 /// One viewer's WebSocket: the fan-out's messages queued (<see cref="Send"/>, from the UI thread, never blocking) and
-/// sent by a task of its own; what the viewer sends is read and dropped (input is WM3's), its close ends it.
+/// sent by a task of its own; the viewer's messages handed to <paramref name="received"/> whole; its close ends it.
 /// </summary>
-internal sealed class ViewerConnection(WebSocket socket)
+internal sealed class ViewerConnection(WebSocket socket, Action<ViewerConnection, byte[]> received)
 {
     private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly TaskCompletionSource _done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -441,16 +443,30 @@ internal sealed class ViewerConnection(WebSocket socket)
         }
     }
 
+    /// <summary>The most a viewer's message may hold; a larger one ends the connection.</summary>
+    private const int MaxMessageBytes = 64 * 1024;
+
     private async Task Receiving(CancellationToken stopping)
     {
-        var buffer = new byte[4096];
+        var buffer = new byte[MaxMessageBytes];
+        int length = 0;
         try
         {
             while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
             {
-                ValueWebSocketReceiveResult received = await socket.ReceiveAsync(buffer.AsMemory(), stopping);
-                if (received.MessageType == WebSocketMessageType.Close)
+                ValueWebSocketReceiveResult part = await socket.ReceiveAsync(buffer.AsMemory(length), stopping);
+                if (part.MessageType == WebSocketMessageType.Close)
                     return;
+                length += part.Count;
+                if (!part.EndOfMessage)
+                {
+                    if (length == buffer.Length)
+                        return;
+                    continue;
+                }
+                if (part.MessageType == WebSocketMessageType.Binary)
+                    received(this, buffer.AsSpan(0, length).ToArray());
+                length = 0;
             }
         }
         catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)

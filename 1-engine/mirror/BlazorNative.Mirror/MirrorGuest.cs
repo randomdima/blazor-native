@@ -274,59 +274,20 @@ namespace BlazorNative.Mirror
             int seen = reader.Id();
             while (!reader.End && !Closed)                          // a handler may close the view (UiWindow.Close)
             {
-                if (reader.Op() != MirrorOp.Event)
-                    throw new MirrorFormatException("an events message holds only events");
-                int sequence = reader.Id(), target = reader.Id();
-                bool known = MirrorNames.Event(reader.Utf8(), out UiEventType type);
-                float x = reader.Float(), y = reader.Float();
-                int button = reader.Int();
-                UiKey key = MirrorNames.Key(reader.Utf8());
-                int text = (int)reader.UInt();
-                UiModifiers modifiers = MirrorNames.Modifiers(reader.UInt());
-                int deltaX = reader.Int(), deltaY = reader.Int();
-                bool touch = reader.Byte() != 0;
-                byte state = reader.Byte();
-                string value = null;
-                int anchor = 0, focus = 0, option = 0;
-                bool on = false;
-                switch (state)
-                {
-                    case 1:
-                        (value, anchor, focus) = (reader.String(), reader.Id(), reader.Id());
-                        break;
-                    case 2:
-                        on = reader.Byte() != 0;
-                        break;
-                    case 3:
-                        option = reader.Id();
-                        break;
-                }
+                MirrorEvent e = MirrorEvent.Read(ref reader);
                 Events++;
                 Encode(_feed.Take());                               // a settled point: what came before answers no event
-                Element element = Stale(target, seen) ? null : _feed.NodeOf(target) as Element;
-                if (element == null || !known)
+                Element element = Stale(e.Target, seen) ? null : _feed.NodeOf(e.Target) as Element;
+                if (element == null || !e.Known)
                 {
                     StaleEvents++;
-                    Acknowledge(sequence);
+                    Acknowledge(e.Sequence);
                     continue;
                 }
-                if (state != 0 && FormControl.Of(element) is { } control)
-                {
-                    if (state == 1 && control.IsText)
-                    {
-                        if (control.Value != value)
-                            control.Value = value;
-                        if (control.Anchor != anchor || control.Focus != focus)
-                            control.SelectRange(anchor, focus);
-                    }
-                    else if (state == 2)
-                        control.Checked = on;
-                    else if (state == 3 && !Stale(option, seen) && _feed.NodeOf(option) is Element chosen && control.HasOption(chosen) && control.SelectedOption != chosen)
-                        control.Choose(chosen);
+                if (e.TakeState(element, Stale(e.Option, seen) ? null : _feed.NodeOf(e.Option) as Element))
                     Encode(_feed.Take(), skipControlState: true);  // the host's own state coming back is not sent
-                }
-                Acknowledge(sequence);
-                _dispatcher.Dispatch(type, element, x, y, button, key, modifiers, text, deltaX, deltaY, touch);
+                Acknowledge(e.Sequence);
+                e.Dispatch(_dispatcher, element);
             }
         }
 

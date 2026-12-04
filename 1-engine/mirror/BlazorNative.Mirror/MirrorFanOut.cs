@@ -27,8 +27,11 @@ namespace BlazorNative.Mirror
         private readonly MirrorNameTable _names;
         private readonly MirrorWriter _records = new MirrorWriter(), _header = new MirrorWriter();
         private readonly List<MirrorViewer> _viewers = new List<MirrorViewer>(), _joining = new List<MirrorViewer>();
+        private readonly EventDispatcher _dispatcher = new EventDispatcher();
         private MutationFeed _feed;
         private string _url, _base, _sentUrl, _sentBase;
+        private int _flushes;                                       // flushes that sent or could have: a batch's epoch
+        private int[] _releasedAt = new int[64];                    // by id: the epoch whose batch released it last
 
         public MirrorFanOut(Document document)
         {
@@ -83,6 +86,7 @@ namespace BlazorNative.Mirror
         {
             if (_viewers.Count == 0 && _joining.Count == 0)
                 return;
+            _flushes++;
             bool subscribed = _feed == null;
             if (subscribed)
             {
@@ -104,6 +108,38 @@ namespace BlazorNative.Mirror
             (_sentUrl, _sentBase) = (_url, _base);
         }
 
+        /// <summary>
+        /// A viewer's events message (Web-Mirror-Plan.md WM3, its first part): each event dispatched on its target in the
+        /// document as a native one's listeners see it, the target's control state taken first; what came before each is
+        /// flushed to every viewer first, so the viewer learns where the answer to its event starts. An event whose target
+        /// was released after the last batch the viewer had applied is dropped. The events handled.
+        /// </summary>
+        /// <exception cref="MirrorFormatException">Not an events message, or malformed.</exception>
+        public int Receive(MirrorViewer viewer, ReadOnlySpan<byte> message)
+        {
+            var reader = new MirrorReader(message, out MirrorMessage kind);
+            if (kind != MirrorMessage.Events)
+                throw new MirrorFormatException($"a viewer sends only events, not {kind}");
+            int seen = reader.Id(), handled = 0;
+            while (!reader.End)
+            {
+                MirrorEvent e = MirrorEvent.Read(ref reader);
+                if (_feed == null || !_viewers.Contains(viewer))
+                    return handled;
+                Flush();                                            // a settled point: what came before answers no event
+                viewer.Answered = e.Sequence;
+                if (!e.Known || Stale(viewer, e.Target, seen) || _feed.NodeOf(e.Target) is not Element element)
+                    continue;
+                e.TakeState(element, Stale(viewer, e.Option, seen) ? null : _feed.NodeOf(e.Option) as Element);
+                e.Dispatch(_dispatcher, element);
+                handled++;
+            }
+            return handled;
+        }
+
+        private bool Stale(MirrorViewer viewer, int id, int seen)
+            => id <= 0 || seen <= 0 || seen > viewer.Epochs.Count || id < _releasedAt.Length && _releasedAt[id] > viewer.Epochs[seen - 1];
+
         private void Send(List<MirrorViewer> viewers, ReadOnlySpan<Mutation> records, bool location)
         {
             if (EncodesPerViewer)
@@ -112,17 +148,18 @@ namespace BlazorNative.Mirror
                 {
                     int known = viewer.Names.Count;
                     Encode(records, location, viewer.Names);
-                    if (_records.Length > 0)
+                    if (_records.Length > 0 || viewer.Answered > 0)
                         Send(viewer, viewer.Names, known);
                 }
                 return;
             }
             int defined = _names.Count;
             Encode(records, location, _names);
-            if (_records.Length == 0)
-                return;
             foreach (MirrorViewer viewer in viewers)
-                Send(viewer, _names, defined);
+            {
+                if (_records.Length > 0 || viewer.Answered > 0)
+                    Send(viewer, _names, defined);
+            }
         }
 
         private void Encode(ReadOnlySpan<Mutation> records, bool location, MirrorNameTable names)
@@ -135,7 +172,15 @@ namespace BlazorNative.Mirror
                 _records.String(_base);
             }
             foreach (ref readonly Mutation record in records)
+            {
                 MirrorRecords.Write(_records, record, names);
+                if (record.Kind == MutationKind.Release)
+                {
+                    if (record.Node >= _releasedAt.Length)
+                        Array.Resize(ref _releasedAt, Math.Max(_releasedAt.Length * 2, record.Node + 1));
+                    _releasedAt[record.Node] = _flushes;
+                }
+            }
         }
 
         /// <summary>
@@ -153,6 +198,14 @@ namespace BlazorNative.Mirror
                 _header.String(names[i]);
             }
             viewer.NamesKnown = names.Count;
+            if (viewer.Answered > 0)
+            {
+                // The records after it answer the viewer's events up to that one (ER12's newer-wins rule, in the viewer).
+                _header.Op(MirrorOp.Acknowledge);
+                _header.UInt(viewer.Answered);
+                viewer.Answered = 0;
+            }
+            viewer.Epochs.Add(_flushes);
             var message = new byte[_header.Length + _records.Length];
             _header.Message.CopyTo(message);
             _records.Message.CopyTo(message.AsSpan(_header.Length));
@@ -187,6 +240,12 @@ namespace BlazorNative.Mirror
 
         /// <summary>How many of the names it uses it has been sent.</summary>
         internal int NamesKnown { get; set; }
+
+        /// <summary>Its last event handled and not yet acknowledged; 0 for none.</summary>
+        internal int Answered { get; set; }
+
+        /// <summary>By its batch's sequence - 1: the fan-out's flush that sent it, against which a release is newer or not.</summary>
+        internal List<int> Epochs { get; } = new List<int>();
 
         /// <summary>The batches sent to it: the last one's sequence.</summary>
         public int Batches { get; internal set; }

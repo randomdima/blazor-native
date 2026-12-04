@@ -71,10 +71,11 @@ public class WebMirrorTests
 
         public string Token => Url[(Url.IndexOf('=') + 1)..];
 
-        /// <summary>A pass of the host's loop: its work, the update, then the mirror (the page's AfterUpdate).</summary>
+        /// <summary>A pass of the host's loop: its work, the viewers' events (the page's BeforeUpdate), the update, then the mirror (its AfterUpdate).</summary>
         public void Frame()
         {
             Host.Pump();
+            Mirror.Receive();
             Host.Page.View.Update(Width, Height);
             Mirror.Flush();
         }
@@ -124,11 +125,19 @@ public class WebMirrorTests
         /// <summary>The next message, applied; the viewer's document as text.</summary>
         public string Apply()
         {
-            byte[] message = Next();
+            Send(Next());
+            return MirrorTests.Describe(Applier.Document);
+        }
+
+        /// <summary>A message from the viewer to the app.</summary>
+        public void Post(byte[] message)
+            => Socket.SendAsync(message, WebSocketMessageType.Binary, true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+
+        public void Send(byte[] message)
+        {
             Assert.Equal(MirrorMessage.Batch, MirrorEncoding.KindOf(message));
             _into.Send(message);
             Applier.Apply();
-            return MirrorTests.Describe(Applier.Document);
         }
 
         public void Dispose() => Socket.Dispose();
@@ -186,6 +195,55 @@ public class WebMirrorTests
         Assert.Equal(MirrorTests.Describe(app.Document), late.Apply());
         Assert.Equal("Current count: 2", late.Applier.Document.GetElementById("count").TextContent);
         Assert.Equal(2, app.Mirror.Viewers);
+    }
+
+    /// <summary>
+    /// A viewer's click crosses as the encoding's event and runs the app's handler natively; the answer comes to every
+    /// viewer, the clicker's after the acknowledgement of its event. One naming a node released since is dropped.
+    /// </summary>
+    [Fact]
+    public void AViewersClickRunsTheAppsHandlerAndEveryViewerSeesIt()
+    {
+        using var app = new MirroredApp();
+        using var clicker = new SocketViewer(app);
+        using var other = new SocketViewer(app);
+        clicker.Apply();
+        other.Apply();
+        int button = app.Document.GetElementById("increment").FeedId;
+        clicker.Post(Click(seen: 1, sequence: 1, button));
+        byte[] answer = clicker.Next();
+        Assert.Contains((byte)32, answer.AsSpan(10, 2).ToArray());          // Acknowledge, before the records
+        clicker.Send(answer);
+        Assert.Equal("Current count: 1", app.Document.GetElementById("count").TextContent);
+        Assert.Equal(MirrorTests.Describe(app.Document), MirrorTests.Describe(clicker.Applier.Document));
+        Assert.Equal(MirrorTests.Describe(app.Document), other.Apply());
+
+        clicker.Post(Click(seen: 1, sequence: 2, 99_999));
+        clicker.Next();                                                     // its acknowledgement alone
+        Assert.Equal("Current count: 1", app.Document.GetElementById("count").TextContent);
+    }
+
+    /// <summary>An events message of one primary click on <paramref name="target"/>, as the viewer's applier writes it.</summary>
+    private static byte[] Click(int seen, int sequence, int target)
+    {
+        var writer = new MirrorWriter();
+        writer.Begin(MirrorMessage.Events);
+        writer.UInt(seen);
+        writer.Op(MirrorOp.Event);
+        writer.UInt(sequence);
+        writer.UInt(target);
+        writer.Utf8("click"u8);
+        writer.Float(10);
+        writer.Float(10);
+        writer.Int(0);
+        writer.Utf8([]);
+        writer.UInt(0);
+        writer.UInt(0);
+        writer.Int(0);
+        writer.Int(0);
+        writer.Byte(0);
+        writer.Byte(0);
+        return writer.Message.ToArray();
     }
 
     [Fact]
