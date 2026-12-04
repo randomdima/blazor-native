@@ -23,7 +23,7 @@ public interface IAppViews
     /// <summary>The view's title, its app's; null until it has one.</summary>
     string TitleOf(string name);
 
-    /// <summary>The URL of the view's icon, its app's; null for none.</summary>
+    /// <summary>The URL of the view's icon, its app's, as a path on the page's origin where it is one; null for none.</summary>
     string IconOf(string name);
 
     /// <summary>A view opened, closed by its app, or changed its title or icon.</summary>

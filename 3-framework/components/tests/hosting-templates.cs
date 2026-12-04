@@ -525,6 +525,9 @@ void ShellProof()
                 if (!viewer.WaitFor($"[...(document.querySelector('iframe[src=\"/apps/{view}/\"]')?.contentDocument?.styleSheets ?? [])].some(s => s.href === location.origin + '/apps/{view}/{sheet}' && s.cssRules.length > 0)", TimeSpan.FromSeconds(10)))
                     Step($"viewer: {view}'s {sheet} in its frame", false, "not loaded from under the view's root");
             }
+            // A tab's icon, a path on the page's origin, loads in the viewer as natively (Tech-Debt W51).
+            if (!viewer.WaitFor("document.querySelector('nav.tabs img.icon[src=\"/apps/counter/icon.svg\"]')?.naturalWidth > 0", TimeSpan.FromSeconds(10)))
+                Step("viewer: Counter's tab icon", false, "not loaded in the viewer");
             at["data"] = Point(viewer, "#tab-data", "uidemo") ?? default;
             if (!ViewerClick(viewer, "#tab-form", "uidemo", "a Form tab in UiDemo's frame")
                 || !ShellStep("viewer: UiDemo's Form tab clicked in its frame", viewer, ["uidemo", "counter"], CurrentTab("Form"), ShellCount(0), "a-form"))

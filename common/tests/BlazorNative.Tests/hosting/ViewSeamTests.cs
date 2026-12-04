@@ -117,7 +117,7 @@ public class ViewSeamTests
 
         // The template's icon (its link rel="icon") reaches the host's tab through the guest's static web assets (ER18),
         // as its sheet and its image reach its view.
-        Assert.Equal(BlazorNativeHost.Origin + "apps/counter/icon.svg", counter.Icon);
+        Assert.Equal("/apps/counter/icon.svg", counter.Icon);
         Element icon = Class(host.Page.Document, "icon").Single();
         Until(host, () => host.Page.Images.TryGet(icon, out _, out _), "the tab's icon");
         Element button = Class(counter.Applier.Document, "primary").Single();
@@ -211,7 +211,7 @@ public class ViewSeamTests
             BlazorNativeViews views = Views(host);
             Until(host, () => Tabs(host).SequenceEqual(["Own assets"]), "the view's title");
             UiView view = views["assets"];
-            Assert.Equal(BlazorNativeHost.Origin + "apps/assets/mark.svg", view.Icon);
+            Assert.Equal("/apps/assets/mark.svg", view.Icon);
             Element image = Images(view.Applier.Document).Single();
             Until(host, () => view.Applier.View!.Layout.Images!.TryGet(image, out _, out _), "the view's image");
             // Its @font-face face: the icon's glyph is the face's, not .notdef (no other face has it).

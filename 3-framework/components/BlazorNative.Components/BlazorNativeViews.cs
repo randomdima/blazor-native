@@ -411,8 +411,13 @@ public sealed class UiView
     /// <summary>The guest's title: its head's (<c>PageTitle</c>); null before its first batch, or without one.</summary>
     public string Title => Applier.Title;
 
-    /// <summary>The URL of the guest's icon (its <c>link rel="icon"</c>), which the host's page reads through the guest's assets; null for none.</summary>
-    public string Icon => Applier.Icon;
+    /// <summary>
+    /// The guest's icon (its <c>link rel="icon"</c>), which the host's page reads through the guest's assets; null for none.
+    /// On the views' origin it is a path (<c>/apps/{name}/icon.svg</c>), so an <c>img</c> of the host's page shows it both
+    /// natively and in a web mirror's viewer, where that origin is not reached (Tech-Debt W51); elsewhere (a <c>data:</c>
+    /// URL) it is the URL as the guest's head resolves.
+    /// </summary>
+    public string Icon => Applier.Icon is { } icon && icon.StartsWith(BlazorNativeHost.Origin, StringComparison.Ordinal) ? icon[(BlazorNativeHost.Origin.Length - 1)..] : Applier.Icon;
 
     /// <summary>Where the guest's navigation is (its address, under <see cref="Source"/>), as a browser's frame's <c>contentWindow.location</c>; null before its first batch.</summary>
     public string Url => Applier.Url;
