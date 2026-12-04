@@ -169,7 +169,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// The variable that turns the web mirror on for an app whose startup does not register it (Web-Mirror-Plan.md WM1):
-    /// <c>on</c>, or the loopback port to serve on. Its assembly must be beside the app (BlazorNative.Sdk references it).
+    /// <c>on</c>, a port, or <c>address:port</c> to serve on. Its assembly must be beside the app (BlazorNative.Sdk references it).
     /// </summary>
     public const string WebMirrorVariable = "BLAZOR_NATIVE_WEB_MIRROR";
 

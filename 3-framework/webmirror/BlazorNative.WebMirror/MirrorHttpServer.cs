@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -10,8 +11,7 @@ using BlazorNative.Mirror;
 namespace BlazorNative.WebMirror;
 
 /// <summary>
-/// The web mirror's server (Web-Mirror-Plan.md WM1): HTTP/1.1 on a loopback socket, GET and HEAD only, one request per
-/// connection; the viewer page and the app's static web assets under its base, read-only; a WebSocket per viewer at
+/// The web mirror's server (Web-Mirror-Plan.md WM1): HTTP/1.1, GET and HEAD only, one request per connection; the viewer page and the app's static web assets under its base, read-only; a WebSocket per viewer at
 /// <see cref="SocketPath"/>, its mirror messages one binary message each.
 /// </summary>
 /// <remarks>
@@ -21,20 +21,17 @@ namespace BlazorNative.WebMirror;
 /// refusals are all here to read and test. <c>WebSocket.CreateFromStream</c> speaks the protocol after the upgrade.
 /// </para>
 /// <para>
-/// Every request is refused (403) unless its <c>Host</c> is the loopback at this port (DNS rebinding) and it carries the
-/// run's token: in the query (<see cref="TokenParameter"/>), which sets a cookie for the rest, or in that cookie
-/// (<c>HttpOnly</c>, <c>SameSite=Strict</c>). The WebSocket also needs an <c>Origin</c> equal to the page's, so another
-/// site cannot open one. A path with a dot segment, a backslash or a NUL is refused (400); assets are found only through
-/// <see cref="StaticWebAssets"/>, which keeps every file under its roots.
+/// No authentication (user, 2026-12-04): whoever can reach the port sees and drives the app; an app that needs more
+/// brings its own login. The WebSocket needs an <c>Origin</c> equal to the page's (<c>http://</c> and the request's
+/// <c>Host</c>), so another site open in a viewer's browser cannot drive the app. A path with a dot segment, a backslash
+/// or a NUL is refused (400); assets are found only through <see cref="StaticWebAssets"/>, which keeps every file under
+/// its roots.
 /// </para>
 /// </remarks>
 internal sealed class MirrorHttpServer : IDisposable
 {
     /// <summary>Where the viewers' WebSocket is, at the server's root whatever the app's base.</summary>
     public const string SocketPath = "/_blazor-native/mirror";
-
-    /// <summary>The query parameter of the viewers' URL that carries the token.</summary>
-    public const string TokenParameter = "bn-token";
 
     /// <summary>The applier's URL under the app's base: the package's static web asset.</summary>
     public const string ApplierPath = "_content/BlazorNative.WebMirror/mirror.js";
@@ -47,14 +44,14 @@ internal sealed class MirrorHttpServer : IDisposable
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
     private readonly Action<ViewerConnection> _joined, _left;
     private readonly Action<ViewerConnection, byte[]> _received;
-    private readonly byte[] _token;
     private readonly string _basePath, _hostPagePath, _origin;
     private readonly byte[] _viewerPage;
     private readonly List<ViewerConnection> _connections = new List<ViewerConnection>();
     private readonly Task _accepting;
 
     /// <param name="received">A viewer's whole message, on the connection's thread.</param>
-    public MirrorHttpServer(UiAppPage app, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
+    /// <param name="address">Where to listen; null for every interface, IPv6 and IPv4.</param>
+    public MirrorHttpServer(UiAppPage app, IPAddress address, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left, Action<ViewerConnection, byte[]> received)
     {
         (_app, _joined, _left, _received) = (app, joined, left, received);
         var appBase = new Uri(app.Assets.BaseAddress);
@@ -62,22 +59,69 @@ internal sealed class MirrorHttpServer : IDisposable
         _basePath = appBase.AbsolutePath;
         _hostPagePath = app.HostPageUrl is { } hostPage && Uri.TryCreate(hostPage, UriKind.Absolute, out Uri hostPageUri) ? hostPageUri.AbsolutePath : null;
         _viewerPage = Encoding.UTF8.GetBytes(ViewerPage.Of(app.HostPage, _basePath));
-        Token = Base64Url(RandomNumberGenerator.GetBytes(32));
-        _token = Encoding.ASCII.GetBytes(Token);
-        _listener = new TcpListener(IPAddress.Loopback, port);
-        _listener.Start();
-        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        _listener = Listen(address, port);
+        var bound = (IPEndPoint)_listener.LocalEndpoint;
+        Port = bound.Port;
+        Urls = [.. AddressesToOpen(bound.Address).Select(open => $"http://{new IPEndPoint(open, Port)}{_basePath}")];
         _accepting = Task.Run(Accept);
     }
 
     public int Port { get; }
 
-    /// <summary>The run's token, unguessable: 32 random bytes.</summary>
-    public string Token { get; }
+    /// <summary>The viewers' URLs a person can open; the loopback's first when bound to every interface.</summary>
+    public IReadOnlyList<string> Urls { get; }
 
-    public string ViewerUrl => $"http://127.0.0.1:{Port}{_basePath}?{TokenParameter}={Token}";
+    /// <summary>A listener on <paramref name="address"/>; for null or IPv6's any, dual-mode IPv6, else IPv4's any where IPv6 is unavailable.</summary>
+    private static TcpListener Listen(IPAddress address, int port)
+    {
+        if (address != null && !address.Equals(IPAddress.IPv6Any))
+        {
+            var only = new TcpListener(address, port);
+            only.Start();
+            return only;
+        }
+        TcpListener both = null;
+        try
+        {
+            both = new TcpListener(IPAddress.IPv6Any, port);
+            both.Server.DualMode = true;
+            both.Start();
+            return both;
+        }
+        catch (SocketException e) when (e.SocketErrorCode != SocketError.AddressAlreadyInUse)
+        {
+            both?.Stop();
+        }
+        var four = new TcpListener(IPAddress.Any, port);
+        four.Start();
+        return four;
+    }
 
-    private string Cookie => $"bn-mirror-{Port}";
+    /// <summary>For an any address, the IPv4 loopback and this machine's other IPv4 addresses; else the address itself.</summary>
+    private static List<IPAddress> AddressesToOpen(IPAddress bound)
+    {
+        if (!bound.Equals(IPAddress.Any) && !bound.Equals(IPAddress.IPv6Any))
+            return [bound];
+        var addresses = new List<IPAddress> { IPAddress.Loopback };
+        try
+        {
+            foreach (NetworkInterface face in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                // Not only Up: a tap device (podman's pasta) reports Unknown.
+                if (face.OperationalStatus == OperationalStatus.Down || face.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+                foreach (UnicastIPAddressInformation unicast in face.GetIPProperties().UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(unicast.Address) && !addresses.Contains(unicast.Address))
+                        addresses.Add(unicast.Address);
+                }
+            }
+        }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
+        {
+        }
+        return addresses;
+    }
 
     private async Task Accept()
     {
@@ -143,20 +187,11 @@ internal sealed class MirrorHttpServer : IDisposable
             return Response.Refuse(400, "Bad Request", "not a path");
         if (!SafePath(request.Path))
             return Response.Refuse(400, "Bad Request", "a dot segment, backslash or NUL in the path");
-        string host = request.Header("host");
-        if (host != $"127.0.0.1:{Port}" && host != $"localhost:{Port}" && host != $"[::1]:{Port}")
-            return Response.Refuse(403, "Forbidden", $"Host {host ?? "missing"} is not this server's loopback address");
-        bool tokenInQuery = SameToken(request.Query(TokenParameter));
-        if (!tokenInQuery && !SameToken(request.Cookie(Cookie)))
-            return Response.Refuse(403, "Forbidden", "no valid token");
         if (request.Path == SocketPath)
-            return Upgrade(request, host);
+            return Upgrade(request);
         if (!request.Path.StartsWith(_basePath, StringComparison.Ordinal))
             return Response.Refuse(404, "Not Found", "outside the app's base");
-        Response answer = Resource(request.Path);
-        if (tokenInQuery && answer.Status == 200)
-            answer.Headers.Add($"Set-Cookie: {Cookie}={Token}; Path=/; HttpOnly; SameSite=Strict");
-        return answer;
+        return Resource(request.Path);
     }
 
     /// <summary>The viewer page for the base, the host page and the app's routes; the applier; else the app's own file.</summary>
@@ -204,10 +239,10 @@ internal sealed class MirrorHttpServer : IDisposable
         return s_applier = copy.ToArray();
     }
 
-    private Response Upgrade(Request request, string host)
+    private static Response Upgrade(Request request)
     {
-        string origin = request.Header("origin");
-        if (origin != "http://" + host)
+        string origin = request.Header("origin"), host = request.Header("host");
+        if (host == null || origin != "http://" + host)
             return Response.Refuse(403, "Forbidden", $"Origin {origin ?? "missing"} is not the page's");
         if (!string.Equals(request.Header("upgrade"), "websocket", StringComparison.OrdinalIgnoreCase)
             || request.Header("connection")?.Contains("upgrade", StringComparison.OrdinalIgnoreCase) != true
@@ -220,9 +255,6 @@ internal sealed class MirrorHttpServer : IDisposable
         response.Headers.Add($"Sec-WebSocket-Accept: {accept}");
         return response;
     }
-
-    private bool SameToken(string presented)
-        => presented != null && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(presented), _token);
 
     /// <summary>A decoded path with no <c>.</c> or <c>..</c> segment, backslash or NUL.</summary>
     internal static bool SafePath(string path)
@@ -278,8 +310,6 @@ internal sealed class MirrorHttpServer : IDisposable
         }
         _stopping.Dispose();
     }
-
-    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
 
 /// <summary>A response's status, headers and body.</summary>
@@ -315,7 +345,6 @@ internal sealed class Response(int status, string reason, string contentType, by
 internal sealed class Request
 {
     private readonly Dictionary<string, string> _headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    private string _query;
 
     public string Method { get; private init; }
 
@@ -326,29 +355,6 @@ internal sealed class Request
     public string Path { get; private set; }
 
     public string Header(string name) => _headers.GetValueOrDefault(name);
-
-    /// <summary>A query parameter's first value, decoded; null without one.</summary>
-    public string Query(string name)
-    {
-        foreach (string pair in (_query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int equals = pair.IndexOf('=');
-            if (equals > 0 && Uri.UnescapeDataString(pair[..equals]) == name)
-                return Uri.UnescapeDataString(pair[(equals + 1)..]);
-        }
-        return null;
-    }
-
-    public string Cookie(string name)
-    {
-        foreach (string pair in (Header("cookie") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            int equals = pair.IndexOf('=');
-            if (equals > 0 && pair[..equals] == name)
-                return pair[(equals + 1)..];
-        }
-        return null;
-    }
 
     /// <summary>The request read from <paramref name="stream"/> up to its blank line; null for a client that closed, or sent too much or no request line.</summary>
     public static async Task<Request> Read(Stream stream, int maxBytes, CancellationToken cancel)
@@ -376,7 +382,7 @@ internal sealed class Request
             return null;
         string target = parts[1];
         int question = target.IndexOf('?');
-        var request = new Request { Method = parts[0], Target = target, _query = question >= 0 ? target[(question + 1)..] : null };
+        var request = new Request { Method = parts[0], Target = target };
         request.Path = Uri.UnescapeDataString(question >= 0 ? target[..question] : target);
         foreach (string line in lines.AsSpan(1))
         {

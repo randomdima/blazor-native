@@ -4,7 +4,7 @@ A native app keeps running and drawing its own window through Vulkan, and at the
 
 It builds on [Mirror-Plan.md](Mirror-Plan.md), whose mutation feed, encoding and event path already carry a live document between two sides, and on [Hosting-Model-Plan.md](Hosting-Model-Plan.md), whose contract it keeps: the mirror is switched on in startup, and pages and components know nothing of it. Its stages are WM1–WM6.
 
-**Status (2026-12-04): WM1 done (§9), with WM3's first part pulled forward for a demo: clicks, a control's input and change, and keys from a browser act on the app.** Next: WM2, and the rest of WM3.
+**Status (2026-12-04): WM1 done (§9), with WM3's first part pulled forward for a demo: clicks, a control's input and change, and keys from a browser act on the app. After it, no token and any address: the mirror serves on every interface unless configured otherwise, with no authentication of its own (user, 2026-12-04).** Next: WM2, and the rest of WM3.
 
 ## 1. Starting point
 
@@ -98,13 +98,11 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
   - the script is a static web asset of that slice's package.
   
   Structure-Plan's rules apply, and the tree check stays clean.
-- **Safe by default.**
-  - Bound to loopback.
-  - An unguessable token per run in the URL. The app shows or logs it as it chooses.
-  - The WebSocket checks `Origin` against the page's, so another site cannot drive the app.
-  - Off unless configured.
-  
-  Anything wider is WM6, with TLS and authentication; plain HTTP never serves beyond loopback.
+- **Off unless enabled; whoever enables it chooses its exposure** (user, 2026-12-04: "Token is not needed, and localhost only as well. If you enable it, you know how it works. Real use cases will do some login flow."):
+  - It serves only when the app's startup registers it or `BLAZOR_NATIVE_WEB_MIRROR` asks for it.
+  - It binds every interface by default; the address and port are options, and the variable takes `address:port`.
+  - It has no token and no authentication: anyone who can reach the port sees and drives the app, and its printed line says so. An app that needs authentication brings its own login flow.
+  - The WebSocket checks `Origin` against the page's (`http://` and the request's `Host`), so another site open in a viewer's browser cannot drive the app.
 - **Versioning.** The script and the native side ship in one package, so they agree. The encoding's version check still refuses a mismatch with a clear message in the viewer.
 
 ## 5. Stages
@@ -116,7 +114,7 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
 | WM3 | Input from viewers: events where the document listens, declarative `:preventDefault`/`:stopPropagation` honoured in the browser, keys to the viewer's focus, stale ids dropped, navigation and history from a viewer | Every UiDemo tab and the three templates driven from Chromium, DOM and state equal after each step; Counter counts once per click from either side; a link and Back from a viewer move the window |
 | WM4 | Robustness and cost: back-pressure (a slow viewer gets coalesced batches or a fresh snapshot, never blocks the UI thread), reconnect, viewer limits, the encoder's cost with 1, 2 and 8 viewers | A flooding app and a stalled viewer do not move native frame times; reconnect gives an equal DOM; costs recorded in §9 |
 | WM5 | Nested documents: a shell's views mirrored as same-origin `iframe`s, each view's document carried by its own connection or a tee of its guest's stream | The sample shell (`4-apps/shell`) with two views mirrored: each frame's DOM equal to its native view; input in a viewer's frame reaches the right guest |
-| WM6 | Remote use: an optional Kestrel-based package or endpoint mapping with TLS and the app's own authentication; a controller and viewer roles (read-only viewers send nothing); a policy for which side's viewport the app follows, if any | A viewer over TLS on another interface with authentication; a read-only viewer's input refused; the security checklist in §6 walked |
+| WM6 | Remote use: an optional Kestrel-based package or endpoint mapping with TLS; a controller and viewer roles (read-only viewers send nothing); a policy for which side's viewport the app follows, if any. Authentication is the app's own login flow, not the mirror's | A viewer over TLS on another interface; a read-only viewer's input refused; the security checklist in §6 walked |
 
 **Order.** WM1 first. WM2 and WM3 follow it and may run in parallel, since they touch different parts of the script. WM4 after WM3. WM5 after WM3. WM6 last, and only when remote use is wanted.
 
@@ -133,9 +131,9 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
   - Event types are limited to those the engine raises.
   - Rate limits per connection.
   - Nothing a viewer sends reaches code other than the app's own event handlers.
-- **Security beyond loopback:**
-  - Plain HTTP is never exposed.
-  - Tokens are not logged at a level that ships.
+- **Security:**
+  - The mirror authenticates no one: whoever can reach its port sees and drives the app. Exposure is the choice of whoever enables it (§4), and the printed line says so; authentication is the app's own login flow.
+  - Plain HTTP carries the page and the input in the clear; TLS is WM6's.
   - Cross-site WebSocket hijacking is refused by `Origin`.
   - Static web assets are served read-only, under the app's base, with no path traversal.
 - **Threading.** The feed and the encoder run on the UI thread between renders. Sockets run off it, and hand over through queues, as `MirrorChannel` does. A socket's failure never throws on the UI thread.
@@ -217,6 +215,14 @@ With WM3's first part pulled forward, at the user's request for a demo: a browse
   - `Test`: the tree checks clean, 2,383 passed.
   - `Templates -p:TemplatesRun=true`, after `Pack` (which now makes `BlazorNative.WebMirror`): 3 passed, every page within the budgets, the mirror's 12 steps equal.
   - UiDemo headless for 5 s with the mirror off: 8 frames, nothing about the mirror. With it on: the same, and the URL printed.
+
+### After WM1: no token, any address (user, 2026-12-04)
+
+- **The token is gone**, with its query parameter, cookie and 403, and so is the check that `Host` names the loopback. The `Origin` check on the WebSocket stays, with the path refusals, GET and HEAD only, the request size limit and the content security policy (§4, §6).
+- **The address is an option** (`WebMirrorOptions.Address`, beside `Port`). Null, the default, listens on every interface: dual-mode IPv6 any, or IPv4 any where IPv6 is unavailable. `BLAZOR_NATIVE_WEB_MIRROR` takes `on`, a port, or `address:port` (`[address]:port` for IPv6); anything else prints a note and serves with the defaults.
+- **The printed line** gives the URLs a person can open: the loopback's, and when bound to every interface the machine's other IPv4 addresses; it ends "no authentication: anyone who can reach port PORT can see and drive the app". The `Started` callback gets the first.
+- **Tests bind the loopback:** `WebMirrorTests` sets `Address`, and the templates proof runs with `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0`. The token's and `Host`'s refusals were replaced by an `Origin` test (another site, another scheme, `localhost` for `127.0.0.1`, none, an empty host; a page's own `Origin` accepted under any `Host`) and the variable's parsing.
+- **Gates:** `Test` only; the templates proof was not run (Tech-Debt S120).
   - UiDemo's web build: published, with no trace of the mirror.
 - **Left:**
   - For WM2: control state both ways beyond the event's (the caret and selection when the app sets a value; focus; `open`); the app's focus and scroll calls sent to viewers; browser behaviours that change control state.

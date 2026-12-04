@@ -1,13 +1,15 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using BlazorNative.App;
 using BlazorNative.Mirror;
 
 namespace BlazorNative.WebMirror;
 
 /// <summary>
-/// A native app's window document, live in browsers on this machine (Web-Mirror-Plan.md WM1): a server on the loopback
-/// serves the viewer page and a WebSocket per viewer; each viewer gets the document as it stands when it joins, then
+/// A native app's window document, live in browsers (Web-Mirror-Plan.md WM1): a server, on every interface unless
+/// <see cref="WebMirrorOptions.Address"/> says otherwise, serves the viewer page and a WebSocket per viewer; each viewer gets the document as it stands when it joins, then
 /// every change after a settled render, applied in its browser by the applier script. A viewer's clicks, a control's input
 /// and change with its state, and keys to its focused element come back as events, dispatched natively before the next
 /// update (WM3's first part).
@@ -15,7 +17,7 @@ namespace BlazorNative.WebMirror;
 /// <remarks>
 /// <para>
 /// Started by <see cref="WebMirrorServices.AddWebMirror"/>, or by <c>BLAZOR_NATIVE_WEB_MIRROR</c> for an app that does not
-/// register it (<c>on</c>, or the port). With no viewer it costs one check after each update, and the document's feed is
+/// register it (<c>on</c>, a port, or <c>address:port</c>). With no viewer it costs one check after each update, and the document's feed is
 /// off.
 /// </para>
 /// <para>
@@ -39,14 +41,16 @@ public sealed class WebMirrorService : IUiPageCompanion
     private int _viewers;
     private bool _disposed;
 
-    /// <summary>The mirror as <c>BLAZOR_NATIVE_WEB_MIRROR</c> asks for it: on a free port, or the one it names.</summary>
-    public WebMirrorService() : this(new WebMirrorOptions { Port = PortOf(Environment.GetEnvironmentVariable("BLAZOR_NATIVE_WEB_MIRROR")) })
+    private const string Variable = "BLAZOR_NATIVE_WEB_MIRROR";
+
+    /// <summary>The mirror as <c>BLAZOR_NATIVE_WEB_MIRROR</c> asks for it: <c>on</c>, a port, or <c>address:port</c> (<c>[address]:port</c> for IPv6).</summary>
+    public WebMirrorService() : this(OptionsOf(Environment.GetEnvironmentVariable(Variable)))
     {
     }
 
     public WebMirrorService(WebMirrorOptions options) => _options = options ?? throw new ArgumentNullException(nameof(options));
 
-    /// <summary>The viewers' URL with its token, once attached: the app's base on the loopback server.</summary>
+    /// <summary>The viewers' URL once attached: the app's base on the server, the loopback's when bound to every interface.</summary>
     public string Url { get; private set; }
 
     /// <summary>The viewers connected now, as of the last update.</summary>
@@ -57,9 +61,38 @@ public sealed class WebMirrorService : IUiPageCompanion
 
     internal MirrorHttpServer Server => _server;
 
-    /// <summary>A port from the variable's value: a number from 1024 to 65535, else 0 (a free one).</summary>
-    internal static int PortOf(string value)
-        => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int port) && port is >= 1024 and <= 65535 ? port : 0;
+    private static WebMirrorOptions OptionsOf(string value)
+    {
+        if (!TryEndpointOf(value, out IPAddress address, out int port))
+            Console.WriteLine($"{Variable}={value} is not on, a port from 1024, or address:port ([address]:port for IPv6): serving on every interface at a free port");
+        return new WebMirrorOptions { Address = address, Port = port };
+    }
+
+    /// <summary>
+    /// The variable's value as an address and port: <c>on</c> (every interface, a free port), a port, or
+    /// <c>address:port</c>, an IPv6 address in brackets; a port is 0 (a free one) or from 1024 to 65535. False, with null
+    /// and 0, for anything else.
+    /// </summary>
+    internal static bool TryEndpointOf(string value, out IPAddress address, out int port)
+    {
+        (address, port) = (null, 0);
+        value = value?.Trim() ?? "";
+        if (value.Equals("on", StringComparison.OrdinalIgnoreCase))
+            return true;
+        int colon = value.LastIndexOf(':');
+        IPAddress named = null;
+        if (colon >= 0)
+        {
+            string host = value[..colon];
+            bool bracketed = host.Length > 2 && host[0] == '[' && host[^1] == ']';
+            if (!IPAddress.TryParse(bracketed ? host[1..^1] : host, out named) || bracketed != (named.AddressFamily == AddressFamily.InterNetworkV6))
+                return false;
+        }
+        if (!int.TryParse(value.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int number) || number is not (0 or >= 1024 and <= 65535))
+            return false;
+        (address, port) = (named, number);
+        return true;
+    }
 
     public void Attach(UiAppPage app)
     {
@@ -68,15 +101,15 @@ public sealed class WebMirrorService : IUiPageCompanion
             throw new InvalidOperationException("the web mirror is attached to a page already");
         _app = app;
         _fanOut = new MirrorFanOut(app.Page.Document);
-        _server = new MirrorHttpServer(app, _options.Port, Joined, Left, Received);
+        _server = new MirrorHttpServer(app, _options.Address, _options.Port, Joined, Left, Received);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;
         app.Page.AfterUpdate += Flush;
-        Url = _server.ViewerUrl;
+        Url = _server.Urls[0];
         if (_options.Started != null)
             _options.Started(Url);
         else
-            Console.WriteLine($"{app.Name}: web mirror at {Url} (loopback only; whoever has the URL sees the app)");
+            Console.WriteLine($"{app.Name}: web mirror at {string.Join(" and ", _server.Urls)} (no authentication: anyone who can reach port {_server.Port} can see and drive the app)");
     }
 
     private void Joined(ViewerConnection viewer)

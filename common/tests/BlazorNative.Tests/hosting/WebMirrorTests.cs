@@ -56,7 +56,11 @@ public class WebMirrorTests
             builder.StartPath = "counter";
             builder.RootComponents.Add<HostedRoutes>("#app");
             builder.RootComponents.Add<HeadOutlet>("head::after");
-            builder.Services.AddWebMirror(options => options.Started = url => Url = url);
+            builder.Services.AddWebMirror(options =>
+            {
+                options.Address = IPAddress.Loopback;
+                options.Started = url => Url = url;
+            });
             Host = builder.Build();
             var text = (TextPort)TextPorts.Vendored;
             Host.Start(text, new GlyphCache(text));
@@ -68,8 +72,6 @@ public class WebMirrorTests
         public Document Document => Host.Page.Document;
 
         public int Port => new Uri(Url).Port;
-
-        public string Token => Url[(Url.IndexOf('=') + 1)..];
 
         /// <summary>A pass of the host's loop: its work, the viewers' events (the page's BeforeUpdate), the update, then the mirror (its AfterUpdate).</summary>
         public void Frame()
@@ -105,7 +107,7 @@ public class WebMirrorTests
             (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
             (_into, Applier) = (guest, new MirrorApplier(host, TextPorts.Vendored));
             Socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{app.Port}");
-            Socket.ConnectAsync(new Uri($"ws://127.0.0.1:{app.Port}{MirrorHttpServer.SocketPath}?{MirrorHttpServer.TokenParameter}={app.Token}"), CancellationToken.None).GetAwaiter().GetResult();
+            Socket.ConnectAsync(new Uri($"ws://127.0.0.1:{app.Port}{MirrorHttpServer.SocketPath}"), CancellationToken.None).GetAwaiter().GetResult();
         }
 
         /// <summary>The next WebSocket message, the app's loop run until it comes: one whole mirror message.</summary>
@@ -166,7 +168,7 @@ public class WebMirrorTests
     public void AViewerGetsTheDocumentAsItStandsThenEachChange()
     {
         using var app = new MirroredApp();
-        Assert.StartsWith("http://127.0.0.1:", app.Url);
+        Assert.Equal($"http://127.0.0.1:{app.Port}/", app.Url);
         using var viewer = new SocketViewer(app);
         Assert.Equal(MirrorTests.Describe(app.Document), viewer.Apply());
         Assert.Equal("https://blazor-native.invalid/counter", viewer.Applier.Url);
@@ -331,41 +333,43 @@ public class WebMirrorTests
     {
         using var app = new MirroredApp();
         int port = app.Port;
-        string token = $"{MirrorHttpServer.TokenParameter}={app.Token}";
 
-        (int status, string head, string body) = Raw(port, Get(port, $"/counter?{token}"));
+        (int status, string head, string body) = Raw(port, Get(port, "/counter"));
         Assert.Equal(200, status);
-        Assert.Contains($"Set-Cookie: bn-mirror-{port}={app.Token}; Path=/; HttpOnly; SameSite=Strict", head);
+        Assert.DoesNotContain("Set-Cookie", head);
         Assert.Contains("Content-Security-Policy: script-src 'self'", head);
         Assert.Contains("<script src=\"/_content/BlazorNative.WebMirror/mirror.js\" defer></script>", body);
         Assert.DoesNotContain("blazor.webassembly.js", body);
         Assert.DoesNotContain("importmap", body);
-        Assert.Equal(200, Raw(port, Get(port, "/", extra: $"Cookie: other=1; bn-mirror-{port}={app.Token}\r\n")).Status);
-        Assert.Equal(200, Raw(port, Get(port, $"/_content/BlazorNative.WebMirror/mirror.js?{token}")).Status);
+        Assert.Equal(200, Raw(port, Get(port, "/_content/BlazorNative.WebMirror/mirror.js")).Status);
+        // Any host name: whoever binds wider chooses who reaches it (user, 2026-12-04).
+        Assert.Equal(200, Raw(port, Get(port, "/", host: $"192.0.2.1:{port}")).Status);
 
-        // No token, a wrong one, another port's cookie.
-        Assert.Equal(403, Raw(port, Get(port, "/")).Status);
-        Assert.Equal(403, Raw(port, Get(port, "/?bn-token=" + new string('A', app.Token.Length))).Status);
-        Assert.Equal(403, Raw(port, Get(port, "/", extra: $"Cookie: bn-mirror-{port + 1}={app.Token}\r\n")).Status);
-        // A host name other than the loopback's (DNS rebinding).
-        Assert.Equal(403, Raw(port, Get(port, $"/?{token}", host: $"attacker.example:{port}")).Status);
         // Leaving the app's files, however spelled.
         foreach (string path in (string[])["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/..%2f..%2fetc%2fpasswd", "/css/..%5c..%5cpasswd", "/./index.html", "/a%00b"])
-            Assert.Equal(400, Raw(port, Get(port, $"{path}?{token}")).Status);
-        Assert.Equal(404, Raw(port, Get(port, $"/no-such-sheet.css?{token}")).Status);
-        Assert.Equal(400, Raw(port, Get(port, $"http://127.0.0.1:{port}/?{token}")).Status);
-        Assert.Equal(405, Raw(port, $"POST /?{token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n").Status);
+            Assert.Equal(400, Raw(port, Get(port, path)).Status);
+        Assert.Equal(404, Raw(port, Get(port, "/no-such-sheet.css")).Status);
+        Assert.Equal(400, Raw(port, Get(port, $"http://127.0.0.1:{port}/")).Status);
+        Assert.Equal(405, Raw(port, $"POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n").Status);
+    }
 
-        // The WebSocket: its Origin must be the page's.
+    /// <summary>A WebSocket whose <c>Origin</c> is not <c>http://</c> and its <c>Host</c>: another site in a viewer's browser cannot drive the app.</summary>
+    [Fact]
+    public void TheWebSocketRefusesAnotherOrigin()
+    {
+        using var app = new MirroredApp();
+        int port = app.Port;
         string upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
-        string socket = $"{MirrorHttpServer.SocketPath}?{token}";
+        string socket = MirrorHttpServer.SocketPath;
         Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade + "Origin: http://attacker.example\r\n")).Status);
         Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade + $"Origin: http://localhost:{port}\r\n")).Status);
+        Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade + $"Origin: https://127.0.0.1:{port}\r\n")).Status);
         Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade)).Status);
-        Assert.Equal(403, Raw(port, Get(port, MirrorHttpServer.SocketPath, extra: upgrade + $"Origin: http://127.0.0.1:{port}\r\n")).Status);
-        (status, head, _) = Raw(port, Get(port, socket, extra: upgrade + $"Origin: http://127.0.0.1:{port}\r\n"));
+        Assert.Equal(403, Raw(port, $"GET {socket} HTTP/1.1\r\n{upgrade}Origin: http://\r\n\r\n").Status);
+        (int status, string head, _) = Raw(port, Get(port, socket, extra: upgrade + $"Origin: http://127.0.0.1:{port}\r\n"));
         Assert.Equal(101, status);
         Assert.Contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", head);    // RFC 6455 §1.3's example
+        Assert.Equal(101, Raw(port, Get(port, socket, host: $"192.0.2.1:{port}", extra: upgrade + $"Origin: http://192.0.2.1:{port}\r\n")).Status);
     }
 
     [Fact]
@@ -392,9 +396,25 @@ public class WebMirrorTests
     }
 
     [Theory]
-    [InlineData("on", 0)]
-    [InlineData("1", 0)]
-    [InlineData("80", 0)]
-    [InlineData("8123", 8123)]
-    public void TheVariableNamesAPortOrAsksForAFreeOne(string value, int port) => Assert.Equal(port, WebMirrorService.PortOf(value));
+    [InlineData("on", true, null, 0)]
+    [InlineData(" ON ", true, null, 0)]
+    [InlineData("8123", true, null, 8123)]
+    [InlineData("127.0.0.1:8123", true, "127.0.0.1", 8123)]
+    [InlineData("0.0.0.0:0", true, "0.0.0.0", 0)]
+    [InlineData("[::1]:8123", true, "::1", 8123)]
+    [InlineData("[::]:8123", true, "::", 8123)]
+    [InlineData("80", false, null, 0)]
+    [InlineData("70000", false, null, 0)]
+    [InlineData("::1:8123", false, null, 0)]
+    [InlineData("[127.0.0.1]:8123", false, null, 0)]
+    [InlineData("[::1]", false, null, 0)]
+    [InlineData("example.org:8123", false, null, 0)]
+    [InlineData("127.0.0.1:", false, null, 0)]
+    [InlineData("yes", false, null, 0)]
+    public void TheVariableNamesAnAddressAndPort(string value, bool valid, string address, int port)
+    {
+        Assert.Equal(valid, WebMirrorService.TryEndpointOf(value, out IPAddress parsed, out int parsedPort));
+        Assert.Equal(address, parsed?.ToString());
+        Assert.Equal(port, parsedPort);
+    }
 }

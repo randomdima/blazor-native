@@ -28,7 +28,7 @@
 //            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
 //            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
 //            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). Then the web mirror
-//            (Web-Mirror-Plan.md WM1, MirrorProof): Counter natively with BLAZOR_NATIVE_WEB_MIRROR=on, viewers in Chromium,
+//            (Web-Mirror-Plan.md WM1, MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers in Chromium,
 //            the DOMs equal after load, after native clicks and for a viewer that joins late. A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
@@ -319,7 +319,8 @@ string Prove(Template template, string web, string app)
     return null;
 }
 
-// The web mirror (Web-Mirror-Plan.md WM1): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=on, its startup unchanged,
+// The web mirror (Web-Mirror-Plan.md WM1): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0 (the loopback,
+// a free port), its startup unchanged,
 // and its button clicked twice by the input script at the point Chromium measured. A viewer opens the printed URL in
 // headless Chromium before the first click, a second one between the clicks; after load and after each click the
 // document the app writes as text (BLAZOR_NATIVE_WEB_MIRROR_DOM) must equal each viewer's DOM serialized the same way
@@ -331,7 +332,7 @@ void MirrorProof(Template template, string app, double x, double y)
     string dom = Path.Combine(folder, "native-dom.txt");
     File.Delete(dom);
     Dictionary<string, string> environment = NativeEnvironment("counter", Path.Combine(folder, "native.png"), $"wait 9000; click {x},{y}; wait 5000; click {x},{y}");
-    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "on";
+    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0";
     environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
     using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
     void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(template.Name, step, equal, note));

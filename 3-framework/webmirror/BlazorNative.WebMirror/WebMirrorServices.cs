@@ -1,3 +1,4 @@
+using System.Net;
 using BlazorNative.App;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,7 +11,7 @@ namespace BlazorNative.WebMirror;
 public static class WebMirrorServices
 {
     /// <summary>
-    /// Serves the app's window document to browsers on the loopback from its first frame: <see cref="WebMirrorService"/>,
+    /// Serves the app's window document to browsers from its first frame: <see cref="WebMirrorService"/>,
     /// a singleton, also an <see cref="IUiPageCompanion"/> the host attaches to its page.
     /// </summary>
     public static IServiceCollection AddWebMirror(this IServiceCollection services, Action<WebMirrorOptions> configure = null)
@@ -27,12 +28,22 @@ public static class WebMirrorServices
 /// <summary>How the web mirror serves (<see cref="WebMirrorServices.AddWebMirror"/>).</summary>
 public sealed class WebMirrorOptions
 {
-    /// <summary>The loopback port to listen on; 0, the default, takes a free one.</summary>
+    /// <summary>
+    /// The address to listen on; null, the default, listens on every interface (dual-mode IPv6, or IPv4 where IPv6 is
+    /// unavailable).
+    /// </summary>
+    /// <remarks>
+    /// The mirror has no authentication: whoever can reach the address and port sees and drives the app. Bind
+    /// <see cref="IPAddress.Loopback"/> for this machine only; an app served wider brings its own login.
+    /// </remarks>
+    public IPAddress Address { get; set; }
+
+    /// <summary>The port to listen on; 0, the default, takes a free one.</summary>
     public int Port { get; set; }
 
     /// <summary>
-    /// Called on the UI thread with the viewers' URL, its token included, once the mirror serves; unless set, the URL is
-    /// printed on the console. Whoever has the URL can see the app.
+    /// Called on the UI thread with the viewers' URL once the mirror serves (the loopback's when bound to every
+    /// interface); unless set, the URLs are printed on the console.
     /// </summary>
     public Action<string> Started { get; set; }
 }
