@@ -392,7 +392,8 @@ namespace BlazorNative.Paint
                     flags |= Atomic;
                 if (MayShow(style.BackgroundColor) || HasImages(style)
                     || style.BoxShadow.Kind == CssValueKind.Shadow
-                    || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0)
+                    || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0
+                    || Themed(box))
                     flags |= Decorated;
                 if (box.Control == ControlKind.TextField && box.Element.Control is { } field)
                     Reveal(box, field, LayoutUnits.DeviceLine(1, layout.DeviceScale));
@@ -1202,9 +1203,8 @@ namespace BlazorNative.Paint
                 return;
             bool canvas = box == layout.Root || box == _canvasSource;
             Decorate(box, x, y, box.Width, box.Height, background: !canvas);
-            if (box.Control is ControlKind.Checkbox or ControlKind.Radio && (box.Element.State & ElementState.Checked) != 0
-                && box.Style.Appearance.Keyword == CssKeywords.Auto && Visible(box.Style))
-                Mark(box, PixelRect.Snap(x, y, box.Width, box.Height));
+            if (Themed(box) && Visible(box.Style))
+                Toggle(box, x, y);
             if (box.Control == ControlKind.Select && Visible(box.Style))
             {
                 PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
@@ -1492,18 +1492,51 @@ namespace BlazorNative.Paint
         /// <summary>The colour of a checked control's mark: Chromium's default accent.</summary>
         private const uint AccentColor = 0x0075FFFF;
 
+        private static bool Themed(LayoutBox box)
+            => box.Control is ControlKind.Checkbox or ControlKind.Radio && box.Style.Appearance.Keyword == CssKeywords.Auto;
+
         /// <summary>
-        /// A checked checkbox's or radio button's mark, for <c>appearance: auto</c>: a filled square, or a dot, inside its
-        /// border. Chromium draws its native control there; the engine's is plainer by design.
+        /// A checkbox or radio button with <c>appearance: auto</c>, drawn by the engine as Chromium draws its themed control: a
+        /// square as large as the box's smaller side, centred in it however the box was sized or stretched, with a grey frame
+        /// on white (a checked radio button's in the accent colour) and, when checked, the mark. The user-agent sheet gives it
+        /// no CSS border or background (<c>56-stretched-controls.html</c>).
+        /// </summary>
+        private void Toggle(LayoutBox box, int x, int y)
+        {
+            PixelRect border = PixelRect.Snap(x, y, box.Width, box.Height);
+            int side = Math.Min(border.Width, border.Height);
+            var square = new PixelRect(border.X + (border.Width - side) / 2, border.Y + (border.Height - side) / 2, side, side);
+            if (square.Width <= 0)
+                return;
+            float r = box.Control == ControlKind.Radio ? square.Width / 2f : square.Width * 2f / 13;     // Chromium's 2px at 13px, scaled
+            var radius = new CornerRadius(r, r);
+            var radii = new CornerRadii(radius, radius, radius, radius);
+            int line = LayoutUnits.DeviceLine(1, layout.DeviceScale);
+            bool checkedRadio = box.Control == ControlKind.Radio && (box.Element.State & ElementState.Checked) != 0;
+            uint frame = checkedRadio ? AccentColor : ToggleFrame;
+            _list.FillRect(square, radii, ToggleFill);
+            _list.Border(square, radii, new BorderSides(line, line, line, line, frame, frame, frame, frame,
+                CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid, CssKeywords.Solid));
+            if ((box.Element.State & ElementState.Checked) != 0)
+                Mark(box, square);
+        }
+
+        private const uint ToggleFill = 0xFFFFFFFF, ToggleFrame = 0x767676FF;
+
+        /// <summary>
+        /// A checked checkbox's or radio button's mark: a filled square, or a dot, inside its frame. Chromium draws its native
+        /// control there; the engine's is plainer by design.
         /// </summary>
         private void Mark(LayoutBox box, PixelRect border)
         {
             bool radio = box.Control == ControlKind.Radio;
-            int inset = LayoutUnits.DevicePixels(radio ? 3 : 2, layout.DeviceScale);
+            // Chromium's dot is 0.6 of the control's side, so the inset scales with it; rounded in CSS px, so a page at 2 draws it twice as large.
+            float ratio = layout.DeviceScale;
+            int inset = LayoutUnits.DevicePixels(radio ? (int)MathF.Round(border.Width / ratio * 0.2f) : 2, ratio);
             var rect = new PixelRect(border.X + inset, border.Y + inset, border.Width - 2 * inset, border.Height - 2 * inset);
             if (rect.Width <= 0 || rect.Height <= 0)
                 return;
-            float r = radio ? Math.Min(rect.Width, rect.Height) / 2f : layout.DeviceScale;
+            float r = radio ? Math.Min(rect.Width, rect.Height) / 2f : ratio;
             var radius = new CornerRadius(r, r);
             _list.FillRect(rect, new CornerRadii(radius, radius, radius, radius), AccentColor);
         }

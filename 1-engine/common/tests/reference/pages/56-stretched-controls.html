@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x420">
+<title>Stretched controls</title>
+<style>
+/* UiDemo's plan cards: a radio button, the first item of a column flex container, is stretched to the card's width, and
+   Chromium paints its mark centred in the stretched box. The same for a checkbox, buttons, input buttons and text fields
+   stretched by a column, and radios and checkboxes sized wider or taller than their mark (the checkboxes unchecked: the engine's
+   mark is plainer than Chromium's tick by design). With appearance: none
+   a checkbox or radio button has no size of its own, its edges only. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.cards { display: flex; gap: 8px; margin-bottom: 8px; }
+.card { display: flex; flex-direction: column; gap: 2px; width: 110px; padding: 6px; border: 2px solid #e5e7eb; background: #f8fafc; }
+.row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+button, input, select { font-family: sans-serif; font-size: 14px; }
+/* The user-agent sheet's differences that are not this page's set alike in both (Tech-Debt S122), and the radius Chromium
+   computes for a themed radio button alone (its paint ignores it, as the engine's does). */
+button, input[type=button], input[value] { border: 2px solid #767676; }
+input[type=button] { white-space: pre; overflow: clip; }
+input[type=radio]:not(.plain) { border-radius: 50%; }
+.wide { width: 60px; height: 20px; }
+.tall { width: 20px; height: 50px; }
+.big { width: 30px; height: 30px; }
+input.plain { appearance: none; border: 3px solid #4f46e5; background: #e0e7ff; }
+</style>
+</head>
+<body>
+<div class="cards">
+  <label class="card"><input type="radio" name="p" checked><b>Pro</b><span>12 EUR</span></label>
+  <label class="card"><input type="checkbox"><b>Box</b></label>
+  <div class="card"><button>Button</button><input type="button" value="Input"></div>
+  <label class="card"><input type="checkbox" class="plain"><b>Plain</b></label>
+  <div class="card"><input value="Text"></div>
+</div>
+<div class="row">
+  <input type="radio" class="wide" checked>
+  <input type="radio" class="tall" checked>
+  <input type="radio" class="big" checked>
+  <input type="checkbox" class="wide">
+  <input type="checkbox" class="tall">
+  <input type="checkbox" class="big">
+  <input type="checkbox" class="plain">
+  <input type="radio" class="plain">
+</div>
+</body>
+</html>

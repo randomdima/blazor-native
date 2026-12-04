@@ -51,9 +51,9 @@ namespace BlazorNative.Css
             input, textarea { display: inline-block; color: black; background-color: white; border: 2px inset #767676; padding: 1px 2px; cursor: text; }
             input { overflow: clip; }
             textarea { white-space: pre-wrap; overflow-wrap: break-word; overflow: auto; font-family: monospace; padding: 2px; border-width: 1px; border-style: solid; }
-            input[type=checkbox], input[type=radio] { box-sizing: border-box; width: 13px; height: 13px; margin: 3px 3px 3px 4px; padding: 0;
-                border: 1px solid #767676; border-radius: 2px; overflow: visible; cursor: default; }
-            input[type=radio] { border-radius: 50%; margin: 3px 3px 0 5px; }
+            input[type=checkbox], input[type=radio] { box-sizing: border-box; margin: 3px 3px 3px 4px; padding: 0;
+                border: none; background-color: transparent; overflow: visible; cursor: default; }
+            input[type=radio] { margin: 3px 3px 0 5px; }
             button, input[type=button], input[type=submit], input[type=reset] { display: inline-block; padding: 1px 6px; border: 2px outset #767676;
                 background-color: #efefef; color: black; text-align: center; overflow: visible; cursor: default; box-sizing: border-box; }
             input[type=hidden] { display: none; }

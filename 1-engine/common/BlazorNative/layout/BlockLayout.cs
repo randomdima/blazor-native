@@ -99,6 +99,8 @@ namespace BlazorNative.Layout
                 width = ReplacedWidth(box, containingHeight);
             if (width == null && box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
                 width = ControlWidth(box);
+            else if (width == null && box.Control is ControlKind.Checkbox or ControlKind.Radio)
+                width = ToggleSize(box, horizontal);
             bool autoLeft = autoMargins && box.Element != null && style.MarginLeft.IsKeyword(CssKeywords.Auto);
             bool autoRight = autoMargins && box.Element != null && style.MarginRight.IsKeyword(CssKeywords.Auto);
             int content = width ?? Math.Max(0, available - box.MarginLeft - box.MarginRight - horizontal);
@@ -249,6 +251,8 @@ namespace BlazorNative.Layout
             int contentHeight = LayoutContent(box, content, definite, sizing);
             if (box.Control == ControlKind.TextArea)
                 contentHeight = ControlRows(box);
+            else if (box.Control is ControlKind.Checkbox or ControlKind.Radio)
+                contentHeight = ToggleSize(box, vertical);
             if (box.Grid != null)
             {
                 // A table sizes its grid by its height itself, and its captions add to it (TableLayout.Layout).
@@ -442,6 +446,19 @@ namespace BlazorNative.Layout
             return LayoutUnits.FromPixels(columns * engine.Inline.ZeroAdvance(box.Style));
         }
 
+        /// <summary>
+        /// A checkbox's or radio button's content size, either axis, when its own is auto: Chromium's themed control, 13px
+        /// on its border box, for <c>appearance: auto</c>; none for any other appearance, which leaves its edges alone.
+        /// </summary>
+        /// <remarks>
+        /// An intrinsic size, not the user-agent sheet's width and height, so a flex container stretches it as Chromium does,
+        /// and paint centres the control in it (<c>56-stretched-controls.html</c>).
+        /// </remarks>
+        private int ToggleSize(LayoutBox box, int edges)
+            => box.Style.Appearance.Keyword == CssKeywords.Auto ? Math.Max(0, LayoutUnits.FromPixels(ToggleCssPixels * engine.DeviceScale) - edges) : 0;
+
+        private const int ToggleCssPixels = 13;
+
         /// <summary>A text area's content height: its <c>rows</c> (2 by default) lines; what it holds beyond them scrolls.</summary>
         private int ControlRows(LayoutBox box) => Number(box.Element, KnownAtoms.Rows, 2) * engine.Inline.LineHeight(box.Style);
 
@@ -625,6 +642,11 @@ namespace BlazorNative.Layout
             {
                 int width = ControlWidth(box);
                 return (width, width);
+            }
+            if (box.Control is ControlKind.Checkbox or ControlKind.Radio)
+            {
+                int size = ToggleSize(box, box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight);
+                return (size, size);
             }
             if (box.Replaced)
             {
