@@ -23,7 +23,7 @@ public class ViewSeamTests
     /// An app's main assembly in the build's output beside the tests' (build/bin/{Project}/{Configuration}/{TargetFramework}),
     /// in the folder of this machine's portable runtime for an app built by BlazorNative.Sdk (UiDemo since Hosting-Model-Plan HM8).
     /// </summary>
-    private static string Built(string project, string assembly)
+    internal static string Built(string project, string assembly)
     {
         string here = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         string framework = Path.GetFileName(here), configuration = Path.GetFileName(Path.GetDirectoryName(here))!;
@@ -36,7 +36,7 @@ public class ViewSeamTests
         return path;
     }
 
-    private static BlazorNativeHost StartShell(Action<BlazorNativeHostBuilder> configure)
+    internal static BlazorNativeHost StartShell(Action<BlazorNativeHostBuilder> configure)
     {
         BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
         configure(builder);
@@ -48,7 +48,7 @@ public class ViewSeamTests
     }
 
     /// <summary>A frame of the host's loop off screen: its pump, the views applied, the page brought up to date, the views told.</summary>
-    private static void Frame(BlazorNativeHost host)
+    internal static void Frame(BlazorNativeHost host)
     {
         host.Pump();
         UiPage page = host.Page;
@@ -59,7 +59,7 @@ public class ViewSeamTests
     }
 
     /// <summary>Host frames until <paramref name="done"/>, the guests running on their threads meanwhile.</summary>
-    private static void Until(BlazorNativeHost host, Func<bool> done, string what, int milliseconds = 20_000)
+    internal static void Until(BlazorNativeHost host, Func<bool> done, string what, int milliseconds = 20_000)
     {
         var clock = Stopwatch.StartNew();
         while (true)
@@ -73,9 +73,9 @@ public class ViewSeamTests
     }
 
     /// <summary>Whether <paramref name="task"/> ends within 20 s: a guest's thread, a wait on another thread.</summary>
-    private static bool Ended(Task task) => ((IAsyncResult)task).AsyncWaitHandle.WaitOne(20_000);
+    internal static bool Ended(Task task) => ((IAsyncResult)task).AsyncWaitHandle.WaitOne(20_000);
 
-    private static BlazorNativeViews Views(BlazorNativeHost host) => host.Services.GetService(typeof(BlazorNativeViews)) as BlazorNativeViews;
+    internal static BlazorNativeViews Views(BlazorNativeHost host) => host.Services.GetService(typeof(BlazorNativeViews)) as BlazorNativeViews;
 
     private static IEnumerable<Element> Class(Document document, string name)
         => Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.HasClass(name));

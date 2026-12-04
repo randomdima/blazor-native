@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using BlazorNative.Components;
 using BlazorNative.Mirror;
 
 namespace BlazorNative.Tests;
@@ -37,6 +38,36 @@ public class MirrorUnloadTests
         Assert.False(context.IsAlive, "the guest's load context is still alive");
     }
 
+    /// <summary>
+    /// A routed guest (the Counter template: a <c>Router</c> over its assembly) as a view of the shell, by path: its context
+    /// unloads too. The router's table is cached on <c>RouteTableFactory.Instance</c>, an instance field of a static singleton,
+    /// which held the guest's assembly until <see cref="BlazorStaticCaches.Forget"/> looked inside such objects.
+    /// </summary>
+    [Fact]
+    public void ARoutedGuestUnloadsAfterItsViewCloses()
+    {
+        WeakReference context = OpenAndCloseRouted();
+        for (int i = 0; i < 20 && context.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(context.IsAlive, "the routed guest's load context is still alive");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference OpenAndCloseRouted()
+    {
+        using BlazorNativeHost host = ViewSeamTests.StartShell(builder => builder.Configuration["Apps:counter"] = ViewSeamTests.Built("Counter", "counter"));
+        BlazorNativeViews views = ViewSeamTests.Views(host);
+        ViewSeamTests.Until(host, () => views["counter"]?.Title == "Counter: 0", "the routed view's page");
+        UiView view = views["counter"]!;
+        var context = (AssemblyLoadContext)typeof(UiView).GetProperty("Context", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
+        view.Close();
+        Assert.True(ViewSeamTests.Ended(view.Unloaded!), "the guest's thread did not end, or its context was not unloaded");
+        return new WeakReference(context);
+    }
+
     /// <summary>Starts UiDemo in its own context, shows it in a host frame, closes the view from the host; leaves nothing of the guest on the stack.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference ShowAndClose(out string nested)
@@ -54,7 +85,7 @@ public class MirrorUnloadTests
         Assert.True((bool)mirror.GetType().GetProperty("Closed")!.GetValue(mirror)!);
         ((IDisposable)mirror).Dispose();
         ((IDisposable)guest).Dispose();
-        Assert.True(BlazorNative.Components.BlazorStaticCaches.Forget(context) > 0, "Blazor's caches held none of the guest's types");    // the host's call (Mirror-Plan N6)
+        Assert.True(BlazorStaticCaches.Forget(context) > 0, "Blazor's caches held none of the guest's types");    // the host's call (Mirror-Plan N6)
         context.Unload();
         return new WeakReference(context);
     }
