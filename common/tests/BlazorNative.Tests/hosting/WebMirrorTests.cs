@@ -1088,6 +1088,99 @@ public class WebMirrorTests
         }
     }
 
+    /// <summary>
+    /// The server's start survives a runtime's networking (Tech-Debt W59, os.net's Desktop-Plan DN7): an interface listing
+    /// that throws whatever it throws leaves the loopback's URL alone, and a dual-mode socket that cannot be made falls back
+    /// to IPv4's any address.
+    /// </summary>
+    [Fact]
+    public void AListingOrDualModeThatFailsStillServes()
+    {
+        Assert.Equal([IPAddress.Loopback], MirrorHttpServer.AddressesToOpen(IPAddress.Any, () => throw new InvalidOperationException("no listing here")));
+        Assert.Equal([IPAddress.Loopback], MirrorHttpServer.AddressesToOpen(IPAddress.IPv6Any, () => throw new NullReferenceException()));
+        Assert.Contains(IPAddress.Loopback, MirrorHttpServer.AddressesToOpen(IPAddress.Any, null));
+
+        TcpListener listener = MirrorHttpServer.Listen(null, 0, _ => throw new PlatformNotSupportedException("no dual mode"));
+        try
+        {
+            Assert.Equal(IPAddress.Any, ((IPEndPoint)listener.LocalEndpoint).Address);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    /// <summary>
+    /// One failed accept does not end the server (Tech-Debt W57, os.net's Desktop-Plan DN4): a connection reset before it
+    /// was taken, or a passing lack of descriptors, and the next connection is served.
+    /// </summary>
+    [Fact]
+    public void AFailedAcceptLeavesTheServerAccepting()
+    {
+        using var stopping = new CancellationTokenSource();
+        int calls = 0;
+        var served = new List<TcpClient>();
+        var failures = new List<SocketError>();
+        using var client = new TcpClient();
+        Task loop = MirrorHttpServer.AcceptLoop(async cancel =>
+        {
+            switch (++calls)
+            {
+                case 1:
+                    throw new SocketException((int)SocketError.ConnectionReset);
+                case 2:
+                    throw new SocketException((int)SocketError.TooManyOpenSockets);
+                case 3:
+                    return client;
+                default:
+                    await Task.Delay(Timeout.Infinite, cancel);
+                    return null;
+            }
+        }, served.Add, e => failures.Add(e.SocketErrorCode), stopping.Token);
+        var clock = Stopwatch.StartNew();
+        while (served.Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            Thread.Sleep(5);
+        Assert.Equal([client], served);
+        Assert.Equal([SocketError.ConnectionReset, SocketError.TooManyOpenSockets], failures);
+        Assert.False(loop.IsCompleted);
+        stopping.Cancel();
+        Assert.True(((IAsyncResult)loop).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10)), "the loop did not stop");
+    }
+
+    /// <summary>A stream whose writes never complete: a client that sends its request and never reads.</summary>
+    private sealed class NeverRead : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancel = default)
+            => await Task.Delay(Timeout.Infinite, cancel);
+    }
+
+    /// <summary>
+    /// A response is written within the request's timeout (Tech-Debt W57, os.net's Desktop-Plan DN4), so clients that never
+    /// read cannot hold every request slot.
+    /// </summary>
+    [Fact]
+    public void AResponseNobodyReadsTimesOut()
+    {
+        Response response = Response.Ok("text/plain; charset=utf-8", new byte[1 << 20]);
+        var clock = Stopwatch.StartNew();
+        Task writing = MirrorHttpServer.Write(new NeverRead(), response, body: true, TimeSpan.FromMilliseconds(200), CancellationToken.None);
+        Assert.True(((IAsyncResult)writing).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10)), "the write did not end");
+        Assert.True(writing.IsCanceled || writing.Exception?.InnerException is OperationCanceledException, $"{writing.Status}");
+        Assert.InRange(clock.ElapsedMilliseconds, 150, 5000);
+    }
+
     [Fact]
     public void TheMirrorSaysWhereItServesAndWhenItsViewersChange()
     {

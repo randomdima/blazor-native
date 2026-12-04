@@ -31,7 +31,8 @@ namespace BlazorNative.WebMirror;
 /// <para>
 /// Limits (WM4): at most <see cref="MaxRequests"/> requests served at once and <see cref="WebMirrorOptions.MaxViewers"/>
 /// viewers (503 for another); each viewer's own in <see cref="ViewerConnection"/>. Over one, that connection closes,
-/// never the app.
+/// never the app. A request is read, and its response written, within 10 s each, so clients that send nothing or read
+/// nothing hold no slot longer; a failed accept is retried, never the end of the server.
 /// </para>
 /// </remarks>
 internal sealed class MirrorHttpServer : IDisposable
@@ -99,7 +100,8 @@ internal sealed class MirrorHttpServer : IDisposable
     }
 
     /// <summary>A listener on <paramref name="address"/>; for null or IPv6's any, dual-mode IPv6, else IPv4's any where IPv6 is unavailable.</summary>
-    private static TcpListener Listen(IPAddress address, int port)
+    /// <param name="dualMode">Makes the IPv6 socket dual-mode; tests stand in a runtime that cannot.</param>
+    internal static TcpListener Listen(IPAddress address, int port, Action<Socket> dualMode = null)
     {
         if (address != null && !address.Equals(IPAddress.IPv6Any))
         {
@@ -111,28 +113,32 @@ internal sealed class MirrorHttpServer : IDisposable
         try
         {
             both = new TcpListener(IPAddress.IPv6Any, port);
-            both.Server.DualMode = true;
+            (dualMode ?? (socket => socket.DualMode = true))(both.Server);
             both.Start();
             return both;
         }
-        catch (SocketException e) when (e.SocketErrorCode != SocketError.AddressAlreadyInUse)
+        catch (Exception e) when (e is SocketException { SocketErrorCode: not SocketError.AddressAlreadyInUse } or PlatformNotSupportedException or NotSupportedException)
         {
-            both?.Stop();
+            both?.Stop();                                           // no IPv6, or no dual mode: IPv4 alone
         }
         var four = new TcpListener(IPAddress.Any, port);
         four.Start();
         return four;
     }
 
-    /// <summary>For an any address, the IPv4 loopback and this machine's other IPv4 addresses; else the address itself.</summary>
-    private static List<IPAddress> AddressesToOpen(IPAddress bound)
+    /// <summary>
+    /// For an any address, the IPv4 loopback and this machine's other IPv4 addresses; else the address itself. A listing
+    /// that fails, however it fails (a runtime's own networking), leaves fewer URLs, never the mirror off.
+    /// </summary>
+    /// <param name="interfaces">This machine's interfaces; tests stand in a runtime whose listing throws.</param>
+    internal static List<IPAddress> AddressesToOpen(IPAddress bound, Func<NetworkInterface[]> interfaces = null)
     {
         if (!bound.Equals(IPAddress.Any) && !bound.Equals(IPAddress.IPv6Any))
             return [bound];
         var addresses = new List<IPAddress> { IPAddress.Loopback };
         try
         {
-            foreach (NetworkInterface face in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (NetworkInterface face in (interfaces ?? NetworkInterface.GetAllNetworkInterfaces)())
             {
                 // Not only Up: a tap device (podman's pasta) reports Unknown.
                 if (face.OperationalStatus == OperationalStatus.Down || face.NetworkInterfaceType == NetworkInterfaceType.Loopback)
@@ -144,33 +150,88 @@ internal sealed class MirrorHttpServer : IDisposable
                 }
             }
         }
-        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
+        catch (Exception)
         {
+            return [IPAddress.Loopback];
         }
         return addresses;
     }
 
-    private async Task Accept()
+    private Task Accept() => AcceptLoop(_listener.AcceptTcpClientAsync, Take, Failed, _stopping.Token);
+
+    private int _acceptFailures;
+
+    /// <summary>A failed accept, logged once in a run of them.</summary>
+    private void Failed(SocketException e)
     {
-        while (!_stopping.IsCancellationRequested)
+        if (_acceptFailures++ == 0)
+            Console.WriteLine($"{_app.Name}: web mirror: a connection could not be accepted ({e.SocketErrorCode}: {e.Message}); still serving");
+    }
+
+    private void Take(TcpClient client)
+    {
+        _acceptFailures = 0;
+        if (Interlocked.Increment(ref _requests) > MaxRequests)
+        {
+            Interlocked.Decrement(ref _requests);
+            client.Dispose();
+            return;
+        }
+        _ = Task.Run(() => Serve(client));
+    }
+
+    /// <summary>
+    /// Connections accepted and served until <paramref name="stopping"/>. A failed accept (a connection reset before it was
+    /// taken, a passing lack of descriptors) is reported and retried after a pause that grows to a second while they
+    /// last; it never ends the loop.
+    /// </summary>
+    internal static async Task AcceptLoop(Func<CancellationToken, ValueTask<TcpClient>> accept, Action<TcpClient> serve, Action<SocketException> failed, CancellationToken stopping)
+    {
+        int failures = 0;
+        while (!stopping.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                client = await accept(stopping);
             }
-            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
             {
                 return;
             }
-            if (Interlocked.Increment(ref _requests) > MaxRequests)
+            catch (SocketException e) when (!stopping.IsCancellationRequested)
             {
-                Interlocked.Decrement(ref _requests);
-                client.Dispose();
+                failed(e);
+                try
+                {
+                    await Task.Delay(Math.Min(1000, 10 << Math.Min(failures++, 7)), stopping);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
                 continue;
             }
-            _ = Task.Run(() => Serve(client));
+            catch (SocketException)
+            {
+                return;
+            }
+            failures = 0;
+            serve(client);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="response"/>'s head, and its body when <paramref name="body"/>, written within <paramref name="timeout"/>:
+    /// a client that never reads holds a request slot no longer.
+    /// </summary>
+    internal static async Task Write(Stream stream, Response response, bool body, TimeSpan timeout, CancellationToken stopping)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        limit.CancelAfter(timeout);
+        await stream.WriteAsync(response.Head(), limit.Token);
+        if (body && response.Body.Length > 0)
+            await stream.WriteAsync(response.Body, limit.Token);
     }
 
     private async Task Serve(TcpClient client)
@@ -201,7 +262,7 @@ internal sealed class MirrorHttpServer : IDisposable
                     counted = false;
                     try
                     {
-                        await stream.WriteAsync(response.Head(), _stopping.Token);
+                        await Write(stream, response, body: false, s_requestTimeout, _stopping.Token);
                         upgraded = true;
                         await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }), FrameOf(request));
                     }
@@ -214,9 +275,7 @@ internal sealed class MirrorHttpServer : IDisposable
             }
             if (response.Refusal != null && response.Status != 404)
                 Console.WriteLine($"{_app.Name}: web mirror: refused {request.Method} {request.Path}: {response.Refusal}");
-            await stream.WriteAsync(response.Head(), _stopping.Token);
-            if (request.Method == "GET" && response.Body.Length > 0)
-                await stream.WriteAsync(response.Body, _stopping.Token);
+            await Write(stream, response, request.Method == "GET", s_requestTimeout, _stopping.Token);
         }
         catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException or WebSocketException)
         {

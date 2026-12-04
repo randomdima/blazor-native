@@ -370,3 +370,14 @@ Part of Tech-Debt W54 and W56 (os.net's Desktop-Plan DN1, DN3; Mirror-Plan §9, 
 - **Found: the viewer count stayed stale** when the last viewer was dropped by `Receive` (a viewer leaving with events pending): `Flush` returned early on an empty fan-out before updating `Viewers` or raising `Changed`. It now returns early only once the count says none.
 - **Proof.** `WebMirrorTests.AnUnknownEventIsDroppedAndAMalformedMessageClosesOnlyItsViewer` sends the 13-byte Navigate from a second viewer; `AViewersMessagesTheAppDoesNotTakeAreBoundedByItsLimit` posts 2 KB input events to an app that does not take them under a 16 KB limit: the connection closes with the reason, at most the limit unread, and the count drops to 0.
 - **For a consumer:** `WebMirrorOptions.MaxQueuedBytes` bounds both ways now.
+
+### After WM5: a server that keeps serving (2026-12-04)
+
+Tech-Debt W57 and W59 (os.net's Desktop-Plan DN4, DN7), each read in the code and shown by a test that failed before the fix.
+
+- **A failed accept is retried** (W57). The accept loop returned for good on any `SocketException`, so one connection reset before it was taken, or a passing lack of descriptors, ended the server while the app ran on. `MirrorHttpServer.AcceptLoop` now reports it (once in a run of failures, on the console) and tries again after a pause growing from 10 ms to a second while they last; only the server's stop ends it.
+- **A response is written within the request's timeout** (W57). Responses, the WebSocket's 101 among them, were written with no timeout, so clients that sent a request and never read held all `MaxRequests` slots. `MirrorHttpServer.Write` bounds each response to the 10 s a request is read within.
+- **A runtime's networking does not stop the start** (W59). `AddressesToOpen` caught only `NetworkInformationException` and `PlatformNotSupportedException` from listing the interfaces, so any other exception failed `WebMirrorService.Attach` and the app's start; a listing that fails however it fails now leaves the loopback's URL alone. A dual-mode socket that cannot be made (`PlatformNotSupportedException`, `NotSupportedException`) falls back to IPv4's any address, where it turned the mirror off.
+- **Proof.** `WebMirrorTests`: `AListingOrDualModeThatFailsStillServes` (listings throwing `InvalidOperationException` and `NullReferenceException`; a dual mode throwing `PlatformNotSupportedException`: a listener on `0.0.0.0`), `AFailedAcceptLeavesTheServerAccepting` (a reset and a lack of sockets, then a connection served, the loop still running until stopped), `AResponseNobodyReadsTimesOut` (a stream that never takes a write: the write cancelled at 200 ms).
+- **Gates:** `Test`, the tree checks clean, 2,444 passed; UiDemo headless for 3 s with `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0`: the URL printed, 8 frames, exit 0.
+- **For a consumer:** nothing to follow; os.net's listing, unverified on its runtime, no longer matters to the start.
