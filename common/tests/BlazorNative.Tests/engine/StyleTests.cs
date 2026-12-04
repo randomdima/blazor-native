@@ -32,8 +32,11 @@ public class StyleTests
         foreach ((string path, Element element) in Tree.Elements(document.DocumentElement!, "html:0"))
         {
             JsonElement theirs = chromium[path];
-            ComputedStyle parent = (element.Parent as Element)?.Style;
-            bool flexItem = parent != null && parent[CssProperty.Display].Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
+            Element parent = element.Parent as Element;
+            while (parent != null && parent.Style![CssProperty.Display].Keyword == CssKeywords.Contents)
+                parent = parent.Parent as Element;          // the box parent
+            bool flexItem = parent != null && parent.Style![CssProperty.Display].Keyword is CssKeywords.Flex or CssKeywords.InlineFlex
+                            && element.Style![CssProperty.Display].Keyword != CssKeywords.Contents;
             bool tablePart = element.Style![CssProperty.Display].Keyword is CssKeywords.Table or CssKeywords.InlineTable or CssKeywords.TableCell
                 or CssKeywords.TableRow or CssKeywords.TableRowGroup or CssKeywords.TableHeaderGroup or CssKeywords.TableFooterGroup
                 or CssKeywords.TableColumn or CssKeywords.TableColumnGroup;

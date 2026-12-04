@@ -396,4 +396,19 @@ public class LayoutTests(ITestOutputHelper output)
             reported += diagnostic.Message.Contains("a block inside an inline element") ? 1 : 0;
         Assert.Equal(2, reported);
     }
+
+    /// <summary>
+    /// The min-content width of a block whose white-space does not wrap is its widest line (53-display-contents.html): a
+    /// nowrap flex item's automatic minimum keeps it whole, 161.4375 px in Chromium 158, where it shrank to its longest word.
+    /// </summary>
+    [Fact]
+    public void NowrapContentIsAsWideAtMinContentAsAtMaxContent()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>body { margin: 0; font: 14px sans-serif; } .f { display: flex; width: 120px; }
+            span { white-space: nowrap; padding: 0 6px; }</style></head>
+            <body><div class="f"><span id="s">a long unbreakable item</span><span>b</span></div></body></html>
+            """);
+        Assert.Equal(161.4375f, view.Layout.BoxOf(Tree.ById(document, "s")).Width / 64f);
+    }
 }

@@ -61,17 +61,17 @@ public class MarkupParserTests
     }
 
     [Fact]
-    public void NamesFoldToLowerCaseAndUnknownElementsAreWarnedAbout()
+    public void NamesFoldToLowerCaseAndUnknownElementsButCustomOnesAreWarnedAbout()
     {
-        (Document document, Diagnostics diagnostics) = Parse("<HTML><Body><DIV CLASS=\"x\"></div><my-widget></my-widget><script>let a = 1 < 2;</script></body></html>");
+        (Document document, Diagnostics diagnostics) = Parse("<HTML><Body><DIV CLASS=\"x\"></div><mywidget></mywidget><my-widget></my-widget><script>let a = 1 < 2;</script></body></html>");
         Assert.NotNull(document);
         Element div = document.DocumentElement!.FirstElementChild!.FirstElementChild!;
         Assert.Equal(KnownAtoms.Div, div.Tag);
         Assert.Equal("x", div.GetAttribute(KnownAtoms.Class));
         Assert.Equal(2, diagnostics.Count);
         Assert.Equal(0, diagnostics.Errors);
-        Assert.Equal("test.html:1:34: warning: <my-widget> is not an element the engine knows; it is laid out as a plain element", diagnostics[0].ToString());
-        Assert.StartsWith("test.html:1:57: warning: <script> never runs", diagnostics[1].ToString());
+        Assert.Equal("test.html:1:34: warning: <mywidget> is not an element the engine knows; it is laid out as a plain element", diagnostics[0].ToString());
+        Assert.StartsWith("test.html:1:78: warning: <script> never runs", diagnostics[1].ToString());     // a custom element (my-widget) is not warned about
     }
 
     [Theory]

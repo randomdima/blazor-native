@@ -340,7 +340,8 @@ namespace BlazorNative.Style
 
 
         /// <summary>The adjustments that look at several properties at once, in the groups <paramref name="groups"/> says were computed.</summary>
-        public static void Adjust(CssValue[] computed, ComputedStyle parent, bool isRoot, int groups)
+        /// <param name="flexItem">Whether the box's parent box is a flex container: the element's box parent, through <c>display: contents</c>.</param>
+        public static void Adjust(CssValue[] computed, bool flexItem, bool isRoot, int groups)
         {
             if ((groups & 1 << (int)CssGroup.Border) != 0)
             {
@@ -363,7 +364,7 @@ namespace BlazorNative.Style
 
             // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, and flex items; a table's parts become blocks.
             int position = computed[(int)CssProperty.Position].Keyword;
-            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || parent is { IsFlexContainer: true })
+            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || flexItem)
             {
                 int display = computed[(int)CssProperty.Display].Keyword;
                 int blockified = display switch

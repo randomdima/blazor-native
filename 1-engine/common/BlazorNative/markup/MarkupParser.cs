@@ -19,7 +19,7 @@ namespace BlazorNative.Parsing
     /// <para>
     /// Refused: end tags that close another element, unclosed elements, unquoted or repeated attributes, <c>/&gt;</c> on
     /// a non-void element, a <c>&lt;</c> or <c>&amp;</c> that starts nothing valid, text or a second element outside the
-    /// root. An unknown element is a plain element with a warning; a script never runs, with a warning.
+    /// root. An unknown element is a plain element with a warning, a custom one silently; a script never runs, with a warning.
     /// </para>
     /// </remarks>
     public sealed class MarkupParser
@@ -236,7 +236,7 @@ namespace BlazorNative.Parsing
                 if (!inForeign)
                     _diagnostics.Warn(Locate(start), $"inline <{_atoms.Name(tag)}> is not drawn (SVG is drawn as an image only); its elements are laid out as plain ones");
             }
-            else if (!KnownAtoms.IsKnownElement(tag))
+            else if (!KnownAtoms.IsKnownElement(tag) && !KnownAtoms.IsCustomElementName(_atoms.Name(tag)))
                 _diagnostics.Warn(Locate(start), $"<{_atoms.Name(tag)}> is not an element the engine knows; it is laid out as a plain element");
             else if (tag == KnownAtoms.Script)
                 _diagnostics.Warn(Locate(start), "<script> never runs: the engine runs no scripts, only .NET code");
@@ -396,11 +396,11 @@ namespace BlazorNative.Parsing
                 _position++;
         }
 
-        /// <summary>A tag name: ASCII letters, digits and '-' (custom element names), interned.</summary>
+        /// <summary>A tag name: ASCII letters, digits and the other characters of custom element names, interned.</summary>
         private int ReadName(bool lowerCase, bool isTag)
         {
             int start = _position;
-            while (_position < _text.Length && (IsAsciiLetter(_text[_position]) || char.IsAsciiDigit(_text[_position]) || (isTag && _text[_position] == '-')))
+            while (_position < _text.Length && (IsAsciiLetter(_text[_position]) || char.IsAsciiDigit(_text[_position]) || (isTag && KnownAtoms.IsCustomNameChar(_text[_position]))))
                 _position++;
             return Intern(start, _position, lowerCase);
         }

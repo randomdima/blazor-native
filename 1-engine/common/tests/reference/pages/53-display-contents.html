@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x480">
+<title>Display contents</title>
+<style>
+/* Tech-Debt E23, what 52-template-layout left out: the children of display: contents in a flex container are flex items,
+   blockified by the nearest ancestor that makes a box (inline computes to block, min-width and min-height stay auto), its
+   ::before too; a custom element (nav-menu) styled as any element; an empty ::before or ::after (content: "") makes no
+   line, as an empty inline element does, unless it has inline padding; an empty list item's marker makes one. */
+body { margin: 12px; font-family: sans-serif; font-size: 14px; color: #1f2937; }
+.frame { width: 300px; margin-bottom: 8px; background: #e2e8f0; }
+.flex { display: flex; align-items: center; gap: 4px; }
+.contents { display: contents; color: #1d4ed8; }
+.flex span, .flex b { padding: 2px 6px; background: #bfdbfe; }
+.flex .contents::before { content: "pre"; padding: 2px; background: #fde68a; }
+.narrow { width: 120px; }
+.narrow span { white-space: nowrap; background: #fecaca; }
+nav-menu { display: contents; }
+.nav { display: flex; flex-direction: column; width: 200px; background: #0f172a; }
+.nav a { display: flex; height: 28px; align-items: center; padding: 0 12px; color: white; }
+.blocks > div { height: 16px; background: #a5b4fc; }
+.before::before { content: ""; }
+.after::after { content: ""; }
+.padded::before { content: ""; padding: 0 4px; background: #f472b6; }
+ul { margin: 0 0 8px; background: #bbf7d0; width: 200px; }
+</style>
+</head>
+<body>
+<div class="frame flex"><div class="contents"><span>one</span><b>two</b>loose<div class="contents"><span>nested</span></div></div></div>
+<div class="frame flex narrow"><div class="contents"><span>a long unbreakable item</span><span>b</span></div></div>
+<div class="nav"><nav-menu><a href="#">Home</a><a href="#">Counter</a></nav-menu></div>
+<div class="frame blocks before"><div></div></div>
+<div class="frame blocks after"><div></div><div></div></div>
+<div class="frame before after"></div>
+<div class="frame blocks padded"><div></div></div>
+<ul><li></li><li>item</li></ul>
+</body>
+</html>

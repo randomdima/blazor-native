@@ -116,7 +116,7 @@ namespace BlazorNative.Style
                 _initialComputed[i] = ValueComputer.Compute((CssProperty)i, _initial[i], context, null);
             _initialComputed[(int)CssProperty.FontSize] = CssValue.Length(ValueComputer.FontSize(_initial[(int)CssProperty.FontSize], _mediumFontSize, context), CssUnit.Px);
             Array.Copy(_initialComputed, _computed, _computed.Length);
-            ValueComputer.Adjust(_computed, null, isRoot: false, AllGroups);
+            ValueComputer.Adjust(_computed, flexItem: false, isRoot: false, AllGroups);
             for (int g = 0; g < _initialGroups.Length; g++)
                 _initialGroups[g] = NewGroup(g, GroupValues(g));
         }
@@ -594,7 +594,7 @@ namespace BlazorNative.Style
                 document.SiblingScans.Begin();
             try
             {
-                Visit(root, null, CustomProperties.Empty, ChildRestyle.None);
+                Visit(root, null, CustomProperties.Empty, ChildRestyle.None, inFlex: false, inFlexBefore: false);
             }
             finally
             {
@@ -641,7 +641,9 @@ namespace BlazorNative.Style
             RestyledBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
 
-        private void Visit(Element element, ComputedStyle parent, CustomProperties parentCustom, ChildRestyle fromParent)
+        /// <param name="inFlex">Whether the nearest ancestor that makes a box is a flex container, which blockifies the element (<see cref="ChildrenInFlex"/>).</param>
+        /// <param name="inFlexBefore"><paramref name="inFlex"/> as it was when the element was last styled.</param>
+        private void Visit(Element element, ComputedStyle parent, CustomProperties parentCustom, ChildRestyle fromParent, bool inFlex, bool inFlexBefore)
         {
             NodeFlags flags = element.Flags;
             bool subtree = fromParent == ChildRestyle.Subtrees || (flags & NodeFlags.StyleDirty) != 0 || element.Style == null
@@ -649,13 +651,16 @@ namespace BlazorNative.Style
             bool restyle = subtree || (flags & NodeFlags.SelfStyleDirty) != 0 || fromParent == ChildRestyle.All
                            || (fromParent == ChildRestyle.TakingNonInherited && element.Style.TakesParentsNonInherited);
             ChildRestyle toChildren = ChildRestyle.None;
+            bool childrenInFlex, childrenInFlexBefore;
             if (restyle)
             {
                 ComputedStyle before = element.Style;
                 CustomProperties customBefore = element.CustomProperties;
                 if (before == null && element.Tag == KnownAtoms.Input)
                     FormControl.Of(element);            // its checked attribute into the state before :checked is matched
-                element.Style = Compute(element, parent, parentCustom);
+                element.Style = Compute(element, parent, parentCustom, inFlex);
+                childrenInFlex = ChildrenInFlex(element.Style, inFlex);
+                childrenInFlexBefore = before == null ? childrenInFlex : ChildrenInFlex(before, inFlexBefore);
                 if (element.Parent is Document && element.Style.FontSize != _rootFontSize)
                 {
                     _rootFontSize = element.Style.FontSize;
@@ -664,7 +669,7 @@ namespace BlazorNative.Style
                 }
                 StyleChange change = ComputedStyle.Compare(before, element.Style);
                 bool matchUnchanged = !subtree && ((flags & NodeFlags.SelfStyleDirty) == 0 || (flags & NodeFlags.StyleAttributeOnly) != 0);
-                StyleChange generated = GeneratedStyles(element, matchUnchanged ? before : null, customBefore);
+                StyleChange generated = GeneratedStyles(element, matchUnchanged ? before : null, customBefore, childrenInFlex, childrenInFlex != childrenInFlexBefore);
                 if (generated == StyleChange.Transform)
                     generated = StyleChange.Paint;      // only an element's own box is rewritten in place
                 if (generated > change)
@@ -687,16 +692,27 @@ namespace BlazorNative.Style
                 toChildren = subtree ? ChildRestyle.Subtrees
                     : !ReferenceEquals(customBefore, element.CustomProperties) ? ChildRestyle.All
                     : ChildrenAffected(before, element.Style);      // the shown style, the animator's
+                if (childrenInFlex != childrenInFlexBefore && toChildren < ChildRestyle.All)
+                    toChildren = ChildRestyle.All;
             }
+            else
+                childrenInFlex = childrenInFlexBefore = ChildrenInFlex(element.Style, inFlex);
             bool descend = toChildren != ChildRestyle.None || (element.Flags & NodeFlags.ChildStyleDirty) != 0;
             element.Flags &= ~(NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty | NodeFlags.StyleAttributeOnly);
             if (!descend)
                 return;
             Enter(element);
             for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                Visit(child, element.Style, element.CustomProperties, toChildren);
+                Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore);
             Leave(element);
         }
+
+        /// <summary>
+        /// Whether the children of an element of <paramref name="style"/> are flex items: their box parent, the element's box,
+        /// or for <c>display: contents</c> its own box parent (<paramref name="inFlex"/>), is a flex container (CSS Display 3 §2.5, §2.7).
+        /// </summary>
+        private static bool ChildrenInFlex(ComputedStyle style, bool inFlex)
+            => style.Display.Keyword == CssKeywords.Contents ? inFlex : style.IsFlexContainer;
 
         /// <summary>
         /// What a child's style can have taken from <paramref name="before"/> that <paramref name="after"/> changes: what the
@@ -741,17 +757,19 @@ namespace BlazorNative.Style
         /// again where nothing it reads of the element's style changed (<see cref="GeneratedKept"/>); else null.
         /// </param>
         /// <param name="customBefore">The element's custom properties before this restyle.</param>
-        private StyleChange GeneratedStyles(Element element, ComputedStyle unchangedMatchBefore, CustomProperties customBefore)
+        /// <param name="inFlex">Whether the generated boxes are flex items (<see cref="ChildrenInFlex"/>).</param>
+        /// <param name="inFlexChanged">Whether <paramref name="inFlex"/> changed with this restyle.</param>
+        private StyleChange GeneratedStyles(Element element, ComputedStyle unchangedMatchBefore, CustomProperties customBefore, bool inFlex, bool inFlexChanged)
         {
             ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
-            bool mayKeep = unchangedMatchBefore != null && GeneratedMayBeKept(unchangedMatchBefore, element.Style);
+            bool mayKeep = unchangedMatchBefore != null && !inFlexChanged && GeneratedMayBeKept(unchangedMatchBefore, element.Style);
             bool customChanged = !ReferenceEquals(customBefore, element.CustomProperties);
             element.BeforeStyle = _rules.Before.IsEmpty ? null
-                : mayKeep && GeneratedKept(before, unchangedMatchBefore, element.Style, customChanged) ? before : Generated(element, _rules.Before, before);
+                : mayKeep && GeneratedKept(before, unchangedMatchBefore, element.Style, customChanged) ? before : Generated(element, _rules.Before, before, inFlex);
             element.AfterStyle = _rules.After.IsEmpty ? null
-                : mayKeep && GeneratedKept(after, unchangedMatchBefore, element.Style, customChanged) ? after : Generated(element, _rules.After, after);
+                : mayKeep && GeneratedKept(after, unchangedMatchBefore, element.Style, customChanged) ? after : Generated(element, _rules.After, after, inFlex);
             element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
-                ? mayKeep && GeneratedKept(marker, unchangedMatchBefore, element.Style, customChanged) ? marker : InheritedOnly(element, marker) : null;
+                ? mayKeep && GeneratedKept(marker, unchangedMatchBefore, element.Style, customChanged) ? marker : InheritedOnly(element, marker, inFlex) : null;
             StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
             StyleChange most = first > second ? first : second;
             return third > most ? third : most;
@@ -762,12 +780,10 @@ namespace BlazorNative.Style
 
         /// <summary>
         /// Whether the element's new style leaves what every generated style takes from it as it was: the groups that inherit,
-        /// none of them an animation's own (whose values move in place), and whether it is a flex container.
+        /// none of them an animation's own (whose values move in place). Whether they are flex items is the caller's.
         /// </summary>
         private static bool GeneratedMayBeKept(ComputedStyle was, ComputedStyle now)
         {
-            if (was.IsFlexContainer != now.IsFlexContainer)
-                return false;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
                 if ((InheritingGroups & 1 << g) != 0 && (now.Groups[g].IsPrivate || !ReferenceEquals(was.Groups[g], now.Groups[g])))
@@ -796,21 +812,21 @@ namespace BlazorNative.Style
         }
 
         /// <summary>A style inheriting from the element and setting nothing else: a list marker's (no ::marker rules are read yet).</summary>
-        private ComputedStyle InheritedOnly(Element element, ComputedStyle previous)
+        private ComputedStyle InheritedOnly(Element element, ComputedStyle previous, bool inFlex)
         {
             _matched.Clear();
             Cascade([]);
-            return ComputeValues(element.Style, element.CustomProperties, isRoot: false, previous, generated: true);
+            return ComputeValues(element.Style, element.CustomProperties, isRoot: false, previous, generated: true, inFlex);
         }
 
-        private ComputedStyle Generated(Element element, RuleBuckets rules, ComputedStyle previous)
+        private ComputedStyle Generated(Element element, RuleBuckets rules, ComputedStyle previous, bool inFlex)
         {
             Match(element, rules);
             if (_matched.Count == 0)
                 return null;
             Cascade([]);
             CustomProperties custom = CascadeCustom(element.CustomProperties, [], previous: null);
-            ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous, generated: true);
+            ComputedStyle style = ComputeValues(element.Style, custom, isRoot: false, previous, generated: true, inFlex);
             return style.Content.Kind == CssValueKind.Content && style.Display.Keyword != CssKeywords.None ? style : null;
         }
 
@@ -906,11 +922,11 @@ namespace BlazorNative.Style
         // ---- the cascade ----
 
         /// <summary>
-        /// The element's style under <paramref name="parent"/>. Groups equal to the element's present style's are kept, and
+        /// The element's style under <paramref name="parent"/>, blockified when <paramref name="inFlex"/>. Groups equal to the element's present style's are kept, and
         /// that style itself when all are, so a restyle that changes nothing allocates nothing; groups equal to the previous
         /// sibling's are shared.
         /// </summary>
-        private ComputedStyle Compute(Element element, ComputedStyle parent, CustomProperties parentCustom)
+        private ComputedStyle Compute(Element element, ComputedStyle parent, CustomProperties parentCustom, bool inFlex)
         {
             ElementsStyled++;
             Match(element, _rules.Elements);
@@ -925,7 +941,7 @@ namespace BlazorNative.Style
             {
                 if (_keyScratch.Length < _matched.Count)
                     _keyScratch = new int[_matched.Count * 2];
-                key = new CacheKey(_matched, inline, parent, parentCustom, _keyScratch);
+                key = new CacheKey(_matched, inline, parent, parentCustom, inFlex, _keyScratch);
                 if (_cache.TryGetValue(key, out (ComputedStyle Style, CustomProperties Custom) cached))
                 {
                     CacheHits++;
@@ -945,7 +961,7 @@ namespace BlazorNative.Style
             CustomProperties custom = CascadeCustom(parentCustom, inline, element.CustomProperties);
             element.CustomProperties = custom;
             _sibling = element.PreviousElementSibling?.Style;
-            ComputedStyle style = ComputeValues(parent, custom, isRoot, previous, generated: false);
+            ComputedStyle style = ComputeValues(parent, custom, isRoot, previous, generated: false, inFlex);
             _sibling = null;
             // A non-inherited value taken with inherit, which a var() or a style attribute can bring in past the matched
             // rules' check, comes from what the key leaves out. Equal keys take it alike, so the style is just not kept.
@@ -1270,24 +1286,24 @@ namespace BlazorNative.Style
         /// A pseudo-element's or a marker's style, which nothing inherits from: it notes whether it read a custom property
         /// (<see cref="ComputedStyle.ReadsCustom"/>), so that one reading none is kept when only its element's change (Tech-Debt S60).
         /// </param>
-        private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated)
+        /// <param name="inFlex">Whether the box is a flex item, which blockifies it: its box parent, not always <paramref name="parent"/>'s element, is a flex container (<see cref="ChildrenInFlex"/>).</param>
+        private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated, bool inFlex)
         {
             PhaseStart start = PhaseStart.Now();
-            ComputedStyle style = Values(parent, custom, isRoot, previous, generated);
+            ComputedStyle style = Values(parent, custom, isRoot, previous, generated, inFlex);
             if (PerformanceDiagnostics.Enabled)
                 _values = _values.Add(start);
             return style;
         }
 
-        private ComputedStyle Values(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated)
+        private ComputedStyle Values(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated, bool inFlex)
         {
             int substitutions = _substitutions;
             // Groups the cascade left alone are taken whole: an inherited group from the parent, a non-inherited one as
             // initial. Values are worked out only for the rest: groups with declarations, every group at the root, the
             // box group where blockification may change display, and a mixed group whose parent's inherited part differs.
-            bool parentFlex = parent is { IsFlexContainer: true };
             int compute = parent == null ? AllGroups : _declaredGroups;
-            if (parentFlex)
+            if (inFlex)
                 compute |= 1 << (int)CssGroup.Box;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
@@ -1343,7 +1359,7 @@ namespace BlazorNative.Style
                     };
                 }
             }
-            ValueComputer.Adjust(_computed, parent, isRoot, compute);
+            ValueComputer.Adjust(_computed, inFlex, isRoot, compute);
 
             bool readsCustom = generated && _substitutions != substitutions;
             bool sameGroups = previous != null && !previous.HasPrivateGroups && previous.TakesParentsNonInherited == takesParentsNonInherited
@@ -1662,8 +1678,8 @@ namespace BlazorNative.Style
         /// <summary>
         /// The matched rules (by identity), the style attribute's shared declarations (by identity, none when empty), and what
         /// a style takes from its parent once inherit on a non-inherited property is excluded: the groups that inherit
-        /// (<see cref="InheritingGroups"/>), the custom properties, and whether the parent is a flex container (which
-        /// blockifies its children). Equal groups are one object, so they compare by reference.
+        /// (<see cref="InheritingGroups"/>), the custom properties, and whether the box parent is a flex container (which
+        /// blockifies its children; the parent's own box parent when the parent is <c>display: contents</c>). Equal groups are one object, so they compare by reference.
         /// </summary>
         /// <remarks>
         /// The parent's groups are held as its style's array, which a style never changes: an animated style's own groups,
@@ -1680,7 +1696,7 @@ namespace BlazorNative.Style
             private readonly int _hash;
 
             /// <summary>A key over <paramref name="scratch"/> (grown as needed), to look up with; <see cref="CopyTo"/> copies it to insert.</summary>
-            public CacheKey(List<RuleEntry> matched, CssDeclaration[] inline, ComputedStyle parent, CustomProperties parentCustom, int[] scratch)
+            public CacheKey(List<RuleEntry> matched, CssDeclaration[] inline, ComputedStyle parent, CustomProperties parentCustom, bool inFlex, int[] scratch)
             {
                 _entries = scratch;
                 _count = matched.Count;
@@ -1696,7 +1712,7 @@ namespace BlazorNative.Style
                 foreach (int g in InheritingGroupIndices)
                     hash.Add(_parentGroups[g]);
                 _custom = parentCustom;
-                _flexParent = parent.IsFlexContainer;
+                _flexParent = inFlex;
                 hash.Add(_custom);
                 hash.Add(_flexParent);
                 _hash = hash.ToHashCode();

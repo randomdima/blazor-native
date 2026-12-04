@@ -735,8 +735,9 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// Out-of-flow boxes, text runs of spaces, tabs and line breaks only in a white-space mode that collapses them, and
-        /// elements' inline boxes without inline-axis margins, padding or borders holding only such text (CSS 2.1 §9.4.2: a line of
-        /// them is zero-height; Chromium makes none, as for the <c>blazor-focus-on-navigate</c> element FocusOnNavigate renders).
+        /// inline boxes of elements, <c>::before</c> and <c>::after</c> without inline-axis margins, padding or borders holding only
+        /// such text (CSS 2.1 §9.4.2: a line of them is zero-height; Chromium makes none, as for the <c>blazor-focus-on-navigate</c>
+        /// element FocusOnNavigate renders, or for <c>content: ""</c>). A list marker makes one, empty or not, as in Chromium.
         /// </summary>
         private static bool MakesNoLine(List<LayoutBox> run)
         {
@@ -744,7 +745,7 @@ namespace BlazorNative.Layout
             {
                 if (PositionedLayout.IsOutOfFlow(box))
                     continue;
-                if (box.Kind == BoxKind.Inline && box.Element != null && box.Generated == PseudoElement.None && !HasInlineEdges(box.Style)
+                if (box.Kind == BoxKind.Inline && box.Element != null && box.Generated != PseudoElement.Marker && !HasInlineEdges(box.Style)
                     && !box.Children.Exists(PositionedLayout.IsOutOfFlow) && MakesNoLine(box.Children))
                     continue;
                 if (box.Kind != BoxKind.Text)

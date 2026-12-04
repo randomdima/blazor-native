@@ -1,3 +1,5 @@
+using System;
+
 namespace BlazorNative
 {
     /// <summary>
@@ -46,6 +48,36 @@ namespace BlazorNative
         ];
 
         public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute;
+
+        /// <summary>
+        /// A valid custom element name (HTML §4.13.3): a lowercase ASCII letter, then name characters with a hyphen among them,
+        /// none an uppercase ASCII letter, and not one of the hyphenated names SVG and MathML took.
+        /// </summary>
+        public static bool IsCustomElementName(ReadOnlySpan<char> name)
+        {
+            if (name.Length < 2 || !char.IsAsciiLetterLower(name[0]) || !name.Contains('-'))
+                return false;
+            foreach (char c in name)
+            {
+                if (!char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && !IsCustomNameChar(c))
+                    return false;
+            }
+            return name switch
+            {
+                "annotation-xml" or "color-profile" or "font-face" or "font-face-src" or "font-face-uri" or "font-face-format"
+                    or "font-face-name" or "missing-glyph" => false,
+                _ => true,
+            };
+        }
+
+        /// <summary>
+        /// A character of a custom element name besides ASCII letters and digits (HTML's PCENChar); a surrogate stands for the
+        /// planes above, which PCENChar takes up to U+EFFFF.
+        /// </summary>
+        public static bool IsCustomNameChar(char c) => c is '-' or '.' or '_' or '·'
+            or >= 'À' and <= 'Ö' or >= 'Ø' and <= 'ö' or >= 'ø' and <= 'ͽ' or >= 'Ϳ' and <= '῿'
+            or '‌' or '‍' or '‿' or '⁀' or >= '⁰' and <= '↏' or >= 'Ⰰ' and <= '⿯'
+            or >= '、' and <= '퟿' or >= '\uD800' and <= '\uDFFF' or >= '豈' and <= '﷏' or >= 'ﷰ' and <= '�';
 
         /// <summary>HTML's void elements: no content and no end tag.</summary>
         public static bool IsVoid(int atom) => atom is Meta or Link or Base or Br or Hr or Img or Input or Area or Col or Embed or Source or Track or Wbr;

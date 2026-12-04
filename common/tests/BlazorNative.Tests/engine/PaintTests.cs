@@ -200,7 +200,7 @@ public class PaintTests
 
     private static LayoutBox Find(LayoutBox box, Element element)
     {
-        if (box.Element == element)
+        if (box.Element == element && box.Generated == PseudoElement.None)
             return box;
         foreach (LayoutBox child in box.Children)
         {

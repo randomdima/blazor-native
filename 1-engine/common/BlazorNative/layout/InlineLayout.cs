@@ -238,6 +238,9 @@ namespace BlazorNative.Layout
             }
             max = Math.Max(max, line);
             min = Math.Max(min, piece);
+            // Without soft wrapping its widest line is all a piece can be cut to (BreakLines takes forced breaks only).
+            if (box.WhiteSpace is CssKeywords.Nowrap or CssKeywords.Pre)
+                return (max, max);
             return (Math.Min(min, max), max);
         }
 

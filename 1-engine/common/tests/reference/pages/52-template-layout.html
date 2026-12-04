@@ -5,8 +5,8 @@
 <title>Template layout</title>
 <style>
 /* Hosting-Model-Plan HM9, what the Blazor templates showed against Chromium: display: contents (the Web App template's
-   nav-menu element: its children laid out as the parent's, here on a div, as the engine's parser knows no custom
-   element), an empty inline element between blocks making no line (FocusOnNavigate's blazor-focus-on-navigate, CSS 2.1
+   nav-menu element: its children laid out as the parent's, here on a div; 53-display-contents has the custom element
+   and the flex case), an empty inline element between blocks making no line (FocusOnNavigate's blazor-focus-on-navigate, CSS 2.1
    §9.4.2), and a flex container without a height centring its items in its min-height and stretching its lines into it
    (Flexbox §9.4 steps 8 and 15: the navbar's brand). The dialog hidden until open (Tech-Debt E15) is StyleTests'. */
 body { margin: 12px; font-family: sans-serif; font-size: 14px; color: #1f2937; }
