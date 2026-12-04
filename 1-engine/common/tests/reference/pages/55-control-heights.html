@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x420">
+<title>Control heights</title>
+<style>
+/* Tech-Debt S121, found by os.net's desktop (Calculator's keys): a button taller than its content centres it vertically,
+   as Chromium lays a button's content out in an anonymous box centred in it (HTML's button layout), inline-block or block,
+   sized by height, min-height or a flex item's stretch; content taller than the button stays at the top (safe centring).
+   A button whose display is flex lays out as that container, its content at the top. input buttons as the element. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.row { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+/* The user-agent sheet's differences that are not this page's (Tech-Debt S122) set alike in both. */
+button, input { font-family: sans-serif; font-size: 14px; border: 2px solid #767676; }
+input { white-space: pre; overflow: clip; }
+.h48 { height: 48px; }
+.h60 { height: 60px; width: 80px; }
+.min { min-height: 44px; }
+.block { display: block; width: 120px; height: 40px; }
+.pad { height: 50px; padding: 12px 6px 2px; }
+.small { height: 14px; font-size: 16px; }
+.lines { height: 70px; width: 70px; }
+.flex { display: flex; height: 40px; }
+.stretch { display: flex; height: 54px; width: 300px; gap: 6px; background: #f1f5f9; margin-bottom: 8px; }
+.key { width: 64px; height: 56px; border: 0; border-radius: 8px; background: #fb923c; color: white; font-size: 22px; }
+.span { background: #bfdbfe; }
+</style>
+</head>
+<body>
+<div class="row">
+  <button class="h48">Fixed</button>
+  <button class="h60">Wide</button>
+  <button class="min">Min</button>
+  <button class="pad">Padded</button>
+  <button class="small">Small</button>
+  <button class="lines">Two short lines</button>
+</div>
+<div class="row">
+  <input type="button" class="h48" value="Input">
+  <input type="submit" class="h60" value="Submit">
+  <input type="reset" class="min" value="Reset">
+  <button class="h48"><span class="span">Span</span> text</button>
+  <button class="key">&#247;</button>
+</div>
+<button class="block">Block</button>
+<div class="row" style="margin-top: 8px">
+  <button class="flex">Flex</button>
+</div>
+<div class="stretch">
+  <button>Stretched</button>
+  <input type="button" value="Stretched">
+</div>
+</body>
+</html>

@@ -52,6 +52,7 @@ public class LayoutTests(ITestOutputHelper output)
     [InlineData("46-table-collapse")]
     [InlineData("48-bootstrap-tables")]
     [InlineData("54-inline-white-space")]
+    [InlineData("55-control-heights")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

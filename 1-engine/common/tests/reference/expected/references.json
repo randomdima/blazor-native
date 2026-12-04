@@ -665,6 +665,13 @@
       "png_sha256": "62ec4c2ddd6df4bedbd891f22c65511cbecce2575ccea64fde55a3dc19dfcc7f",
       "style_sha256": "67516fe2617d92694f53a9064d1f2349f6bd30ae124f73f2940caea6e342f872",
       "viewport": [640,480]
+    },
+    "55-control-heights": {
+      "geometry_sha256": "db722d2ac1b0a076f4fa8be6624f6c8553536d05adcb794843f167e9537a0e03",
+      "nodes": 38,
+      "png_sha256": "9f7c65f0e60100c037cc984df210c86bd813fb93917c322d983f263d85e10e63",
+      "style_sha256": "0414f2caf52c8b660e3991bae8c0020dac8289ae33158c83368db242dc2a2c96",
+      "viewport": [640,420]
     }
   },
   "preferences": {

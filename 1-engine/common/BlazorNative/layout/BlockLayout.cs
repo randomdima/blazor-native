@@ -256,23 +256,35 @@ namespace BlazorNative.Layout
                 return;
             }
             if (forcedHeight >= 0)
-            {
                 box.Height = forcedHeight;
-                return;
-            }
-            int? height = box.Element != null ? Resolve(style.Height, containingHeight) : null;
-            if (height != null && BorderBox(style))
-                height = Math.Max(0, height.Value - vertical);
-            if (height == null && box.Element != null && RatioOf(style) is { } ratio)
+            else
             {
-                // aspect-ratio (CSS Sizing 4 §5.1): the height from the width, on the box-sizing box; content that is
-                // taller still grows the box unless it clips its overflow (the automatic minimum, §5.2).
-                int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
-                int fromRatio = BorderBox(style) ? Math.Max(0, (int)MathF.Round((content + horizontal) / ratio) - vertical) : (int)MathF.Round(content / ratio);
-                height = ScrollContainer(box, style.OverflowY) ? fromRatio : Math.Max(fromRatio, contentHeight);
+                int? height = box.Element != null ? Resolve(style.Height, containingHeight) : null;
+                if (height != null && BorderBox(style))
+                    height = Math.Max(0, height.Value - vertical);
+                if (height == null && box.Element != null && RatioOf(style) is { } ratio)
+                {
+                    // aspect-ratio (CSS Sizing 4 §5.1): the height from the width, on the box-sizing box; content that is
+                    // taller still grows the box unless it clips its overflow (the automatic minimum, §5.2).
+                    int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
+                    int fromRatio = BorderBox(style) ? Math.Max(0, (int)MathF.Round((content + horizontal) / ratio) - vertical) : (int)MathF.Round(content / ratio);
+                    height = ScrollContainer(box, style.OverflowY) ? fromRatio : Math.Max(fromRatio, contentHeight);
+                }
+                box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
             }
-            box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
+            int free = box.Height - vertical - contentHeight;
+            if (free > 0 && CentresContent(box))
+                MoveContent(box, free / 2);
         }
+
+        /// <summary>
+        /// A button whose display is not flex (or grid, or a table) lays its content out in an anonymous box centred
+        /// vertically in it (HTML §15.5.3, button layout), so a height, min-height or stretch beyond its content centres it;
+        /// content taller stays at the top, as Chromium centres it safely (<c>55-control-heights.html</c>).
+        /// </summary>
+        private static bool CentresContent(LayoutBox box)
+            => box.Element is { } element && (element.Tag == KnownAtoms.Button || box.Control == ControlKind.InputButton)
+                && !box.Replaced && box.Grid == null && !box.Style.IsFlexContainer;
 
         private enum ContentKind : byte
         {
