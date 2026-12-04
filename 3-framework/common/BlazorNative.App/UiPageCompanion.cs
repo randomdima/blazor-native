@@ -1,0 +1,31 @@
+namespace BlazorNative.App;
+
+/// <summary>
+/// What a native app runs beside its page because its startup or environment asked for it, not its components: the web
+/// mirror (Web-Mirror-Plan.md WM1). A host attaches each once its page exists, on the UI thread, and disposes it with the
+/// app; <c>BlazorNativeHost</c> takes them from the app's services.
+/// </summary>
+public interface IUiPageCompanion : IDisposable
+{
+    /// <summary>Called once, on the UI thread, before the page's first frame.</summary>
+    void Attach(UiAppPage app);
+}
+
+/// <summary>A native app's page as a <see cref="IUiPageCompanion"/> sees it.</summary>
+public sealed class UiAppPage(string name, UiPage page, StaticWebAssets assets, Func<string> location)
+{
+    /// <summary>The app's name in its messages.</summary>
+    public string Name { get; } = name;
+
+    public UiPage Page { get; } = page;
+
+    /// <summary>The app's files by URL; its <see cref="StaticWebAssets.BaseAddress"/> is the app's base.</summary>
+    public StaticWebAssets Assets { get; } = assets;
+
+    /// <summary>The app's address now (Blazor's <c>NavigationManager.Uri</c>), read on the UI thread.</summary>
+    public Func<string> Location { get; } = location;
+
+    /// <summary>The host page's markup and its absolute URL, for an app mounted into one; null for an app that renders the whole document.</summary>
+    public string HostPage { get; init; }
+    public string HostPageUrl { get; init; }
+}

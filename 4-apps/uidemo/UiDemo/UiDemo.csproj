@@ -21,6 +21,8 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(BlazorNative)' == 'true'">
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+    <!-- As BlazorNative.Sdk's package reference adds it: BLAZOR_NATIVE_WEB_MIRROR turns it on (Web-Mirror-Plan.md WM1). -->
+    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(BlazorNative)' != 'true'">
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />

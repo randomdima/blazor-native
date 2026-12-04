@@ -1,0 +1,460 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Channels;
+using BlazorNative.App;
+using BlazorNative.Mirror;
+
+namespace BlazorNative.WebMirror;
+
+/// <summary>
+/// The web mirror's server (Web-Mirror-Plan.md WM1): HTTP/1.1 on a loopback socket, GET and HEAD only, one request per
+/// connection; the viewer page and the app's static web assets under its base, read-only; a WebSocket per viewer at
+/// <see cref="SocketPath"/>, its mirror messages one binary message each.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A small listener rather than <c>HttpListener</c> (§7): it binds a free port with no race (<c>HttpListener</c> takes
+/// prefixes, so a free port must be guessed first), needs no URL reservation on Windows, runs under NativeAOT, and its
+/// refusals are all here to read and test. <c>WebSocket.CreateFromStream</c> speaks the protocol after the upgrade.
+/// </para>
+/// <para>
+/// Every request is refused (403) unless its <c>Host</c> is the loopback at this port (DNS rebinding) and it carries the
+/// run's token: in the query (<see cref="TokenParameter"/>), which sets a cookie for the rest, or in that cookie
+/// (<c>HttpOnly</c>, <c>SameSite=Strict</c>). The WebSocket also needs an <c>Origin</c> equal to the page's, so another
+/// site cannot open one. A path with a dot segment, a backslash or a NUL is refused (400); assets are found only through
+/// <see cref="StaticWebAssets"/>, which keeps every file under its roots.
+/// </para>
+/// </remarks>
+internal sealed class MirrorHttpServer : IDisposable
+{
+    /// <summary>Where the viewers' WebSocket is, at the server's root whatever the app's base.</summary>
+    public const string SocketPath = "/_blazor-native/mirror";
+
+    /// <summary>The query parameter of the viewers' URL that carries the token.</summary>
+    public const string TokenParameter = "bn-token";
+
+    /// <summary>The applier's URL under the app's base: the package's static web asset.</summary>
+    public const string ApplierPath = "_content/BlazorNative.WebMirror/mirror.js";
+
+    private const int MaxRequestBytes = 16 * 1024;
+    private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly UiAppPage _app;
+    private readonly TcpListener _listener;
+    private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    private readonly Action<ViewerConnection> _joined, _left;
+    private readonly byte[] _token;
+    private readonly string _basePath, _hostPagePath, _origin;
+    private readonly byte[] _viewerPage;
+    private readonly List<ViewerConnection> _connections = new List<ViewerConnection>();
+    private readonly Task _accepting;
+
+    public MirrorHttpServer(UiAppPage app, int port, Action<ViewerConnection> joined, Action<ViewerConnection> left)
+    {
+        (_app, _joined, _left) = (app, joined, left);
+        var appBase = new Uri(app.Assets.BaseAddress);
+        _origin = appBase.GetLeftPart(UriPartial.Authority);
+        _basePath = appBase.AbsolutePath;
+        _hostPagePath = app.HostPageUrl is { } hostPage && Uri.TryCreate(hostPage, UriKind.Absolute, out Uri hostPageUri) ? hostPageUri.AbsolutePath : null;
+        _viewerPage = Encoding.UTF8.GetBytes(ViewerPage.Of(app.HostPage, _basePath));
+        Token = Base64Url(RandomNumberGenerator.GetBytes(32));
+        _token = Encoding.ASCII.GetBytes(Token);
+        _listener = new TcpListener(IPAddress.Loopback, port);
+        _listener.Start();
+        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        _accepting = Task.Run(Accept);
+    }
+
+    public int Port { get; }
+
+    /// <summary>The run's token, unguessable: 32 random bytes.</summary>
+    public string Token { get; }
+
+    public string ViewerUrl => $"http://127.0.0.1:{Port}{_basePath}?{TokenParameter}={Token}";
+
+    private string Cookie => $"bn-mirror-{Port}";
+
+    private async Task Accept()
+    {
+        while (!_stopping.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(_stopping.Token);
+            }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException)
+            {
+                return;
+            }
+            _ = Task.Run(() => Serve(client));
+        }
+    }
+
+    private async Task Serve(TcpClient client)
+    {
+        bool upgraded = false;
+        try
+        {
+            NetworkStream stream = client.GetStream();
+            Request request;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token))
+            {
+                timeout.CancelAfter(s_requestTimeout);
+                request = await Request.Read(stream, MaxRequestBytes, timeout.Token);
+            }
+            if (request == null)
+                return;
+            Response response = Answer(request);
+            if (response.Upgrade)
+            {
+                await stream.WriteAsync(response.Head(), _stopping.Token);
+                upgraded = true;
+                await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }));
+                return;
+            }
+            if (response.Refusal != null && response.Status != 404)
+                Console.WriteLine($"{_app.Name}: web mirror: refused {request.Method} {request.Path}: {response.Refusal}");
+            await stream.WriteAsync(response.Head(), _stopping.Token);
+            if (request.Method == "GET" && response.Body.Length > 0)
+                await stream.WriteAsync(response.Body, _stopping.Token);
+        }
+        catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException or WebSocketException)
+        {
+        }
+        finally
+        {
+            if (!upgraded)
+                client.Dispose();
+        }
+    }
+
+    /// <summary>What a request gets: a refusal, the viewer page, an asset, or the WebSocket's upgrade.</summary>
+    internal Response Answer(Request request)
+    {
+        if (request.Method is not ("GET" or "HEAD"))
+            return Response.Refuse(405, "Method Not Allowed", "only GET and HEAD");
+        if (request.Target.Length == 0 || request.Target[0] != '/')
+            return Response.Refuse(400, "Bad Request", "not a path");
+        if (!SafePath(request.Path))
+            return Response.Refuse(400, "Bad Request", "a dot segment, backslash or NUL in the path");
+        string host = request.Header("host");
+        if (host != $"127.0.0.1:{Port}" && host != $"localhost:{Port}" && host != $"[::1]:{Port}")
+            return Response.Refuse(403, "Forbidden", $"Host {host ?? "missing"} is not this server's loopback address");
+        bool tokenInQuery = SameToken(request.Query(TokenParameter));
+        if (!tokenInQuery && !SameToken(request.Cookie(Cookie)))
+            return Response.Refuse(403, "Forbidden", "no valid token");
+        if (request.Path == SocketPath)
+            return Upgrade(request, host);
+        if (!request.Path.StartsWith(_basePath, StringComparison.Ordinal))
+            return Response.Refuse(404, "Not Found", "outside the app's base");
+        Response answer = Resource(request.Path);
+        if (tokenInQuery && answer.Status == 200)
+            answer.Headers.Add($"Set-Cookie: {Cookie}={Token}; Path=/; HttpOnly; SameSite=Strict");
+        return answer;
+    }
+
+    /// <summary>The viewer page for the base, the host page and the app's routes; the applier; else the app's own file.</summary>
+    private Response Resource(string path)
+    {
+        if (path == _basePath || path == _hostPagePath)
+            return ViewerPageResponse();
+        string url = _origin + path;
+        if (path == _basePath + ApplierPath && !_app.Assets.TryFind(url, out _, out _))
+            return Response.Ok("text/javascript; charset=utf-8", EmbeddedApplier());
+        if (_app.Assets.TryFind(url, out string file, out string contentType))
+        {
+            try
+            {
+                return Response.Ok(contentType.StartsWith("text/", StringComparison.Ordinal) && !contentType.Contains("charset", StringComparison.Ordinal) ? contentType + "; charset=utf-8" : contentType,
+                    File.ReadAllBytes(file));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Response.Refuse(404, "Not Found", "unreadable");
+            }
+        }
+        // A route of the app (no extension): the viewer page, which shows the app wherever it is.
+        return Path.HasExtension(path) ? Response.Refuse(404, "Not Found", "no such asset") : ViewerPageResponse();
+    }
+
+    private Response ViewerPageResponse()
+    {
+        Response page = Response.Ok("text/html; charset=utf-8", _viewerPage);
+        // The applier alone runs: no inline script or handler attribute, nothing framing the page (a mirrored iframe of
+        // the app's own URL would mirror the app again inside itself: nested documents are WM5's).
+        page.Headers.Add("Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+        return page;
+    }
+
+    private static byte[] s_applier;
+
+    private static byte[] EmbeddedApplier()
+    {
+        if (s_applier != null)
+            return s_applier;
+        using Stream stream = typeof(MirrorHttpServer).Assembly.GetManifestResourceStream("mirror.js");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return s_applier = copy.ToArray();
+    }
+
+    private Response Upgrade(Request request, string host)
+    {
+        string origin = request.Header("origin");
+        if (origin != "http://" + host)
+            return Response.Refuse(403, "Forbidden", $"Origin {origin ?? "missing"} is not the page's");
+        if (!string.Equals(request.Header("upgrade"), "websocket", StringComparison.OrdinalIgnoreCase)
+            || request.Header("connection")?.Contains("upgrade", StringComparison.OrdinalIgnoreCase) != true
+            || request.Header("sec-websocket-version") != "13" || request.Header("sec-websocket-key") is not { Length: > 0 } key)
+            return Response.Refuse(400, "Bad Request", "not a WebSocket upgrade");
+        string accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key.Trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+        var response = new Response(101, "Switching Protocols", null, []) { Upgrade = true };
+        response.Headers.Add("Upgrade: websocket");
+        response.Headers.Add("Connection: Upgrade");
+        response.Headers.Add($"Sec-WebSocket-Accept: {accept}");
+        return response;
+    }
+
+    private bool SameToken(string presented)
+        => presented != null && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(presented), _token);
+
+    /// <summary>A decoded path with no <c>.</c> or <c>..</c> segment, backslash or NUL.</summary>
+    internal static bool SafePath(string path)
+    {
+        if (path.Contains('\\') || path.Contains('\0'))
+            return false;
+        foreach (string segment in path.Split('/'))
+        {
+            if (segment is "." or "..")
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>A viewer's WebSocket: joined to the app's fan-out until either side closes it.</summary>
+    private async Task Run(TcpClient client, WebSocket socket)
+    {
+        var viewer = new ViewerConnection(socket);
+        lock (_connections)
+            _connections.Add(viewer);
+        _joined(viewer);
+        try
+        {
+            await viewer.Run(_stopping.Token);
+        }
+        finally
+        {
+            viewer.Closed = true;
+            _left(viewer);
+            lock (_connections)
+                _connections.Remove(viewer);
+            socket.Dispose();
+            client.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        ViewerConnection[] open;
+        lock (_connections)
+            open = [.. _connections];
+        foreach (ViewerConnection viewer in open)
+            viewer.Close("the app closed");
+        Task.WaitAll([.. open.Select(viewer => viewer.Done)], TimeSpan.FromMilliseconds(500));
+        _stopping.Cancel();
+        _listener.Stop();
+        try
+        {
+            _accepting.Wait(TimeSpan.FromSeconds(1));
+        }
+        catch (AggregateException)
+        {
+        }
+        _stopping.Dispose();
+    }
+
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+/// <summary>A response's status, headers and body.</summary>
+internal sealed class Response(int status, string reason, string contentType, byte[] body)
+{
+    public int Status { get; } = status;
+    public byte[] Body { get; } = body;
+    public List<string> Headers { get; } = new List<string>();
+    public bool Upgrade { get; init; }
+
+    /// <summary>Why it was refused, for the log; null for an answer.</summary>
+    public string Refusal { get; private init; }
+
+    public static Response Ok(string contentType, byte[] body) => new Response(200, "OK", contentType, body);
+
+    public static Response Refuse(int status, string reason, string why) => new Response(status, reason, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(reason + "\n")) { Refusal = why };
+
+    public byte[] Head()
+    {
+        var head = new StringBuilder($"HTTP/1.1 {Status} {reason}\r\n");
+        if (!Upgrade)
+        {
+            head.Append($"Content-Type: {contentType}\r\nContent-Length: {Body.Length}\r\nCache-Control: no-store\r\n");
+            head.Append("X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n");
+        }
+        foreach (string header in Headers)
+            head.Append(header).Append("\r\n");
+        return Encoding.ASCII.GetBytes(head.Append("\r\n").ToString());
+    }
+}
+
+/// <summary>A request's line and headers, as far as the server reads them.</summary>
+internal sealed class Request
+{
+    private readonly Dictionary<string, string> _headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private string _query;
+
+    public string Method { get; private init; }
+
+    /// <summary>The request target as sent.</summary>
+    public string Target { get; private init; }
+
+    /// <summary>The target's path, percent-decoded.</summary>
+    public string Path { get; private set; }
+
+    public string Header(string name) => _headers.GetValueOrDefault(name);
+
+    /// <summary>A query parameter's first value, decoded; null without one.</summary>
+    public string Query(string name)
+    {
+        foreach (string pair in (_query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int equals = pair.IndexOf('=');
+            if (equals > 0 && Uri.UnescapeDataString(pair[..equals]) == name)
+                return Uri.UnescapeDataString(pair[(equals + 1)..]);
+        }
+        return null;
+    }
+
+    public string Cookie(string name)
+    {
+        foreach (string pair in (Header("cookie") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int equals = pair.IndexOf('=');
+            if (equals > 0 && pair[..equals] == name)
+                return pair[(equals + 1)..];
+        }
+        return null;
+    }
+
+    /// <summary>The request read from <paramref name="stream"/> up to its blank line; null for a client that closed, or sent too much or no request line.</summary>
+    public static async Task<Request> Read(Stream stream, int maxBytes, CancellationToken cancel)
+    {
+        var buffer = new byte[maxBytes];
+        int length = 0, end;
+        while ((end = buffer.AsSpan(0, length).IndexOf("\r\n\r\n"u8)) < 0)
+        {
+            if (length == buffer.Length)
+                return null;
+            int read = await stream.ReadAsync(buffer.AsMemory(length), cancel);
+            if (read == 0)
+                return null;
+            length += read;
+        }
+        return Parse(Encoding.Latin1.GetString(buffer, 0, end));
+    }
+
+    /// <summary>A request's head (no blank line); null when its request line is not <c>METHOD TARGET HTTP/1.x</c>.</summary>
+    internal static Request Parse(string head)
+    {
+        string[] lines = head.Split("\r\n");
+        string[] parts = lines[0].Split(' ');
+        if (parts.Length != 3 || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal))
+            return null;
+        string target = parts[1];
+        int question = target.IndexOf('?');
+        var request = new Request { Method = parts[0], Target = target, _query = question >= 0 ? target[(question + 1)..] : null };
+        request.Path = Uri.UnescapeDataString(question >= 0 ? target[..question] : target);
+        foreach (string line in lines.AsSpan(1))
+        {
+            int colon = line.IndexOf(':');
+            if (colon > 0)
+                request._headers.TryAdd(line[..colon].Trim(), line[(colon + 1)..].Trim());
+        }
+        return request;
+    }
+}
+
+/// <summary>
+/// One viewer's WebSocket: the fan-out's messages queued (<see cref="Send"/>, from the UI thread, never blocking) and
+/// sent by a task of its own; what the viewer sends is read and dropped (input is WM3's), its close ends it.
+/// </summary>
+internal sealed class ViewerConnection(WebSocket socket)
+{
+    private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly TaskCompletionSource _done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Its viewer in the fan-out, once the UI thread took it in; the UI thread's alone.</summary>
+    public MirrorViewer Viewer { get; set; }
+
+    public volatile bool Closed;
+
+    public Task Done => _done.Task;
+
+    public void Send(byte[] message) => _queue.Writer.TryWrite(message);
+
+    /// <summary>A mirror close message with the reason, then the WebSocket's close.</summary>
+    public void Close(string reason)
+    {
+        _queue.Writer.TryWrite(MirrorEncoding.Close(reason));
+        _queue.Writer.TryComplete();
+    }
+
+    public async Task Run(CancellationToken stopping)
+    {
+        try
+        {
+            Task sending = Sending(stopping), receiving = Receiving(stopping);
+            await Task.WhenAny(sending, receiving);
+            _queue.Writer.TryComplete();
+            Closed = true;
+            await Task.WhenAll(sending, receiving).WaitAsync(TimeSpan.FromSeconds(2)).ContinueWith(_ => { }, TaskScheduler.Default);
+        }
+        finally
+        {
+            _done.TrySetResult();
+        }
+    }
+
+    private async Task Sending(CancellationToken stopping)
+    {
+        try
+        {
+            await foreach (byte[] message in _queue.Reader.ReadAllAsync(stopping))
+                await socket.SendAsync(message, WebSocketMessageType.Binary, endOfMessage: true, stopping);
+            if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", stopping);
+        }
+        catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task Receiving(CancellationToken stopping)
+    {
+        var buffer = new byte[4096];
+        try
+        {
+            while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
+            {
+                ValueWebSocketReceiveResult received = await socket.ReceiveAsync(buffer.AsMemory(), stopping);
+                if (received.MessageType == WebSocketMessageType.Close)
+                    return;
+            }
+        }
+        catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+}

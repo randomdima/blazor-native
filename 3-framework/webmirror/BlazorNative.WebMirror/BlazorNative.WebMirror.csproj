@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- The web mirror (Web-Mirror-Plan.md WM1): a native app's window document served live to browsers on the loopback, a
+       snapshot on join and the mirror's batches after it over a WebSocket. The server, the viewer page and the wiring into
+       an app's page; the fan-out and snapshot are the mirror's (BlazorNative.Mirror). The viewer's applier script is a
+       static web asset of this package (wwwroot/mirror.js, _content/BlazorNative.WebMirror/), and embedded for an app
+       whose build has no static web assets. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Serves a native Blazor Native app's live page to browsers on this machine: the same controls in the same state, read-only for now.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
+    <ProjectReference Include="../../../1-engine/mirror/BlazorNative.Mirror/BlazorNative.Mirror.csproj" />
+    <ProjectReference Include="../../common/BlazorNative.App/BlazorNative.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot/mirror.js" LogicalName="mirror.js" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+</Project>

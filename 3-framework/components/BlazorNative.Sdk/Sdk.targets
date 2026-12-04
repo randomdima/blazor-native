@@ -12,5 +12,8 @@
        source (no Version.props) there is no version to name: the project references BlazorNative.Components itself (UiDemo). -->
   <ItemGroup Condition="'$(BlazorNative)' == 'true' and '$(BlazorNativeVersion)' != ''">
     <PackageReference Include="BlazorNative.Components" Version="$(BlazorNativeVersion)" />
+    <!-- The web mirror, off unless the app's startup registers it or BLAZOR_NATIVE_WEB_MIRROR asks for it
+         (Web-Mirror-Plan.md WM1); BlazorNativeWebMirror=false leaves it out. -->
+    <PackageReference Include="BlazorNative.WebMirror" Version="$(BlazorNativeVersion)" Condition="'$(BlazorNativeWebMirror)' != 'false'" />
   </ItemGroup>
 </Project>

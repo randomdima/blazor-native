@@ -184,6 +184,25 @@ namespace BlazorNative.Dom
             return taken;
         }
 
+        /// <summary>
+        /// Records that build the document as it stands from an empty one, with the ids the feed has given, as the first take
+        /// after <see cref="Subscribe"/> does: what a subscriber that joins late starts from (Web-Mirror-Plan.md WM1).
+        /// </summary>
+        /// <remarks>
+        /// The span is the feed's own storage, as <see cref="Take"/>'s is, and the last take's span is no longer valid after
+        /// it. Only right after a take, so every known node is in the tree and nothing is pending.
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">Records are pending: take them first.</exception>
+        public ReadOnlySpan<Mutation> Describe()
+        {
+            if (_count != 0)
+                throw new InvalidOperationException("the feed has records not taken: a description comes right after a take");
+            Describe(Document);
+            var described = new ReadOnlySpan<Mutation>(_records, 0, _count);
+            _count = 0;
+            return described;
+        }
+
         /// <summary>Stops reporting: the document's nodes lose their ids, records not taken are dropped.</summary>
         public void Dispose()
         {
@@ -292,6 +311,35 @@ namespace BlazorNative.Dom
             }
             if (node is Element { ControlState: { } control })
                 ControlMade(control);                           // after the children: a select's choice names one
+        }
+
+        /// <summary><see cref="Introduce"/>'s records for a node that has its id, and the nodes under it.</summary>
+        private void Describe(Node node)
+        {
+            int id = node.FeedId;
+            switch (node)
+            {
+                case Element element:
+                    Add(new Mutation(MutationKind.CreateElement, id, 0, 0, element.Tag, null, 0, 0));
+                    for (int i = 0; i < element.AttributeCount; i++)
+                        AttributeSet(element, element.AttributeName(i), element.AttributeValue(i));
+                    break;
+                case TextNode text:
+                    Add(new Mutation(MutationKind.CreateText, id, 0, 0, 0, text.Data, 0, 0));
+                    return;
+                case Comment comment:
+                    Add(new Mutation(MutationKind.CreateComment, id, 0, 0, 0, comment.Data, 0, 0));
+                    return;
+            }
+            for (Node child = ((ParentNode)node).FirstChild; child != null; child = child.NextSibling)
+            {
+                if (child.FeedId == 0)
+                    continue;                                   // after a take every node in the tree has one
+                Describe(child);
+                Add(new Mutation(MutationKind.Insert, child.FeedId, id, 0, 0, null, 0, 0));
+            }
+            if (node is Element { ControlState: { } control })
+                ControlMade(control);
         }
 
         private int NewId(Node node)

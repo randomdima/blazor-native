@@ -17,6 +17,7 @@
     <Project Path="3-framework/common/BlazorNative.App/BlazorNative.App.csproj" />
     <Project Path="3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
     <Project Path="3-framework/components/BlazorNative.Sdk/BlazorNative.Sdk.csproj" />
+    <Project Path="3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
   </Folder>
   <Folder Name="/4-apps/">
     <Project Path="4-apps/BlazorNative.Samples.csproj" />

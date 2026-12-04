@@ -1,0 +1,342 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using BlazorNative.App;
+using BlazorNative.Components;
+using BlazorNative.Dom;
+using BlazorNative.Mirror;
+using BlazorNative.Tests.Components;
+using BlazorNative.Text;
+using BlazorNative.WebMirror;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BlazorNative.Tests;
+
+/// <summary>
+/// The web mirror (Web-Mirror-Plan.md WM1): a Blazor app registered with it serves its window document on the loopback;
+/// viewers over real WebSockets get the document on joining and each change after, one mirror message per WebSocket
+/// message, decoded here by the engine's applier; the server refuses what it must. Off screen at 800×600.
+/// </summary>
+[Collection(TextPorts.Collection)]
+public class WebMirrorTests
+{
+    private const string HostPage = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8" />
+            <title>Hosted</title>
+            <base href="/" />
+            <style>#blazor-error-ui { display: none; }</style>
+            <script type="importmap"></script>
+        </head>
+        <body>
+            <div id="app"><div class="loading-progress-text">Loading</div></div>
+            <script src="_framework/blazor.webassembly.js"></script>
+        </body>
+        </html>
+        """;
+
+    private const int Width = 800, Height = 600;
+
+    /// <summary>The app with the mirror registered at its startup, driven as the host's loop drives it.</summary>
+    private sealed class MirroredApp : IDisposable
+    {
+        public readonly BlazorNativeHost Host;
+        public readonly WebMirrorService Mirror;
+        public string Url;
+
+        public MirroredApp()
+        {
+            BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+            builder.HostPageMarkup = HostPage;
+            builder.StartPath = "counter";
+            builder.RootComponents.Add<HostedRoutes>("#app");
+            builder.RootComponents.Add<HeadOutlet>("head::after");
+            builder.Services.AddWebMirror(options => options.Started = url => Url = url);
+            Host = builder.Build();
+            var text = (TextPort)TextPorts.Vendored;
+            Host.Start(text, new GlyphCache(text));
+            Mirror = Host.Services.GetRequiredService<WebMirrorService>();
+            for (int i = 0; i < 3; i++)
+                Frame();                                        // settled: FocusOnNavigate's focus after the first layout
+        }
+
+        public Document Document => Host.Page.Document;
+
+        public int Port => new Uri(Url).Port;
+
+        public string Token => Url[(Url.IndexOf('=') + 1)..];
+
+        /// <summary>A pass of the host's loop: its work, the update, then the mirror (the page's AfterUpdate).</summary>
+        public void Frame()
+        {
+            Host.Pump();
+            Host.Page.View.Update(Width, Height);
+            Mirror.Flush();
+        }
+
+        public void Click(string id)
+        {
+            Layout.LayoutRect box = Host.Page.View.Layout.BoxOf(Document.GetElementById(id));
+            int x = (box.X + box.Width / 2) / 64, y = (box.Y + box.Height / 2) / 64;
+            Host.Page.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
+            Host.Page.Interaction.PointerUp(Interaction.PrimaryButton, x, y);
+        }
+
+        public void Dispose() => Host.Dispose();
+    }
+
+    /// <summary>A viewer over a real WebSocket, its messages applied by the engine's applier to a document of its own.</summary>
+    private sealed class SocketViewer : IDisposable
+    {
+        private readonly MirroredApp _app;
+        private readonly MirrorChannel _into;
+        public readonly ClientWebSocket Socket = new ClientWebSocket();
+        public readonly MirrorApplier Applier;
+
+        public SocketViewer(MirroredApp app)
+        {
+            _app = app;
+            (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
+            (_into, Applier) = (guest, new MirrorApplier(host, TextPorts.Vendored));
+            Socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{app.Port}");
+            Socket.ConnectAsync(new Uri($"ws://127.0.0.1:{app.Port}{MirrorHttpServer.SocketPath}?{MirrorHttpServer.TokenParameter}={app.Token}"), CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        /// <summary>The next WebSocket message, the app's loop run until it comes: one whole mirror message.</summary>
+        public byte[] Next()
+        {
+            Task<byte[]> receiving = Receive(Socket);
+            var clock = Stopwatch.StartNew();
+            while (!receiving.IsCompleted && clock.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                _app.Frame();
+                Thread.Sleep(2);
+            }
+            Assert.True(receiving.IsCompleted, "no message within 10 s");
+            return receiving.Result;
+        }
+
+        /// <summary>The next message, applied; the viewer's document as text.</summary>
+        public string Apply()
+        {
+            byte[] message = Next();
+            Assert.Equal(MirrorMessage.Batch, MirrorEncoding.KindOf(message));
+            _into.Send(message);
+            Applier.Apply();
+            return MirrorTests.Describe(Applier.Document);
+        }
+
+        public void Dispose() => Socket.Dispose();
+    }
+
+    private static byte[] Wait(Task<byte[]> task) => task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+
+    private static async Task<byte[]> Receive(WebSocket socket)
+    {
+        var buffer = new byte[1 << 16];
+        using var message = new MemoryStream();
+        WebSocketReceiveResult part;
+        do
+        {
+            part = await socket.ReceiveAsync(buffer, CancellationToken.None);
+            if (part.MessageType == WebSocketMessageType.Close)
+                return null;
+            Assert.Equal(WebSocketMessageType.Binary, part.MessageType);
+            message.Write(buffer, 0, part.Count);
+        }
+        while (!part.EndOfMessage);
+        return message.ToArray();
+    }
+
+    [Fact]
+    public void AViewerGetsTheDocumentAsItStandsThenEachChange()
+    {
+        using var app = new MirroredApp();
+        Assert.StartsWith("http://127.0.0.1:", app.Url);
+        using var viewer = new SocketViewer(app);
+        Assert.Equal(MirrorTests.Describe(app.Document), viewer.Apply());
+        Assert.Equal("https://blazor-native.invalid/counter", viewer.Applier.Url);
+        Assert.Equal(1, app.Mirror.Viewers);
+
+        app.Click("increment");
+        Assert.Equal(MirrorTests.Describe(app.Document), viewer.Apply());
+        Assert.Equal("Current count: 1", viewer.Applier.Document.GetElementById("count").TextContent);
+    }
+
+    [Fact]
+    public void ALateViewerJoinsEqualAndBothFollowAfter()
+    {
+        using var app = new MirroredApp();
+        using var first = new SocketViewer(app);
+        first.Apply();
+        app.Click("increment");
+        first.Apply();
+
+        using var late = new SocketViewer(app);
+        Assert.Equal(MirrorTests.Describe(app.Document), late.Apply());
+        Assert.Equal("Current count: 1", late.Applier.Document.GetElementById("count").TextContent);
+
+        app.Click("increment");
+        Assert.Equal(MirrorTests.Describe(app.Document), first.Apply());
+        Assert.Equal(MirrorTests.Describe(app.Document), late.Apply());
+        Assert.Equal("Current count: 2", late.Applier.Document.GetElementById("count").TextContent);
+        Assert.Equal(2, app.Mirror.Viewers);
+    }
+
+    [Fact]
+    public void TheAppClosingTellsItsViewersAndTheFeedGoesOffWhenTheyLeave()
+    {
+        var app = new MirroredApp();
+        var viewer = new SocketViewer(app);
+        viewer.Apply();
+        Assert.NotNull(app.Document.Feed);
+        app.Mirror.Dispose();
+        Assert.Null(app.Document.Feed);
+        byte[] close = Wait(Receive(viewer.Socket));
+        Assert.Equal(MirrorMessage.Close, MirrorEncoding.KindOf(close));
+        Assert.Null(Wait(Receive(viewer.Socket)));                      // then the WebSocket's close
+        viewer.Dispose();
+        app.Dispose();
+
+        using var again = new MirroredApp();
+        var leaving = new SocketViewer(again);
+        leaving.Apply();
+        Wait(leaving.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None).ContinueWith(_ => (byte[])null));
+        var clock = Stopwatch.StartNew();
+        while (again.Mirror.Viewers > 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            again.Frame();
+            Thread.Sleep(2);
+        }
+        Assert.Equal(0, again.Mirror.Viewers);
+        Assert.Null(again.Document.Feed);
+        leaving.Dispose();
+    }
+
+    [Fact]
+    public void WithNoViewerTheMirrorCostsNoAllocationPerFrame()
+    {
+        using var app = new MirroredApp();
+        Assert.Null(app.Document.Feed);
+        for (int i = 0; i < 10; i++)
+            app.Mirror.Flush();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            app.Mirror.Flush();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>A raw request's status line and headers, and its body.</summary>
+    private static (int Status, string Head, string Body) Raw(int port, string request)
+    {
+        using var client = new TcpClient();
+        client.Connect(IPAddress.Loopback, port);
+        using NetworkStream stream = client.GetStream();
+        stream.ReadTimeout = 5000;
+        stream.Write(Encoding.ASCII.GetBytes(request));
+        var received = new MemoryStream();
+        var buffer = new byte[4096];
+        int end;
+        while ((end = received.GetBuffer().AsSpan(0, (int)received.Length).IndexOf("\r\n\r\n"u8)) < 0)
+        {
+            int read = stream.Read(buffer);
+            if (read == 0)
+                break;
+            received.Write(buffer, 0, read);
+        }
+        Assert.True(end >= 0, "no response head");
+        string head = Encoding.ASCII.GetString(received.GetBuffer(), 0, end);
+        int status = int.Parse(head.Split(' ')[1]);
+        if (status == 101)
+            return (status, head, "");
+        int length = int.Parse(head.Split("\r\n").First(line => line.StartsWith("Content-Length:", StringComparison.Ordinal))["Content-Length:".Length..]);
+        while (received.Length < end + 4 + length)
+        {
+            int read = stream.Read(buffer);
+            if (read == 0)
+                break;
+            received.Write(buffer, 0, read);
+        }
+        return (status, head, Encoding.UTF8.GetString(received.GetBuffer(), end + 4, (int)received.Length - end - 4));
+    }
+
+    private static string Get(int port, string target, string host = null, string extra = "")
+        => $"GET {target} HTTP/1.1\r\nHost: {host ?? $"127.0.0.1:{port}"}\r\n{extra}\r\n";
+
+    [Fact]
+    public void TheServerRefusesWhatItMust()
+    {
+        using var app = new MirroredApp();
+        int port = app.Port;
+        string token = $"{MirrorHttpServer.TokenParameter}={app.Token}";
+
+        (int status, string head, string body) = Raw(port, Get(port, $"/counter?{token}"));
+        Assert.Equal(200, status);
+        Assert.Contains($"Set-Cookie: bn-mirror-{port}={app.Token}; Path=/; HttpOnly; SameSite=Strict", head);
+        Assert.Contains("Content-Security-Policy: script-src 'self'", head);
+        Assert.Contains("<script src=\"/_content/BlazorNative.WebMirror/mirror.js\" defer></script>", body);
+        Assert.DoesNotContain("blazor.webassembly.js", body);
+        Assert.DoesNotContain("importmap", body);
+        Assert.Equal(200, Raw(port, Get(port, "/", extra: $"Cookie: other=1; bn-mirror-{port}={app.Token}\r\n")).Status);
+        Assert.Equal(200, Raw(port, Get(port, $"/_content/BlazorNative.WebMirror/mirror.js?{token}")).Status);
+
+        // No token, a wrong one, another port's cookie.
+        Assert.Equal(403, Raw(port, Get(port, "/")).Status);
+        Assert.Equal(403, Raw(port, Get(port, "/?bn-token=" + new string('A', app.Token.Length))).Status);
+        Assert.Equal(403, Raw(port, Get(port, "/", extra: $"Cookie: bn-mirror-{port + 1}={app.Token}\r\n")).Status);
+        // A host name other than the loopback's (DNS rebinding).
+        Assert.Equal(403, Raw(port, Get(port, $"/?{token}", host: $"attacker.example:{port}")).Status);
+        // Leaving the app's files, however spelled.
+        foreach (string path in (string[])["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/..%2f..%2fetc%2fpasswd", "/css/..%5c..%5cpasswd", "/./index.html", "/a%00b"])
+            Assert.Equal(400, Raw(port, Get(port, $"{path}?{token}")).Status);
+        Assert.Equal(404, Raw(port, Get(port, $"/no-such-sheet.css?{token}")).Status);
+        Assert.Equal(400, Raw(port, Get(port, $"http://127.0.0.1:{port}/?{token}")).Status);
+        Assert.Equal(405, Raw(port, $"POST /?{token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n").Status);
+
+        // The WebSocket: its Origin must be the page's.
+        string upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+        string socket = $"{MirrorHttpServer.SocketPath}?{token}";
+        Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade + "Origin: http://attacker.example\r\n")).Status);
+        Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade + $"Origin: http://localhost:{port}\r\n")).Status);
+        Assert.Equal(403, Raw(port, Get(port, socket, extra: upgrade)).Status);
+        Assert.Equal(403, Raw(port, Get(port, MirrorHttpServer.SocketPath, extra: upgrade + $"Origin: http://127.0.0.1:{port}\r\n")).Status);
+        (status, head, _) = Raw(port, Get(port, socket, extra: upgrade + $"Origin: http://127.0.0.1:{port}\r\n"));
+        Assert.Equal(101, status);
+        Assert.Contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", head);    // RFC 6455 §1.3's example
+    }
+
+    [Fact]
+    public void TheViewerPageIsTheHostPageWithoutScriptsAndWithTheApplier()
+    {
+        string page = ViewerPage.Of(HostPage, "/");
+        Assert.DoesNotContain("blazor.webassembly.js", page);
+        Assert.DoesNotContain("importmap", page);
+        Assert.Contains("<title>Hosted</title>", page);
+        Assert.Contains("<script src=\"/_content/BlazorNative.WebMirror/mirror.js\" defer></script></head>", page);
+        Assert.Equal(1, page.Split("<script").Length - 1);
+
+        string whole = ViewerPage.Of(null, "/tools/notes/");
+        Assert.Contains("<base href=\"/tools/notes/\" />", whole);
+        Assert.Contains("<script src=\"/tools/notes/_content/BlazorNative.WebMirror/mirror.js\" defer></script>", whole);
+    }
+
+    [Fact]
+    public void TheDocumentAsTextQuotesAsJsonStringifyDoes()
+    {
+        Assert.Equal("\"a\\\"b\\\\c\\n\\t\\u0001é😀\\ud800<>&\"", DomText.Json(new StringBuilder(), "a\"b\\c\n\t\u0001é😀\ud800<>&").ToString());
+        Document document = Parsing.MarkupParser.Parse("<!DOCTYPE html><html><head></head><body><p class=\"x\" title=\"a&quot;b\">One<!-- c --></p></body></html>", "t.html", new AtomTable(), new Diagnostics())!;
+        Assert.Equal("<html>\n  <head>\n  <body>\n    <p class=\"x\" title=\"a\\\"b\">\n      \"One\"\n      <!--\" c \"-->\n", DomText.Of(document));
+    }
+
+    [Theory]
+    [InlineData("on", 0)]
+    [InlineData("1", 0)]
+    [InlineData("80", 0)]
+    [InlineData("8123", 8123)]
+    public void TheVariableNamesAPortOrAsksForAFreeOne(string value, int port) => Assert.Equal(port, WebMirrorService.PortOf(value));
+}

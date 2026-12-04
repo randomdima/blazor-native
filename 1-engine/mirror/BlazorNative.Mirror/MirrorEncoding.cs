@@ -108,6 +108,15 @@ namespace BlazorNative.Mirror
 
         internal static ReadOnlySpan<byte> Magic => "BNMR"u8;
 
+        /// <summary>A close message with <paramref name="reason"/>: the view, or a viewer's connection, is over.</summary>
+        public static byte[] Close(string reason)
+        {
+            var writer = new MirrorWriter();
+            writer.Begin(MirrorMessage.Close);
+            writer.String(reason);
+            return writer.Message.ToArray();
+        }
+
         /// <summary>The kind of <paramref name="message"/>, its header checked.</summary>
         /// <exception cref="MirrorFormatException">Not a mirror message, or of a version outside the range read here.</exception>
         public static MirrorMessage KindOf(ReadOnlySpan<byte> message) => KindOf(message, out _);
@@ -149,6 +158,9 @@ namespace BlazorNative.Mirror
             _buffer[7] = 0;
             Length = MirrorEncoding.HeaderLength;
         }
+
+        /// <summary>Starts again with nothing written, no header: a message's records written once and sent after several headers.</summary>
+        public void Clear() => Length = 0;
 
         public void Op(MirrorOp op) => Byte((byte)op);
 

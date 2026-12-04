@@ -33,15 +33,13 @@ namespace BlazorNative.Mirror
     {
         private readonly MirrorChannel _channel;
         private readonly MutationFeed _feed;
-        private readonly AtomTable _atoms;
+        private readonly MirrorNameTable _names;
         private readonly MirrorWriter _batch = new MirrorWriter();
         private readonly EventDispatcher _dispatcher = new EventDispatcher();
         private bool _open;
         private int _flags;                                         // the open batch's flags byte, by its offset
         private int _sent;                                          // the last batch's sequence
 
-        private int[] _names = new int[64];                         // by guest atom: its name's index + 1, once defined
-        private int _nameCount;
         private int[] _releasedAt = new int[64];                    // by id: the batch whose release last freed it
 
         private readonly List<(MirrorOp Op, Element Element, bool Flag)> _calls = new List<(MirrorOp, Element, bool)>();
@@ -62,7 +60,7 @@ namespace BlazorNative.Mirror
         {
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _feed = MutationFeed.Subscribe(document);
-            _atoms = document.Atoms;
+            _names = new MirrorNameTable(document.Atoms);
         }
 
         public Document Document => _feed.Document;
@@ -221,94 +219,17 @@ namespace BlazorNative.Mirror
         {
             foreach (ref readonly Mutation record in records)
             {
-                if (skipControlState && record.Kind is MutationKind.SetValue or MutationKind.Check or MutationKind.Uncheck or MutationKind.Select or MutationKind.ChooseOption)
+                if (skipControlState && MirrorRecords.IsControlState(record.Kind))
                     continue;
                 Begin();
-                switch (record.Kind)
+                MirrorRecords.Write(_batch, record, _names);
+                if (record.Kind == MutationKind.Release)
                 {
-                    case MutationKind.CreateElement:
-                    {
-                        int name = Name(record.Name);
-                        _batch.Op(MirrorOp.CreateElement);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(name);
-                        break;
-                    }
-                    case MutationKind.CreateText or MutationKind.CreateComment:
-                        _batch.Op(record.Kind == MutationKind.CreateText ? MirrorOp.CreateText : MirrorOp.CreateComment);
-                        _batch.UInt(record.Node);
-                        _batch.String(record.Value);
-                        break;
-                    case MutationKind.Insert:
-                        _batch.Op(MirrorOp.Insert);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(record.Parent);
-                        _batch.UInt(record.Other);
-                        break;
-                    case MutationKind.Remove:
-                        _batch.Op(MirrorOp.Remove);
-                        _batch.UInt(record.Node);
-                        break;
-                    case MutationKind.SetAttribute:
-                    {
-                        int name = Name(record.Name);
-                        _batch.Op(MirrorOp.SetAttribute);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(name);
-                        _batch.String(record.Value);
-                        break;
-                    }
-                    case MutationKind.RemoveAttribute:
-                    {
-                        int name = Name(record.Name);
-                        _batch.Op(MirrorOp.RemoveAttribute);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(name);
-                        break;
-                    }
-                    case MutationKind.SetText or MutationKind.SetValue:
-                        _batch.Op(record.Kind == MutationKind.SetText ? MirrorOp.SetText : MirrorOp.SetValue);
-                        _batch.UInt(record.Node);
-                        _batch.String(record.Value);
-                        break;
-                    case MutationKind.Check or MutationKind.Uncheck:
-                        _batch.Op(record.Kind == MutationKind.Check ? MirrorOp.Check : MirrorOp.Uncheck);
-                        _batch.UInt(record.Node);
-                        break;
-                    case MutationKind.Select:
-                        _batch.Op(MirrorOp.Select);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(record.Anchor);
-                        _batch.UInt(record.Focus);
-                        break;
-                    case MutationKind.ChooseOption:
-                        _batch.Op(MirrorOp.ChooseOption);
-                        _batch.UInt(record.Node);
-                        _batch.UInt(record.Other);
-                        break;
-                    case MutationKind.Release:
-                        _batch.Op(MirrorOp.Release);
-                        _batch.UInt(record.Node);
-                        if (record.Node >= _releasedAt.Length)
-                            Array.Resize(ref _releasedAt, Math.Max(_releasedAt.Length * 2, record.Node + 1));
-                        _releasedAt[record.Node] = _sent;           // the open batch's sequence
-                        break;
+                    if (record.Node >= _releasedAt.Length)
+                        Array.Resize(ref _releasedAt, Math.Max(_releasedAt.Length * 2, record.Node + 1));
+                    _releasedAt[record.Node] = _sent;               // the open batch's sequence
                 }
             }
-        }
-
-        /// <summary>The name's index on the wire, defined in the open batch the first time it is used.</summary>
-        private int Name(int atom)
-        {
-            if (atom >= _names.Length)
-                Array.Resize(ref _names, Math.Max(_names.Length * 2, atom + 1));
-            if (_names[atom] == 0)
-            {
-                _batch.Op(MirrorOp.DefineName);
-                _batch.String(_atoms.Name(atom));
-                _names[atom] = ++_nameCount;
-            }
-            return _names[atom] - 1;
         }
 
         // ---- the host's messages ----

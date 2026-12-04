@@ -14,6 +14,7 @@
     <ProjectReference Include="../../../1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
     <ProjectReference Include="../../../1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
+    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
     <ProjectReference Include="../../../4-apps/tasks/RazorTasks/RazorTasks.csproj" />
     <ProjectReference Include="../../../4-apps/settings/RazorSettings/RazorSettings.csproj" />
     <ProjectReference Include="../../../4-apps/settings/Settings/Settings.csproj" ReferenceOutputAssembly="false" />
