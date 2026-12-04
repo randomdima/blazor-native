@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x480">
+<title>Inline white-space</title>
+<style>
+/* Tech-Debt E25: white-space on inline elements inside a block with another value, and the reverse. A soft wrap
+   opportunity after a space follows the space's run, a collapsed one too; a wrapping element closing before a space
+   breaks before it; an element that does not wrap closing into one that does breaks after it. Min-content takes a run
+   that does not wrap whole, an inline-block at its own min-content. pre-wrap's trailing spaces hang. */
+body { margin: 10px; font-family: sans-serif; font-size: 14px; color: #1f2937; }
+.grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.b { width: 96px; background: #e2e8f0; }
+.narrow { width: 50px; }
+.mono { font-family: monospace; font-size: 13px; }
+.nw { white-space: nowrap; background: #fecaca; }
+.nm { white-space: normal; background: #bfdbfe; }
+.pre { white-space: pre; background: #fde68a; }
+.pw { white-space: pre-wrap; background: #bbf7d0; }
+.pl { white-space: pre-line; background: #ddd6fe; }
+.block-nw { white-space: nowrap; }
+.block-pre { white-space: pre; }
+.block-pw { white-space: pre-wrap; }
+i { display: inline-block; width: 18px; height: 10px; background: #475569; }
+.ib { display: inline-block; white-space: normal; background: #a5f3fc; }
+.min { width: 0; height: 58px; margin-right: 112px; }
+.max { width: 200px; }
+.t { display: inline-block; background: #f1f5f9; outline: 1px solid #94a3b8; }
+.center { text-align: center; }
+.flex { display: flex; width: 200px; gap: 4px; background: #e2e8f0; }
+.flex > div { background: #c7d2fe; }
+</style>
+</head>
+<body>
+<div class="grid">
+<div class="b">Plain text <span class="nw">kept on one line</span> after it.</div>
+<div class="b">Pay <span class="nw">12 500 </span>now, please.</div>
+<div class="b">One <span class="nw"> two three </span> four five six.</div>
+<div class="b">Head<span class="nw"> stays with</span> the rest.</div>
+<div class="b block-nw">Fixed <span class="nm">this middle part wraps</span> tail</div>
+<div class="b block-nw">Fixed <span class="nm">middle wraps </span>tail end</div>
+<div class="b narrow block-nw"><span class="nm">Wrap</span> stays put</div>
+<div class="b narrow block-nw">Kept <span class="nm"></span> next one</div>
+<div class="b narrow block-nw">Kept<span class="nm"></span> next one</div>
+<div class="b"><span class="nw">kept </span> next words here</div>
+<div class="b mono">Code: <span class="pre">a  b   c</span> end of text.</div>
+<div class="b mono">Lines <span class="pre">one
+two  x</span> after them.</div>
+<div class="b mono block-nw">Start <span class="pw">may  wrap  here</span> end</div>
+<div class="b">A <span class="pl">line   with
+a break</span> in it.</div>
+<div class="b block-pre">Pre <span class="nm">normal text wraps here</span> pre</div>
+<div class="b">Icons <span class="nw"><i></i><i></i><i></i><i></i></span> and text.</div>
+<div class="b block-nw">Bar <i></i><span class="nm"><i></i> <i></i></span> <i></i></div>
+<div class="b"><span class="nw">no-</span>break-<span class="nw">here</span>-ok</div>
+<div class="b center">Mid <span class="nw">one line</span> mid</div>
+<div class="b block-pw mono">pre  wrap <span class="nw">no  wrap</span> again</div>
+<div class="min"><div class="t">Pay <span class="nw">12 500 USD</span> now</div></div>
+<div class="min"><div class="t block-nw">aa <b class="ib">bb cc dd</b> ee</div></div>
+<div class="min"><div class="t block-nw">x <span class="nm">mid part</span> y</div></div>
+<div class="min"><div class="t mono block-pw">ab  cd</div></div>
+<div class="max"><div class="t">Pay <span class="nw">12 500</span> now</div></div>
+<div class="flex"><div>long <span class="nw">do not break this</span> x</div><div>b</div></div>
+</div>
+</body>
+</html>

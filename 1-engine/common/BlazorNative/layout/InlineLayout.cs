@@ -71,6 +71,12 @@ namespace BlazorNative.Layout
         private List<BreakOpportunity> _breaks = new List<BreakOpportunity>();
         private List<BreakOpportunity> _merged = new List<BreakOpportunity>();
 
+        // Per-run white-space (Tech-Debt E25): whether the container's white-space wraps, whether any run or inline box's
+        // differs, whether the last space kept was in a run that does not wrap, and soft wrap opportunities UAX #14 does not
+        // give (positions, ascending once sorted).
+        private bool _containerWraps, _mixedWrap, _keptSpaceNoWrap;
+        private readonly List<int> _extraBreaks = new List<int>();
+
         /// <summary>
         /// Lays out <paramref name="box"/>'s inline content <paramref name="width"/> wide, in a content box
         /// <paramref name="definiteHeight"/> high (-1 when indefinite) for its atomic inlines' percentage heights; returns the
@@ -146,6 +152,9 @@ namespace BlazorNative.Layout
             _textLength = 0;
             _sourceOffsets.Clear();
             _itemsUsed = _placedUsed = _prefixUsed = 0;
+            _containerWraps = Wraps(box.WhiteSpace);
+            _mixedWrap = _keptSpaceNoWrap = false;
+            _extraBreaks.Clear();
             bool collapseSpace = true;
             Collect(box, containingWidth, ref collapseSpace);
             ReadOnlySpan<char> text = _text.AsSpan(0, _textLength);
@@ -156,7 +165,116 @@ namespace BlazorNative.Layout
             int wordBreak = box.Style.WordBreak.Keyword;
             if (wordBreak == CssKeywords.BreakAll || box.Style.OverflowWrap.Keyword == CssKeywords.Anywhere || (intrinsic && wordBreak == CssKeywords.BreakWord))
                 BreakEverywhere(text);
+            if (!_containerWraps || _mixedWrap)
+                KeepWrappingBreaks(text);
             return text;
+        }
+
+        private static bool Wraps(int whiteSpace) => whiteSpace is not (CssKeywords.Nowrap or CssKeywords.Pre);
+
+        private static bool IsBreakableSpace(char c) => c is ' ' or '\t';
+
+        /// <summary>
+        /// The white-space a text run breaks by: its own, but a list marker's text, kept <c>pre</c> for its spaces, breaks
+        /// by its marker's style, as Chromium breaks after an inside marker.
+        /// </summary>
+        private static int BreakingWhiteSpace(LayoutBox run)
+            => run.Parent?.Generated == PseudoElement.Marker ? run.Parent.WhiteSpace : run.WhiteSpace;
+
+        /// <summary>Whether the white-space in effect at a content item allows soft wrapping: a text run's, an atomic inline's parent's.</summary>
+        private static bool ItemWraps(Item item) => item.Kind switch
+        {
+            ItemKind.Text => Wraps(BreakingWhiteSpace(item.Box)),
+            ItemKind.Atomic => Wraps(item.Box.Parent.WhiteSpace),
+            _ => true,
+        };
+
+        /// <summary>
+        /// Keeps the soft wrap opportunities that the white-space of the runs around them allows (CSS Text 3 §5.1), as
+        /// Chromium 158's line breaker decides them (54-inline-white-space.html; Engineering-Notes "Inline white-space"):
+        /// <list type="bullet">
+        /// <item>an opportunity counts when the run or atomic inline before it wraps: after a space, the run of the last
+        /// space kept;</item>
+        /// <item>after a run that does not wrap and does not end in a space, it counts when an inline box closing there
+        /// leaves a parent that wraps;</item>
+        /// <item>a wrapping inline box closing before a space adds one before that space, unless an inline box opens right
+        /// after it, or the parent preserves spaces and wraps (pre-wrap, break-spaces) and no space comes before;</item>
+        /// <item>a space collapsed in a wrapping run after a kept space of one that does not wrap adds one after the kept
+        /// space (noted while collecting).</item>
+        /// </list>
+        /// Forced breaks always count.
+        /// </summary>
+        private void KeepWrappingBreaks(ReadOnlySpan<char> text)
+        {
+            List<Item> items = _items;
+            List<int> extra = _extraBreaks;
+            bool sorted = true;
+            if (_mixedWrap)
+            {
+                for (int j = 0; j < items.Count; j++)
+                {
+                    Item close = items[j];
+                    int p = close.Start;
+                    if (close.Kind != ItemKind.Close || p == 0 || p >= text.Length || !IsBreakableSpace(text[p]) || !Wraps(close.Box.WhiteSpace))
+                        continue;
+                    if (j + 1 < items.Count && items[j + 1].Kind == ItemKind.Open)
+                        continue;
+                    if (close.Box.Parent.WhiteSpace is CssKeywords.PreWrap or CssKeywords.BreakSpaces && !IsBreakableSpace(text[p - 1]))
+                        continue;
+                    sorted &= extra.Count == 0 || extra[^1] <= p;
+                    extra.Add(p);
+                }
+            }
+            if (!sorted)
+                extra.Sort();
+            List<BreakOpportunity> kept = _merged;
+            kept.Clear();
+            int next = 0, holder = 0;
+            foreach (BreakOpportunity opportunity in _breaks)
+            {
+                int position = opportunity.Position;
+                for (; next < extra.Count && extra[next] < position; next++)
+                    AddExtra(kept, extra[next], text.Length);
+                bool added = false;
+                for (; next < extra.Count && extra[next] == position; next++)
+                    added = true;
+                if (opportunity.Mandatory || added || (_mixedWrap && Allowed(position, ref holder, text)))
+                    kept.Add(opportunity);
+            }
+            for (; next < extra.Count; next++)
+                AddExtra(kept, extra[next], text.Length);
+            (_breaks, _merged) = (kept, _breaks);
+        }
+
+        private static void AddExtra(List<BreakOpportunity> kept, int position, int length)
+        {
+            if (position > 0 && position < length && (kept.Count == 0 || kept[^1].Position != position))
+                kept.Add(new BreakOpportunity(position, false));
+        }
+
+        /// <summary>
+        /// Whether a UAX #14 opportunity at <paramref name="position"/> is a soft wrap opportunity under the runs' white-space;
+        /// <paramref name="holder"/> is a cursor over the items, for positions asked in increasing order.
+        /// </summary>
+        private bool Allowed(int position, ref int holder, ReadOnlySpan<char> text)
+        {
+            List<Item> items = _items;
+            while (holder < items.Count && (items[holder].Kind is ItemKind.Open or ItemKind.Close or ItemKind.OutOfFlow || items[holder].End < position))
+                holder++;
+            if (holder == items.Count)
+                return false;
+            Item before = items[holder];
+            if (ItemWraps(before))
+                return true;
+            if (before.End != position || IsBreakableSpace(text[position - 1]))
+                return false;
+            for (int j = holder + 1; j < items.Count && items[j].Kind is ItemKind.Open or ItemKind.Close or ItemKind.OutOfFlow; j++)
+            {
+                Item close = items[j];
+                if (close.Kind == ItemKind.Close && !Wraps(close.Box.WhiteSpace) && Wraps(close.Box.Parent.WhiteSpace))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -182,6 +300,8 @@ namespace BlazorNative.Layout
             List<Item> items = _items;
             int max = 0, line = 0, min = 0, piece = 0;
             int nextBreak = 0;
+            // A piece after a soft wrap opportunity before a space starts past the collapsible spaces, as a line would.
+            int pieceStart = 0;
             // Each item ends the pieces at the break opportunities in (Start, End]: an atomic inline, one character, at the
             // break after it (UAX #14 breaks around U+FFFC).
             for (int index = 0; index < items.Count; index++)
@@ -203,6 +323,7 @@ namespace BlazorNative.Layout
                         max = Math.Max(max, line);
                         min = Math.Max(min, piece);
                         line = piece = 0;
+                        pieceStart = item.End;
                         continue;
                     case ItemKind.Atomic:
                     {
@@ -215,6 +336,7 @@ namespace BlazorNative.Layout
                         {
                             min = Math.Max(min, piece);
                             piece = 0;
+                            pieceStart = item.End;
                             nextBreak++;
                         }
                         continue;
@@ -226,11 +348,13 @@ namespace BlazorNative.Layout
                 for (; nextBreak < _breaks.Count && _breaks[nextBreak].Position <= item.End; nextBreak++)
                 {
                     int position = _breaks[nextBreak].Position;
+                    from = SkipLeadingSpaces(item, from, ref pieceStart, position, text);
                     piece += TextWidth(item, from, position);
                     min = Math.Max(min, piece - TrailingSpaces(item, from, position, text));
                     piece = 0;
-                    from = position;
+                    from = pieceStart = position;
                 }
+                from = SkipLeadingSpaces(item, from, ref pieceStart, item.End, text);
                 piece += TextWidth(item, from, item.End);
                 line += TextWidth(item, item.Start, item.End);
                 if (index == items.Count - 1 || items[index + 1].Kind == ItemKind.ForcedBreak)
@@ -238,10 +362,20 @@ namespace BlazorNative.Layout
             }
             max = Math.Max(max, line);
             min = Math.Max(min, piece);
-            // Without soft wrapping its widest line is all a piece can be cut to (BreakLines takes forced breaks only).
-            if (box.WhiteSpace is CssKeywords.Nowrap or CssKeywords.Pre)
-                return (max, max);
             return (Math.Min(min, max), max);
+        }
+
+        /// <summary>
+        /// Past a text item's collapsible spaces at the start of a piece (<paramref name="pieceStart"/>, moved past them),
+        /// up to <paramref name="end"/>; <paramref name="from"/> otherwise.
+        /// </summary>
+        private static int SkipLeadingSpaces(Item item, int from, ref int pieceStart, int end, ReadOnlySpan<char> text)
+        {
+            if (from != pieceStart || !Collapsible(item))
+                return from;
+            while (from < end && text[from] == ' ')
+                from++;
+            return pieceStart = from;
         }
 
         // ---- items and white space ----
@@ -261,6 +395,7 @@ namespace BlazorNative.Layout
                         AddText(child, ref afterSpace);
                         break;
                     case BoxKind.Inline:
+                        _mixedWrap |= Wraps(child.WhiteSpace) != _containerWraps;
                         BlockLayout.BoxModel(child, containingWidth);
                         Item open = NewItem(ItemKind.Open, child, _textLength, _textLength);
                         open.InlineStart = child.MarginLeft + child.BorderLeft + child.PaddingLeft;
@@ -273,6 +408,7 @@ namespace BlazorNative.Layout
                             Append('\n');
                             _sourceOffsets.Add(-1);
                             afterSpace = true;
+                            _keptSpaceNoWrap = false;
                         }
                         Collect(child, containingWidth, ref afterSpace);
                         Item close = NewItem(ItemKind.Close, child, _textLength, _textLength);
@@ -283,9 +419,10 @@ namespace BlazorNative.Layout
                     default:
                         // An atomic inline (inline-block): a replaced character in the text for breaking, laid out as a block.
                         _items.Add(NewItem(ItemKind.Atomic, child, _textLength, _textLength + 1));
+                        _mixedWrap |= Wraps(container.WhiteSpace) != _containerWraps;
                         Append('￼');
                         _sourceOffsets.Add(-1);
-                        afterSpace = false;
+                        afterSpace = _keptSpaceNoWrap = false;
                         break;
                 }
             }
@@ -297,6 +434,8 @@ namespace BlazorNative.Layout
             int whiteSpace = run.WhiteSpace;
             bool preserveSpaces = whiteSpace is CssKeywords.Pre or CssKeywords.PreWrap or CssKeywords.BreakSpaces;
             bool preserveBreaks = preserveSpaces || whiteSpace == CssKeywords.PreLine;
+            bool wraps = Wraps(BreakingWhiteSpace(run));
+            _mixedWrap |= wraps != _containerWraps;
             Item item = NewItem(ItemKind.Text, run, _textLength, _textLength);
             string data = run.Text.Data;
             int transform = run.Style.TextTransform.Keyword;
@@ -314,18 +453,29 @@ namespace BlazorNative.Layout
                     _sourceOffsets.Add(i);
                     item = NewItem(ItemKind.Text, run, _textLength, _textLength);
                     afterSpace = true;
+                    _keptSpaceNoWrap = false;
                     continue;
                 }
                 if (!preserveSpaces && c is ' ' or '\t' or '\n')
                 {
                     if (afterSpace)
+                    {
+                        // A collapsed space keeps its soft wrap opportunity: Chromium makes one after the space it
+                        // collapsed into when that one does not wrap and this one does.
+                        if (wraps && _keptSpaceNoWrap)
+                        {
+                            _extraBreaks.Add(_textLength);
+                            _keptSpaceNoWrap = false;
+                        }
                         continue;
+                    }
                     c = ' ';
                     afterSpace = true;
+                    _keptSpaceNoWrap = !wraps;
                 }
                 else
                 {
-                    afterSpace = false;
+                    afterSpace = _keptSpaceNoWrap = false;
                     if (transform != CssKeywords.None)
                         c = Transform(c, transform);
                 }
@@ -406,6 +556,8 @@ namespace BlazorNative.Layout
             BeginWidth(start);
             if (WidthTo(end, text) <= available)
                 return end;
+            if (_mixedWrap)
+                return CutWrappingRuns(start, end, available, text);
             if (end - 1 <= start + 1)
                 return end - 1 > start ? end - 1 : end;
             // The last cut after the first character that fits and splits no surrogate pair, else after the first character;
@@ -418,6 +570,24 @@ namespace BlazorNative.Layout
                     last = cut;
             }
             return last;
+        }
+
+        /// <summary><see cref="CutOverflowingWord"/> among runs of several white-space values: a cut only inside text that wraps.</summary>
+        private int CutWrappingRuns(int start, int end, int available, ReadOnlySpan<char> text)
+        {
+            int first = -1, last = -1;
+            BeginWidth(start);
+            for (int cut = start + 1; cut < end; cut++)
+            {
+                if (char.IsLowSurrogate(text[cut]) || ItemAt(cut - 1) is not Item before || before.Kind != ItemKind.Text || !ItemWraps(before)
+                    || ItemAt(cut) is not Item after || after.Kind != ItemKind.Text || !ItemWraps(after))
+                    continue;
+                if (first < 0)
+                    first = cut;
+                if (WidthTo(cut, text) <= available)
+                    last = cut;
+            }
+            return last >= 0 ? last : first >= 0 ? first : end;
         }
 
         // Glyphs of text measured apart from the content: a marker, an option's label.
@@ -716,8 +886,6 @@ namespace BlazorNative.Layout
         /// </summary>
         private int BreakLines(LayoutBox box, ReadOnlySpan<char> text, int available, int definiteHeight)
         {
-            int whiteSpace = box.WhiteSpace;
-            bool wrap = whiteSpace is not (CssKeywords.Nowrap or CssKeywords.Pre);
             foreach (Item item in _items)
             {
                 if (item.Kind == ItemKind.Atomic)
@@ -729,35 +897,39 @@ namespace BlazorNative.Layout
             // text-indent (CSS Text 3 §8.1): the first line only, shorter by it and starting that far in.
             int indent = BlockLayout.Resolve(box.Style.TextIndent, available) ?? 0;
             bool first = true;
+            int previousEnd = -1;
             while (start < text.Length || (start == text.Length && HasEdgesAt(start) && y == 0))
             {
                 while (_lineItem < _items.Count && _items[_lineItem].Start < start && _items[_lineItem].End <= start)
                     _lineItem++;
                 int lineAvailable = first ? available - indent : available;
                 int end = -1;
+                bool forced = false;
                 BeginWidth(start);
-                // The opportunities after the start, then the text's end; without wrapping only forced breaks and the end count.
+                // The opportunities after the start, then the text's end; those white-space does not allow are gone (Prepare).
                 for (int b = breakIndex; b <= _breaks.Count; b++)
                 {
                     (int position, bool mandatory) = b < _breaks.Count ? _breaks[b] : new BreakOpportunity(text.Length, true);
                     if (position <= start && b < _breaks.Count)
                         continue;
-                    if (!wrap && !mandatory)
-                        continue;
-                    if (wrap && end >= 0 && WidthTo(position, text) > lineAvailable)
+                    if (end >= 0 && WidthTo(position, text) > lineAvailable)
                         break;
                     end = position;
+                    forced = mandatory;
                     if (mandatory)
                         break;
                 }
                 if (end < 0)
                     end = text.Length;
-                if (wrap)
+                if (_containerWraps)
                     end = CutOverflowingWord(box, start, end, lineAvailable, text);
                 while (breakIndex < _breaks.Count && _breaks[breakIndex].Position <= end)
                     breakIndex++;
-                Line(line, start, end, text);
+                Line(line, start, end, text, previousEnd);
+                previousEnd = end;
                 int lineWidth = TrimTrailingSpaces(line, text);
+                if (!forced && end < text.Length)
+                    SplitHangingSpaces(line, text);
                 int lineIndent = first ? indent : 0;
                 int height = PlaceLine(box, line, y, lineIndent + Offset(box, lineAvailable, lineWidth));
                 if (lineWidth > lineAvailable && Ellipsizes(box))
@@ -870,8 +1042,12 @@ namespace BlazorNative.Layout
             }
         }
 
-        /// <summary>The items of positions [start, end), placed left to right.</summary>
-        private List<Placed> Line(List<Placed> line, int start, int end, ReadOnlySpan<char> text)
+        /// <summary>
+        /// The items of positions [start, end), placed left to right. An inline box with no content and no edges where the
+        /// line breaks stays on the line before the break, as Chromium keeps an empty item (its <c>AddEmptyItem</c>);
+        /// <paramref name="previousEnd"/> is where the line before ended.
+        /// </summary>
+        private List<Placed> Line(List<Placed> line, int start, int end, ReadOnlySpan<char> text, int previousEnd)
         {
             line.Clear();
             _placedUsed = 0;
@@ -881,7 +1057,11 @@ namespace BlazorNative.Layout
                 Item item = _items[i];
                 switch (item.Kind)
                 {
-                    case ItemKind.Open when item.Start >= start && item.Start < end || (item.Start == end && end == text.Length && item.Start == start):
+                    case ItemKind.Open when item.Start == start && start == previousEnd && IsEmptyBox(i):
+                    case ItemKind.Close when item.Start == start && start == previousEnd && i > 0 && IsEmptyBox(i - 1):
+                        break;
+                    case ItemKind.Open when item.Start >= start && item.Start < end || (item.Start == end && end == text.Length && item.Start == start)
+                                            || (item.Start == end && end > start && IsEmptyBox(i)):
                         line.Add(NewPlaced(item, 0, 0, x, 0));
                         x += item.InlineStart;
                         break;
@@ -913,9 +1093,23 @@ namespace BlazorNative.Layout
             return line;
         }
 
+        /// <summary>
+        /// The width of the spaces ending characters [from, to) of a text item that do not count towards fitting a line or
+        /// its min-content: collapsible ones, and pre-wrap's, which hang (CSS Text 3 §4.1.3).
+        /// </summary>
+        /// <summary>Whether item <paramref name="index"/> opens an inline box that closes right after it with no edges.</summary>
+        private bool IsEmptyBox(int index)
+        {
+            Item open = _items[index];
+            if (open.Kind != ItemKind.Open || open.InlineStart != 0 || index + 1 >= _items.Count)
+                return false;
+            Item close = _items[index + 1];
+            return close.Kind == ItemKind.Close && close.Box == open.Box && close.InlineEnd == 0;
+        }
+
         private static int TrailingSpaces(Item item, int from, int to, ReadOnlySpan<char> text)
         {
-            if (item.Kind != ItemKind.Text || !Collapsible(item))
+            if (item.Kind != ItemKind.Text || !(Collapsible(item) || item.Box.WhiteSpace == CssKeywords.PreWrap))
                 return 0;
             int end = to;
             while (end > from && text[end - 1] == ' ')
@@ -943,17 +1137,53 @@ namespace BlazorNative.Layout
                     end--;
                 if (end == placed.From)
                 {
+                    ShiftAfter(line, i, placed.Width);
                     line.RemoveAt(i);
                     continue;
                 }
+                int trimmed = TextWidth(placed.Item, placed.From, end);
+                ShiftAfter(line, i, placed.Width - trimmed);
                 placed.To = end;
-                placed.Width = TextWidth(placed.Item, placed.From, end);
+                placed.Width = trimmed;
                 break;
             }
             int width = 0;
             foreach (Placed placed in line)
                 width = Math.Max(width, placed.X + placed.Width);
             return width;
+        }
+
+        /// <summary>Moves the edges placed after <paramref name="index"/> back by the spaces taken off it: an inline box ends at its trimmed text.</summary>
+        private static void ShiftAfter(List<Placed> line, int index, int removed)
+        {
+            for (int j = index + 1; j < line.Count; j++)
+                line[j].X -= removed;
+        }
+
+        /// <summary>
+        /// pre-wrap's spaces ending a line at a soft wrap opportunity inside their run become a fragment of their own, as
+        /// Chromium adds them as an item apart (its <c>HandleTrailingSpaces</c>).
+        /// </summary>
+        private void SplitHangingSpaces(List<Placed> line, ReadOnlySpan<char> text)
+        {
+            for (int i = line.Count - 1; i >= 0; i--)
+            {
+                Placed placed = line[i];
+                if (placed.Item.Kind is ItemKind.Open or ItemKind.Close or ItemKind.OutOfFlow)
+                    continue;
+                if (placed.Item.Kind != ItemKind.Text || placed.Item.Box.WhiteSpace != CssKeywords.PreWrap)
+                    return;
+                int cut = placed.To;
+                while (cut > placed.From && text[cut - 1] == ' ')
+                    cut--;
+                // Spaces ending their run stay in its fragment: Chromium breaks after the item there.
+                if (cut == placed.To || cut == placed.From || placed.To == placed.Item.End)
+                    return;
+                int width = TextWidth(placed.Item, placed.From, cut);
+                line.Insert(i + 1, NewPlaced(placed.Item, cut, placed.To, placed.X + width, TextWidth(placed.Item, cut, placed.To)));
+                (placed.To, placed.Width) = (cut, width);
+                return;
+            }
         }
 
         // ---- text-overflow (CSS Overflow 3 §4.1) ----
