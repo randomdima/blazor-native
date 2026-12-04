@@ -390,6 +390,13 @@ Found at Web-Mirror-Plan WM1, mirroring a window's document to browsers:
 - **Cancelling `ClientWebSocket.ReceiveAsync` aborts the socket.** A test that pumps the app while it waits for a message starts the receive as a task and pumps until it completes, rather than receiving with a timeout.
 - **`FocusOnNavigate` sets `tabindex="-1"` on its target after the first layout**, a frame after the first render, so a document compared with a viewer's must have run a few frames first.
 
+Found at WM3, a viewer's input:
+
+- **A checkbox is toggled before its click is dispatched.** HTML's legacy-pre-activation behaviour: during the click's listeners `checked` already reads the new value, and a `preventDefault` puts it back after dispatch. The applier sends a prevented click on a checkbox or radio without control state, else the app would take the toggled value the browser then reverts.
+- **Wheel listeners on the document are passive by default** in Chromium, so their `preventDefault` is ignored. The applier's listeners are added with `passive: false`, for `@onwheel:preventDefault`.
+- **A document-level capture listener sees events that do not bubble** (`focus`, `blur`, `pointerenter`, `pointerleave`): capture runs for every event; only the bubbling phase depends on `bubbles`.
+- **A browser's Back and Forward come as `popstate` only for entries the page made itself** (`pushState`, `replaceState`); the applier marks its entries (`{ bn: true }`) and keeps one entry per URL the app showed, so Back is a step of the page, which it sends to the app as a Navigate. Going back past the first entry leaves the viewer page, as any page's Back does.
+
 ## This machine
 
 - **The sandbox is a container** (`dev-sandbox`, podman) with its own loopback. A server bound to 127.0.0.1 inside it cannot be reached by a browser on the host. Its network is podman's pasta (`eno1` a tap device, operstate `UNKNOWN`, nameserver 169.254.1.1), which copies the host's LAN address (`ip -br addr`: `eno1` 192.168.88.218/24 on 2026-12-04). A server bound to every interface, as the web mirror is by default, answers curl from inside the sandbox at that address (checked 2026-12-04). Whether a browser on the host reaches it there is not verified: with pasta that address is the host's own, and inbound connections reach the container only through the ports podman forwards. Until checked, open the viewer with the container's Chromium on the Wayland socket: `chromium-browser --ozone-platform=wayland --user-data-dir=.tmp/chromium-profile URL`.

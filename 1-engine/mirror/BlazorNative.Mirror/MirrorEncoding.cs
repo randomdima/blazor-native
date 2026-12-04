@@ -19,7 +19,10 @@ namespace BlazorNative.Mirror
         /// <summary>Either way: the view is closed, with a reason.</summary>
         Close = 4,
 
-        /// <summary>Host to guest, since version 3: the frame's source changed to a URL under the view; the guest navigates there.</summary>
+        /// <summary>
+        /// Host to guest, since version 3: the frame's source changed to a URL under the view; the guest navigates there.
+        /// A browser viewer of a window's document sends it for its Back and Forward (Web-Mirror-Plan.md WM3).
+        /// </summary>
         Navigate = 5,
     }
 
@@ -116,6 +119,12 @@ namespace BlazorNative.Mirror
             writer.String(reason);
             return writer.Message.ToArray();
         }
+
+        /// <summary>
+        /// Whether an attribute of that name says what its element listens to (<c>onclick</c>,
+        /// <c>__internal_preventDefault_onclick</c>): data for the applier, never an attribute on its side.
+        /// </summary>
+        public static bool IsEventAttribute(string name) => MirrorNames.Attribute(name, out _) != EventAttribute.None;
 
         /// <summary>The kind of <paramref name="message"/>, its header checked.</summary>
         /// <exception cref="MirrorFormatException">Not a mirror message, or of a version outside the range read here.</exception>

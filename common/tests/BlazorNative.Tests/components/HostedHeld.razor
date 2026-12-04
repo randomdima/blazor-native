@@ -1,0 +1,9 @@
+@page "/held"
+@* A link and a box whose clicks the component keeps (Web-Mirror-Plan.md WM3): handled, but neither followed nor checked. *@
+<PageTitle>Held</PageTitle>
+<a id="held-link" href="counter" @onclick="() => clicks++" @onclick:preventDefault>Counter, held</a>
+<input id="held-box" type="checkbox" @onclick="() => clicks++" @onclick:preventDefault />
+<p id="held-clicks">@clicks</p>
+@code {
+    private int clicks;
+}

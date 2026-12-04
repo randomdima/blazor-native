@@ -185,6 +185,8 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         {
             HostPage = _roots.Document == null ? _hostPageMarkup : null,
             HostPageUrl = _roots.Document == null ? HostPageLocation : null,
+            MarkEvents = MarkEvents,
+            Navigate = NavigateFromViewer,
         };
         var companions = new List<IUiPageCompanion>(_provider.GetServices<IUiPageCompanion>());
         if (WebMirrorAsked(Environment.GetEnvironmentVariable(WebMirrorVariable)))
@@ -201,6 +203,36 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         }
         foreach (IUiPageCompanion companion in companions)
             companion.Attach(app);
+    }
+
+    private bool _eventsMarked;
+
+    /// <summary>The document's event attributes written from now on, the root's click among them (<see cref="Listen"/>), for a companion that mirrors it.</summary>
+    private void MarkEvents()
+    {
+        _eventsMarked = true;
+        Renderer.MarksEvents = true;
+        _listened?.SetAttribute("onclick", "");
+    }
+
+    /// <summary>
+    /// A viewer's history step or address (Web-Mirror-Plan.md WM3): Back or Forward when the entry that way has that URL,
+    /// else a navigation there; one outside the app's base is dropped. Run at once, so the viewer's next batch says where
+    /// the app is.
+    /// </summary>
+    private void NavigateFromViewer(string url)
+    {
+        if (url == null || !Navigation.IsWithinBase(url))
+            return;
+        IReadOnlyList<string> history = Navigation.History;
+        int at = Navigation.HistoryIndex;
+        if (at > 0 && history[at - 1] == url)
+            Navigation.Go(-1);
+        else if (at + 1 < history.Count && history[at + 1] == url)
+            Navigation.Go(1);
+        else if (url != Navigation.Address)
+            Navigation.NavigateTo(url);
+        Renderer.RunQueued();
     }
 
     internal static bool WebMirrorAsked(string value)
@@ -356,7 +388,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
 
     private DomRenderer NewRenderer(Document document)
     {
-        var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets, Mirror = Mirror };
+        var renderer = new DomRenderer(document, Services) { ResourceAssets = _resourceAssets, Mirror = Mirror, MarksEvents = _eventsMarked };
         renderer.UnhandledException += OnUnhandledException;
         Navigation.Attach(renderer);
         return renderer;
@@ -426,7 +458,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     /// <summary>
     /// The listeners blazor.web.js and the browser have on the document, on its root element: a link's click, and the
     /// history's keys and buttons. A mirrored root says so in its attributes, so the host sends those events back
-    /// (Mirror-Plan.md N5).
+    /// (Mirror-Plan.md N5); a window's mirrored to browsers, only the click.
     /// </summary>
     private void Listen(Element root, bool on)
     {
@@ -442,9 +474,11 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         root.AddEventListener(UiEventType.Click, _onClick);
         root.AddEventListener(UiEventType.KeyDown, _onKeyDown);
         root.AddEventListener(UiEventType.PointerUp, _onPointerUp);
+        if (Mirror != null || _eventsMarked)
+            root.SetAttribute("onclick", "");
+        // A browser takes its history's keys and buttons itself, and says so by popstate (Web-Mirror-Plan.md WM3).
         if (Mirror != null)
         {
-            root.SetAttribute("onclick", "");
             root.SetAttribute("onkeydown", "");
             root.SetAttribute("onpointerup", "");
         }

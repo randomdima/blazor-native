@@ -66,7 +66,7 @@ namespace BlazorNative.Mirror
         /// <summary>
         /// What a guest element's attribute says of its events, as Razor's attribute frames name them: <c>on{event}</c> (a
         /// handler), <c>__internal_preventDefault_on{event}</c> and <c>__internal_stopPropagation_on{event}</c>. A renderer
-        /// that mirrors writes them as attributes (<c>DomRenderer.MirrorsEvents</c>); the applier keeps them as the element's
+        /// that mirrors writes them as attributes (<c>DomRenderer.MarksEvents</c>); the applier keeps them as the element's
         /// event masks and never sets them on the nested element. The <c>mouse</c> names are the pointer events, as the
         /// engine raises one event for both.
         /// </summary>

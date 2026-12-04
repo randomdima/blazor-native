@@ -28,4 +28,14 @@ public sealed class UiAppPage(string name, UiPage page, StaticWebAssets assets, 
     /// <summary>The host page's markup and its absolute URL, for an app mounted into one; null for an app that renders the whole document.</summary>
     public string HostPage { get; init; }
     public string HostPageUrl { get; init; }
+
+    /// <summary>
+    /// Has the app write its elements' event attributes into the document from now on (a listener's <c>on…</c>,
+    /// <c>:preventDefault</c>, <c>:stopPropagation</c>), as a mirrored view's does, for a companion whose viewers send only
+    /// what the document listens to; null for an app that has none.
+    /// </summary>
+    public Action MarkEvents { get; init; }
+
+    /// <summary>A viewer's history step or address, an absolute URL: the app goes there, on the UI thread; null for an app that cannot.</summary>
+    public Action<string> Navigate { get; init; }
 }

@@ -49,11 +49,11 @@ public class WebMirrorTests
         public readonly WebMirrorService Mirror;
         public string Url;
 
-        public MirroredApp()
+        public MirroredApp(string start = "counter")
         {
             BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
             builder.HostPageMarkup = HostPage;
-            builder.StartPath = "counter";
+            builder.StartPath = start;
             builder.RootComponents.Add<HostedRoutes>("#app");
             builder.RootComponents.Add<HeadOutlet>("head::after");
             builder.Services.AddWebMirror(options =>
@@ -142,6 +142,29 @@ public class WebMirrorTests
             Applier.Apply();
         }
 
+        /// <summary>Messages applied as they come until <paramref name="done"/>, within 10 s.</summary>
+        public void ApplyUntil(Func<bool> done)
+        {
+            var clock = Stopwatch.StartNew();
+            while (!done())
+            {
+                Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "not within 10 s");
+                Send(Next());
+            }
+        }
+
+        /// <summary>What the applier sent for the events its document dispatched, forwarded to the app; how many messages.</summary>
+        public int Forward()
+        {
+            int forwarded = 0;
+            while (_into.TryReceive(out byte[] message))
+            {
+                Post(message);
+                forwarded++;
+            }
+            return forwarded;
+        }
+
         public void Dispose() => Socket.Dispose();
     }
 
@@ -225,8 +248,8 @@ public class WebMirrorTests
         Assert.Equal("Current count: 1", app.Document.GetElementById("count").TextContent);
     }
 
-    /// <summary>An events message of one primary click on <paramref name="target"/>, as the viewer's applier writes it.</summary>
-    private static byte[] Click(int seen, int sequence, int target)
+    /// <summary>An events message of one primary click (or another <paramref name="type"/>) on <paramref name="target"/>, as the viewer's applier writes it.</summary>
+    private static byte[] Click(int seen, int sequence, int target, string type = "click")
     {
         var writer = new MirrorWriter();
         writer.Begin(MirrorMessage.Events);
@@ -234,7 +257,7 @@ public class WebMirrorTests
         writer.Op(MirrorOp.Event);
         writer.UInt(sequence);
         writer.UInt(target);
-        writer.Utf8("click"u8);
+        writer.Utf8(Encoding.UTF8.GetBytes(type));
         writer.Float(10);
         writer.Float(10);
         writer.Int(0);
@@ -246,6 +269,132 @@ public class WebMirrorTests
         writer.Byte(0);
         writer.Byte(0);
         return writer.Message.ToArray();
+    }
+
+    /// <summary>A viewer's Navigate message, as the applier script sends it for Back and Forward.</summary>
+    private static byte[] Navigate(string url)
+    {
+        var writer = new MirrorWriter();
+        writer.Begin(MirrorMessage.Navigate);
+        writer.String(url);
+        return writer.Message.ToArray();
+    }
+
+    private const string App = "https://blazor-native.invalid/";
+
+    /// <summary>
+    /// The window's document carries what it listens to as event attributes (WM3), written for what rendered before the
+    /// mirror was attached too: a viewer keeps them as marks and sends only what is listened to. The root listens to clicks
+    /// (links), not to the history's keys, which a browser takes itself. The document as text leaves them out.
+    /// </summary>
+    [Fact]
+    public void TheWindowsDocumentSaysWhatItListensToAndAViewerSendsOnlyThat()
+    {
+        using var app = new MirroredApp();
+        Assert.Equal("", app.Document.GetElementById("increment").GetAttribute("onclick"));
+        Assert.Equal("", app.Document.DocumentElement.GetAttribute("onclick"));
+        Assert.Null(app.Document.DocumentElement.GetAttribute("onkeydown"));
+        Assert.DoesNotContain("onclick", DomText.Of(app.Document));
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        Element button = viewer.Applier.Document.GetElementById("increment");
+        Assert.Null(button.GetAttribute("onclick"));
+
+        var dispatcher = new EventDispatcher();
+        dispatcher.Dispatch(UiEventType.PointerMove, button, 5, 5);
+        dispatcher.Dispatch(UiEventType.Wheel, button, 5, 5, deltaY: 1);
+        Assert.Equal(0, viewer.Forward());
+        dispatcher.Dispatch(UiEventType.Click, button, 5, 5, Interaction.PrimaryButton);
+        Assert.Equal(1, viewer.Forward());
+        viewer.ApplyUntil(() => viewer.Applier.Document.GetElementById("count").TextContent == "Current count: 1");
+        Assert.Equal("Current count: 1", app.Document.GetElementById("count").TextContent);
+    }
+
+    /// <summary>
+    /// A component's <c>@onclick:preventDefault</c> reaches the viewer as a mark, which prevents the default there; a click
+    /// on the held link runs its handler natively and navigates nowhere, and the held box stays unchecked on both sides.
+    /// </summary>
+    [Fact]
+    public void AHeldLinkRunsItsHandlerAndNavigatesNowhere()
+    {
+        using var app = new MirroredApp("held");
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        Element box = viewer.Applier.Document.GetElementById("held-box");
+        Assert.False(new EventDispatcher().Dispatch(UiEventType.Click, box, 5, 5, Interaction.PrimaryButton));
+        Assert.Equal(1, viewer.Forward());
+        viewer.ApplyUntil(() => viewer.Applier.Document.GetElementById("held-clicks").TextContent == "1");
+
+        viewer.Post(Click(viewer.Applier.LastBatch, 2, app.Document.GetElementById("held-link").FeedId));
+        viewer.ApplyUntil(() => viewer.Applier.Document.GetElementById("held-clicks").TextContent == "2");
+        for (int i = 0; i < 5; i++)
+            app.Frame();
+        Assert.Equal(App + "held", app.Host.Navigation.Address);
+        Assert.False(app.Document.GetElementById("held-box").Control.Checked);
+        Assert.False(box.Control.Checked);
+    }
+
+    /// <summary>
+    /// A viewer's link moves the app; its Back and Forward (Navigate messages) step through the app's own history when
+    /// the entry that way has that URL, else navigate there; a URL outside the app is dropped, and the viewer is still told
+    /// where the app is. A click on a node the navigation removed is dropped.
+    /// </summary>
+    [Fact]
+    public void AViewersLinkBackAndForwardMoveTheApp()
+    {
+        using var app = new MirroredApp();
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        int button = app.Document.GetElementById("increment").FeedId;
+        viewer.Post(Click(1, 1, app.Document.GetElementById("nav-home").FeedId));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App);
+        Assert.NotNull(viewer.Applier.Document.GetElementById("home"));
+
+        viewer.Post(Navigate(App + "counter"));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App + "counter");
+        Assert.Equal((0, 2), (app.Host.Navigation.HistoryIndex, app.Host.Navigation.History.Count));
+        viewer.Post(Navigate(App));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App);
+        Assert.Equal((1, 2), (app.Host.Navigation.HistoryIndex, app.Host.Navigation.History.Count));
+
+        string before = MirrorTests.Describe(app.Document);
+        viewer.Post(Click(1, 2, button));
+        viewer.Post(Navigate("https://elsewhere.invalid/"));
+        viewer.ApplyUntil(() => viewer.Applier.EventsAnswered == 2);
+        for (int i = 0; i < 5; i++)
+            app.Frame();
+        Assert.Equal(before, MirrorTests.Describe(app.Document));
+        Assert.Equal((App, 2), (app.Host.Navigation.Address, app.Host.Navigation.History.Count));
+
+        viewer.Post(Navigate(App + "weather"));
+        viewer.ApplyUntil(() => viewer.Applier.Url == App + "weather");
+        Assert.Equal((2, 3), (app.Host.Navigation.HistoryIndex, app.Host.Navigation.History.Count));
+        viewer.ApplyUntil(() => MirrorTests.Describe(app.Document) == MirrorTests.Describe(viewer.Applier.Document));
+    }
+
+    /// <summary>An event of a type the engine does not raise is dropped; a malformed message closes its viewer's connection alone.</summary>
+    [Fact]
+    public void AnUnknownEventIsDroppedAndAMalformedMessageClosesOnlyItsViewer()
+    {
+        using var app = new MirroredApp();
+        using var broken = new SocketViewer(app);
+        using var other = new SocketViewer(app);
+        broken.Apply();
+        other.Apply();
+        int button = app.Document.GetElementById("increment").FeedId;
+        other.Post(Click(1, 1, button, "submit"));
+        other.Next();                                                       // its acknowledgement alone
+        Assert.Equal("Current count: 0", app.Document.GetElementById("count").TextContent);
+
+        broken.Post([0x42, 0x4E, 0x4D, 0x52, 3, 0, (byte)MirrorMessage.Events, 0, 0x80]);
+        Assert.Equal(MirrorMessage.Close, MirrorEncoding.KindOf(broken.Next()));
+        other.Post(Click(1, 2, button));
+        other.ApplyUntil(() => other.Applier.Document.GetElementById("count").TextContent == "Current count: 1");
+        Assert.Null(Wait(Receive(broken.Socket)));                          // then the WebSocket's close
+        var clock = Stopwatch.StartNew();
+        while (app.Mirror.Viewers > 1 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        Assert.Equal(1, app.Mirror.Viewers);
     }
 
     [Fact]

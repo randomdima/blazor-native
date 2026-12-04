@@ -1,15 +1,16 @@
-// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1). Runs only in a viewer's browser, as
+// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1, WM3). Runs only in a viewer's browser, as
 // blazor.web.js does for Blazor Server; the native app runs no script. It reads the app's batches in the mirror's
 // encoding (MirrorEncoding.cs) from a WebSocket and applies them to this document: the tree, attributes, text, the head,
-// and the app's URL by history.replaceState. It sends back, as the encoding's events, clicks, a control's input and
-// change with its value or checkedness, and keys to the focused element (WM3's first part); the app's handlers run
-// natively and their changes come back as batches.
+// and the app's URL in the address bar and this page's history. It sends back, as the encoding's events, what the
+// document listens to (its elements' event attributes, kept as data), a control's input and change with its state, and
+// keys to the focused element; Back and Forward as Navigate messages. The app's handlers run natively and their changes
+// come back as batches.
 (() => {
     "use strict";
 
     const OLDEST = 1, NEWEST = 3;                               // the encoding versions read, as MirrorEncoding's
     const VERSION = 3;                                          // the version written
-    const BATCH = 1, EVENTS = 2, CLOSE = 4;
+    const BATCH = 1, EVENTS = 2, CLOSE = 4, NAVIGATE = 5;
     const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
     const DOCUMENT = 1;
 
@@ -20,6 +21,8 @@
     const nodes = new Map();                                    // the app's node ids to this document's nodes
     const ids = new WeakMap();
     const names = [];                                           // the connection's names, by index
+    const marks = [];                                           // by name index: what an event attribute says (mark), or null
+    const masks = new WeakMap();                                // an element to its marks: [listen, prevent, stop], bits by TYPES
     const utf8 = new TextDecoder("utf-8");
     const utf8Out = new TextEncoder();
 
@@ -121,14 +124,14 @@
         while (!reader.end) {
             const op = reader.byte();
             switch (op) {
-                case 1: names.push(reader.string()); break;
+                case 1: { const defined = reader.string(); names.push(defined); marks.push(defined === null ? null : mark(defined)); break; }
                 case 2: { const id = reader.uint(); add(id, create(name(reader.uint()))); break; }
                 case 3: { const id = reader.uint(); add(id, document.createTextNode(reader.string() ?? "")); break; }
                 case 4: { const id = reader.uint(); add(id, document.createComment(reader.string() ?? "")); break; }
                 case 5: { const id = reader.uint(), parent = reader.uint(), before = reader.uint(); insert(node(id), node(parent), before === 0 ? null : node(before)); break; }
                 case 6: node(reader.uint()).remove(); break;
-                case 7: { const element = node(reader.uint()), attribute = name(reader.uint()); set(element, attribute, reader.string() ?? ""); break; }
-                case 8: { const element = node(reader.uint()); element.removeAttribute(name(reader.uint())); break; }
+                case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else set(element, attribute, value); break; }
+                case 8: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index); if (marks[index]) setMark(element, marks[index], false); else element.removeAttribute(attribute); break; }
                 case 9: { const text = node(reader.uint()); text.data = reader.string() ?? ""; break; }
                 case 10: { const control = node(reader.uint()), value = reader.string() ?? ""; if (holdsValue(control) && !pending(control)) control.value = value; break; }
                 case 11: { const control = node(reader.uint()); if (!pending(control)) control.checked = true; break; }
@@ -226,11 +229,67 @@
         const id = ids.get(element);
         if (id !== undefined)
             add(id, made);
+        if (masks.has(element))
+            masks.set(made, masks.get(element));
         element.parentNode?.replaceChild(made, element);
         return made;
     }
 
     // ---- events back to the app ----
+
+    // The engine's named keys (MirrorNames.cs); any other key crosses as the character it types.
+    const KEYS = new Set(["Tab", "Enter", "Escape", " ", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+    // The event types the engine raises (MirrorNames.cs), each a bit of a mark; Razor's mouse names are the pointer
+    // events, as the engine raises one event for both.
+    const TYPES = ["pointermove", "pointerdown", "pointerup", "click", "keydown", "keyup", "focus", "blur", "change", "input", "wheel",
+        "pointerover", "pointerout", "pointerenter", "pointerleave", "focusin", "focusout", "gotpointercapture", "lostpointercapture"];
+    const BIT = new Map(TYPES.map((type, i) => [type, 1 << i]));
+    const MOUSE = { mousedown: "pointerdown", mouseup: "pointerup", mousemove: "pointermove", mouseover: "pointerover", mouseout: "pointerout", mouseenter: "pointerenter", mouseleave: "pointerleave" };
+    const LISTEN = 0, PREVENT = 1, STOP = 2;
+    const PREVENT_PREFIX = "__internal_preventDefault_", STOP_PREFIX = "__internal_stopPropagation_";
+
+    // What an attribute says of its element's events, as MirrorNames.Attribute reads it: [kind, bit]; null for another attribute.
+    function mark(attribute) {
+        let kind = LISTEN;
+        if (attribute.startsWith(PREVENT_PREFIX)) {
+            kind = PREVENT;
+            attribute = attribute.slice(PREVENT_PREFIX.length);
+        } else if (attribute.startsWith(STOP_PREFIX)) {
+            kind = STOP;
+            attribute = attribute.slice(STOP_PREFIX.length);
+        }
+        if (!attribute.startsWith("on"))
+            return null;
+        const bit = BIT.get(MOUSE[attribute.slice(2)] ?? attribute.slice(2));
+        return bit === undefined ? null : [kind, bit];
+    }
+
+    function setMark(element, [kind, bit], on) {
+        let mask = masks.get(element);
+        if (mask === undefined)
+            masks.set(element, mask = [0, 0, 0]);
+        mask[kind] = on ? mask[kind] | bit : mask[kind] & ~bit;
+    }
+
+    // Blazor's event delegation, the viewer's half (MirrorApplier.OnEvent's): from the target out (the target alone for an
+    // event that does not bubble), an element's marks prevent the default or end the walk; whether an element on the walk
+    // listens. A control's input and change always cross, so the app's control holds what the person did.
+    function listened(event, target) {
+        const bit = BIT.get(event.type);
+        let listens = event.type === "input" || event.type === "change";
+        for (let element = target; element instanceof Element; element = event.bubbles ? element.parentElement : null) {
+            const mask = masks.get(element);
+            if (mask === undefined)
+                continue;
+            listens ||= (mask[LISTEN] & bit) !== 0;
+            if (mask[PREVENT] & bit)
+                event.preventDefault();
+            if (mask[STOP] & bit)
+                break;
+        }
+        return listens;
+    }
 
     class Writer {
         constructor() {
@@ -258,17 +317,22 @@
             for (const b of bytes)
                 this.bytes.push(b);
         }
+        header(kind) { this.bytes.push(0x42, 0x4E, 0x4D, 0x52, VERSION & 0xFF, VERSION >> 8, kind, 0); }
     }
 
-    // The engine's named keys (MirrorNames.cs); any other key crosses as the character it types.
-    const KEYS = new Set(["Tab", "Enter", "Escape", " ", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+    // The wheel's turn in the engine's notches: Chromium's 100 px or 3 lines a notch.
+    function notches(delta, mode) {
+        if (!delta)
+            return 0;
+        return Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) / (mode === 0 ? 100 : mode === 1 ? 3 : 1)));
+    }
 
     function send(type, event, target) {
         const id = target && ids.get(target);
         if (id === undefined || socket.readyState !== WebSocket.OPEN)
             return;
         const w = new Writer();
-        w.bytes.push(0x42, 0x4E, 0x4D, 0x52, VERSION & 0xFF, VERSION >> 8, EVENTS, 0);
+        w.header(EVENTS);
         w.uint(applied);
         w.byte(64);
         w.uint(++sent);
@@ -281,10 +345,14 @@
         w.string(KEYS.has(key) ? key : "");
         w.uint([...key].length === 1 ? key.codePointAt(0) : 0);
         w.uint((event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) | (event.metaKey ? 8 : 0));
-        w.int(0);
-        w.int(0);
-        w.byte(0);
-        state(w, target);
+        w.int(notches(event.deltaX, event.deltaMode));
+        w.int(notches(event.deltaY, event.deltaMode));
+        w.byte(event.pointerType === "touch" ? 1 : 0);
+        // A prevented click leaves a box as it was, though the browser shows it toggled while the click is dispatched.
+        if (type === "click" && event.defaultPrevented && target.localName === "input" && (target.type === "checkbox" || target.type === "radio"))
+            w.byte(0);
+        else
+            state(w, target);
         socket.send(new Uint8Array(w.bytes));
     }
 
@@ -316,24 +384,52 @@
         changedBy.set(target, sent);
     }
 
-    // Links and forms are the app's to follow: the browser's own following is prevented, the click crosses.
-    document.addEventListener("click", event => {
-        if (event.target instanceof Element && event.target.closest("a[href]"))
-            event.preventDefault();
-        send("click", event, event.target);
-    }, true);
+    // Every event the engine raises, caught first and sent where the document listens; hover, focus and scrolling stay
+    // this viewer's own. Links and forms are the app's to follow: the browser's own following is prevented, and the click
+    // crosses (the root listens, as blazor.web.js does on the document).
+    for (const type of TYPES) {
+        const key = type === "keydown" || type === "keyup";
+        document.addEventListener(type, event => {
+            const target = key ? document.activeElement ?? event.target : event.target;
+            if (type === "click" && event.target instanceof Element && event.target.closest("a[href]"))
+                event.preventDefault();
+            if (target instanceof Element && listened(event, target))
+                send(type, event, target);
+        }, { capture: true, passive: false });
+    }
     document.addEventListener("submit", event => event.preventDefault(), true);
-    for (const type of ["input", "change"])
-        document.addEventListener(type, event => send(type, event, event.target), true);
-    for (const type of ["keydown", "keyup"])
-        document.addEventListener(type, event => send(type, event, document.activeElement ?? event.target), true);
+
+    // ---- the app's URL and this page's history ----
+
+    let appBase = null;                                         // the app's base, as its last Location said
+    let popped = false;                                         // Back or Forward sent to the app, its URL not yet back
 
     // The app's URL on this server: the same path under the app's base; the address bar follows without loading a page.
+    // A new URL is a new entry of this page's history, but for the first and for the app's answer to Back or Forward.
     function follow(url, base) {
         if (url === null || base === null || !url.startsWith(base))
             return;
+        appBase = base;
         const here = new URL(url.slice(base.length), location.origin + new URL(base).pathname);
-        if (here.href !== location.href)
-            history.replaceState(history.state, "", here.href);
+        if (history.state?.bn !== true || popped)
+            history.replaceState({ bn: true }, "", here.href);
+        else if (here.href !== location.href)
+            history.pushState({ bn: true }, "", here.href);
+        popped = false;
     }
+
+    // Back or Forward here: the app goes to that entry's URL (by its own history's step when that entry is there), and
+    // every side follows.
+    window.addEventListener("popstate", event => {
+        if (event.state?.bn !== true || appBase === null || socket.readyState !== WebSocket.OPEN)
+            return;
+        const under = location.origin + new URL(appBase).pathname;
+        if (!location.href.startsWith(under))
+            return;
+        popped = true;
+        const w = new Writer();
+        w.header(NAVIGATE);
+        w.string(appBase + location.href.slice(under.length));
+        socket.send(new Uint8Array(w.bytes));
+    });
 })();

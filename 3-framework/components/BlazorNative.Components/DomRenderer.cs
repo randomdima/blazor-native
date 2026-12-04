@@ -115,6 +115,57 @@ public sealed class DomRenderer : Renderer
     public MirrorGuest Mirror { get; set; }
 
     /// <summary>
+    /// Whether each element's event attributes are written into the DOM, as Razor's frames name them: always for a
+    /// <see cref="Mirror"/>, and from when the host turns it on for a window whose document browsers mirror
+    /// (Web-Mirror-Plan.md WM3), so they send only what the document listens to. Turned on after renders, it writes the
+    /// attributes of every element rendered so far.
+    /// </summary>
+    public bool MarksEvents
+    {
+        get => _marksEvents || Mirror != null;
+        set
+        {
+            if (value == MarksEvents)
+                return;
+            _marksEvents = value;
+            if (!value)
+                return;
+            foreach (Logical component in _components)
+            {
+                if (component != null)
+                    Mark(component);
+            }
+        }
+    }
+
+    private bool _marksEvents;
+
+    /// <summary>The event attributes of <paramref name="node"/> and what it holds, but for other components' nodes, which are marked from their own.</summary>
+    private void Mark(Logical node)
+    {
+        if (node.Events != null)
+        {
+            var element = (Element)node.Dom;
+            foreach ((string name, EventBinding binding) in node.Events)
+            {
+                if (binding.Handler != 0)
+                    element.SetAttribute(name, "");
+                if (binding.PreventDefault)
+                    element.SetAttribute(PreventDefaultPrefix + name, "");
+                if (binding.StopPropagation)
+                    element.SetAttribute(StopPropagationPrefix + name, "");
+            }
+        }
+        if (node.Children == null)
+            return;
+        foreach (Logical child in node.Children)
+        {
+            if (child.Dom != null || Component(child.Component) != child)
+                Mark(child);
+        }
+    }
+
+    /// <summary>
     /// An exception no error boundary caught: from a component's lifecycle or render, an event handler, or work queued for
     /// the components. Raised on the UI thread after it is printed (the host shows Blazor's error UI).
     /// </summary>
@@ -739,7 +790,7 @@ public sealed class DomRenderer : Renderer
         if (frame.AttributeEventHandlerId != 0)
         {
             EventBinding binding = Binding(node, element, name);
-            if (binding.Handler == 0 && Mirror != null)
+            if (binding.Handler == 0 && MarksEvents)
                 element.SetAttribute(name, "");
             binding.Handler = frame.AttributeEventHandlerId;
             return;
@@ -773,10 +824,10 @@ public sealed class DomRenderer : Renderer
         element.SetAttribute(name, text);
     }
 
-    /// <summary>A flag's attribute in the DOM while it is set, for the mirror's host (<see cref="Mirror"/>).</summary>
+    /// <summary>A flag's attribute in the DOM while it is set, for a mirror's host (<see cref="MarksEvents"/>).</summary>
     private void MirrorFlag(Element element, string name, bool on)
     {
-        if (Mirror == null)
+        if (!MarksEvents)
             return;
         if (on)
             element.SetAttribute(name, "");
@@ -799,7 +850,7 @@ public sealed class DomRenderer : Renderer
         }
         if (node.Events != null && node.Events.TryGetValue(name, out EventBinding binding))
         {
-            if (binding.Handler != 0 && Mirror != null)
+            if (binding.Handler != 0 && MarksEvents)
                 ((Element)node.Dom).RemoveAttribute(name);
             binding.Handler = 0;                                        // its listener stays, finding no handler
             return;

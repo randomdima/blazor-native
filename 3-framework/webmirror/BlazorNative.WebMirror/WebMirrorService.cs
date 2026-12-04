@@ -10,15 +10,16 @@ namespace BlazorNative.WebMirror;
 /// <summary>
 /// A native app's window document, live in browsers (Web-Mirror-Plan.md WM1): a server, on every interface unless
 /// <see cref="WebMirrorOptions.Address"/> says otherwise, serves the viewer page and a WebSocket per viewer; each viewer gets the document as it stands when it joins, then
-/// every change after a settled render, applied in its browser by the applier script. A viewer's clicks, a control's input
-/// and change with its state, and keys to its focused element come back as events, dispatched natively before the next
-/// update (WM3's first part).
+/// every change after a settled render, applied in its browser by the applier script. A viewer's events come back where
+/// the document listens, with the target's control state, and are dispatched natively before the next update; its Back
+/// and Forward navigate the app (WM3).
 /// </summary>
 /// <remarks>
 /// <para>
 /// Started by <see cref="WebMirrorServices.AddWebMirror"/>, or by <c>BLAZOR_NATIVE_WEB_MIRROR</c> for an app that does not
 /// register it (<c>on</c>, a port, or <c>address:port</c>). With no viewer it costs one check after each update, and the document's feed is
-/// off.
+/// off; the app writes its elements' event attributes into the document from the start (<see cref="UiAppPage.MarkEvents"/>),
+/// one attribute per handler and flag as they render.
 /// </para>
 /// <para>
 /// The UI thread owns the document and the fan-out: viewers join and leave on the server's threads and are taken in after
@@ -101,6 +102,8 @@ public sealed class WebMirrorService : IUiPageCompanion
             throw new InvalidOperationException("the web mirror is attached to a page already");
         _app = app;
         _fanOut = new MirrorFanOut(app.Page.Document);
+        _fanOut.NavigationRequested += url => _app.Navigate?.Invoke(url);
+        app.MarkEvents?.Invoke();
         _server = new MirrorHttpServer(app, _options.Address, _options.Port, Joined, Left, Received);
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;

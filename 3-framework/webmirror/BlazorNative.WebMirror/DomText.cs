@@ -1,12 +1,13 @@
 using System.Text;
 using BlazorNative.Dom;
+using BlazorNative.Mirror;
 
 namespace BlazorNative.WebMirror;
 
 /// <summary>
 /// A document as text for comparing it with a viewer's (the web mirror's proof): one line per node, indented two spaces
 /// per level; an element as <c>&lt;tag name="value" …&gt;</c>, its attributes in order; a text node as its data, a comment
-/// as <c>&lt;!--"data"--&gt;</c>; every string as <c>JSON.stringify</c> writes it, so a script in the viewer writes the
+/// as <c>&lt;!--"data"--&gt;</c>; event attributes left out, as the viewer keeps them as data; every string as <c>JSON.stringify</c> writes it, so a script in the viewer writes the
 /// same text (<c>hosting-templates.cs</c> holds its twin). Control state is not in it: what the DOM holds as properties is
 /// WM2's to compare.
 /// </summary>
@@ -35,7 +36,11 @@ internal static class DomText
                 AtomTable atoms = e.Document.Atoms;
                 text.Append('<').Append(atoms.Name(e.Tag));
                 for (int i = 0; i < e.AttributeCount; i++)
-                    Json(text.Append(' ').Append(atoms.Name(e.AttributeName(i))).Append('='), e.AttributeValue(i));
+                {
+                    string name = atoms.Name(e.AttributeName(i));
+                    if (!MirrorEncoding.IsEventAttribute(name))
+                        Json(text.Append(' ').Append(name).Append('='), e.AttributeValue(i));
+                }
                 text.Append(">\n");
                 for (Node child = e.FirstChild; child != null; child = child.NextSibling)
                     Append(text, child, depth + 1);

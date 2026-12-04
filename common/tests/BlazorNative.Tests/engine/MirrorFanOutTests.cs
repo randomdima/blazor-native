@@ -144,6 +144,45 @@ public class MirrorFanOutTests
         Assert.Equal(3, first.Handle.Batches);                  // nothing changed: nothing sent
     }
 
+    /// <summary>
+    /// A viewer's Navigate (Web-Mirror-Plan.md WM3) is raised for the app, and that viewer's next batch says where the app
+    /// is though nothing changed; the other viewer gets nothing. One from a viewer not yet sent the document, or with no
+    /// URL, is dropped; another kind of message is refused.
+    /// </summary>
+    [Fact]
+    public void AViewersNavigationIsRaisedAndAnsweredWithWhereTheAppIs()
+    {
+        Document document = MutationFeedTests.Parse();
+        using var fanOut = new MirrorFanOut(document);
+        var asked = new List<string>();
+        fanOut.NavigationRequested += asked.Add;
+        fanOut.SetLocation("https://app.invalid/now", "https://app.invalid/");
+        var navigating = new Viewer(fanOut);
+        var other = new Viewer(fanOut);
+        Assert.Equal(0, fanOut.Receive(navigating.Handle, Navigate("https://app.invalid/before")));
+        fanOut.Flush();
+        navigating.Apply();
+        other.Apply();
+
+        Assert.Equal(1, fanOut.Receive(navigating.Handle, Navigate("https://app.invalid/before")));
+        Assert.Equal(0, fanOut.Receive(navigating.Handle, Navigate(null)));
+        Assert.Equal(["https://app.invalid/before"], asked);
+        fanOut.Flush();
+        Assert.Equal(2, navigating.Handle.Batches);
+        Assert.Equal(1, other.Handle.Batches);
+        navigating.Apply();
+        Assert.Equal("https://app.invalid/now", navigating.Applier.Url);
+        Assert.Throws<MirrorFormatException>(() => fanOut.Receive(navigating.Handle, MirrorEncoding.Close("no")));
+    }
+
+    private static byte[] Navigate(string url)
+    {
+        var writer = new MirrorWriter();
+        writer.Begin(MirrorMessage.Navigate);
+        writer.String(url);
+        return writer.Message.ToArray();
+    }
+
     [Fact]
     public void WithNoViewerTheFeedIsOffAndAFlushDoesNothing()
     {

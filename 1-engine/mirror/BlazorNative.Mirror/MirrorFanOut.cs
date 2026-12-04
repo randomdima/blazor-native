@@ -109,17 +109,28 @@ namespace BlazorNative.Mirror
         }
 
         /// <summary>
-        /// A viewer's events message (Web-Mirror-Plan.md WM3, its first part): each event dispatched on its target in the
-        /// document as a native one's listeners see it, the target's control state taken first; what came before each is
-        /// flushed to every viewer first, so the viewer learns where the answer to its event starts. An event whose target
-        /// was released after the last batch the viewer had applied is dropped. The events handled.
+        /// A viewer's Navigate message, its URL (Web-Mirror-Plan.md WM3: its Back or Forward): raised in
+        /// <see cref="Receive"/>, for the app to go there. That viewer's next batch says where the app is, though it did not move.
         /// </summary>
-        /// <exception cref="MirrorFormatException">Not an events message, or malformed.</exception>
+        public event Action<string> NavigationRequested;
+
+        /// <summary>
+        /// A viewer's message (Web-Mirror-Plan.md WM3). Events: each dispatched on its target in the document as a native
+        /// one's listeners see it, the target's control state taken first; what came before each is flushed to every viewer
+        /// first, so the viewer learns where the answer to its event starts. An event whose target was released after the
+        /// last batch the viewer had applied, or of a type the engine does not raise, is dropped. The browser has done the
+        /// event's default actions (typing, checking, choosing, a label's click on its control) and they arrive as control
+        /// state; what is the app's, a link's following, its listeners do. Navigate: <see cref="NavigationRequested"/>. The
+        /// events and navigations handled.
+        /// </summary>
+        /// <exception cref="MirrorFormatException">Neither events nor a navigation, or malformed.</exception>
         public int Receive(MirrorViewer viewer, ReadOnlySpan<byte> message)
         {
             var reader = new MirrorReader(message, out MirrorMessage kind);
+            if (kind == MirrorMessage.Navigate)
+                return Navigate(viewer, reader.String());
             if (kind != MirrorMessage.Events)
-                throw new MirrorFormatException($"a viewer sends only events, not {kind}");
+                throw new MirrorFormatException($"a viewer sends only events and navigations, not {kind}");
             int seen = reader.Id(), handled = 0;
             while (!reader.End)
             {
@@ -137,6 +148,15 @@ namespace BlazorNative.Mirror
             return handled;
         }
 
+        private int Navigate(MirrorViewer viewer, string url)
+        {
+            if (_feed == null || !_viewers.Contains(viewer) || url == null)
+                return 0;
+            viewer.LocationOwed = true;
+            NavigationRequested?.Invoke(url);
+            return 1;
+        }
+
         private bool Stale(MirrorViewer viewer, int id, int seen)
             => id <= 0 || seen <= 0 || seen > viewer.Epochs.Count || id < _releasedAt.Length && _releasedAt[id] > viewer.Epochs[seen - 1];
 
@@ -148,7 +168,7 @@ namespace BlazorNative.Mirror
                 {
                     int known = viewer.Names.Count;
                     Encode(records, location, viewer.Names);
-                    if (_records.Length > 0 || viewer.Answered > 0)
+                    if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed)
                         Send(viewer, viewer.Names, known);
                 }
                 return;
@@ -157,7 +177,7 @@ namespace BlazorNative.Mirror
             Encode(records, location, _names);
             foreach (MirrorViewer viewer in viewers)
             {
-                if (_records.Length > 0 || viewer.Answered > 0)
+                if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed)
                     Send(viewer, _names, defined);
             }
         }
@@ -205,6 +225,13 @@ namespace BlazorNative.Mirror
                 _header.UInt(viewer.Answered);
                 viewer.Answered = 0;
             }
+            if (viewer.LocationOwed && _url != null)
+            {
+                _header.Op(MirrorOp.Location);
+                _header.String(_url);
+                _header.String(_base);
+            }
+            viewer.LocationOwed = false;
             viewer.Epochs.Add(_flushes);
             var message = new byte[_header.Length + _records.Length];
             _header.Message.CopyTo(message);
@@ -243,6 +270,9 @@ namespace BlazorNative.Mirror
 
         /// <summary>Its last event handled and not yet acknowledged; 0 for none.</summary>
         internal int Answered { get; set; }
+
+        /// <summary>It asked to navigate: its next batch says where the app is, whether it moved or not.</summary>
+        internal bool LocationOwed { get; set; }
 
         /// <summary>By its batch's sequence - 1: the fan-out's flush that sent it, against which a release is newer or not.</summary>
         internal List<int> Epochs { get; } = new List<int>();

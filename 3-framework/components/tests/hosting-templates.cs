@@ -28,8 +28,10 @@
 //            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
 //            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
 //            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). Then the web mirror
-//            (Web-Mirror-Plan.md WM1, MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers in Chromium,
-//            the DOMs equal after load, after native clicks and for a viewer that joins late. A page not
+//            (Web-Mirror-Plan.md WM1, WM3; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers
+//            in Chromium, the DOMs equal after load, after native clicks, for a viewer that joins late, after each viewer's
+//            click, its Home link and its Back; a page added to each template (HeldPage) whose held link and box the
+//            viewer clicks (HeldProof); and UiDemo's tabs driven from a viewer (UiDemoProof). A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -115,6 +117,8 @@ var mirrorResults = new List<MirrorResult>();
 int failures = 0;
 foreach (Template template in templates)
     failures += Check(template);
+if (browser is not null)
+    UiDemoProof();
 if (results.Count > 0)
     failures += Report();
 if (mirrorResults.Count > 0)
@@ -147,7 +151,9 @@ int Check(Template template)
     Console.WriteLine($"{template.Name}: web build unchanged with BlazorNative.Sdk ({withSdk.Count} files)");
 
     AddNativeStart(Path.Combine(projectFolder, "Program.cs"), template.Document);
-    File.AppendAllText(Directory.EnumerateFiles(folder, "Home.razor", SearchOption.AllDirectories).Single(), LongHome);
+    string home = Directory.EnumerateFiles(folder, "Home.razor", SearchOption.AllDirectories).Single();
+    File.AppendAllText(home, LongHome);
+    File.WriteAllText(Path.Combine(Path.GetDirectoryName(home), "MirrorHeld.razor"), HeldPage);
     // The web app as changed, for the proof: published before the native build restores the project for its runtime.
     string web = Path.Combine(root, template.Name + "-web");
     if (browser is not null && !Dotnet(["publish", project, "-o", web, .. buildOptions]))
@@ -316,11 +322,12 @@ string Prove(Template template, string web, string app)
         backResult = backResult with { Note = $"Chromium's Back restored {restored} px, not {scrolled}" };
     results.Add(backResult);
     MirrorProof(template, app, x, y);
+    HeldProof(template, app);
     return null;
 }
 
-// The web mirror (Web-Mirror-Plan.md WM1): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0 (the loopback,
-// a free port), its startup unchanged,
+// The web mirror (Web-Mirror-Plan.md WM1, WM3): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0 (the
+// loopback, a free port), its startup unchanged,
 // and its button clicked twice by the input script at the point Chromium measured. A viewer opens the printed URL in
 // headless Chromium before the first click, a second one between the clicks; after load and after each click the
 // document the app writes as text (BLAZOR_NATIVE_WEB_MIRROR_DOM) must equal each viewer's DOM serialized the same way
@@ -336,7 +343,7 @@ void MirrorProof(Template template, string app, double x, double y)
     environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
     using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
     void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(template.Name, step, equal, note));
-    string url = native.WaitFor("web mirror at ", TimeSpan.FromSeconds(60)) is { } line ? line[line.IndexOf("http://", StringComparison.Ordinal)..].Split(' ')[0] : null;
+    string url = ViewerUrl(native);
     if (url is null)
     {
         Step("start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
@@ -344,28 +351,131 @@ void MirrorProof(Template template, string app, double x, double y)
     }
     using DevToolsPage first = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-1"), Size.Width, Size.Height, Ratio);
     first.Navigate(url);
-    Step("after load", MirrorEqual(dom, [first], 0, Path.Combine(folder, "load")), MirrorScripts(first));
+    Step("after load", MirrorEqual(dom, [first], Count(0), Path.Combine(folder, "load")), MirrorScripts(first));
     if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(30)) is null)
     {
         Step("first native click", false, "the input script did not click");
         return;
     }
-    Step("after a native click", MirrorEqual(dom, [first], 1, Path.Combine(folder, "click1")), null);
+    Step("after a native click", MirrorEqual(dom, [first], Count(1), Path.Combine(folder, "click1")), null);
     using DevToolsPage second = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-2"), Size.Width, Size.Height, Ratio);
     second.Navigate(url);
-    Step("a second viewer joins late", MirrorEqual(dom, [first, second], 1, Path.Combine(folder, "late")), MirrorScripts(second));
+    Step("a second viewer joins late", MirrorEqual(dom, [first, second], Count(1), Path.Combine(folder, "late")), MirrorScripts(second));
     if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(30), skip: 1) is null)
     {
         Step("second native click", false, "the input script did not click again");
         return;
     }
-    Step("both after another native click", MirrorEqual(dom, [first, second], 2, Path.Combine(folder, "click2")), null);
+    Step("both after another native click", MirrorEqual(dom, [first, second], Count(2), Path.Combine(folder, "click2")), null);
+
+    // WM3: the viewers' own input. Each viewer's Counter click counts once, in the window and the other viewer; the first
+    // viewer's Home link moves the window, and its Back (the browser's history, by popstate) brings every side back.
+    if (Measure(first, "button.btn-primary") is not { } button || Measure(first, ".nav-link[href='']") is not { } home)
+    {
+        Step("the viewers' input", false, "the viewer has no button.btn-primary or .nav-link[href='']");
+        return;
+    }
+    first.Click(Math.Round(button.X + button.Width / 2), Math.Round(button.Y + button.Height / 2));
+    Step("a click in the first viewer", MirrorEqual(dom, [first, second], Count(3), Path.Combine(folder, "viewer-click1")), null);
+    second.Click(Math.Round(button.X + button.Width / 2), Math.Round(button.Y + button.Height / 2));
+    Step("a click in the second viewer", MirrorEqual(dom, [first, second], Count(4), Path.Combine(folder, "viewer-click2")), null);
+    first.Click(Math.Round(home.X + home.Width / 2), Math.Round(home.Y + home.Height / 2));
+    Step("the first viewer's Home link", MirrorEqual(dom, [first, second], "Hello, world!", Path.Combine(folder, "viewer-link"), "/"), null);
+    first.Evaluate("history.back()");
+    Step("Back in the first viewer", MirrorEqual(dom, [first, second], Count(0), Path.Combine(folder, "viewer-back"), "/counter"), null);
 }
 
-// Whether the app's document as text and each viewer's DOM become equal within 15 s, Counter's status showing `count`
-// (Razor writes "Current count: " and the number as two text nodes); both
-// written beside `file` when they do not.
-static bool MirrorEqual(string dom, DevToolsPage[] viewers, int count, string file)
+// The template's held page (HeldPage) native with the mirror on and one viewer: its link and its box, clicked in the
+// viewer, run their handler natively; the app stays on the page and the box stays unchecked in the viewer.
+void HeldProof(Template template, string app)
+{
+    string folder = Path.Combine(proof, $"{template.Name}-mirror-held");
+    Directory.CreateDirectory(folder);
+    string dom = Path.Combine(folder, "native-dom.txt");
+    File.Delete(dom);
+    Dictionary<string, string> environment = NativeEnvironment("mirror-held", Path.Combine(folder, "native.png"), null);
+    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0";
+    environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
+    using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
+    void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(template.Name, "held page: " + step, equal, note));
+    if (ViewerUrl(native) is not { } url)
+    {
+        Step("start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
+        return;
+    }
+    using DevToolsPage viewer = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-held"), Size.Width, Size.Height, Ratio);
+    viewer.Navigate(url);
+    Step("after load", MirrorEqual(dom, [viewer], Clicks(0), Path.Combine(folder, "load"), "/mirror-held"), MirrorScripts(viewer));
+    if (Measure(viewer, "#held-link") is not { } link || Measure(viewer, "#held-box") is not { } box)
+    {
+        Step("its controls", false, "the viewer has no #held-link or #held-box");
+        return;
+    }
+    viewer.Click(Math.Round(link.X + link.Width / 2), Math.Round(link.Y + link.Height / 2));
+    Step("its link clicked in the viewer", MirrorEqual(dom, [viewer], Clicks(1), Path.Combine(folder, "link"), "/mirror-held"), null);
+    viewer.Click(Math.Round(box.X + box.Width / 2), Math.Round(box.Y + box.Height / 2));
+    bool equal = MirrorEqual(dom, [viewer], Clicks(2), Path.Combine(folder, "box"), "/mirror-held");
+    Step("its box clicked in the viewer", equal, viewer.Evaluate("document.querySelector('#held-box').checked")?.GetValue<bool>() == false ? null : "the held box is checked in the viewer");
+}
+
+// UiDemo (4-apps/uidemo, built here in Release) native with the mirror on and one viewer: each tab clicked in the viewer,
+// then the tab strip focused in the viewer and ArrowRight pressed there; the window shows the same tab and the DOMs are
+// equal after each step.
+void UiDemoProof()
+{
+    const string Name = "UiDemo";
+    void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(Name, step, equal, note));
+    if (!Dotnet(["build", Path.Combine(Repository.Root, "4-apps/uidemo/UiDemo/UiDemo.csproj"), "-c", "Release", .. buildOptions]))
+    {
+        Step("build", false, "UiDemo did not build");
+        return;
+    }
+    string app = Path.Combine(Repository.Root, "build/bin/UiDemo/Release/net11.0", rid, "uidemo" + executable);
+    string folder = Path.Combine(proof, "UiDemo-mirror");
+    Directory.CreateDirectory(folder);
+    string dom = Path.Combine(folder, "native-dom.txt");
+    File.Delete(dom);
+    Dictionary<string, string> environment = NativeEnvironment("", Path.Combine(folder, "native.png"), null);
+    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0";
+    environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
+    using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
+    if (ViewerUrl(native) is not { } url)
+    {
+        Step("start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
+        return;
+    }
+    using DevToolsPage viewer = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-uidemo"), Size.Width, Size.Height, Ratio);
+    viewer.Navigate(url);
+    Step("after load", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "load")), MirrorScripts(viewer));
+    foreach ((string id, string title) in (ReadOnlySpan<(string, string)>)[("form", "Form"), ("data", "Data"), ("widgets", "Widgets"), ("events", "Events"), ("scroll", "Scrolling"), ("tests", "Tests")])
+    {
+        if (Measure(viewer, "#tab-" + id) is not { } tab)
+        {
+            Step($"the {title} tab", false, $"the viewer has no #tab-{id}");
+            return;
+        }
+        viewer.Click(Math.Round(tab.X + tab.Width / 2), Math.Round(tab.Y + tab.Height / 2));
+        Step($"the {title} tab clicked in the viewer", MirrorEqual(dom, [viewer], CurrentTab(title), Path.Combine(folder, id)), null);
+    }
+    viewer.Evaluate("document.getElementById('tabs').focus()");
+    foreach (string type in (string[])["keyDown", "keyUp"])
+        viewer.Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = "ArrowRight", ["code"] = "ArrowRight", ["windowsVirtualKeyCode"] = 39 });
+    Step("ArrowRight on the viewer's focused strip", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "key")), null);
+}
+
+// The viewer's URL the app printed, within 60 s; null if none.
+static string ViewerUrl(NativeRun native)
+    => native.WaitFor("web mirror at ", TimeSpan.FromSeconds(60)) is { } line ? line[line.IndexOf("http://", StringComparison.Ordinal)..].Split(' ')[0] : null;
+
+// What the app's document as text holds when Counter shows `count` (Razor writes "Current count: " and the number as two
+// text nodes), the held page `clicks`, UiDemo the tab `title`.
+static string Count(int count) => $"\"Current count: \"\\n *\"{count}\"\\n";
+static string Clicks(int clicks) => $"\"Clicks: \"\\n *\"{clicks}\"\\n";
+static string CurrentTab(string title) => $"id=\"current\">\\n *\"{title}\"\\n";
+
+// Whether the app's document as text matches `expect` (a pattern) and each viewer's DOM becomes equal to it within 15 s,
+// each viewer's path `path` when given; both written beside `file` when they do not.
+static bool MirrorEqual(string dom, DevToolsPage[] viewers, string expect, string file, string path = null)
 {
     var clock = Stopwatch.StartNew();
     string native = null;
@@ -375,13 +485,14 @@ static bool MirrorEqual(string dom, DevToolsPage[] viewers, int count, string fi
         native = File.Exists(dom) ? File.ReadAllText(dom) : null;
         for (int i = 0; i < viewers.Length; i++)
             seen[i] = viewers[i].Evaluate(MirrorDom)?.GetValue<string>();
-        if (native is not null && Regex.IsMatch(native, $"\"Current count: \"\\n *\"{count}\"\\n") && seen.All(viewer => viewer == native))
+        if (native is not null && Regex.IsMatch(native, expect) && seen.All(viewer => viewer == native)
+            && (path is null || viewers.All(viewer => viewer.Evaluate("location.pathname")?.GetValue<string>() == path)))
             return true;
         Thread.Sleep(200);
     }
     File.WriteAllText(file + ".native.txt", native ?? "");
     for (int i = 0; i < viewers.Length; i++)
-        File.WriteAllText(file + $".viewer{i + 1}.txt", seen[i] ?? "");
+        File.WriteAllText(file + $".viewer{i + 1}.txt", (seen[i] ?? "") + (path is null ? "" : $"\nlocation: {viewers[i].Evaluate("location.href")}\n"));
     return false;
 }
 
@@ -392,7 +503,7 @@ static string MirrorScripts(DevToolsPage viewer) => viewer.Evaluate("typeof Blaz
 // Prints the web mirror's steps, adds them to proof.md, and counts those that failed.
 int ReportMirror()
 {
-    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1)\n\n| Template | Step | Result |\n|---|---|---|\n");
+    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1, WM3)\n\n| Template | Step | Result |\n|---|---|---|\n");
     int failed = 0;
     foreach (MirrorResult r in mirrorResults)
     {
@@ -764,6 +875,20 @@ static class Proof
 
     // What Home gets at its end, so that it scrolls: a tall block, then a paragraph a fragment can name.
     public const string LongHome = "\n<div style=\"height: 1500px\"></div>\n<p id=\"end\">The end of a long page.</p>\n";
+
+    // A page added to each template for the web mirror's proof (Web-Mirror-Plan.md WM3): a link and a box whose clicks
+    // the component keeps (handled, neither followed nor checked). Natively every component is interactive.
+    public const string HeldPage = """
+        @page "/mirror-held"
+        <PageTitle>Held</PageTitle>
+        <h1>Held</h1>
+        <a id="held-link" href="counter" @onclick="() => clicks++" @onclick:preventDefault>Counter, held</a>
+        <input id="held-box" type="checkbox" @onclick="() => clicks++" @onclick:preventDefault />
+        <p id="held-clicks">Clicks: @clicks</p>
+        @code {
+            private int clicks;
+        }
+        """;
 
     // How far Home is scrolled before its link is followed, in CSS px: whole wheel notches of the engine's (Interaction.WheelStep).
     public const int WheelStep = 60, ScrolledBy = 10 * WheelStep;
