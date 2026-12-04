@@ -76,18 +76,31 @@ internal sealed class MirrorHttpServer : IDisposable
         (WebAppPath, _webAppFolder) = WebAppOf(options, _basePath, app.Name);
         _listener = Listen(address, port);
         var bound = (IPEndPoint)_listener.LocalEndpoint;
-        Port = bound.Port;
-        Urls = [.. AddressesToOpen(bound.Address).Select(open => $"http://{new IPEndPoint(open, Port)}{_basePath}")];
+        (Port, _bound) = (bound.Port, bound.Address);
+        _urls = UrlsNow();
+        if (_bound.Equals(IPAddress.Any) || _bound.Equals(IPAddress.IPv6Any))
+            _following = FollowAddresses(RefreshUrls, AddressPoll);
         _accepting = Task.Run(Accept);
     }
+
+    /// <summary>How often the machine's addresses are listed where the runtime raises no change event.</summary>
+    internal static readonly TimeSpan AddressPoll = TimeSpan.FromSeconds(3);
 
     public int Port { get; }
 
     /// <summary>Where <see cref="WebMirrorOptions.WebAppFolder"/> is served; null when none is.</summary>
     public string WebAppPath { get; }
 
-    /// <summary>The viewers' URLs a person can open; the loopback's first when bound to every interface.</summary>
-    public IReadOnlyList<string> Urls { get; }
+    /// <summary>
+    /// The viewers' URLs a person can open; the loopback's first when bound to every interface, then this machine's other
+    /// addresses as they are now (<see cref="UrlsChanged"/>).
+    /// </summary>
+    public IReadOnlyList<string> Urls => Volatile.Read(ref _urls);
+
+    private readonly IPAddress _bound;
+    private string[] _urls;
+    private readonly Lock _urlsLock = new Lock();
+    private readonly IDisposable _following;
 
     /// <summary>The viewers' connections open now.</summary>
     internal ViewerConnection[] Connections
@@ -130,24 +143,18 @@ internal sealed class MirrorHttpServer : IDisposable
     /// For an any address, the IPv4 loopback and this machine's other IPv4 addresses; else the address itself. A listing
     /// that fails, however it fails (a runtime's own networking), leaves fewer URLs, never the mirror off.
     /// </summary>
-    /// <param name="interfaces">This machine's interfaces; tests stand in a runtime whose listing throws.</param>
-    internal static List<IPAddress> AddressesToOpen(IPAddress bound, Func<NetworkInterface[]> interfaces = null)
+    /// <param name="machine">This machine's addresses (<see cref="MachineAddresses"/>); tests stand in a runtime whose listing throws, or a network that changes.</param>
+    internal static List<IPAddress> AddressesToOpen(IPAddress bound, Func<IEnumerable<IPAddress>> machine = null)
     {
         if (!bound.Equals(IPAddress.Any) && !bound.Equals(IPAddress.IPv6Any))
             return [bound];
         var addresses = new List<IPAddress> { IPAddress.Loopback };
         try
         {
-            foreach (NetworkInterface face in (interfaces ?? NetworkInterface.GetAllNetworkInterfaces)())
+            foreach (IPAddress address in (machine ?? MachineAddresses)())
             {
-                // Not only Up: a tap device (podman's pasta) reports Unknown.
-                if (face.OperationalStatus == OperationalStatus.Down || face.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                    continue;
-                foreach (UnicastIPAddressInformation unicast in face.GetIPProperties().UnicastAddresses)
-                {
-                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(unicast.Address) && !addresses.Contains(unicast.Address))
-                        addresses.Add(unicast.Address);
-                }
+                if (address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address) && !addresses.Contains(address))
+                    addresses.Add(address);
             }
         }
         catch (Exception)
@@ -156,6 +163,89 @@ internal sealed class MirrorHttpServer : IDisposable
         }
         return addresses;
     }
+
+    /// <summary>The unicast addresses of this machine's interfaces that are not down and not the loopback.</summary>
+    private static IEnumerable<IPAddress> MachineAddresses()
+    {
+        foreach (NetworkInterface face in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            // Not only Up: a tap device (podman's pasta) reports Unknown.
+            if (face.OperationalStatus == OperationalStatus.Down || face.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+            foreach (UnicastIPAddressInformation unicast in face.GetIPProperties().UnicastAddresses)
+                yield return unicast.Address;
+        }
+    }
+
+    /// <summary>The URLs for this machine's addresses now (<see cref="AddressesToOpen"/>).</summary>
+    private string[] UrlsNow() => [.. AddressesToOpen(_bound, _options.MachineAddresses).Select(open => $"http://{new IPEndPoint(open, Port)}{_basePath}")];
+
+    /// <summary>
+    /// <see cref="Urls"/> listed again; <see cref="UrlsChanged"/> raised when they differ. Called when the machine's
+    /// addresses change (<see cref="FollowAddresses"/>), on whichever thread notices.
+    /// </summary>
+    internal void RefreshUrls()
+    {
+        lock (_urlsLock)
+        {
+            string[] now = UrlsNow();
+            if (now.AsSpan().SequenceEqual(_urls))
+                return;
+            _urls = now;
+        }
+        UrlsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// <paramref name="changed"/> called when the machine's addresses change: on <see cref="NetworkChange.NetworkAddressChanged"/>
+    /// where the runtime raises it, else every <paramref name="poll"/>, so a mirror started before the network had an address
+    /// (a device that starts its desktop before DHCP answers) lists it once it comes. Disposing stops following.
+    /// </summary>
+    /// <param name="subscribe">Subscribes to the change event and gives the unsubscription; tests stand in a runtime without it.</param>
+    internal static IDisposable FollowAddresses(Action changed, TimeSpan poll, Func<NetworkAddressChangedEventHandler, Action> subscribe = null)
+    {
+        NetworkAddressChangedEventHandler handler = (_, _) => changed();
+        try
+        {
+            Action unsubscribe = (subscribe ?? Subscribe)(handler);
+            return new Following(unsubscribe, null);
+        }
+        catch (Exception)
+        {
+            // No listener here (a runtime's own networking may have none, however it fails): the listing is polled instead.
+            return new Following(null, new Timer(_ => changed(), null, poll, poll));
+        }
+
+        static Action Subscribe(NetworkAddressChangedEventHandler handler)
+        {
+            NetworkChange.NetworkAddressChanged += handler;
+            return () => NetworkChange.NetworkAddressChanged -= handler;
+        }
+    }
+
+    private sealed class Following(Action unsubscribe, Timer poll) : IDisposable
+    {
+        /// <summary>Whether the listing is polled: the runtime raises no change event.</summary>
+        public bool Polls => poll != null;
+
+        public void Dispose()
+        {
+            try
+            {
+                unsubscribe?.Invoke();
+            }
+            catch (Exception)
+            {
+            }
+            poll?.Dispose();
+        }
+    }
+
+    /// <summary>Raised when <see cref="Urls"/> changed, on the thread that noticed (a network change's, a timer's).</summary>
+    public event Action UrlsChanged;
+
+    /// <summary>Whether the machine's addresses are polled for, the runtime raising no change event; false when bound to one address.</summary>
+    internal bool PollsAddresses => _following is Following { Polls: true };
 
     private Task Accept() => AcceptLoop(_listener.AcceptTcpClientAsync, Take, Failed, _stopping.Token);
 
@@ -483,6 +573,7 @@ internal sealed class MirrorHttpServer : IDisposable
 
     public void Dispose()
     {
+        _following?.Dispose();
         ViewerConnection[] open;
         lock (_connections)
             open = [.. _connections];

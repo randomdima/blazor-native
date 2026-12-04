@@ -71,7 +71,11 @@ public sealed class WebMirrorService : IUiPageCompanion
     /// <summary>The viewers' URL once attached: the app's base on the server, the loopback's when bound to every interface; null while it serves nothing.</summary>
     public string Url { get; private set; }
 
-    /// <summary>Every URL a viewer can open once attached (<see cref="Url"/> first; bound to every interface, this machine's other IPv4 addresses too); empty while it serves nothing.</summary>
+    /// <summary>
+    /// Every URL a viewer can open once attached (<see cref="Url"/> first; bound to every interface, this machine's other
+    /// IPv4 addresses too, followed as they change: an address that comes after the start is listed after the next update,
+    /// and <see cref="Changed"/> raised); empty while it serves nothing.
+    /// </summary>
     public IReadOnlyList<string> Urls { get; private set; } = [];
 
     /// <summary>The URL of <see cref="WebMirrorOptions.WebAppFolder"/> beside <see cref="Url"/>; null when none is served.</summary>
@@ -80,7 +84,7 @@ public sealed class WebMirrorService : IUiPageCompanion
     /// <summary>The viewers connected now, as of the last update.</summary>
     public int Viewers => _viewers;
 
-    /// <summary>Raised on the UI thread once the mirror serves (<see cref="Urls"/>), and after each update in which <see cref="Viewers"/> changed.</summary>
+    /// <summary>Raised on the UI thread once the mirror serves (<see cref="Urls"/>), after each update in which <see cref="Viewers"/> changed, and when <see cref="Urls"/> changed.</summary>
     public event Action Changed;
 
     /// <summary>The fan-out, for measuring; null before <see cref="Attach"/>.</summary>
@@ -161,14 +165,40 @@ public sealed class WebMirrorService : IUiPageCompanion
         Url = Urls[0];
         if (_server.WebAppPath != null)
             WebAppUrl = new Uri(new Uri(Url), _server.WebAppPath).AbsoluteUri;
+        _server.UrlsChanged += UrlsChanged;
         if (_options.Started != null)
             _options.Started(Url);
         else
         {
-            Console.WriteLine($"{app.Name}: web mirror at {string.Join(" and ", Urls)} (no authentication: anyone who can reach port {_server.Port} can see and drive the app)");
+            Announce();
             if (WebAppUrl != null)
                 Console.WriteLine($"{app.Name}: the WebAssembly build at {WebAppUrl}");
         }
+        Changed?.Invoke();
+    }
+
+    private void Announce()
+        => Console.WriteLine($"{_app.Name}: web mirror at {string.Join(" and ", Urls)} (no authentication: anyone who can reach port {_server.Port} can see and drive the app)");
+
+    private int _urlsChanged;
+
+    private void UrlsChanged()
+    {
+        Volatile.Write(ref _urlsChanged, 1);
+        _app.Page.Wake();
+    }
+
+    /// <summary>On the UI thread: the server's new <see cref="Urls"/> taken, the line printed again where the start printed it, <see cref="Changed"/> raised.</summary>
+    private void TakeUrls()
+    {
+        if (Interlocked.Exchange(ref _urlsChanged, 0) == 0)
+            return;
+        IReadOnlyList<string> urls = _server.Urls;
+        if (urls.SequenceEqual(Urls))
+            return;
+        Urls = urls;
+        if (_options.Started == null)
+            Announce();
         Changed?.Invoke();
     }
 
@@ -191,7 +221,10 @@ public sealed class WebMirrorService : IUiPageCompanion
     /// </summary>
     public void Flush()
     {
-        if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
+        if (_fanOut == null)
+            return;
+        TakeUrls();
+        if (_joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
             return;
         TakeViewers();
         int viewers = _viewers;

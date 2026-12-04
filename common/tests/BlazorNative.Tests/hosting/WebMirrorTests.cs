@@ -1181,6 +1181,62 @@ public class WebMirrorTests
         Assert.InRange(clock.ElapsedMilliseconds, 150, 5000);
     }
 
+    /// <summary>
+    /// The URLs follow the machine's addresses (os.net's desktop starts before DHCP answers, and its mirror listed the
+    /// loopback alone for good): an address that comes after the start is listed after the next update, and
+    /// <see cref="WebMirrorService.Changed"/> raised once.
+    /// </summary>
+    [Fact]
+    public void TheUrlsFollowAnAddressThatComesAfterTheStart()
+    {
+        IPAddress[] machine = [];
+        using var app = new MirroredApp(limits: options => (options.Address, options.MachineAddresses) = (null, () => machine));
+        Assert.Equal([app.Url], app.Mirror.Urls);
+        int changed = 0;
+        app.Mirror.Changed += () => changed++;
+
+        machine = [IPAddress.Parse("192.0.2.7")];
+        app.Mirror.Server.RefreshUrls();                       // as the network's change event, or the poll, calls it
+        app.Frame();
+        Assert.Equal(1, changed);
+        Assert.Equal([app.Url, $"http://192.0.2.7:{app.Port}{new Uri(app.Url).AbsolutePath}"], app.Mirror.Urls);
+        app.Mirror.Server.RefreshUrls();
+        app.Frame();
+        Assert.Equal(1, changed);
+
+        machine = [];
+        app.Mirror.Server.RefreshUrls();
+        app.Frame();
+        Assert.Equal(2, changed);
+        Assert.Equal([app.Url], app.Mirror.Urls);
+    }
+
+    /// <summary>Where the runtime raises no network change event (subscribing fails, however it fails), the addresses are polled.</summary>
+    [Fact]
+    public void AddressesArePolledWhereNoChangeEventIsRaised()
+    {
+        int calls = 0;
+        using (MirrorHttpServer.FollowAddresses(() => Interlocked.Increment(ref calls), TimeSpan.FromMilliseconds(20), _ => throw new EntryPointNotFoundException("no listener")))
+        {
+            var clock = Stopwatch.StartNew();
+            while (Volatile.Read(ref calls) < 2 && clock.Elapsed < TimeSpan.FromSeconds(10))
+                Thread.Sleep(5);
+            Assert.True(Volatile.Read(ref calls) >= 2, "the listing was not polled");
+        }
+
+        System.Net.NetworkInformation.NetworkAddressChangedEventHandler subscribed = null;
+        bool unsubscribed = false;
+        calls = 0;
+        using (MirrorHttpServer.FollowAddresses(() => calls++, TimeSpan.FromMilliseconds(20), handler => { subscribed = handler; return () => unsubscribed = true; }))
+        {
+            Thread.Sleep(100);
+            Assert.Equal(0, calls);                             // not polled
+            subscribed!(null, EventArgs.Empty);
+            Assert.Equal(1, calls);
+        }
+        Assert.True(unsubscribed);
+    }
+
     [Fact]
     public void TheMirrorSaysWhereItServesAndWhenItsViewersChange()
     {

@@ -85,4 +85,7 @@ public sealed class WebMirrorOptions
 
     /// <summary>Where <see cref="WebAppFolder"/> is served: an absolute path ending in <c>/</c>, outside the app's own base.</summary>
     public string WebAppPath { get; set; } = "/web/";
+
+    /// <summary>This machine's addresses for the URLs listed; null, the default, its interfaces'. Tests stand in a network that changes.</summary>
+    internal Func<IEnumerable<IPAddress>> MachineAddresses { get; set; }
 }
