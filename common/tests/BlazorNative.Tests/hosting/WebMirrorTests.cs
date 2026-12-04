@@ -96,18 +96,25 @@ public class WebMirrorTests
     /// <summary>A viewer over a real WebSocket, its messages applied by the engine's applier to a document of its own.</summary>
     private sealed class SocketViewer : IDisposable
     {
-        private readonly MirroredApp _app;
+        private readonly Action _frame;
         private readonly MirrorChannel _into;
         public readonly ClientWebSocket Socket = new ClientWebSocket();
         public readonly MirrorApplier Applier;
 
-        public SocketViewer(MirroredApp app)
+        public SocketViewer(MirroredApp app) : this(app.Port, app.Frame)
         {
-            _app = app;
+        }
+
+        /// <param name="frame">A pass of the app's loop.</param>
+        /// <param name="framePath">The path a viewer's frame shows, for a view's mirror (Web-Mirror-Plan.md WM5); null for the viewer's page.</param>
+        public SocketViewer(int port, Action frame, string framePath = null)
+        {
+            _frame = frame;
             (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
             (_into, Applier) = (guest, new MirrorApplier(host, TextPorts.Vendored));
-            Socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{app.Port}");
-            Socket.ConnectAsync(new Uri($"ws://127.0.0.1:{app.Port}{MirrorHttpServer.SocketPath}"), CancellationToken.None).GetAwaiter().GetResult();
+            Socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{port}");
+            string query = framePath == null ? "" : "?frame=" + Uri.EscapeDataString(framePath);
+            Socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}{MirrorHttpServer.SocketPath}{query}"), CancellationToken.None).GetAwaiter().GetResult();
         }
 
         /// <summary>The next WebSocket message, the app's loop run until it comes: one whole mirror message.</summary>
@@ -117,7 +124,7 @@ public class WebMirrorTests
             var clock = Stopwatch.StartNew();
             while (!receiving.IsCompleted && clock.Elapsed < TimeSpan.FromSeconds(10))
             {
-                _app.Frame();
+                _frame();
                 Thread.Sleep(2);
             }
             Assert.True(receiving.IsCompleted, "no message within 10 s");
@@ -465,6 +472,103 @@ public class WebMirrorTests
         viewer.ApplyUntil(() => MirrorTests.Describe(app.Document) == MirrorTests.Describe(viewer.Applier.Document));
     }
 
+    /// <summary>
+    /// A host's view mirrored to a viewer's frame (Web-Mirror-Plan.md WM5), over a connection of its own named by the
+    /// frame's path: the frame gets the view's nested document, which now marks what its guest listens to; the frame's
+    /// click reaches the guest, and its answer the frame; the host's frame moving to another route takes the guest and the
+    /// frame there; the view closing closes the frame's connection. A frame of a path no view holds gets nothing.
+    /// </summary>
+    [Fact]
+    public void AViewIsMirroredToAViewersFrameOverItsOwnConnection()
+    {
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        builder.HostPageMarkup = """
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; } iframe { display: block; border: 0; width: 800px; height: 600px; }</style></head>
+            <body><iframe id="view" src="/apps/routes/counter"></iframe></body></html>
+            """;
+        builder.Views.Add("routes", _ =>
+        {
+            BlazorNativeHostBuilder guest = BlazorNativeHostBuilder.CreateDefault();
+            guest.HostPageMarkup = HostPage;
+            guest.RootComponents.Add<HostedRoutes>("#app");
+            guest.RootComponents.Add<HeadOutlet>("head::after");
+            using BlazorNativeHost app = guest.Build();
+            return app.Run();
+        });
+        string url = null;
+        builder.Services.AddWebMirror(options =>
+        {
+            options.Address = IPAddress.Loopback;
+            options.Started = started => url = started;
+        });
+        using BlazorNativeHost host = builder.Build();
+        var text = (TextPort)TextPorts.Vendored;
+        host.Start(text, new GlyphCache(text));
+        void Frame()
+        {
+            host.Pump();
+            host.Page.BeforeUpdate?.Invoke();
+            host.Page.Refresh();
+            host.Page.View.Update(Width, Height);
+            host.Page.AfterUpdate?.Invoke();
+        }
+        var views = (BlazorNativeViews)host.Services.GetService(typeof(BlazorNativeViews));
+        const string Routes = BlazorNativeHost.Origin + "apps/routes/";
+        var clock = Stopwatch.StartNew();
+        while (views["routes"] is not { Url: Routes + "counter" } || views["routes"].Applier.Document.GetElementById("increment") == null)
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "the view did not open");
+            Frame();
+            Thread.Sleep(5);
+        }
+        UiView view = views["routes"];
+        int port = new Uri(url).Port;
+
+        using var nowhere = new SocketViewer(port, Frame, "/apps/elsewhere/");
+        Task<byte[]> nothing = Receive(nowhere.Socket);
+        using var frame = new SocketViewer(port, Frame, "/apps/routes/counter");
+        Assert.Equal(MirrorTests.Describe(view.Applier.Document), frame.Apply());
+        Assert.Equal(Routes + "counter", frame.Applier.Url);
+        Element increment = view.Applier.Document.GetElementById("increment");
+        Assert.Equal("", increment.GetAttribute("onclick"));                // the marks its frame sends by, written once a frame asked
+        Assert.Null(host.Page.Document.GetElementById("increment"));
+
+        frame.Post(Click(1, 1, increment.FeedId));
+        frame.ApplyUntil(() => frame.Applier.Document.GetElementById("count")?.TextContent == "Current count: 1");
+        frame.ApplyUntil(() => MirrorTests.Describe(view.Applier.Document) == MirrorTests.Describe(frame.Applier.Document));
+        Assert.Equal(1, frame.Applier.EventsAnswered);
+
+        host.Page.Document.GetElementById("view").SetAttribute("src", "/apps/routes/");
+        frame.ApplyUntil(() => frame.Applier.Url == Routes && frame.Applier.Document.GetElementById("home") != null);
+        frame.ApplyUntil(() => MirrorTests.Describe(view.Applier.Document) == MirrorTests.Describe(frame.Applier.Document));
+        Assert.False(nothing.IsCompleted, "a frame of a path no view holds was sent something");
+
+        // Back at the counter: its new button marked as it arrives, and its click counts from the frame.
+        host.Page.Document.GetElementById("view").SetAttribute("src", "/apps/routes/counter");
+        frame.ApplyUntil(() => frame.Applier.Url == Routes + "counter" && frame.Applier.Document.GetElementById("increment") != null);
+        increment = view.Applier.Document.GetElementById("increment");
+        Assert.Equal("", increment.GetAttribute("onclick"));
+        frame.Post(Click(frame.Applier.LastBatch, 2, increment.FeedId));
+        frame.ApplyUntil(() => frame.Applier.Document.GetElementById("count")?.TextContent == "Current count: 1");
+
+        view.Close();
+        byte[] message;
+        do
+            message = frame.Next();
+        while (message != null && MirrorEncoding.KindOf(message) == MirrorMessage.Batch);
+        Assert.Equal(MirrorMessage.Close, MirrorEncoding.KindOf(message));
+    }
+
+    [Theory]
+    [InlineData("/_blazor-native/mirror", null)]
+    [InlineData("/_blazor-native/mirror?frame=%2Fapps%2Fcounter%2Fweather", "/apps/counter/weather")]
+    [InlineData("/_blazor-native/mirror?x=1&frame=/apps/a/", "/apps/a/")]
+    [InlineData("/_blazor-native/mirror?frame=%2Fapps%2F..%2Fsecret", null)]
+    [InlineData("/_blazor-native/mirror?frame=apps", null)]
+    public void AFramesPathIsReadFromItsSocketsQuery(string target, string path)
+        => Assert.Equal(path, MirrorHttpServer.FrameOf(Request.Parse($"GET {target} HTTP/1.1")));
+
     /// <summary>An event of a type the engine does not raise is dropped; a malformed message closes its viewer's connection alone.</summary>
     [Fact]
     public void AnUnknownEventIsDroppedAndAMalformedMessageClosesOnlyItsViewer()
@@ -580,6 +684,7 @@ public class WebMirrorTests
         Assert.Equal(200, status);
         Assert.DoesNotContain("Set-Cookie", head);
         Assert.Contains("Content-Security-Policy: script-src 'self'", head);
+        Assert.Contains("frame-ancestors 'self'", head);                 // a view's frame in the viewer's page (WM5), and nothing else
         Assert.Contains("<script src=\"/_content/BlazorNative.WebMirror/mirror.js\" defer></script>", body);
         Assert.DoesNotContain("blazor.webassembly.js", body);
         Assert.DoesNotContain("importmap", body);

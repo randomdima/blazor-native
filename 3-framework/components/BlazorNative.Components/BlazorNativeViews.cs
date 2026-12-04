@@ -299,6 +299,9 @@ public sealed class BlazorNativeViews : IDisposable
         _openAtAttach.Clear();
     }
 
+    /// <summary>The page's views by source, once attached.</summary>
+    internal MirrorViews Mirror => _mirror;
+
     /// <summary>Some view has something to apply or tell its guest: the host should draw a frame.</summary>
     internal bool WantsFrame => _mirror?.WantsFrame == true;
 

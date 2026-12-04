@@ -579,11 +579,66 @@ namespace BlazorNative.Mirror
 
         private void SetMask(int id, EventAttribute kind, UiEventType type, bool on)
         {
-            Known(id);
+            Node node = Known(id);
             uint bit = 1u << (int)type;
             ref Masks masks = ref _masks[id];
             ref uint mask = ref kind == EventAttribute.Listen ? ref masks.Listen : ref kind == EventAttribute.PreventDefault ? ref masks.Prevent : ref masks.Stop;
             mask = on ? mask | bit : mask & ~bit;
+            if (_markAtoms != null && node is Element element)
+            {
+                if (on)
+                    element.SetAttribute(MarkAtom(kind, type), "");
+                else
+                    element.RemoveAttribute(MarkAtom(kind, type));
+            }
+        }
+
+        private int[] _markAtoms;                                               // by kind and type, once marking: the attribute's atom
+
+        /// <summary>
+        /// From now on the nested document carries what its elements listen to as attributes too, one per mark (<c>on…</c>,
+        /// <c>__internal_preventDefault_on…</c>, <c>__internal_stopPropagation_on…</c>, the pointer's names for the mouse's),
+        /// the marks held so far written at once: for a web mirror of the view, whose viewers send only what the document
+        /// listens to (Web-Mirror-Plan.md WM5). Before, the marks are the applier's alone.
+        /// </summary>
+        public void MarkEvents()
+        {
+            if (_markAtoms != null || Document == null)
+                return;
+            _markAtoms = new int[3 * ((int)UiEventType.LostPointerCapture + 1)];
+            Array.Fill(_markAtoms, AtomTable.None);
+            for (int id = 0; id < _nodes.Length; id++)
+            {
+                if (_nodes[id] is not Element element)
+                    continue;
+                Masks masks = _masks[id];
+                for (int type = 0; type <= (int)UiEventType.LostPointerCapture; type++)
+                {
+                    uint bit = 1u << type;
+                    if ((masks.Listen & bit) != 0)
+                        element.SetAttribute(MarkAtom(EventAttribute.Listen, (UiEventType)type), "");
+                    if ((masks.Prevent & bit) != 0)
+                        element.SetAttribute(MarkAtom(EventAttribute.PreventDefault, (UiEventType)type), "");
+                    if ((masks.Stop & bit) != 0)
+                        element.SetAttribute(MarkAtom(EventAttribute.StopPropagation, (UiEventType)type), "");
+                }
+            }
+        }
+
+        private int MarkAtom(EventAttribute kind, UiEventType type)
+        {
+            ref int atom = ref _markAtoms[((int)kind - 1) * ((int)UiEventType.LostPointerCapture + 1) + (int)type];
+            if (atom == AtomTable.None)
+            {
+                string name = "on" + System.Text.Encoding.UTF8.GetString(MirrorNames.Event(type));
+                atom = Document.Atoms.Intern(kind switch
+                {
+                    EventAttribute.PreventDefault => "__internal_preventDefault_" + name,
+                    EventAttribute.StopPropagation => "__internal_stopPropagation_" + name,
+                    _ => name,
+                });
+            }
+            return atom;
         }
 
         /// <summary>

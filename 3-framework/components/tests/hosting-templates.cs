@@ -32,7 +32,8 @@
 //            in Chromium, the DOMs equal after load, after native clicks, for a viewer that joins late, after each viewer's
 //            click, its Home link and its Back; a page added to each template (HeldPage) whose held link and box the
 //            viewer clicks (HeldProof); UiDemo's tabs driven from a viewer (UiDemoProof); and control state both ways
-//            (WM2, MirrorStateProof) on another added page (MirrorState.razor beside Counter). A page not
+//            (WM2, MirrorStateProof) on another added page (MirrorState.razor beside Counter); the sample shell's views
+//            mirrored as frames, driven from the viewer and natively (WM5, ShellProof). A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -119,7 +120,10 @@ int failures = 0;
 foreach (Template template in templates)
     failures += Check(template);
 if (browser is not null)
+{
     UiDemoProof();
+    ShellProof();
+}
 if (results.Count > 0)
     failures += Report();
 if (mirrorResults.Count > 0)
@@ -468,6 +472,219 @@ void UiDemoProof()
     Step("ArrowRight on the viewer's focused strip", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "key")), null);
 }
 
+// Nested documents (Web-Mirror-Plan.md WM5): the sample shell (4-apps/shell, built here in Release) with its two views,
+// UiDemo and the template-shaped Counter, native with the mirror on and one viewer in Chromium, whose frames mirror the
+// views. Twice: first the viewer drives it (a UiDemo tab in its frame, the Counter tab in the shell's strip, Counter's
+// button in its frame, Counter closed by its tab's × and opened again by "+ counter"), measuring where each control is;
+// then the native input script clicks the same points (another UiDemo tab, the Counter tab, its button, its ×, "+ counter").
+// After each step the shell's document and each open view's, as text, equal the viewer's page and its frames' (a view's
+// `base` in its frame is its root, ShellViewText), and a closed view's frame is gone from both.
+void ShellProof()
+{
+    const string Name = "Shell";
+    const string OpenButton = "<button class=\"open\">\\n *\"\\+ \"\\n *\"counter\"";     // Razor writes "+ " and the name as two texts
+    void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(Name, step, equal, note));
+    // UiDemo is found beside the shell's build, as UiDemoProof built it.
+    if (!Dotnet(["build", Path.Combine(Repository.Root, "4-apps/uidemo/UiDemo/UiDemo.csproj"), "-c", "Release", .. buildOptions])
+        || !Dotnet(["build", Path.Combine(Repository.Root, "4-apps/shell/Shell/Shell.csproj"), "-c", "Release", .. buildOptions]))
+    {
+        Step("build", false, "the shell or UiDemo did not build");
+        return;
+    }
+    string app = Path.Combine(Repository.Root, "build/bin/Shell/Release/net11.0", "shell.dll");
+    string folder = Path.Combine(proof, "Shell-mirror");
+    Directory.CreateDirectory(folder);
+    string dom = Path.Combine(folder, "native-dom.txt");
+
+    // Run A: the viewer's input, and where its controls are.
+    var at = new Dictionary<string, (double X, double Y)>();
+    using (NativeRun native = StartShell(null, "a"))
+    {
+        if (Viewer(native, "viewer") is not { } viewer)
+            return;
+        using (viewer)
+        {
+            if (!ShellStep("viewer: after load", viewer, ["uidemo", "counter"], CurrentTab("Dashboard"), ShellCount(0), "a-load"))
+                return;
+            // Each view's sheet read in its frame from under its root, UiDemo's through its base.
+            foreach ((string view, string sheet) in (ReadOnlySpan<(string, string)>)[("uidemo", "uidemo.css"), ("counter", "app.css")])
+            {
+                if (!viewer.WaitFor($"[...(document.querySelector('iframe[src=\"/apps/{view}/\"]')?.contentDocument?.styleSheets ?? [])].some(s => s.href === location.origin + '/apps/{view}/{sheet}' && s.cssRules.length > 0)", TimeSpan.FromSeconds(10)))
+                    Step($"viewer: {view}'s {sheet} in its frame", false, "not loaded from under the view's root");
+            }
+            at["data"] = Point(viewer, "#tab-data", "uidemo") ?? default;
+            if (!ViewerClick(viewer, "#tab-form", "uidemo", "a Form tab in UiDemo's frame")
+                || !ShellStep("viewer: UiDemo's Form tab clicked in its frame", viewer, ["uidemo", "counter"], CurrentTab("Form"), ShellCount(0), "a-form"))
+                return;
+            const string CounterTab = "nav.tabs > div.tab:nth-of-type(2)";
+            at["counter-tab"] = Point(viewer, CounterTab + " .title", null) ?? default;
+            if (!ViewerClick(viewer, CounterTab + " .title", null, "the shell's Counter tab")
+                || !ShellStep("viewer: the shell's Counter tab", viewer, ["uidemo", "counter"], CurrentTab("Form"), ShellCount(0), "a-tab", "<iframe class=\"view\" src=\"/apps/counter/\">"))
+                return;
+            at["increment"] = Point(viewer, "button.primary", "counter") ?? default;
+            if (!ViewerClick(viewer, "button.primary", "counter", "Counter's button in its frame")
+                || !ShellStep("viewer: Counter's button clicked in its frame", viewer, ["uidemo", "counter"], CurrentTab("Form"), ShellCount(1), "a-click"))
+                return;
+            at["close"] = Point(viewer, CounterTab + " button.close", null) ?? default;
+            if (!ViewerClick(viewer, CounterTab + " button.close", null, "Counter's ×")
+                || !ShellStep("viewer: Counter closed by its tab's ×", viewer, ["uidemo"], CurrentTab("Form"), null, "a-close", OpenButton))
+                return;
+            at["open"] = Point(viewer, "button.open", null) ?? default;
+            if (!ViewerClick(viewer, "button.open", null, "+ counter")
+                || !ShellStep("viewer: Counter opened again by + counter", viewer, ["uidemo", "counter"], CurrentTab("Form"), ShellCount(0), "a-open"))
+                return;
+        }
+    }
+    if (at.Values.Any(point => point == default))
+    {
+        Step("native input", false, $"a control was not found in the viewer: {string.Join(", ", at.Where(point => point.Value == default).Select(point => point.Key))}");
+        return;
+    }
+
+    // Run B: the same controls clicked natively, at the points the viewer measured.
+    string Click(string key) => $"click {Math.Round(at[key].X)},{Math.Round(at[key].Y)}";
+    string script = $"wait 12000; {Click("data")}; wait 5000; {Click("counter-tab")}; wait 5000; {Click("increment")}; wait 5000; {Click("close")}; wait 5000; {Click("open")}";
+    using (NativeRun native = StartShell(script, "b"))
+    {
+        if (Viewer(native, "viewer") is not { } viewer)
+            return;
+        using (viewer)
+        {
+            if (!ShellStep("native: after load", viewer, ["uidemo", "counter"], CurrentTab("Dashboard"), ShellCount(0), "b-load"))
+                return;
+            (string Step, string[] Open, string Tab, string Count, string File, string Top)[] steps =
+            [
+                ("native: UiDemo's Data tab clicked in its frame", ["uidemo", "counter"], "Data", ShellCount(0), "b-data", null),
+                ("native: the shell's Counter tab", ["uidemo", "counter"], "Data", ShellCount(0), "b-tab", "<iframe class=\"view\" src=\"/apps/counter/\">"),
+                ("native: Counter's button clicked in its frame", ["uidemo", "counter"], "Data", ShellCount(1), "b-click", null),
+                ("native: Counter closed by its tab's ×", ["uidemo"], "Data", null, "b-close", OpenButton),
+                ("native: Counter opened again by + counter", ["uidemo", "counter"], "Data", ShellCount(0), "b-open", null),
+            ];
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (native.WaitFor(": headless: clicked at", TimeSpan.FromSeconds(40), skip: i) is null)
+                {
+                    Step(steps[i].Step, false, "the input script did not click");
+                    return;
+                }
+                if (!ShellStep(steps[i].Step, viewer, steps[i].Open, CurrentTab(steps[i].Tab), steps[i].Count, steps[i].File, steps[i].Top))
+                    return;
+            }
+        }
+    }
+
+    NativeRun StartShell(string input, string run)
+    {
+        foreach (string written in Directory.EnumerateFiles(folder, "native-dom*"))
+            File.Delete(written);
+        Dictionary<string, string> environment = NativeEnvironment("", Path.Combine(folder, $"native-{run}.png"), input);
+        environment["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0";
+        environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
+        return NativeRun.Start(app, environment, Path.Combine(folder, $"native-{run}.log"));
+    }
+
+    DevToolsPage Viewer(NativeRun native, string work)
+    {
+        if (ViewerUrl(native) is not { } url)
+        {
+            Step("start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
+            return null;
+        }
+        DevToolsPage viewer = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-mirror-shell"), Size.Width, Size.Height, Ratio);
+        viewer.Navigate(url);
+        return viewer;
+    }
+
+    bool ViewerClick(DevToolsPage viewer, string selector, string frame, string what)
+    {
+        if (Point(viewer, selector, frame) is not { } point)
+        {
+            Step(what, false, $"the viewer has no {selector}{(frame is null ? "" : $" in {frame}'s frame")}");
+            return false;
+        }
+        viewer.Click(Math.Round(point.X), Math.Round(point.Y));
+        return true;
+    }
+
+    // After a step: the shell's document as text matches `top` when given and equals the viewer's page; each view in
+    // `open` is in both, its document as text (UiDemo's on `tab`, Counter's at `count`) equal to its frame's; the other
+    // view's frame is in neither. Within 20 s; what differs is written beside `file`.
+    bool ShellStep(string step, DevToolsPage viewer, string[] open, string tab, string count, string file, string top = null)
+    {
+        var clock = Stopwatch.StartNew();
+        string native = null, seen = null, failure = null, differing = null, nativeView = null, mirroredView = null;
+        while (clock.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            native = File.Exists(dom) ? File.ReadAllText(dom) : null;
+            seen = viewer.Evaluate(MirrorDom)?.GetValue<string>();
+            differing = null;
+            failure = native is null ? "no native document" : seen != native ? "the shell's document differs"
+                : top is not null && !Regex.IsMatch(native, top) ? $"the shell's document has no {top}" : null;
+            foreach (string view in (string[])["uidemo", "counter"])
+            {
+                if (failure is not null)
+                    break;
+                bool shown = native.Contains($"src=\"/apps/{view}/\"", StringComparison.Ordinal);
+                if (shown != open.Contains(view))
+                {
+                    failure = $"{view}'s frame is {(shown ? "" : "not ")}in the shell's document";
+                    continue;
+                }
+                string mirrored = viewer.Evaluate(FrameDom(view))?.GetValue<string>();
+                if (!shown)
+                {
+                    failure = mirrored is null ? null : $"{view}'s frame is still in the viewer";
+                    continue;
+                }
+                string own = Path.Combine(folder, $"native-dom.apps-{view}.txt");
+                string text = File.Exists(own) ? ShellViewText(File.ReadAllText(own), view) : null;
+                string expect = view == "uidemo" ? tab : count;
+                failure = text is null ? $"no native document of {view}" : !Regex.IsMatch(text, expect) ? $"{view}'s document has no {expect}"
+                    : mirrored != text ? $"{view}'s frame differs" : null;
+                if (failure is not null)
+                    (differing, nativeView, mirroredView) = (view, text, mirrored);
+            }
+            if (failure is null)
+            {
+                Step(step, true, null);
+                return true;
+            }
+            Thread.Sleep(200);
+        }
+        File.WriteAllText(Path.Combine(folder, $"{file}.native.txt"), native ?? "");
+        File.WriteAllText(Path.Combine(folder, $"{file}.viewer.txt"), seen ?? "");
+        if (differing is not null)
+        {
+            File.WriteAllText(Path.Combine(folder, $"{file}.{differing}.native.txt"), nativeView ?? "");
+            File.WriteAllText(Path.Combine(folder, $"{file}.{differing}.viewer.txt"), mirroredView ?? "");
+        }
+        Step(step, false, failure);
+        return false;
+    }
+}
+
+// Counter's count in its view's document as text (its page writes "Current count: " and a strong with the number).
+static string ShellCount(int count) => $"\"Current count: \"\\n *<strong>\\n *\"{count}\"\\n";
+
+// A view's document as text as its frame in a viewer has it: its `base` (UiDemo's "/") is the view's root there.
+static string ShellViewText(string text, string view) => text.Replace("<base href=\"/\">", $"<base href=\"/apps/{view}/\">");
+
+// The centre of the first element `selector` matches in the viewer, in its page's CSS px; in the frame of the view
+// `frame` when given (its rect within the frame moved by the frame's content box). Null for none.
+static (double X, double Y)? Point(DevToolsPage viewer, string selector, string frame)
+{
+    string find = JsonValue.Create(selector).ToJsonString();
+    string script = frame is null
+        ? $"(() => {{ const e = document.querySelector({find}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+        : $"(() => {{ const f = document.querySelector('iframe[src=\"/apps/{frame}/\"]'); const e = f?.contentDocument?.querySelector({find}); if (!e) return null; const o = f.getBoundingClientRect(), s = getComputedStyle(f), r = e.getBoundingClientRect(); return [o.x + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) + r.x + r.width / 2, o.y + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + r.y + r.height / 2]; }})()";
+    return viewer.Evaluate(script) is JsonArray { Count: 2 } p ? (p[0].GetValue<double>(), p[1].GetValue<double>()) : null;
+}
+
+// MirrorDom over the document of the viewer's frame of the view `view`; null when the viewer has no such frame.
+static string FrameDom(string view)
+    => MirrorDom.Replace("for (const c of document.childNodes)",
+        $"const f = document.querySelector('iframe[src=\"/apps/{view}/\"]'); if (!f) return null; if (!f.contentDocument) return ''; for (const c of f.contentDocument.childNodes)");
+
 // Control state both ways and the app's calls (Web-Mirror-Plan.md WM2): the proof's MirrorState page (MirrorStatePage)
 // natively with the mirror on, a viewer and a slow one, whose WebSocket messages each wait SlowSocketMilliseconds both
 // ways (SlowSocket), in Chromium. The viewer types into a bound field; the slow one types, moves its caret back and types
@@ -596,7 +813,7 @@ static string MirrorScripts(DevToolsPage viewer) => viewer.Evaluate("typeof Blaz
 // Prints the web mirror's steps, adds them to proof.md, and counts those that failed.
 int ReportMirror()
 {
-    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1–WM3)\n\n| Template | Step | Result |\n|---|---|---|\n");
+    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1–WM3, WM5)\n\n| Template | Step | Result |\n|---|---|---|\n");
     int failed = 0;
     foreach (MirrorResult r in mirrorResults)
     {
@@ -894,9 +1111,11 @@ sealed class NativeRun : IDisposable
 
     public string Log { get; }
 
+    // `app` an executable, or a .dll run by dotnet (an app the repository builds without an apphost: the shell).
     public static NativeRun Start(string app, Dictionary<string, string> environment, string log)
     {
-        var start = new ProcessStartInfo(app) { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(app) };
+        var start = app.EndsWith(".dll", StringComparison.Ordinal) ? new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet", [app]) : new ProcessStartInfo(app);
+        (start.RedirectStandardOutput, start.RedirectStandardError, start.WorkingDirectory) = (true, true, Path.GetDirectoryName(app));
         start.Environment["BLAZOR_NATIVE_PLATFORM"] = "Headless";
         foreach ((string variable, string value) in environment)
             start.Environment[variable] = value;

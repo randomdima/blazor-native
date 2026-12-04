@@ -187,6 +187,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             HostPageUrl = _roots.Document == null ? HostPageLocation : null,
             MarkEvents = MarkEvents,
             Navigate = NavigateFromViewer,
+            Views = _views?.Mirror,
         };
         var companions = new List<IUiPageCompanion>(_provider.GetServices<IUiPageCompanion>());
         if (WebMirrorAsked(Environment.GetEnvironmentVariable(WebMirrorVariable)))

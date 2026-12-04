@@ -14,7 +14,8 @@ namespace BlazorNative.WebMirror;
 /// every change after a settled render, control state included, applied in its browser by the applier script; the app's
 /// focus and scroll calls are repeated in each viewer (WM2). A viewer's events come back where the document listens,
 /// with the target's control state, and are dispatched natively before the next update; its Back and Forward navigate
-/// the app (WM3).
+/// the app (WM3). A shell's views, frames whose documents are other apps (Mirror-Plan.md N6), are each mirrored to the
+/// viewers' frames that show them, over a connection of their own (<see cref="FrameMirror"/>, WM5).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -40,6 +41,8 @@ public sealed class WebMirrorService : IUiPageCompanion
     private UiAppPage _app;
     private MirrorFanOut _fanOut;
     private MirrorHttpServer _server;
+    private readonly List<ViewerConnection> _waiting = new List<ViewerConnection>();   // frames whose view is not open
+    private readonly List<FrameMirror> _frames = new List<FrameMirror>();
     private string _domFile, _domWritten;
     private int _viewers;
     private bool _disposed;
@@ -136,15 +139,57 @@ public sealed class WebMirrorService : IUiPageCompanion
     /// </summary>
     public void Flush()
     {
-        if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0)
+        if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
             return;
         TakeViewers();
         _viewers = _fanOut.Viewers;
         _fanOut.SetLocation(_app.Location(), _app.Assets.BaseAddress);
         _fanOut.Flush();
         if (_domFile != null && _viewers > 0)
-            WriteDocument();
+            _domWritten = WriteDocument(_app.Page.Document, _domFile, _domWritten);
+        FlushFrames();
     }
+
+    /// <summary>Frames waiting for their view given it once it is open; each view's changes sent to its frames; a closed view's frames told.</summary>
+    private void FlushFrames()
+    {
+        for (int i = 0; i < _waiting.Count; i++)
+        {
+            ViewerConnection frame = _waiting[i];
+            if (_app.Views?.Find(frame.Frame) is not { State: MirrorState.Open, Document: not null } applier)
+                continue;
+            _waiting.RemoveAt(i--);
+            FrameMirror view = _frames.Find(open => open.Applier == applier);
+            if (view == null)
+                _frames.Add(view = new FrameMirror(applier));
+            frame.FanOut = view.FanOut;
+            frame.Viewer = view.FanOut.Add(frame.Send);
+            view.Connections.Add(frame);
+            Console.WriteLine($"{_app.Name}: web mirror: a viewer's frame of {frame.Frame} joined");
+        }
+        for (int i = _frames.Count - 1; i >= 0; i--)
+        {
+            FrameMirror view = _frames[i];
+            if (view.Open)
+            {
+                view.Flush();
+                if (_domFile != null)
+                    view.Written = WriteDocument(view.FanOut.Document, DomFileOf(view.Applier), view.Written);
+                continue;
+            }
+            foreach (ViewerConnection frame in view.Connections)
+            {
+                (frame.Viewer, frame.FanOut) = (null, null);
+                frame.Close("the view closed");
+            }
+            view.Dispose();
+            _frames.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Where a view's document is written as text: beside <see cref="DomVariable"/>'s file, named by the view's path (<c>dom.apps-counter.txt</c>).</summary>
+    private string DomFileOf(MirrorApplier view)
+        => Path.Combine(Path.GetDirectoryName(_domFile), $"{Path.GetFileNameWithoutExtension(_domFile)}.{new Uri(view.Location).AbsolutePath.Trim('/').Replace('/', '-')}{Path.GetExtension(_domFile)}");
 
     /// <summary>
     /// On the UI thread before each update: the viewers' events, dispatched on their targets as a native event's listeners
@@ -162,7 +207,7 @@ public sealed class WebMirrorService : IUiPageCompanion
                 continue;
             try
             {
-                _fanOut.Receive(received.From.Viewer, received.Message);
+                received.From.FanOut.Receive(received.From.Viewer, received.Message);
             }
             catch (MirrorFormatException e)
             {
@@ -173,18 +218,20 @@ public sealed class WebMirrorService : IUiPageCompanion
     }
 
     /// <summary>The app's focus, blur and scroll calls on the window's document, repeated in every viewer (Web-Mirror-Plan.md §4); viewers' own focus otherwise stays theirs.</summary>
-    private void Called(UiCall call, Element element, bool flag)
+    private void Called(UiCall call, Element element, bool flag) => Forward(_fanOut, call, element, flag);
+
+    internal static void Forward(MirrorFanOut fanOut, UiCall call, Element element, bool flag)
     {
         switch (call)
         {
             case UiCall.Focus:
-                _fanOut.Focus(element, preventScroll: flag);
+                fanOut.Focus(element, preventScroll: flag);
                 break;
             case UiCall.Blur:
-                _fanOut.Blur(element);
+                fanOut.Blur(element);
                 break;
             case UiCall.ScrollIntoView:
-                _fanOut.ScrollIntoView(element, alignToTop: flag);
+                fanOut.ScrollIntoView(element, alignToTop: flag);
                 break;
         }
     }
@@ -200,38 +247,60 @@ public sealed class WebMirrorService : IUiPageCompanion
     {
         while (_leaves.TryDequeue(out ViewerConnection gone))
         {
+            _waiting.Remove(gone);
             if (gone.Viewer == null)
                 continue;
-            _fanOut.Remove(gone.Viewer);
-            gone.Viewer = null;
-            Console.WriteLine($"{_app.Name}: web mirror: a viewer left ({_fanOut.Viewers} now)");
+            gone.FanOut.Remove(gone.Viewer);
+            if (gone.Frame != null)
+                Left(_frames.Find(view => view.FanOut == gone.FanOut), gone);
+            else
+                Console.WriteLine($"{_app.Name}: web mirror: a viewer left ({_fanOut.Viewers} now)");
+            (gone.Viewer, gone.FanOut) = (null, null);
         }
         while (_joins.TryDequeue(out ViewerConnection joined))
         {
             if (joined.Closed)
                 continue;
+            if (joined.Frame != null)
+            {
+                _waiting.Add(joined);                               // given its view at the flush, once the view is open
+                continue;
+            }
+            joined.FanOut = _fanOut;
             joined.Viewer = _fanOut.Add(joined.Send);
             Console.WriteLine($"{_app.Name}: web mirror: a viewer joined ({_fanOut.Viewers} now)");
         }
     }
 
-    /// <summary>The document as text where <see cref="DomVariable"/> names, when it changed: written whole, then moved over the last.</summary>
-    private void WriteDocument()
+    /// <summary>A frame's connection gone: the view's mirror dropped with its last frame.</summary>
+    private void Left(FrameMirror view, ViewerConnection frame)
     {
-        string text = DomText.Of(_app.Page.Document);
-        if (text == _domWritten)
+        if (view == null)
             return;
-        _domWritten = text;
+        view.Connections.Remove(frame);
+        if (view.Connections.Count > 0)
+            return;
+        view.Dispose();
+        _frames.Remove(view);
+    }
+
+    /// <summary><paramref name="document"/> as text to <paramref name="file"/> unless it is <paramref name="written"/>: written whole, then moved over the last. What was written.</summary>
+    private string WriteDocument(Document document, string file, string written)
+    {
+        string text = DomText.Of(document);
+        if (text == written)
+            return written;
         try
         {
-            string partial = _domFile + ".partial";
+            string partial = file + ".partial";
             File.WriteAllText(partial, text);
-            File.Move(partial, _domFile, overwrite: true);
+            File.Move(partial, file, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Console.WriteLine($"{_app.Name}: web mirror: the document could not be written to {_domFile}: {e.Message}");
+            Console.WriteLine($"{_app.Name}: web mirror: the document could not be written to {file}: {e.Message}");
         }
+        return text;
     }
 
     /// <summary>Stops serving: each viewer is told the app closed, the server and the feed stop.</summary>
@@ -247,6 +316,9 @@ public sealed class WebMirrorService : IUiPageCompanion
             _app.Page.Interaction.Called -= Called;
         }
         _server?.Dispose();
+        foreach (FrameMirror view in _frames)
+            view.Dispose();
+        _frames.Clear();
         _fanOut?.Dispose();
     }
 }

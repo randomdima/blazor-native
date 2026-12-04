@@ -5,7 +5,8 @@
 // focus and scroll calls, and the app's URL in the address bar and this page's history. It sends back, as the
 // encoding's events, what the document listens to (its elements' event attributes, kept as data), a control's input
 // and change with its state, a details' or dialog's own toggle, and keys to the focused element; Back and Forward as
-// Navigate messages. The app's handlers run natively and their changes come back as batches.
+// Navigate messages. The app's handlers run natively and their changes come back as batches. In a frame of a viewer's
+// page it mirrors the view the frame shows, over a connection of its own (WM5).
 (() => {
     "use strict";
 
@@ -15,9 +16,9 @@
     const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
     const DOCUMENT = 1;
 
-    // A page framed in itself would mirror the app again inside the frame: nested documents are WM5's.
-    if (window.top !== window)
-        return;
+    // A frame of a viewer's page shows a view (WM5): the app names it by the frame's path, and mirrors that view's document.
+    const framed = window.top !== window;
+    let frameBase = null;                                       // a framed view's base path, from its Location
 
     const nodes = new Map();                                    // the app's node ids to this document's nodes
     const ids = new WeakMap();
@@ -38,7 +39,7 @@
         return (changedBy.get(control) ?? 0) > acknowledged;
     }
 
-    const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/_blazor-native/mirror`);
+    const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/_blazor-native/mirror${framed ? "?frame=" + encodeURIComponent(location.pathname) : ""}`);
     socket.binaryType = "arraybuffer";
     socket.onmessage = event => {
         try {
@@ -131,7 +132,7 @@
                 case 4: { const id = reader.uint(); add(id, document.createComment(reader.string() ?? "")); break; }
                 case 5: { const id = reader.uint(), parent = reader.uint(), before = reader.uint(); insert(node(id), node(parent), before === 0 ? null : node(before)); break; }
                 case 6: node(reader.uint()).remove(); break;
-                case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else if (stateOpen(element, attribute, true)) set(element, attribute, value); break; }
+                case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else if (stateOpen(element, attribute, true)) set(element, attribute, baseOf(element, attribute, value)); break; }
                 case 8: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index); if (marks[index]) setMark(element, marks[index], false); else if (stateOpen(element, attribute, false)) element.removeAttribute(attribute); break; }
                 case 9: { const text = node(reader.uint()); text.data = reader.string() ?? ""; break; }
                 case 10: { const control = node(reader.uint()), value = reader.string() ?? ""; if (holdsValue(control) && !pending(control)) setValue(control, value); break; }
@@ -265,6 +266,12 @@
             return false;
         appOpen.set(element, on);
         return true;
+    }
+
+    // A view's base names its root (Mirror-Plan.md N6: <base href="/"> is /apps/{name}/), so in a frame it is the view's
+    // base path, where the view's links and files are on this server.
+    function baseOf(element, attribute, value) {
+        return framed && frameBase !== null && attribute === "href" && element.localName === "base" ? frameBase : value;
     }
 
     function set(element, attribute, value) {
@@ -491,6 +498,8 @@
     // The app's URL on this server: the same path under the app's base; the address bar follows without loading a page.
     // A new URL is a new entry of this page's history, but for the first and for the app's answer to Back or Forward.
     function follow(url, base) {
+        if (base !== null)
+            frameBase = new URL(base).pathname;
         if (url === null || base === null || !url.startsWith(base))
             return;
         appBase = base;

@@ -38,4 +38,7 @@ public sealed class UiAppPage(string name, UiPage page, StaticWebAssets assets, 
 
     /// <summary>A viewer's history step or address, an absolute URL: the app goes there, on the UI thread; null for an app that cannot.</summary>
     public Action<string> Navigate { get; init; }
+
+    /// <summary>The other apps' views the page shows in its frames (Mirror-Plan.md N6), on the UI thread; null for a page that shows none.</summary>
+    public BlazorNative.Mirror.MirrorViews Views { get; init; }
 }

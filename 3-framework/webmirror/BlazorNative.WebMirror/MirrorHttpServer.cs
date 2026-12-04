@@ -159,7 +159,7 @@ internal sealed class MirrorHttpServer : IDisposable
             {
                 await stream.WriteAsync(response.Head(), _stopping.Token);
                 upgraded = true;
-                await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }));
+                await Run(client, WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(30) }), FrameOf(request));
                 return;
             }
             if (response.Refusal != null && response.Status != 404)
@@ -206,24 +206,40 @@ internal sealed class MirrorHttpServer : IDisposable
         {
             try
             {
-                return Response.Ok(contentType.StartsWith("text/", StringComparison.Ordinal) && !contentType.Contains("charset", StringComparison.Ordinal) ? contentType + "; charset=utf-8" : contentType,
-                    File.ReadAllBytes(file));
+                return Asset(contentType, File.ReadAllBytes(file));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 return Response.Refuse(404, "Not Found", "unreadable");
             }
         }
-        // A route of the app (no extension): the viewer page, which shows the app wherever it is.
-        return Path.HasExtension(path) ? Response.Refuse(404, "Not Found", "no such asset") : ViewerPageResponse();
+        if (!Path.HasExtension(path))
+            return ViewerPageResponse();                            // a route of the app: the viewer page, which shows the app wherever it is
+        try
+        {
+            // What the page reads beyond the app's own files: a view's (/apps/{name}/, Mirror-Plan.md N6), the host's own (N3).
+            return Asset(StaticWebAssets.ContentTypeOf(path), _app.Page.Resources.Load(url, null));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return Response.Refuse(404, "Not Found", "no such asset");
+        }
+    }
+
+    private static Response Asset(string contentType, byte[] body)
+    {
+        Response asset = Response.Ok(contentType.StartsWith("text/", StringComparison.Ordinal) && !contentType.Contains("charset", StringComparison.Ordinal) ? contentType + "; charset=utf-8" : contentType, body);
+        // A document of the app's in a plain frame: as natively, none of its scripts runs.
+        if (contentType.StartsWith("text/html", StringComparison.Ordinal))
+            asset.Headers.Add("Content-Security-Policy: script-src 'none'; object-src 'none'; frame-ancestors 'self'");
+        return asset;
     }
 
     private Response ViewerPageResponse()
     {
         Response page = Response.Ok("text/html; charset=utf-8", _viewerPage);
-        // The applier alone runs: no inline script or handler attribute, nothing framing the page (a mirrored iframe of
-        // the app's own URL would mirror the app again inside itself: nested documents are WM5's).
-        page.Headers.Add("Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+        // The applier alone runs: no inline script or handler attribute. Only the viewer page frames it: a view's frame (WM5).
+        page.Headers.Add("Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
         return page;
     }
 
@@ -256,6 +272,23 @@ internal sealed class MirrorHttpServer : IDisposable
         return response;
     }
 
+    /// <summary>
+    /// The path a viewer's frame showed when it connected (<c>?frame=</c>, Web-Mirror-Plan.md WM5): the view it mirrors, a
+    /// safe path; null for a viewer's page itself.
+    /// </summary>
+    internal static string FrameOf(Request request)
+    {
+        int query = request.Target.IndexOf('?');
+        if (query < 0)
+            return null;
+        foreach (string pair in request.Target[(query + 1)..].Split('&'))
+        {
+            if (pair.StartsWith("frame=", StringComparison.Ordinal) && Uri.UnescapeDataString(pair["frame=".Length..]) is { Length: > 0 } path && path[0] == '/' && SafePath(path))
+                return path;
+        }
+        return null;
+    }
+
     /// <summary>A decoded path with no <c>.</c> or <c>..</c> segment, backslash or NUL.</summary>
     internal static bool SafePath(string path)
     {
@@ -270,9 +303,9 @@ internal sealed class MirrorHttpServer : IDisposable
     }
 
     /// <summary>A viewer's WebSocket: joined to the app's fan-out until either side closes it.</summary>
-    private async Task Run(TcpClient client, WebSocket socket)
+    private async Task Run(TcpClient client, WebSocket socket, string frame)
     {
-        var viewer = new ViewerConnection(socket, _received);
+        var viewer = new ViewerConnection(socket, _received) { Frame = frame };
         lock (_connections)
             _connections.Add(viewer);
         _joined(viewer);
@@ -405,6 +438,12 @@ internal sealed class ViewerConnection(WebSocket socket, Action<ViewerConnection
 
     /// <summary>Its viewer in the fan-out, once the UI thread took it in; the UI thread's alone.</summary>
     public MirrorViewer Viewer { get; set; }
+
+    /// <summary>The fan-out it is a viewer of: the window's document's, or a view's (<see cref="Frame"/>); the UI thread's alone.</summary>
+    public MirrorFanOut FanOut { get; set; }
+
+    /// <summary>The path its page showed as a frame of a viewer's page (Web-Mirror-Plan.md WM5); null for the viewer's page itself.</summary>
+    public string Frame { get; init; }
 
     public volatile bool Closed;
 

@@ -238,7 +238,7 @@ public sealed class StaticWebAssets : IResourcePort
         => element.TryGetProperty(name, out JsonElement items) && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray() : [];
 
     /// <summary>A media type by extension, for a file no endpoint names.</summary>
-    private static string ContentTypeOf(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    public static string ContentTypeOf(string file) => Path.GetExtension(file).ToLowerInvariant() switch
     {
         ".css" => "text/css",
         ".html" or ".htm" => "text/html",

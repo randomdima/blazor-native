@@ -14,4 +14,4 @@ dotnet build/bin/Shell/Release/net11.0/shell.dll    # uidemo and counter, found 
 dotnet build/bin/Shell/Release/net11.0/shell.dll --Apps:uidemo=PATH/uidemo.dll --Apps:counter=PATH/counter.dll
 ```
 
-`--Seconds=N` ends it after N seconds. Off screen: `BLAZOR_NATIVE_PLATFORM=Headless BLAZOR_NATIVE_HEADLESS_PNG=shell.png` (no input reaches it there).
+`--Seconds=N` ends it after N seconds. `BLAZOR_NATIVE_WEB_MIRROR=on` (or `address:port`) also serves it to browsers, each view a frame there (Web-Mirror-Plan WM5). Off screen: `BLAZOR_NATIVE_PLATFORM=Headless BLAZOR_NATIVE_HEADLESS_PNG=shell.png` (no input reaches it there).
