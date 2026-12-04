@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using BlazorNative.App;
+using BlazorNative.Dom;
 using BlazorNative.Platform.Headless;
 using BlazorNative.Text;
 using BlazorNative.Vulkan;
@@ -90,6 +91,54 @@ public class HeadlessTests
         Assert.Equal(0xFF0000u, pixels[5 * width + 5]);                // the box
         Assert.Equal(0x0000FFu, pixels[15 * width + 5]);               // the bar's start, at any width
         Assert.Equal(0xFFFFFFu, pixels[50 * width + 190]);             // the canvas
+    }
+
+    [Theory]
+    [InlineData("click 10,20", true)]
+    [InlineData(" wait 0 ; click 10.5,20.25; wait 500 ;", true)]
+    [InlineData("click 10 20", false)]
+    [InlineData("click -1,2", false)]
+    [InlineData("wait -5", false)]
+    [InlineData("wait 600001", false)]
+    [InlineData("tap 1,2", false)]
+    public void AnInputScriptIsWaitsAndClicks(string script, bool valid)
+    {
+        Assert.Equal(valid, HeadlessStep.TryParse(script, out HeadlessStep[] steps));
+        if (script == "click 10,20")
+            Assert.Equal([new HeadlessStep(true, 0, 10, 20)], steps);
+        else if (valid)
+            Assert.Equal([new HeadlessStep(false, 0, 0, 0), new HeadlessStep(true, 0, 10.5f, 20.25f), new HeadlessStep(false, 500, 0, 0)], steps);
+    }
+
+    /// <summary>
+    /// The input script (Hosting-Model-Plan.md HM9) clicks after the first frame and its wait, at its point in CSS px scaled
+    /// to the ratio: a checkbox there is checked by the time the run ends.
+    /// </summary>
+    [Fact]
+    public void AScriptedClickReachesThePageAfterTheFirstFrame()
+    {
+        if (RenderDevice.Get() is null)
+            return;
+        using var platform = new HeadlessPlatform { Input = "wait 100; click 30,15" };
+        Assert.Null(platform.Open("headless-test", 120, 80));
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("headless.html", """
+            <!DOCTYPE html><html><head><style>
+            body { margin: 0; }
+            input { margin: 0; width: 40px; height: 20px; }
+            </style></head><body><input id="box" type="checkbox"></body></html>
+            """, text, new GlyphCache(text));
+        Element box = page.Document.GetElementById("box");
+        Assert.False(box.Control.Checked);
+        page.Presented += _ =>
+        {
+            if (box.Control.Checked)
+                platform.Close();
+        };
+        var clock = Stopwatch.StartNew();
+        Show(platform, page, seconds: 10);
+        Assert.True(box.Control.Checked);
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0.1, 9);                 // closed by the check, not the time limit
     }
 
     /// <summary>A stop request (a window's close, which SIGTERM makes) ends a run without a time limit.</summary>

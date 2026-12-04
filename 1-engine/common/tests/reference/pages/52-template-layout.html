@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x540">
+<title>Template layout</title>
+<style>
+/* Hosting-Model-Plan HM9, what the Blazor templates showed against Chromium: display: contents (the Web App template's
+   nav-menu element: its children laid out as the parent's, here on a div, as the engine's parser knows no custom
+   element), an empty inline element between blocks making no line (FocusOnNavigate's blazor-focus-on-navigate, CSS 2.1
+   §9.4.2), and a flex container without a height centring its items in its min-height and stretching its lines into it
+   (Flexbox §9.4 steps 8 and 15: the navbar's brand). The dialog hidden until open (Tech-Debt E15) is StyleTests'. */
+body { margin: 12px; font-family: sans-serif; font-size: 14px; color: #1f2937; }
+.frame { width: 260px; margin-bottom: 8px; background: #e2e8f0; }
+.contents { display: contents; color: #1d4ed8; }
+.item { padding: 4px 8px; background: #bfdbfe; border-bottom: 1px solid #1e3a8a; }
+.link { display: flex; align-items: center; width: 100%; height: 32px; background: #93c5fd; border-radius: 4px; }
+.navbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 56px; padding: 8px 0 8px 16px; box-sizing: border-box; background: #0f172a; color: white; }
+.brand { padding: 5px 0; font-size: 17.6px; }
+.nowrap { display: flex; align-items: center; min-height: 48px; background: #c7d2fe; }
+.nowrap > div { padding: 3px 8px; background: #6366f1; color: white; }
+.stretch { display: flex; min-height: 40px; background: #bbf7d0; }
+.stretch > div { width: 60px; background: #16a34a; }
+.capped { display: flex; flex-wrap: wrap; align-content: center; max-height: 30px; min-height: 60px; width: 200px; background: #fecaca; }
+.capped > div { width: 80px; height: 14px; background: #dc2626; }
+.lines { display: flex; flex-wrap: wrap; min-height: 70px; width: 150px; background: #fef3c7; }
+.lines > div { width: 60px; height: 16px; margin: 2px; background: #d97706; }
+b { color: red; }
+.blocks > div { height: 20px; background: #a5b4fc; }
+.outlined { padding: 0 4px; background: #f472b6; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="contents">
+    <div class="item">first</div>
+    loose text
+    <div class="item"><a class="link" href="#">a stretched link</a></div>
+  </div>
+</div>
+<div class="frame blocks"><div></div><b></b><div></div><span></span> <i></i><div></div></div>
+<div class="frame blocks"><div></div><span class="outlined"></span><div></div></div>
+<div class="frame navbar"><div class="brand">ServerApp</div></div>
+<div class="frame nowrap"><div>centred</div><div>in 48px</div></div>
+<div class="frame stretch"><div></div><div></div></div>
+<div class="capped"><div></div><div></div><div></div></div>
+<div class="lines"><div></div><div></div><div></div><div></div></div>
+</body>
+</html>

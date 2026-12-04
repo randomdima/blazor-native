@@ -116,17 +116,20 @@ namespace BlazorNative.Layout
                 }
                 _lines[linesMark + l] = (_lines[linesMark + l].End, ascent >= 0 ? Math.Max(cross, ascent + descent) : cross, ascent);
             }
-            if (lineCount == 1 && crossSize >= 0 && !wrap)
-                SetLineCross(linesMark, crossSize);
+            // An indefinite cross size is the lines' clamped by the container's min and max (§9.4 steps 8 and 15): a single
+            // line takes it, and lines stretch into it (the templates' navbar, centred in its min-height).
+            (int crossMin, int crossMax) = crossSize < 0 && row ? CrossLimits(container) : (0, int.MaxValue);
+            if (lineCount == 1 && !wrap)
+                SetLineCross(linesMark, crossSize >= 0 ? crossSize : Math.Clamp(_lines[linesMark].Cross, crossMin, Math.Max(crossMin, crossMax)));
 
             // align-content: the lines in the cross axis (stretching them when there is room and nothing else is asked for).
             int totalCross = 0;
             for (int l = 0; l < lineCount; l++)
                 totalCross += _lines[linesMark + l].Cross + (l > 0 ? crossGap : 0);
-            int containerCross = crossSize >= 0 ? crossSize : totalCross;
+            int containerCross = crossSize >= 0 ? crossSize : Math.Clamp(totalCross, crossMin, Math.Max(crossMin, crossMax));
             int alignContent = style.AlignContent.Keyword;
             int crossFree = containerCross - totalCross;
-            if (wrap && crossFree > 0 && alignContent is CssKeywords.Normal or CssKeywords.Stretch && crossSize >= 0)
+            if (wrap && crossFree > 0 && alignContent is CssKeywords.Normal or CssKeywords.Stretch)
             {
                 // Each line's share kept fractional and its ends rounded, as Chromium has it: 8 px over 3 lines go 171, 170, 171 units.
                 double extra = crossFree / (double)lineCount;
@@ -203,6 +206,13 @@ namespace BlazorNative.Layout
             }
             int baseline = first.Y + (first.FirstBaseline >= 0 ? first.FirstBaseline : first.Height);
             container.FirstBaseline = container.LastBaseline = baseline;
+        }
+
+        /// <summary>A row container's content height limits from its min-height and max-height (percentages of an indefinite height as none).</summary>
+        private static (int Min, int Max) CrossLimits(LayoutBox container)
+        {
+            int vertical = container.BorderTop + container.PaddingTop + container.PaddingBottom + container.BorderBottom;
+            return (BlockLayout.ClampHeight(container, 0, -1, vertical), BlockLayout.ClampHeight(container, int.MaxValue, -1, vertical));
         }
 
         // Scratch kept across calls and passes, as stacks (see Layout).

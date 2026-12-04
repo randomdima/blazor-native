@@ -371,6 +371,7 @@ namespace BlazorNative.Style
                     CssKeywords.Inline or CssKeywords.InlineBlock => CssKeywords.Block,
                     CssKeywords.InlineFlex => CssKeywords.Flex,
                     CssKeywords.InlineTable => CssKeywords.Table,
+                    CssKeywords.Contents when isRoot => CssKeywords.Block,
                     CssKeywords.TableRowGroup or CssKeywords.TableHeaderGroup or CssKeywords.TableFooterGroup or CssKeywords.TableRow
                         or CssKeywords.TableCell or CssKeywords.TableColumn or CssKeywords.TableColumnGroup or CssKeywords.TableCaption => CssKeywords.Block,
                     _ => display,

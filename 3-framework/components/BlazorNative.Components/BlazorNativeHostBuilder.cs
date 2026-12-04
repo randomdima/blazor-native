@@ -28,6 +28,8 @@ public sealed class BlazorNativeHostBuilder
         View = UiViewConnection.Current;
         if (View?.AppName is { } viewApp)
             AppName = viewApp;
+        if (View == null)
+            StartPath = Environment.GetEnvironmentVariable(StartVariable);
         HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), View?.BaseAddress ?? BlazorNativeHost.Origin);
         Configuration = new ConfigurationManager();
         // As Server reads the content root's settings, and WebAssembly its static web assets' (wwwroot): both, the environment's after.
@@ -86,6 +88,16 @@ public sealed class BlazorNativeHostBuilder
     /// <summary>The host page's markup, in place of reading <see cref="HostPage"/> (which still places it).</summary>
     public string HostPageMarkup { get; set; }
 
+    /// <summary>The variable that names the route an app starts at (<see cref="StartPath"/>).</summary>
+    public const string StartVariable = "BLAZOR_NATIVE_START";
+
+    /// <summary>
+    /// Where the app starts, relative to its base (<c>counter</c>, <c>/weather?day=2</c>): what a browser's address bar
+    /// gives a web app. Unless set, <see cref="StartVariable"/>'s value for an app in a window (a view's host chooses its
+    /// own); the base itself when empty. A path that leaves the base is reported, and the app starts at the base.
+    /// </summary>
+    public string StartPath { get; set; }
+
     /// <summary>
     /// What URLs on the app's base resolve to (Hosting-Model-Plan.md HM3): its static web assets as its build laid them out
     /// beside it (<see cref="StaticWebAssets.Find"/>, by <see cref="AppName"/>), unless set. The page's stylesheets, images
@@ -102,7 +114,7 @@ public sealed class BlazorNativeHostBuilder
     /// <summary>The host: the services built, with Blazor's hosting services that the app has not registered itself.</summary>
     public BlazorNativeHost Build()
     {
-        var navigation = new UiNavigationManager(HostEnvironment.BaseAddress, HostEnvironment.BaseAddress);
+        var navigation = new UiNavigationManager(HostEnvironment.BaseAddress, StartUri(HostEnvironment.BaseAddress, StartPath, AppName));
         Services.AddUiComponents();
         Services.TryAddSingleton(navigation);
         Services.TryAddSingleton<NavigationManager>(navigation);
@@ -116,6 +128,18 @@ public sealed class BlazorNativeHostBuilder
         ServeAssetsToHttpClients(Services, StaticWebAssets);
         ServiceProvider provider = Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = HostEnvironment.IsDevelopment() });
         return new BlazorNativeHost(provider, Configuration, navigation, RootComponents, AppName, HostPage, HostPageMarkup, StaticWebAssets, View, _views);
+    }
+
+    /// <summary><paramref name="path"/> made absolute on <paramref name="baseAddress"/>; the base for none, or for one that leaves it.</summary>
+    private static string StartUri(string baseAddress, string path, string app)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return baseAddress;
+        if (Uri.TryCreate(new Uri(baseAddress), path.Trim().TrimStart('/'), out Uri start)
+            && start.AbsoluteUri.StartsWith(baseAddress, StringComparison.OrdinalIgnoreCase))
+            return start.AbsoluteUri;
+        Console.WriteLine($"{app}: the start '{path}' ({StartVariable}) is not a route within {baseAddress}: the app starts there");
+        return baseAddress;
     }
 
     /// <summary>

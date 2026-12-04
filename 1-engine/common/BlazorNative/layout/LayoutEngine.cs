@@ -205,8 +205,9 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// Points every box at its element's current style, after a restyle that changed only paint-only properties
-        /// (<see cref="Style.StyleChange.Paint"/>): the used values stand, and paint reads the new colours. Text and
-        /// anonymous boxes share the style of the box they are in, as BoxTreeBuilder gives it them.
+        /// (<see cref="Style.StyleChange.Paint"/>): the used values stand, and paint reads the new colours. A document's
+        /// text takes its element's style, which is not its box's inside a <c>display: contents</c> element; generated text
+        /// and anonymous boxes share the style of the box they are in, as BoxTreeBuilder gives it them.
         /// </summary>
         public void RefreshStyles()
         {
@@ -221,7 +222,7 @@ namespace BlazorNative.Layout
                 Css.PseudoElement.Before => box.Element.BeforeStyle,
                 Css.PseudoElement.After => box.Element.AfterStyle,
                 Css.PseudoElement.Marker => box.Element.MarkerStyle,
-                _ => box.Element?.Style ?? parent,
+                _ => box.Element?.Style ?? (box.Text?.Parent is Dom.Element { Style: { } own } ? own : parent),
             };
             foreach (LayoutBox child in box.Children)
                 Refresh(child, box.Style);

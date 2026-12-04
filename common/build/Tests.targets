@@ -35,10 +35,13 @@
   </Target>
 
   <!-- Blazor's templates built natively by BlazorNative.Sdk and still as web apps (Hosting-Model-Plan.md HM1), from the
-       packages, packed first; in build/templates. -p:TemplatesRun=true also runs each native build headless (no window) for 2 s. -->
+       packages, packed first; in build/templates. -p:TemplatesRun=true also runs each native build headless (no window) for
+       2 s, and proves each template's pages against Chromium (HM9: needs Chromium; build/templates/proof), at ratio 1 or
+       -p:TemplatesRatio. -->
   <Target Name="Templates" DependsOnTargets="Pack">
     <PropertyGroup>
       <_TemplatesRun Condition="'$(TemplatesRun)' == 'true'">--run</_TemplatesRun>
+      <_TemplatesRun Condition="'$(TemplatesRun)' == 'true' and '$(TemplatesRatio)' != ''">--run --ratio $(TemplatesRatio)</_TemplatesRun>
     </PropertyGroup>
     <Exec Command="$(RunFile) 3-framework/components/tests/hosting-templates.cs -- --packages &quot;$(BuildDir)packages&quot; --version $(PackageVersion) $(_TemplatesRun)"
           StandardOutputImportance="high" IgnoreStandardErrorWarningFormat="true" />

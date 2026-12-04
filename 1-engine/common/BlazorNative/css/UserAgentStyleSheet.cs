@@ -4,7 +4,8 @@ namespace BlazorNative.Css
     /// The user-agent stylesheet (UI-Engine-Plan.md §4.4): the WHATWG HTML rendering section's rules (§15.3) for the
     /// elements the engine knows, in its subset: list items with their markers, form controls (U3's), frames (Mirror-Plan.md N1),
     /// and tables (Hosting-Model-Plan.md HM6) as Chromium's sheet gives them, a cell's 1 px padding being what Chromium's
-    /// <c>table</c> element adds to its cells without a <c>cellpadding</c>.
+    /// <c>table</c> element adds to its cells without a <c>cellpadding</c>; a <c>dialog</c> shown only while open
+    /// (Hosting-Model-Plan.md HM9; the open one's own box is Tech-Debt E15).
     /// </summary>
     public static class UserAgentStyleSheet
     {
@@ -12,7 +13,8 @@ namespace BlazorNative.Css
 
         public const string Text = """
             html, body, div, p, pre, blockquote, figure, figcaption, header, footer, nav, main, article, aside, section,
-            h1, h2, h3, h4, h5, h6, ul, ol, hr { display: block; }
+            h1, h2, h3, h4, h5, h6, ul, ol, hr, dialog { display: block; }
+            dialog:not([open]) { display: none; }
             li { display: list-item; }
             ol { list-style-type: decimal; }
             ul ul, ol ul { list-style-type: circle; }

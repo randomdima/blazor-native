@@ -131,6 +131,17 @@ namespace BlazorNative.Layout
             List<LayoutBox> children = RentChildren();
             if (element.MarkerStyle != null)
                 children.Add(Marker(element, ordinal));
+            AddContent(children, element, flexContainer);
+            Arrange(box, children, flexContainer);
+            _depth--;
+        }
+
+        /// <summary>
+        /// The boxes of <paramref name="element"/>'s content, its pseudo-elements and children, added to
+        /// <paramref name="children"/>: the box's own, or its parent's when the element is <c>display: contents</c>.
+        /// </summary>
+        private void AddContent(List<LayoutBox> children, Element element, bool flexContainer)
+        {
             // The list items' numbers, counted as they come rather than by each item walking back over its siblings.
             int listItems = 0, lastOrdinal = 0;
             if (element.BeforeStyle != null)
@@ -148,12 +159,20 @@ namespace BlazorNative.Layout
                 int display = child.Style.Display.Keyword;
                 if (display == CssKeywords.None)
                     continue;
-                if (display == CssKeywords.ListItem)
-                    lastOrdinal = Ordinal(element, child, listItems++ == 0, lastOrdinal);
-                BoxKind kind = KindOf(display, flexContainer);
                 ControlKind control = FormControl.KindOf(child);
                 if (control == ControlKind.Hidden)
                     continue;
+                if (display == CssKeywords.Contents)
+                {
+                    // Its content takes its place in the parent's box (CSS Display 3 §2.5); a replaced element or a form
+                    // control has none to give, and makes no box at all, as Chromium has it.
+                    if (child.Tag != KnownAtoms.Img && child.Tag != KnownAtoms.Iframe && control == ControlKind.None)
+                        AddContent(children, child, flexContainer);
+                    continue;
+                }
+                if (display == CssKeywords.ListItem)
+                    lastOrdinal = Ordinal(element, child, listItems++ == 0, lastOrdinal);
+                BoxKind kind = KindOf(display, flexContainer);
                 LayoutBox childBox = Rent(kind, child, child.Style);
                 if (child.Tag == KnownAtoms.Img)
                     Replace(childBox, child);
@@ -175,8 +194,6 @@ namespace BlazorNative.Layout
             }
             if (element.AfterStyle != null)
                 children.Add(Generated(element, element.AfterStyle, PseudoElement.After, flexContainer));
-            Arrange(box, children, flexContainer);
-            _depth--;
         }
 
         /// <summary>
@@ -716,12 +733,19 @@ namespace BlazorNative.Layout
             parent.Children.Add(child);
         }
 
-        /// <summary>Out-of-flow boxes, and text runs of spaces, tabs and line breaks only in a white-space mode that collapses them.</summary>
+        /// <summary>
+        /// Out-of-flow boxes, text runs of spaces, tabs and line breaks only in a white-space mode that collapses them, and
+        /// elements' inline boxes without inline-axis margins, padding or borders holding only such text (CSS 2.1 §9.4.2: a line of
+        /// them is zero-height; Chromium makes none, as for the <c>blazor-focus-on-navigate</c> element FocusOnNavigate renders).
+        /// </summary>
         private static bool MakesNoLine(List<LayoutBox> run)
         {
             foreach (LayoutBox box in run)
             {
                 if (PositionedLayout.IsOutOfFlow(box))
+                    continue;
+                if (box.Kind == BoxKind.Inline && box.Element != null && box.Generated == PseudoElement.None && !HasInlineEdges(box.Style)
+                    && !box.Children.Exists(PositionedLayout.IsOutOfFlow) && MakesNoLine(box.Children))
                     continue;
                 if (box.Kind != BoxKind.Text)
                     return false;
@@ -736,6 +760,17 @@ namespace BlazorNative.Layout
             }
             return true;
         }
+
+        private static bool HasInlineEdges(ComputedStyle style)
+            => NonZero(style.MarginLeft) || NonZero(style.MarginRight) || NonZero(style.PaddingLeft) || NonZero(style.PaddingRight)
+               || style.BorderLeftWidth.Number != 0 || style.BorderRightWidth.Number != 0;
+
+        private static bool NonZero(CompactValue value) => value.Kind switch
+        {
+            CssValueKind.Length or CssValueKind.Percentage => value.Number != 0,
+            CssValueKind.Sum => value.Number != 0 || value.Percent != 0,
+            _ => false,
+        };
     }
 
     /// <summary>

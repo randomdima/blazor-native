@@ -1,5 +1,6 @@
 #!/usr/bin/env -S dotnet run --file
 #:include ../../tools/programs/Repository.cs
+#:include HeadlessChromium.cs
 // The UI engine's reference harness on the host (UI-Engine-Plan.md §9, U1.0): headless Chromium renders each page of
 // 1-engine/common/tests/reference/pages with the vendored fonts only, and writes a screenshot, the geometry of every element and
 // text line, and every element's computed style, which the engine's tests compare against (geometry exactly, in
@@ -101,20 +102,10 @@ static class UiReference
     private static readonly string Pages = Path.Combine(Root, "1-engine/common/tests/reference/pages");
     private static readonly string ReferencesFolder = Path.Combine(Root, "1-engine/common/tests/reference/expected");
     private static readonly string Work = Path.Combine(Root, "build/ui-reference");
-    private static readonly string Fonts = Path.Combine(Root, "1-engine/text/fonts");
+    private static readonly string Fonts = HeadlessChromium.Fonts;
     private static readonly (int Width, int Height) DefaultViewport = (640, 400);
     private const string GeometryId = "__bn_geometry";
-
-    // UI-Engine-Plan.md §8. Measured in U1.0 with Chromium 158 headless: only --disable-font-subpixel-positioning changes
-    // the output (with it, text advances are fractional, unhinted, in 1/64 px, as the engine lays them out; without it they
-    // snap to whole pixels). Headless already renders unhinted grayscale text in sRGB, so the others change nothing; they
-    // stay to pin that down should a later Chromium differ.
-    private static readonly string[] Flags =
-    [
-        "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
-        "--font-render-hinting=none", "--disable-font-subpixel-positioning", "--disable-lcd-text",
-        "--force-device-scale-factor=1", "--force-color-profile=srgb",
-    ];
+    private static readonly string[] Flags = HeadlessChromium.Flags;
 
     // The pages rendered at device pixel ratios besides 1 (HiDPI-Plan.md H1, §8): boxes, text, flex, borders and triangles,
     // transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
@@ -129,14 +120,7 @@ static class UiReference
         "49-backgrounds", "50-background-tiles", "51-background-gradients",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
-    // Chromium's font preferences, set to the engine's defaults: unstyled text is Liberation Sans, and monospace text has
-    // the same 16 px default as any other (Chromium's own 13 px "fixed" default is a legacy the engine does not copy).
-    private const string Preferences = """
-        {"webkit": {"webprefs": {
-          "fonts": {"standard": {"Zyyy": "Liberation Sans"}, "sansserif": {"Zyyy": "Liberation Sans"}, "serif": {"Zyyy": "Liberation Sans"},
-                    "fixed": {"Zyyy": "Liberation Mono"}},
-          "default_font_size": 16, "default_fixed_font_size": 16}}}
-        """;
+    private const string Preferences = HeadlessChromium.Preferences;
 
     private static readonly (string State, string Attribute)[] StateAttributes =
     [
@@ -198,10 +182,7 @@ static class UiReference
 
     private static readonly Dictionary<double, int> ChromeHeights = [];
 
-    private static string RatioText(double ratio) => ratio.ToString(CultureInfo.InvariantCulture);
-
-    private static string[] FlagsAt(double ratio) =>
-        [.. Flags.Select(f => f.StartsWith("--force-device-scale-factor=", StringComparison.Ordinal) ? $"--force-device-scale-factor={RatioText(ratio)}" : f)];
+    private static string RatioText(double ratio) => HeadlessChromium.RatioText(ratio);
 
     private static string VariantName(string name, double ratio) => ratio == 1 ? name : $"{name}@{RatioText(ratio)}";
 
@@ -219,50 +200,9 @@ static class UiReference
         return names;
     }
 
-    private static string Chromium()
-    {
-        foreach (string name in new[] { "chromium-browser", "chromium", "google-chrome" })
-            foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string path = Path.Combine(folder, name);
-                if (File.Exists(path) && (OperatingSystem.IsWindows()
-                    || (File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0))
-                    return path;
-            }
-        return null;
-    }
+    private static string Chromium() => HeadlessChromium.Find();
 
     private static string Version(string browser) => Execute(browser, ["--version"], 30, null).Stdout.Trim();
-
-    /// <summary>
-    /// A fontconfig file that offers Chromium the vendored fonts and nothing else, the generic families mapped to them, and
-    /// renders them unhinted and greyscale as the engine does: Chromium takes hinting from fontconfig (whose default hints),
-    /// not from --font-render-hinting.
-    /// </summary>
-    private static string FontsConfig(string work)
-    {
-        string path = Path.Combine(work, "fonts.conf");
-        File.WriteAllText(path, $"""
-            <?xml version="1.0"?>
-            <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-            <fontconfig>
-              <dir>{Fonts}</dir>
-              <cachedir>{Path.Combine(work, "fontcache")}</cachedir>
-              <alias><family>sans-serif</family><prefer><family>Liberation Sans</family></prefer></alias>
-              <alias><family>serif</family><prefer><family>Liberation Sans</family></prefer></alias>
-              <alias><family>monospace</family><prefer><family>Liberation Mono</family></prefer></alias>
-              <alias><family>system-ui</family><prefer><family>Liberation Sans</family></prefer></alias>
-              <match target="pattern">
-                <edit name="hinting" mode="assign"><bool>false</bool></edit>
-                <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
-                <edit name="antialias" mode="assign"><bool>true</bool></edit>
-                <edit name="rgba" mode="assign"><const>none</const></edit>
-              </match>
-            </fontconfig>
-
-            """);
-        return path;
-    }
 
     private static JsonObject FontDigests()
     {
@@ -408,11 +348,8 @@ static class UiReference
 
     private static (string Stdout, string Stderr) Run(string browser, string work, (int Width, int Height) size, string[] arguments, double ratio = 1)
     {
-        string fontsConfig = FontsConfig(work);
-        string profile = Path.Combine(work, "profile", "Default");
-        Directory.CreateDirectory(profile);
-        File.WriteAllText(Path.Combine(profile, "Preferences"), JsonNode.Parse(Preferences).ToJsonString());
-        string[] command = [.. FlagsAt(ratio), $"--user-data-dir={Path.Combine(work, "profile")}", $"--window-size={size.Width},{size.Height}", .. arguments];
+        string fontsConfig = HeadlessChromium.FontsConfig(work);
+        string[] command = [.. HeadlessChromium.FlagsAt(ratio), $"--user-data-dir={HeadlessChromium.Profile(work)}", $"--window-size={size.Width},{size.Height}", .. arguments];
         return Execute(browser, command, 120, fontsConfig);
     }
 

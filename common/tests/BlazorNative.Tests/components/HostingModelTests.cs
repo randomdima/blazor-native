@@ -113,6 +113,24 @@ public class HostingModelTests
         Assert.Equal("https://blazor-native.invalid/", host.Services.GetRequiredService<BlazorNativeHostEnvironment>().BaseAddress);
     }
 
+    /// <summary>A start route (BLAZOR_NATIVE_START, Tech-Debt W31) is where the router starts, as a browser's address would be; one leaving the app is not.</summary>
+    [Fact]
+    public void AnAppStartsAtTheRouteItIsGiven()
+    {
+        using (BlazorNativeHost host = Start(builder => builder.StartPath = "/counter"))
+        {
+            Assert.Equal("https://blazor-native.invalid/counter", host.Navigation.Uri);
+            Assert.Equal("Counter", Id(host, "counter").TextContent);
+            Assert.Equal("Counter", host.Renderer.Window.Title);
+            Assert.True(Id(host, "nav-counter").HasClass("active"));
+        }
+        using (BlazorNativeHost host = Start(builder => builder.StartPath = "https://example.com/counter"))
+        {
+            Assert.Equal(host.Navigation.BaseUri, host.Navigation.Uri);
+            Assert.Equal("Hello, world!", Id(host, "home").TextContent);
+        }
+    }
+
     [Fact]
     public void ALinkWithinTheAppNavigatesInPlaceAndFocusesTheHeading()
     {

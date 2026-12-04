@@ -126,7 +126,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 - U1's list covers at least:
   - type, class, id, attribute, descendant and child selectors, and simple pseudo-classes;
   - the cascade, inheritance and custom properties;
-  - the box model, `display` (block, inline, inline-block, none, flex);
+  - the box model, `display` (block, inline, inline-block, none, flex, and `contents`, whose element's content is laid out as its parent's: Hosting-Model-Plan HM9, Tech-Debt E23 for what is left);
   - tables (Hosting-Model-Plan HM6): `display: table`, `inline-table` and their parts, anonymous table objects, captions, `colspan` and `rowspan`, `border-collapse` (separate with `border-spacing`, collapse with CSS 2.1's conflict resolution), `table-layout` (auto and fixed), `caption-side`, `empty-cells`, `vertical-align` in cells; laid out as Chromium's TableNG lays them out (Tech-Debt E19–E21 for what is left);
   - `position` (static, relative, absolute, fixed), `overflow` clipping;
   - colours, borders, rounded corners, opacity;

@@ -477,4 +477,27 @@ public class CascadeTests
         Assert.Equal(NodeFlags.None, e[5].Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty));
         Assert.True(e[5].Flags.HasFlag(NodeFlags.LayoutDirty));                              // restyled: layout must follow
     }
+
+    /// <summary>
+    /// A <c>dialog</c> shows only while it has <c>open</c>, as Chromium's sheet says (Tech-Debt E15): the Blazor Web App
+    /// template's reconnect dialog stays hidden.
+    /// </summary>
+    [Fact]
+    public void ADialogIsHiddenUntilOpen()
+    {
+        var atoms = new AtomTable();
+        var diagnostics = new Diagnostics();
+        Document document = MarkupParser.Parse("<!DOCTYPE html><html><head></head><body><dialog>closed</dialog><dialog open>open</dialog></body></html>", "dialog.html", atoms, diagnostics)!;
+        var engine = new StyleEngine(atoms, [UserAgentStyleSheet.Parse(atoms, diagnostics)], 800, 600, diagnostics);
+        engine.Style(document);
+        Element[] e = BodyChildren(document);
+        Assert.Equal("none", Value(e[0], CssProperty.Display));
+        Assert.Equal("block", Value(e[1], CssProperty.Display));
+        int open = atoms.Intern("open");
+        e[0].SetAttribute(open, "");
+        e[1].RemoveAttribute(open);
+        engine.Style(document);
+        Assert.Equal("block", Value(e[0], CssProperty.Display));
+        Assert.Equal("none", Value(e[1], CssProperty.Display));
+    }
 }

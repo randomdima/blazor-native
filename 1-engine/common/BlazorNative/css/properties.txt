@@ -20,7 +20,7 @@
 
 # ---- box
 # Tables (CSS 2.1 §17, Hosting-Model-Plan HM6): table and inline-table, and the parts a table holds.
-display | not | box | keyword: block inline inline-block flex inline-flex list-item none table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
+display | not | box | keyword: block inline inline-block flex inline-flex list-item none contents table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
 position | not | box | keyword: static relative absolute fixed sticky | static
 top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto

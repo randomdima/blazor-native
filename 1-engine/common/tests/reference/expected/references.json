@@ -644,6 +644,13 @@
       "png_sha256": "6f6ecbbe07d9dac1c1c5532106aa476875dd17ee05f374b86b8c0b5c239f290c",
       "ratio": 2,
       "viewport": [640,400]
+    },
+    "52-template-layout": {
+      "geometry_sha256": "fc00dd2e29e6595acc01529da66efdf206bb064b8d65f602037f098448654d87",
+      "nodes": 45,
+      "png_sha256": "5fcef05d159f4d1a9984268286256a17227cc4595a72f9502632bd5ac352be7e",
+      "style_sha256": "47d979902a02f8d29b1827d9cab9e7b93b12884aa056cfcb07317f72994fe939",
+      "viewport": [640,540]
     }
   },
   "preferences": {

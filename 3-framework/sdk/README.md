@@ -118,7 +118,9 @@ await builder.Build().RunAsync();
 
 URLs on the app's address are its static web assets, as the build lays them out: in a `dotnet build` or `run`, the files the development manifest names (`wwwroot`, the scoped CSS bundle, `_content/{Library}/` from referenced libraries); in a `dotnet publish`, the `wwwroot/` beside the app. Stylesheets (with their `@import`s), images and `iframe`s load through them, those a component renders later too; `@Assets["css/app.css"]` gives the fingerprinted name; the WebAssembly host page is the build's copy of `wwwroot/index.html`; and every `HttpClient` the app registers reads the app's own files on its address (the template's `sample-data/weather.json`) and goes to the network for any other host. Nothing from another origin loads into the page.
 
-Natively every component is interactive in the app's process, whatever its `@rendermode` (`[StreamRendering]` too); scoped services live as long as the app. The app's address is `https://blazor-native.invalid/`, one origin for every native app: `NavigationManager`, `Router`, `NavLink`, `FocusOnNavigate` and a not-found page work, and a click on a link within the app navigates in place. `PageTitle` sets the window's title (`HeadOutlet`, `HeadContent`), an unhandled error shows `#blazor-error-ui`, and an `AuthenticationStateProvider` registered at startup is what `AuthorizeView` sees.
+Natively every component is interactive in the app's process, whatever its `@rendermode` (`[StreamRendering]` too); scoped services live as long as the app. The app's address is `https://blazor-native.invalid/`, one origin for every native app: `NavigationManager`, `Router`, `NavLink`, `FocusOnNavigate` and a not-found page work, and a click on a link within the app navigates in place. `PageTitle` sets the window's title (`HeadOutlet`, `HeadContent`), an unhandled error shows `#blazor-error-ui`, and an `AuthenticationStateProvider` registered at startup is what `AuthorizeView` sees. The app starts at its base, or at the route `BlazorNativeHostBuilder.StartPath` names (`BLAZOR_NATIVE_START=counter` in the environment), as a browser's address bar would start it. Its culture is the process's (`LANG` on Linux), as a Blazor Server app's is the server's, where a WebAssembly app takes the browser's language.
+
+Blazor's own templates (`dotnet new blazorwasm`, `dotnet new blazor` with WebAssembly or Server interactivity), changed only as above, render their Home, Counter and Weather pages natively as Chromium renders them, within the engine's reference budgets, and Counter's button counts in both.
 
 ## What works, and what does not
 
@@ -129,7 +131,7 @@ The engine supports a large part of CSS, including flexbox, transitions, animati
 Not available:
 
 - JavaScript: there is no script engine. `IJSRuntime` is there, but every call completes at once with its result's default value and is reported once by name; only Blazor's own focus calls (`FocusAsync`, `FocusOnNavigate`) are answered.
-- Images other than PNG.
+- Images other than PNG and SVG (SVG in a subset for icons): JPEG, GIF and WebP do not decode.
 - `ImportMap` and `ResourcePreloader` render nothing (there is no script to import or preload for); a page's `link rel="icon"` does not become the window's icon; clients from `IHttpClientFactory` (`AddHttpClient`) do not read the app's own files.
 - Yet: links leaving the app, or opening another window (`target="_blank"`), and the error UI's Reload do nothing (reported once); there is no back and forward.
 
