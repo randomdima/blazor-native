@@ -392,6 +392,8 @@ Found at Mirror-Plan N6, running guests as views in the host's process (`BlazorN
 - **A Web SDK app's `wwwroot` is a subfolder beside its code**, which the folder rule forbade until Hosting-Model-Plan HM8 let a project's `wwwroot/` sit beside its code (Structure-Plan §3, rule 2): `4-apps/shell/Counter`, written before, keeps its components and `Program.cs` in `Components/`, which becomes their namespace (`Counter.Components`).
 - **A registered wait on a `ManualResetEventSlim` fires again while it stays set**: `MirrorChannel.OnArrival` resets the end's event before calling back, so a message sent after the reset sets it and calls again.
 
+- **A referenced app's `appsettings.json` lands beside the tests** (`None` with `CopyToOutputDirectory` flows through a project reference), and since a native app's modes are configuration it configured every host the tests start: UiDemo's web mirror address `127.0.0.1` over a test's every-interface one (`WebMirrorTests.TheUrlsFollowAnAddressThatComesAfterTheStart`). `BlazorNative.Tests.csproj` deletes it after the copy; a test that wants settings gives its builder them.
+
 ## Viewers in a browser
 
 Found at Web-Mirror-Plan WM1, mirroring a window's document to browsers:

@@ -33,4 +33,9 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <!-- UiDemo's appsettings.json comes with its reference and would configure every host the tests start (its web mirror's
+       address over a test's own); a test that wants settings gives its builder them. -->
+  <Target Name="_DropReferencedAppSettings" AfterTargets="CopyFilesToOutputDirectory">
+    <Delete Files="$(OutDir)appsettings.json" />
+  </Target>
 </Project>
