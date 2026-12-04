@@ -98,6 +98,55 @@ public class PlatformTests
         Assert.Equal(UiCursor.Pointer, platform.Cursor);
     }
 
+    /// <summary>
+    /// A click in a nested document is logged in that document's names (Tech-Debt W62, found by os.net's desktop): its
+    /// element's atoms are its own table's, here past the end of the host page's, where naming it against the host's table
+    /// threw IndexOutOfRangeException out of the input loop (and, within its range, logged the host's classes).
+    /// </summary>
+    [Fact]
+    public void AClickInANestedDocumentIsLoggedInItsOwnNames()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "bn-nested-click-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string classes = string.Join(' ', Enumerable.Range(0, 1500).Select(i => "c" + i));
+        File.WriteAllText(Path.Combine(folder, "frame.html"), $"""
+            <!DOCTYPE html><html><head><style>body {"{"} margin: 0; {"}"} button {"{"} width: 100px; height: 40px; {"}"}</style></head>
+            <body><div class="{classes}"></div><button id="operator" class="key operator">+</button></body></html>
+            """);
+        File.WriteAllText(Path.Combine(folder, "host.html"), """
+            <!DOCTYPE html><html><head><style>body { margin: 0; } iframe { border: 0; }</style></head>
+            <body><iframe id="f" src="frame.html"></iframe><div class="clock"></div></body></html>
+            """);
+        var log = new StringWriter();
+        TextWriter console = Console.Out;
+        try
+        {
+            var text = (TextPort)TextPorts.Vendored;
+            var page = new UiPage(Path.Combine(folder, "host.html"), text, new GlyphCache(text));
+            page.View.Update(400, 300);
+            page.View.Update(400, 300);
+            Element frame = page.View.Frames.ViewOf(page.Document.GetElementById("f")!)!.Document.GetElementById("operator")!;
+            Assert.True(frame.Id > 1024, "the nested element's id is not past the host's table (1024 atoms before it grows)");
+            int clicks = 0;
+            frame.AddEventListener(UiEventType.Click, _ => clicks++);
+            using var platform = new ScriptedPlatform(input =>
+            {
+                input.PointerButton(0, down: true, 20, 20);
+                input.PointerButton(0, down: false, 20, 20);
+            });
+            Console.SetOut(log);
+            var input = new UiInput(page, "test", platform);
+            Assert.True(input.Process(0));
+            Assert.Equal(1, clicks);
+        }
+        finally
+        {
+            Console.SetOut(console);
+            Directory.Delete(folder, recursive: true);
+        }
+        Assert.Contains("test: click Left at 20,20 on button#operator.key.operator", log.ToString());
+    }
+
     [Fact]
     public void KeysAndTextReachTheFocusedField()
     {

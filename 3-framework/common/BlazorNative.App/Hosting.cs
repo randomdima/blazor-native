@@ -357,16 +357,17 @@ public sealed class UiPage
         Console.WriteLine($"{app}:   GPU per frame by what it draws (medians over {frames} frames): {string.Join(", ", parts)} ms");
     }
 
-    /// <summary>The element as a selector would name it (<c>div#id.class</c>).</summary>
+    /// <summary>The element as a selector would name it (<c>div#id.class</c>), in its own document's names: a nested document's element (a frame's, a view's) has atoms of its own table, not the page's.</summary>
     public string Name(Element element) => ElementName(element);
 
-    private string ElementName(Element element)
+    private static string ElementName(Element element)
     {
-        var name = new StringBuilder(_atoms.Name(element.Tag));
+        AtomTable atoms = element.Document.Atoms;
+        var name = new StringBuilder(atoms.Name(element.Tag));
         if (element.Id != AtomTable.None)
-            name.Append('#').Append(_atoms.Name(element.Id));
+            name.Append('#').Append(atoms.Name(element.Id));
         foreach (int atom in element.Classes)
-            name.Append('.').Append(_atoms.Name(atom));
+            name.Append('.').Append(atoms.Name(atom));
         return name.ToString();
     }
 
@@ -637,13 +638,27 @@ public sealed class UiInput : IUiInputSink
         return navigation;
     }
 
+    private bool _reportFailed;
+
+    /// <remarks>Runs inside the dispatch of the platform's input: a failure here is the log's, never the app's, so it is caught and said once.</remarks>
     private void Report(UiEvent e)
     {
         _textTapped |= e.Type == UiEventType.Click && FocusedText;
-        if (e.Type == UiEventType.Click)
-            Console.WriteLine(System.FormattableString.Invariant($"{_app}: click {(e.Button == Interaction.PrimaryButton ? "Left" : e.Button.ToString())} at {e.X:0.##},{e.Y:0.##} on {_page.Name(e.Target)}"));
-        else if (e.Type == UiEventType.Change && e.Target.Control is { } control)
-            Console.WriteLine($"{_app}: change on {_page.Name(e.Target)}: {(control.IsText ? $"value '{control.Value}'" : control.Checked ? "checked" : "unchecked")}");
+        try
+        {
+            if (e.Type == UiEventType.Click)
+                Console.WriteLine(System.FormattableString.Invariant($"{_app}: click {(e.Button == Interaction.PrimaryButton ? "Left" : e.Button.ToString())} at {e.X:0.##},{e.Y:0.##} on {_page.Name(e.Target)}"));
+            else if (e.Type == UiEventType.Change && e.Target.Control is { } control)
+                Console.WriteLine($"{_app}: change on {_page.Name(e.Target)}: {(control.IsText ? $"value '{control.Value}'" : control.Checked ? "checked" : "unchecked")}");
+        }
+        catch (Exception failure) when (!_reportFailed)
+        {
+            _reportFailed = true;
+            Console.WriteLine($"{_app}: an input event could not be logged ({failure.GetType().Name}: {failure.Message}); no longer said");
+        }
+        catch (Exception)
+        {
+        }
     }
 
     /// <summary>Waits up to <paramref name="milliseconds"/> for input and handles what came; false when the platform has nothing to wait on.</summary>
