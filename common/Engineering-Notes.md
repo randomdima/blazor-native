@@ -392,6 +392,8 @@ Found at Web-Mirror-Plan WM1, mirroring a window's document to browsers:
 - **Cancelling `ClientWebSocket.ReceiveAsync` aborts the socket.** A test that pumps the app while it waits for a message starts the receive as a task and pumps until it completes, rather than receiving with a timeout.
 - **`FocusOnNavigate` sets `tabindex="-1"` on its target after the first layout**, a frame after the first render, so a document compared with a viewer's must have run a few frames first.
 
+- **A same-origin frame's elements fail `instanceof Element` in the parent's script**: each window has its own `Element`. The applier, mirroring into its `#bn-page` frame from the top window, tests `nodeType` (`isElement`). An `about:srcdoc` frame's base URL is its parent's, so a page's `<base href="/">` mirrored into it resolves against the viewer's URL; and its sheets made by the parent must be the frame's (`new frame.contentWindow.CSSStyleSheet()`) to be adopted there (Web-Mirror-Plan §9, viewer viewport).
+
 Found at WM3, a viewer's input:
 
 - **A checkbox is toggled before its click is dispatched.** HTML's legacy-pre-activation behaviour: during the click's listeners `checked` already reads the new value, and a `preventDefault` puts it back after dispatch. The applier sends a prevented click on a checkbox or radio without control state, else the app would take the toggled value the browser then reverts.

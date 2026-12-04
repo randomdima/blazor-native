@@ -54,6 +54,7 @@ namespace BlazorNative.Mirror
         Measure,
         Location,
         History,
+        Viewport,
 
         // Events and Frame.
         Event = 64,
@@ -85,7 +86,9 @@ namespace BlazorNative.Mirror
     /// alignToTop, <c>Measure</c> id, since version 3 <c>Location</c> url base (where the guest's navigation is, and the
     /// base its relative URLs resolve against: its host page's <c>base</c>, within the view), and since version 4
     /// <c>History</c> index (the entry of the guest's history that <c>Location</c> is at, from 0; after a <c>Location</c>,
-    /// written by the web mirror for a browser viewer's history to follow, Web-Mirror-Plan.md WM4).
+    /// written by the web mirror for a browser viewer's history to follow, Web-Mirror-Plan.md WM4), and since version 5
+    /// <c>Viewport</c> width height (the document's viewport in CSS px, floats; written by the web mirror for a browser viewer to
+    /// lay the page out at, Web-Mirror-Plan.md §9, viewer viewport; an applier ignores it).
     /// </para>
     /// <para>
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM

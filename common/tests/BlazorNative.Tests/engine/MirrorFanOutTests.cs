@@ -280,6 +280,7 @@ public class MirrorFanOutTests
                 case MirrorOp.Remove or MirrorOp.Check or MirrorOp.Uncheck or MirrorOp.Release or MirrorOp.Acknowledge or MirrorOp.Measure: reader.Id(); break;
                 case MirrorOp.Location: { string url = reader.String(); reader.String(); if (!calls) found.Add($"{op} {url}"); break; }
                 case MirrorOp.History: { int index = reader.Id(); if (!calls) found.Add($"{op} {index}"); break; }
+                case MirrorOp.Viewport: { string size = $"{op} {reader.Float()}x{reader.Float()}"; if (!calls) found.Add(size); break; }
                 case MirrorOp.Focus or MirrorOp.ScrollIntoView: { string call = $"{op} {reader.Id()} {reader.Byte()}"; if (calls) found.Add(call); break; }
                 case MirrorOp.Blur: { string call = $"{op} {reader.Id()}"; if (calls) found.Add(call); break; }
                 default: Assert.Fail($"an unknown record {op}"); break;
@@ -377,6 +378,28 @@ public class MirrorFanOutTests
         fanOut.View = null;
         fanOut.Receive(viewer.Handle, WebMirrorTests.Event(seen, 3, pad.FeedId, "pointermove", box: [0, 0, 40, 20]));
         Assert.Equal([(150, 100), (10, 10), (10, 10)], points);
+    }
+
+    /// <summary>
+    /// The app's viewport in CSS px goes with a viewer's first batch and whenever it changes, for a browser viewer to lay the
+    /// page out at (Web-Mirror-Plan.md §9, viewer viewport); at a ratio it is the CSS size, not the device size.
+    /// </summary>
+    [Fact]
+    public void TheAppsViewportGoesWithTheFirstBatchAndEachChange()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""<html><head></head><body><p>x</p></body></html>""");
+        using var fanOut = new MirrorFanOut(document) { View = view };
+        var viewer = new Viewer(fanOut);
+        fanOut.Flush();
+        Assert.Equal(["Viewport 400x300"], Locations(viewer.Messages[^1]));
+        document.DocumentElement!.SetAttribute("data-step", "1");
+        fanOut.Flush();
+        Assert.Empty(Locations(viewer.Messages[^1]));
+        view.DeviceScale = 2;
+        view.Update(1000, 500);
+        fanOut.Flush();
+        Assert.Equal(["Viewport 500x250"], Locations(viewer.Messages[^1]));
+        Assert.Equal(MirrorTests.Describe(document), viewer.Apply());      // an applier takes the record and ignores it
     }
 
     /// <summary>

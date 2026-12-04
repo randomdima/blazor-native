@@ -601,6 +601,9 @@ namespace BlazorNative.Mirror
                 case MirrorOp.History:
                     HistoryIndex = reader.Id();
                     break;
+                case MirrorOp.Viewport:
+                    (_, _) = (reader.Float(), reader.Float());      // a view's viewport is its frame's, laid out here
+                    break;
                 default:
                     throw new MirrorFormatException($"a batch holds an unknown record ({(byte)op})");
             }

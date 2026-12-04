@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BlazorNative.Dom;
+using BlazorNative.Layout;
 
 namespace BlazorNative.Mirror
 {
@@ -32,6 +33,7 @@ namespace BlazorNative.Mirror
         private MutationFeed _feed;
         private string _url, _base, _sentUrl, _sentBase;
         private int _index = -1, _sentIndex = -1;
+        private float _sentWidth = -1, _sentHeight = -1;          // the viewport last sent, CSS px
         private bool _settled = true;
         private int _flushes;                                       // flushes that sent or could have: a batch's epoch
         private int[] _releasedAt = new int[64];                    // by id: the epoch whose batch released it last
@@ -45,7 +47,8 @@ namespace BlazorNative.Mirror
         public Document Document { get; }
 
         /// <summary>
-        /// The view that lays <see cref="Document"/> out: a viewer's point is mapped into its client rect of the event's
+        /// The view that lays <see cref="Document"/> out: its viewport, in CSS px, is sent with the first batch and whenever it
+        /// changes, for a browser viewer to lay the page out at (Web-Mirror-Plan.md §9, viewer viewport); a viewer's point is mapped into its client rect of the event's
         /// target (<see cref="MirrorEvent.MapInto"/>), as a viewer lays the page out at its own size and listeners measure
         /// here. Null leaves points as the viewer's.
         /// </summary>
@@ -132,17 +135,29 @@ namespace BlazorNative.Mirror
             }
             ReadOnlySpan<Mutation> changes = _feed.Take();
             bool moved = !string.Equals(_url, _sentUrl, StringComparison.Ordinal) || !string.Equals(_base, _sentBase, StringComparison.Ordinal) || _index != _sentIndex;
+            (float width, float height) = ViewportNow();
+            bool resized = width != _sentWidth || height != _sentHeight;
             if (_viewers.Count > 0)
-                Send(_viewers, changes, moved);
+                Send(_viewers, changes, moved, resized);
             if (_joining.Count > 0)
             {
                 // A new feed's first take is the document as it stands; one already on describes it after its take.
-                Send(_joining, subscribed ? changes : _feed.Describe(), location: true);
+                Send(_joining, subscribed ? changes : _feed.Describe(), location: true, viewport: true);
                 _viewers.AddRange(_joining);
                 _joining.Clear();
             }
             _calls.Clear();
             (_sentUrl, _sentBase, _sentIndex) = (_url, _base, _index);
+            (_sentWidth, _sentHeight) = (width, height);
+        }
+
+        /// <summary>The view's viewport in CSS px; (0, 0) with no view or before its first layout, which is not sent.</summary>
+        private (float Width, float Height) ViewportNow()
+        {
+            if (View == null || View.Layout.ViewportWidth <= 0)
+                return (0, 0);
+            float perCss = LayoutUnits.PerPixel * View.DeviceScale;
+            return (MathF.Round(View.Layout.ViewportWidth / perCss), MathF.Round(View.Layout.ViewportHeight / perCss));
         }
 
         /// <summary>
@@ -210,22 +225,23 @@ namespace BlazorNative.Mirror
         private bool Stale(MirrorViewer viewer, int id, int seen)
             => id <= 0 || !viewer.TryEpochOf(seen, out int epoch) || id < _releasedAt.Length && _releasedAt[id] > epoch;
 
-        private void Send(List<MirrorViewer> viewers, ReadOnlySpan<Mutation> records, bool location)
+        private void Send(List<MirrorViewer> viewers, ReadOnlySpan<Mutation> records, bool location, bool viewport)
         {
             location &= _url != null;
+            viewport &= View != null && View.Layout.ViewportWidth > 0;
             if (EncodesPerViewer)
             {
                 foreach (MirrorViewer viewer in viewers)
                 {
                     int known = viewer.Names.Count;
-                    Encode(records, location, viewer.Names);
+                    Encode(records, location, viewport, viewer.Names);
                     if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed && _settled)
                         Send(viewer, viewer.Names, known, location);
                 }
                 return;
             }
             int defined = _names.Count;
-            Encode(records, location, _names);
+            Encode(records, location, viewport, _names);
             foreach (MirrorViewer viewer in viewers)
             {
                 if (_records.Length > 0 || viewer.Answered > 0 || viewer.LocationOwed && _settled)
@@ -245,11 +261,18 @@ namespace BlazorNative.Mirror
             }
         }
 
-        private void Encode(ReadOnlySpan<Mutation> records, bool location, MirrorNameTable names)
+        private void Encode(ReadOnlySpan<Mutation> records, bool location, bool viewport, MirrorNameTable names)
         {
             _records.Clear();
             if (location)
                 WriteLocation(_records);
+            if (viewport)
+            {
+                (float width, float height) = ViewportNow();
+                _records.Op(MirrorOp.Viewport);
+                _records.Float(width);
+                _records.Float(height);
+            }
             foreach (ref readonly Mutation record in records)
             {
                 MirrorRecords.Write(_records, record, names);

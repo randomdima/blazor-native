@@ -437,7 +437,7 @@ void HeldProof(Template template, string app)
     Step("its link clicked in the viewer", MirrorEqual(dom, [viewer], Clicks(1), Path.Combine(folder, "link"), "/mirror-held"), null);
     viewer.Click(Math.Round(box.X + box.Width / 2), Math.Round(box.Y + box.Height / 2));
     bool equal = MirrorEqual(dom, [viewer], Clicks(2), Path.Combine(folder, "box"), "/mirror-held");
-    Step("its box clicked in the viewer", equal, viewer.Evaluate("document.querySelector('#held-box').checked")?.GetValue<bool>() == false ? null : "the held box is checked in the viewer");
+    Step("its box clicked in the viewer", equal, viewer.Evaluate(InPage("document.querySelector('#held-box').checked"))?.GetValue<bool>() == false ? null : "the held box is checked in the viewer");
 }
 
 // UiDemo (4-apps/uidemo, built here in Release) native with the mirror on and one viewer: each tab clicked in the viewer,
@@ -479,7 +479,7 @@ void UiDemoProof()
         viewer.Click(Math.Round(tab.X + tab.Width / 2), Math.Round(tab.Y + tab.Height / 2));
         Step($"the {title} tab clicked in the viewer", MirrorEqual(dom, [viewer], CurrentTab(title), Path.Combine(folder, id)), null);
     }
-    viewer.Evaluate("document.getElementById('tabs').focus()");
+    viewer.Evaluate(InPage("document.getElementById('tabs').focus()"));
     foreach (string type in (string[])["keyDown", "keyUp"])
         viewer.Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = "ArrowRight", ["code"] = "ArrowRight", ["windowsVirtualKeyCode"] = 39 });
     Step("ArrowRight on the viewer's focused strip", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "key")), null);
@@ -522,11 +522,11 @@ void ShellProof()
             // Each view's sheet read in its frame from under its root, UiDemo's through its base.
             foreach ((string view, string sheet) in (ReadOnlySpan<(string, string)>)[("uidemo", "uidemo.css"), ("counter", "app.css")])
             {
-                if (!viewer.WaitFor($"[...(document.querySelector('iframe[src=\"/apps/{view}/\"]')?.contentDocument?.styleSheets ?? [])].some(s => s.href === location.origin + '/apps/{view}/{sheet}' && s.cssRules.length > 0)", TimeSpan.FromSeconds(10)))
+                if (!viewer.WaitFor(InPage($"[...(document.querySelector('iframe[src=\"/apps/{view}/\"]')?.contentDocument?.styleSheets ?? [])].some(s => s.href === location.origin + '/apps/{view}/{sheet}' && s.cssRules.length > 0)"), TimeSpan.FromSeconds(10)))
                     Step($"viewer: {view}'s {sheet} in its frame", false, "not loaded from under the view's root");
             }
             // A tab's icon, a path on the page's origin, loads in the viewer as natively (Tech-Debt W51).
-            if (!viewer.WaitFor("document.querySelector('nav.tabs img.icon[src=\"/apps/counter/icon.svg\"]')?.naturalWidth > 0", TimeSpan.FromSeconds(10)))
+            if (!viewer.WaitFor(InPage("document.querySelector('nav.tabs img.icon[src=\"/apps/counter/icon.svg\"]')?.naturalWidth > 0"), TimeSpan.FromSeconds(10)))
                 Step("viewer: Counter's tab icon", false, "not loaded in the viewer");
             at["data"] = Point(viewer, "#tab-data", "uidemo") ?? default;
             if (!ViewerClick(viewer, "#tab-form", "uidemo", "a Form tab in UiDemo's frame")
@@ -618,7 +618,8 @@ void ShellProof()
             Step(what, false, $"the viewer has no {selector}{(frame is null ? "" : $" in {frame}'s frame")}");
             return false;
         }
-        viewer.Click(Math.Round(point.X), Math.Round(point.Y));
+        (double x, double y) = TopPoint(viewer, point);
+        viewer.Click(Math.Round(x), Math.Round(y));
         return true;
     }
 
@@ -632,7 +633,7 @@ void ShellProof()
         while (clock.Elapsed < TimeSpan.FromSeconds(20))
         {
             native = File.Exists(dom) ? File.ReadAllText(dom) : null;
-            seen = viewer.Evaluate(MirrorDom)?.GetValue<string>();
+            seen = viewer.Evaluate(InPage(MirrorDom))?.GetValue<string>();
             differing = null;
             failure = native is null ? "no native document" : seen != native ? "the shell's document differs"
                 : top is not null && !Regex.IsMatch(native, top) ? $"the shell's document has no {top}" : null;
@@ -685,20 +686,33 @@ static string ShellCount(int count) => $"\"Current count: \"\\n *<strong>\\n *\"
 // A view's document as text as its frame in a viewer has it: its `base` (UiDemo's "/") is the view's root there.
 static string ShellViewText(string text, string view) => text.Replace("<base href=\"/\">", $"<base href=\"/apps/{view}/\">");
 
-// The centre of the first element `selector` matches in the viewer, in its page's CSS px; in the frame of the view
-// `frame` when given (its rect within the frame moved by the frame's content box). Null for none.
+// The centre of the first element `selector` matches in the viewer, in its page's CSS px (#bn-page's: the app's layout);
+// in the frame of the view `frame` when given (its rect within the frame moved by the frame's content box). Null for none.
 static (double X, double Y)? Point(DevToolsPage viewer, string selector, string frame)
 {
     string find = JsonValue.Create(selector).ToJsonString();
     string script = frame is null
         ? $"(() => {{ const e = document.querySelector({find}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
         : $"(() => {{ const f = document.querySelector('iframe[src=\"/apps/{frame}/\"]'); const e = f?.contentDocument?.querySelector({find}); if (!e) return null; const o = f.getBoundingClientRect(), s = getComputedStyle(f), r = e.getBoundingClientRect(); return [o.x + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) + r.x + r.width / 2, o.y + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + r.y + r.height / 2]; }})()";
-    return viewer.Evaluate(script) is JsonArray { Count: 2 } p ? (p[0].GetValue<double>(), p[1].GetValue<double>()) : null;
+    return viewer.Evaluate(InPage(script)) is JsonArray { Count: 2 } p ? (p[0].GetValue<double>(), p[1].GetValue<double>()) : null;
 }
+
+// A viewer's page lays the app's page out in its frame #bn-page, as large as the app's viewport and scaled to the window
+// (Web-Mirror-Plan.md §9, viewer viewport). `js` evaluated with `document` that page's (the window's own when there is
+// none); `location` and `history` stay the window's, which follow the app.
+static string InPage(string js) => $"((document) => ({js}))(document.getElementById('bn-page')?.contentDocument ?? document)";
+
+// JavaScript that sets ps (the page's scale), px and py (its frame's offset) for a point in the page to the window's.
+static string PageToWindow() => "const pf = window.document.getElementById('bn-page'), po = pf?.getBoundingClientRect(), ps = pf ? po.width / pf.offsetWidth : 1, px = po?.x ?? 0, py = po?.y ?? 0;";
+
+// A point in the viewer's page, in the window's CSS px, where Input.dispatchMouseEvent clicks.
+static (double X, double Y) TopPoint(DevToolsPage viewer, (double X, double Y) point)
+    => viewer.Evaluate($"(() => {{ {PageToWindow()} return [px + {point.X.ToString(CultureInfo.InvariantCulture)} * ps, py + {point.Y.ToString(CultureInfo.InvariantCulture)} * ps]; }})()") is JsonArray { Count: 2 } p
+        ? (p[0].GetValue<double>(), p[1].GetValue<double>()) : point;
 
 // MirrorDom over the document of the viewer's frame of the view `view`; null when the viewer has no such frame.
 static string FrameDom(string view)
-    => MirrorDom.Replace("for (const c of document.childNodes)",
+    => InPage(MirrorDom).Replace("for (const c of document.childNodes)",
         $"const f = document.querySelector('iframe[src=\"/apps/{view}/\"]'); if (!f) return null; if (!f.contentDocument) return ''; for (const c of f.contentDocument.childNodes)");
 
 // Control state both ways and the app's calls (Web-Mirror-Plan.md WM2): the proof's MirrorState page (MirrorStatePage)
@@ -736,13 +750,13 @@ void MirrorStateProof(Template template, string app)
     string At(string step) => Path.Combine(folder, step);
     Step("state: after load", MirrorEqual(dom, both, "\"Mirror state\"", At("load")), MirrorScripts(viewer) ?? MirrorScripts(slow));
 
-    viewer.Evaluate("document.getElementById('viewer-typed').focus()");
+    viewer.Evaluate(InPage("document.getElementById('viewer-typed').focus()"));
     viewer.Type(ViewerTyped);
     Step("@bind typed in a viewer reaches the window", MirrorEqual(dom, both, Control("viewer-typed", ViewerTyped, ViewerTyped.Length), At("viewer-typed")), null);
 
     // "Jo Smith", the caret back after "Jo", then "hn": every character kept and the caret where the keys left it, while
     // the app's answers to the earlier keys arrive.
-    slow.Evaluate("document.getElementById('slow').focus()");
+    slow.Evaluate(InPage("document.getElementById('slow').focus()"));
     string typed = "", jump = null;
     int caret = 0;
     string[] keys = [.. "Jo Smith".Select(c => c.ToString()), .. Enumerable.Repeat("ArrowLeft", 6), "h", "n"];
@@ -759,14 +773,14 @@ void MirrorStateProof(Template template, string app)
             (typed, caret) = (typed[..caret] + key + typed[caret..], caret + 1);
         }
         Thread.Sleep(60);
-        string field = slow.Evaluate("(() => { const f = document.getElementById('slow'); return JSON.stringify([f.value, f.selectionStart, f.selectionEnd]); })()").GetValue<string>();
+        string field = slow.Evaluate(InPage("(() => { const f = document.getElementById('slow'); return JSON.stringify([f.value, f.selectionStart, f.selectionEnd]); })()")).GetValue<string>();
         string expected = $"[{JsonValue.Create(typed).ToJsonString()},{caret},{caret}]";
         if (jump is null && field != expected)
             jump = $"after '{key}' the slow viewer's field showed {field}, not {expected}";
     }
     Step($"typing with {SlowSocketMilliseconds} ms each way loses no character and keeps the caret", MirrorEqual(dom, both, Control("slow", "John Smith", 4), At("slow")), jump);
 
-    viewer.Evaluate("document.querySelector('#viewer-details summary').click()");
+    viewer.Evaluate(InPage("document.querySelector('#viewer-details summary').click()"));
     Step("a details opened in a viewer is open natively", MirrorEqual(dom, both, "<details id=\"viewer-details\"[^\\n]* open=\"\"", At("viewer-details")), null);
 
     if (native.WaitFor(": headless: typed", TimeSpan.FromSeconds(30)) is null)
@@ -778,10 +792,10 @@ void MirrorStateProof(Template template, string app)
     else
         Step("a details the app opens is open in the viewers", MirrorEqual(dom, both, "<details id=\"app-details\"[^\\n]* open=\"\"", At("app-details")), null);
 
-    viewer.Evaluate("document.querySelector(\"a.nav-link[href='counter']\").click()");
+    viewer.Evaluate(InPage("document.querySelector(\"a.nav-link[href='counter']\").click()"));
     bool navigated = MirrorEqual(dom, both, "\"Current count: \"", At("navigated"));
     const string HeadingFocused = "document.activeElement?.localName === 'h1' && document.activeElement.textContent === 'Counter'";
-    string unfocused = both.All(v => v.WaitFor(HeadingFocused, TimeSpan.FromSeconds(15))) ? null : "Counter's heading is not focused in each viewer";
+    string unfocused = both.All(v => v.WaitFor(InPage(HeadingFocused), TimeSpan.FromSeconds(15))) ? null : "Counter's heading is not focused in each viewer";
     Step("FocusOnNavigate focuses the heading in each viewer", navigated, unfocused);
 
     // A text control's state in the document as text: its value and selection.
@@ -810,7 +824,7 @@ static bool MirrorEqual(string dom, DevToolsPage[] viewers, string expect, strin
     {
         native = File.Exists(dom) ? File.ReadAllText(dom) : null;
         for (int i = 0; i < viewers.Length; i++)
-            seen[i] = viewers[i].Evaluate(MirrorDom)?.GetValue<string>();
+            seen[i] = viewers[i].Evaluate(InPage(MirrorDom))?.GetValue<string>();
         if (native is not null && Regex.IsMatch(native, expect) && seen.All(viewer => viewer == native)
             && (path is null || viewers.All(viewer => viewer.Evaluate("location.pathname")?.GetValue<string>() == path)))
             return true;
@@ -855,10 +869,11 @@ static string Shoot(DevToolsPage chromium, string url, string ready, string png)
     return null;
 }
 
-// The border box of the first element `selector` matches in Chromium's page, in CSS px; null for none.
+// The border box of the first element `selector` matches in Chromium's page, in the window's CSS px (a viewer's page in
+// its frame #bn-page, InPage); null for none.
 static Rect? Measure(DevToolsPage chromium, string selector)
 {
-    JsonNode box = chromium.Evaluate($"(() => {{ const e = document.querySelector({JsonValue.Create(selector).ToJsonString()}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }})()");
+    JsonNode box = chromium.Evaluate(InPage($"(() => {{ const e = document.querySelector({JsonValue.Create(selector).ToJsonString()}); if (!e) return null; const r = e.getBoundingClientRect(); {PageToWindow()} return [px + r.x * ps, py + r.y * ps, r.width * ps, r.height * ps]; }})()"));
     return box is JsonArray { Count: 4 } r ? new Rect(r[0].GetValue<double>(), r[1].GetValue<double>(), r[2].GetValue<double>(), r[3].GetValue<double>()) : null;
 }
 

@@ -1,6 +1,6 @@
 // Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1–WM4). Runs only in a viewer's browser, as
 // blazor.web.js does for Blazor Server; the native app runs no script. It reads the app's batches in the mirror's
-// encoding (MirrorEncoding.cs) from a WebSocket and applies them to this document: the tree, attributes, text, the head,
+// encoding (MirrorEncoding.cs) from a WebSocket and applies them to its page (at the top, a frame at the app's viewport, scaled): the tree, attributes, text, the head,
 // control state (WM2: value, caret and selection, checkedness, the chosen option, a details' or dialog's open), the app's
 // focus and scroll calls, and the app's URL in the address bar and this page's history. It sends back, as the
 // encoding's events, what the document listens to (its elements' event attributes, kept as data), a control's input
@@ -20,6 +20,7 @@
     // A frame of a viewer's page shows a view (WM5): the app names it by the frame's path, and mirrors that view's document.
     const framed = window.top !== window;
     let frameBase = null;                                       // a framed view's base path, from its Location
+    let doc = document;                                         // the document mirrored into: at the top, #bn-page's
 
     // Per connection: a connection's first batch describes the document whole and starts them again (start).
     const nodes = new Map();                                    // the app's node ids to this document's nodes
@@ -103,6 +104,13 @@
             }
             throw new Error("a mirror message's number runs past 32 bits");
         }
+        float() {
+            if (this.at + 4 > this.bytes.length)
+                throw new Error("a mirror message ends inside a record");
+            const value = new DataView(this.bytes.buffer, this.bytes.byteOffset + this.at, 4).getFloat32(0, true);
+            this.at += 4;
+            return value;
+        }
         string() {
             const length = this.uint();
             if (length === 0)
@@ -148,8 +156,8 @@
             switch (op) {
                 case 1: { const defined = reader.string(); names.push(defined); marks.push(defined === null ? null : mark(defined)); break; }
                 case 2: { const id = reader.uint(); add(id, create(name(reader.uint()))); break; }
-                case 3: { const id = reader.uint(); add(id, document.createTextNode(reader.string() ?? "")); break; }
-                case 4: { const id = reader.uint(); add(id, document.createComment(reader.string() ?? "")); break; }
+                case 3: { const id = reader.uint(); add(id, doc.createTextNode(reader.string() ?? "")); break; }
+                case 4: { const id = reader.uint(); add(id, doc.createComment(reader.string() ?? "")); break; }
                 case 5: { const id = reader.uint(), parent = reader.uint(), before = reader.uint(); insert(node(id), node(parent), before === 0 ? null : node(before)); break; }
                 case 6: node(reader.uint()).remove(); break;
                 case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else if (stateOpen(element, attribute, true)) set(element, attribute, baseOf(element, attribute, value)); break; }
@@ -168,11 +176,14 @@
                 case 36: reader.uint(); break;                                          // a measurement: never asked of viewers
                 case 37: { const url = reader.string(), base = reader.string(); if (base !== null) frameBase = new URL(base).pathname; moved = [url, base, undefined]; break; }
                 case 38: { const index = reader.uint(); if (moved !== null) moved[2] = index; break; }
+                case 39: { viewport = [reader.float(), reader.float()]; fit(); break; }
                 default: throw new Error(`a mirror batch holds an unknown record ${op}`);
             }
         }
         if (moved !== null)
             follow(...moved);
+        if (doc !== document && document.title !== doc.title)
+            document.title = doc.title;
         retry = 0;
     }
 
@@ -186,10 +197,10 @@
         changedBy = new WeakMap();
         fresh = true;
         nodes.clear();
-        for (const child of [...document.childNodes])
+        for (const child of [...doc.childNodes])
             if (child.nodeType !== Node.DOCUMENT_TYPE_NODE)
-                document.removeChild(child);
-        nodes.set(DOCUMENT, document);
+                doc.removeChild(child);
+        nodes.set(DOCUMENT, doc);
     }
 
     function name(index) {
@@ -213,14 +224,14 @@
     // A script made by parsing is marked as started, so neither its source nor its text ever runs here (natively none does).
     function create(tag) {
         if (tag.toLowerCase() === "script") {
-            const holder = document.createElement("div");
+            const holder = doc.createElement("div");
             holder.innerHTML = "<script></script>";
             return holder.firstChild;
         }
         try {
-            return document.createElement(tag);
+            return doc.createElement(tag);
         } catch {
-            return document.createElement("bn-unnamed");     // a name the DOM refuses: shown, and unequal
+            return doc.createElement("bn-unnamed");     // a name the DOM refuses: shown, and unequal
         }
     }
 
@@ -237,7 +248,7 @@
         const old = control.value;
         if (old === value)
             return;
-        const range = control === document.activeElement ? selection(control) : null;
+        const range = control === doc.activeElement ? selection(control) : null;
         control.value = value;
         if (range === null)
             return;
@@ -325,7 +336,7 @@
     }
 
     function toSvg(element) {
-        const made = document.createElementNS(SVG, element.localName);
+        const made = doc.createElementNS(SVG, element.localName);
         for (const attribute of element.attributes)
             set(made, attribute.name, attribute.value);
         while (element.firstChild) {
@@ -387,7 +398,7 @@
     function listened(event, target) {
         const bit = BIT.get(event.type);
         let listens = event.type === "input" || event.type === "change";
-        for (let element = target; element instanceof Element; element = event.bubbles ? element.parentElement : null) {
+        for (let element = target; isElement(element); element = event.bubbles ? element.parentElement : null) {
             const mask = masks.get(element);
             if (mask === undefined)
                 continue;
@@ -523,32 +534,34 @@
         changedBy.set(target, sent);
     }
 
-    // Every event the engine raises, caught first and sent where the document listens; hover, focus and scrolling stay
-    // this viewer's own. Links and forms are the app's to follow: the browser's own following is prevented, and the click
-    // crosses (the root listens, as blazor.web.js does on the document).
-    for (const type of TYPES) {
-        const key = type === "keydown" || type === "keyup";
-        document.addEventListener(type, event => {
-            const target = key ? document.activeElement ?? event.target : event.target;
-            if (type === "click" && event.target instanceof Element && event.target.closest("a[href]"))
-                event.preventDefault();
-            if (target instanceof Element && listened(event, target))
-                send(type, event, target);
-        }, { capture: true, passive: false });
-    }
-    document.addEventListener("submit", event => event.preventDefault(), true);
+    function listen(page) {
+        // Every event the engine raises, caught first and sent where the document listens; hover, focus and scrolling stay
+        // this viewer's own. Links and forms are the app's to follow: the browser's own following is prevented, and the click
+        // crosses (the root listens, as blazor.web.js does on the document).
+        for (const type of TYPES) {
+            const key = type === "keydown" || type === "keyup";
+            page.addEventListener(type, event => {
+                const target = key ? page.activeElement ?? event.target : event.target;
+                if (type === "click" && isElement(event.target) && event.target.closest("a[href]"))
+                    event.preventDefault();
+                if (isElement(target) && listened(event, target))
+                    send(type, event, target);
+            }, { capture: true, passive: false });
+        }
+        page.addEventListener("submit", event => event.preventDefault(), true);
 
-    // Control state the browser changes on its own (WM2, Web-Mirror-Plan.md §7): autofill, a spelling fix, a picker fire
-    // input and change above, which carry it; a details' or dialog's own toggle crosses as its state; what would change
-    // state with no event the app sees (a form's reset) or show what the window does not (validation's bubbles) is prevented.
-    for (const type of ["toggle", "close"])
-        document.addEventListener(type, event => {
-            const target = event.target;
-            if (target instanceof Element && openable(target) && target.open !== (appOpen.get(target) ?? false))
-                send("toggle", event, target);
-        }, true);
-    document.addEventListener("reset", event => event.preventDefault(), true);
-    document.addEventListener("invalid", event => event.preventDefault(), true);
+        // Control state the browser changes on its own (WM2, Web-Mirror-Plan.md §7): autofill, a spelling fix, a picker fire
+        // input and change above, which carry it; a details' or dialog's own toggle crosses as its state; what would change
+        // state with no event the app sees (a form's reset) or show what the window does not (validation's bubbles) is prevented.
+        for (const type of ["toggle", "close"])
+            page.addEventListener(type, event => {
+                const target = event.target;
+                if (isElement(target) && openable(target) && target.open !== (appOpen.get(target) ?? false))
+                    send("toggle", event, target);
+            }, true);
+        page.addEventListener("reset", event => event.preventDefault(), true);
+        page.addEventListener("invalid", event => event.preventDefault(), true);
+    }
 
 
     // ---- the app's URL and this page's history ----
@@ -637,5 +650,58 @@
         socket.send(new Uint8Array(w.bytes));
     });
 
-    connect();
+    // An element of the page's document, which is another window's at the top: instanceof would not see it.
+    function isElement(node) {
+        return node !== null && typeof node === "object" && node.nodeType === Node.ELEMENT_NODE;
+    }
+
+    // ---- the app's viewport ----
+
+    // At the top, the page is laid out at the app's viewport (Web-Mirror-Plan.md §9, viewer viewport): its document is a
+    // frame's (#bn-page), as large as the app's viewport in CSS px and scaled to fit this window, so every length the app
+    // computes from its own layout is right here, and the point an event carries is in the app's layout already. This
+    // document keeps the address bar, the history and the title. A frame of a view is laid out by its frame element.
+    let frame = null;
+    let viewport = null;                                        // the app's [width, height], from its Viewport record
+
+    function fit() {
+        if (frame === null)
+            return;
+        const [width, height] = viewport ?? [innerWidth, innerHeight];
+        const scale = Math.min(innerWidth / width, innerHeight / height);
+        Object.assign(frame.style, {
+            width: `${width}px`, height: `${height}px`, transform: `scale(${scale})`,
+            left: `${Math.max(0, (innerWidth - width * scale) / 2)}px`, top: `${Math.max(0, (innerHeight - height * scale) / 2)}px`,
+        });
+    }
+
+    if (framed) {
+        listen(document);
+        connect();
+    } else {
+        for (const child of [...document.childNodes])
+            if (child.nodeType !== Node.DOCUMENT_TYPE_NODE)
+                document.removeChild(child);
+        const html = document.createElement("html"), head = document.createElement("head"), body = document.createElement("body");
+        const style = document.createElement("style");
+        style.textContent = "html, body { margin: 0; height: 100%; overflow: hidden; background: #d1d5db; } #bn-page { position: absolute; border: 0; transform-origin: 0 0; background: #ffffff; }";
+        head.appendChild(style);
+        frame = document.createElement("iframe");
+        frame.id = "bn-page";
+        frame.srcdoc = "<!DOCTYPE html>";                      // no quirks mode; its base URL is this page's
+        body.appendChild(frame);
+        html.append(head, body);
+        document.appendChild(html);
+        fit();
+        addEventListener("resize", fit);
+        frame.addEventListener("load", () => {
+            doc = frame.contentDocument;
+            // The engine's scrollbars overlay the page, so the root's takes no width here either.
+            const sheet = new frame.contentWindow.CSSStyleSheet();
+            sheet.replaceSync("html { scrollbar-width: none; }");
+            doc.adoptedStyleSheets = [sheet];
+            listen(doc);
+            connect();
+        }, { once: true });
+    }
 })();
