@@ -88,7 +88,7 @@
       <_SdkFile Include="3-framework/sdk/**" Exclude="3-framework/sdk/template/**;3-framework/sdk/bin/**;3-framework/sdk/obj/**;3-framework/sdk/out/**" />
       <_SdkLib Include="$(_SdkPublish)BlazorNative*.dll;$(_SdkPublish)BlazorNative*.xml;$(_SdkPublish)Vortice.Vulkan.dll" />
       <_SdkFont Include="$(_SdkPublish)fonts/**" />
-      <_SdkSource Include="4-apps/uidemo/UiDemo/*.cs;4-apps/uidemo/UiDemo/*.razor" />
+      <_SdkSource Include="4-apps/uidemo/UiDemo/*.cs;4-apps/uidemo/UiDemo/*.razor;4-apps/uidemo/UiDemo/appsettings.json" />
       <_SdkWebRoot Include="4-apps/uidemo/UiDemo/wwwroot/**" />
     </ItemGroup>
     <Copy SourceFiles="@(_SdkFile)" DestinationFiles="@(_SdkFile->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
@@ -102,7 +102,7 @@
 
   <!-- The SDK's project published NativeAOT for Rid (linux-x64; NativeAOT compiles only for the OS it runs on), from a copy
        of it in build/sdk-aot, as an app developer would (its empty Directory.Build files keep the repository's out): the
-       executable, its fonts, its wwwroot and uidemo's README, zipped as build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang
+       executable, its settings, its fonts, its wwwroot and uidemo's README, zipped as build/release/uidemo-<date>-<commit>-<rid>-aot.zip. Needs clang
        and zlib's headers (3-framework/sdk/README.md). -->
   <Target Name="SdkAot" DependsOnTargets="Sdk">
     <PropertyGroup>
@@ -121,7 +121,7 @@
       <_SdkAotFont Include="$(_SdkAotBuild)out/fonts/**" />
       <_SdkAotWebRoot Include="$(_SdkAotBuild)out/wwwroot/**" />
     </ItemGroup>
-    <Copy SourceFiles="$(_SdkAotBuild)out/$(_SdkAotExe);4-apps/uidemo/UiDemo/README.md" DestinationFolder="$(_SdkAotOut)" />
+    <Copy SourceFiles="$(_SdkAotBuild)out/$(_SdkAotExe);$(_SdkAotBuild)out/appsettings.json;4-apps/uidemo/UiDemo/README.md" DestinationFolder="$(_SdkAotOut)" />
     <Copy SourceFiles="@(_SdkAotFont)" DestinationFiles="@(_SdkAotFont->'$(_SdkAotOut)fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(_SdkAotWebRoot)" DestinationFiles="@(_SdkAotWebRoot->'$(_SdkAotOut)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" />
     <BlazorNativeZip Folder="$(_SdkAotOut)" />

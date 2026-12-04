@@ -1,4 +1,5 @@
 using BlazorNative.Components;
+using BlazorNative.WebMirror;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shell;
@@ -21,6 +22,8 @@ public static class ShellStartup
     {
         builder.RootComponents.AddDocument<ShellPage>();
         builder.Services.AddSingleton<IAppViews, NativeAppViews>();
+        // The web mirror offered off: configuration turns it on (BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0), each view a frame there.
+        builder.Services.AddWebMirror(options => options.Enabled = false);
         var apps = builder.Configuration.GetSection("Apps").GetChildren().Select(app => (app.Key, Path: app.Value)).ToList();
         if (apps.Count == 0)
         {

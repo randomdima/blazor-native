@@ -439,7 +439,7 @@ internal sealed class MirrorHttpServer : IDisposable
         string path = options.WebAppPath;
         if (path is not { Length: > 1 } || path[0] != '/' || path[^1] != '/' || !SafePath(path) || path == basePath || path.StartsWith(SocketPath, StringComparison.Ordinal))
             throw new ArgumentException($"WebAppPath {path} is not a path ending in / other than the app's base and the mirror's socket", nameof(options));
-        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.WebAppFolder)) + Path.DirectorySeparatorChar;
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.WebAppFolder, UiHost.AppDirectory)) + Path.DirectorySeparatorChar;
         if (Directory.Exists(folder))
             return (path, folder);
         Console.WriteLine($"{app}: web mirror: nothing at {path}: {folder} does not exist");

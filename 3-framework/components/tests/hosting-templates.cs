@@ -10,7 +10,8 @@
 //            same bytes, but for the static web asset manifests, which differ between two builds of one project (their
 //            development .gz files and Last-Modified headers);
 //   native:  gets the native start in Program.cs as the SDK's README writes it (BlazorNativeHostBuilder: the WebAssembly
-//            template's builder line under #if BLAZOR_NATIVE, a Web App's startup replaced by AddDocument<App>), is built
+//            template's builder line under #if BLAZOR_NATIVE, a Web App's startup replaced by AddDocument<App>; both offer
+//            the web mirror off, AddWebMirror with Enabled false), is built
 //            and published with -p:BlazorNative=true, and its outputs must hold the executable, the engine, the fonts and
 //            the static web asset manifests, framework-dependent; the published one also wwwroot/. With --run, the native
 //            build and the published app each run headless (BLAZOR_NATIVE_PLATFORM=Headless: no window, frames drawn
@@ -28,7 +29,8 @@
 //            (BLAZOR_NATIVE_HEADLESS_INPUT) at the point Chromium measured, and the count each shows compared; last, Home
 //            (made long: LongHome) is scrolled down, its Counter link followed and Back taken (Chromium's history, natively
 //            Alt+Left), Home compared again at the position Back restored (Tech-Debt W30). Then the web mirror
-//            (Web-Mirror-Plan.md WM1, WM3, WM4; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers
+//            (Web-Mirror-Plan.md WM1, WM3, WM4; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR turning on the
+//            mirror the start offers, on the loopback, viewers
 //            in Chromium, the DOMs equal after load, after native clicks, for a viewer that joins late, after each viewer's
 //            click, its Home link, its Back and its socket closed (it connects again); a page added to each template
 //            (HeldPage) whose held link and box the viewer clicks (HeldProof); UiDemo's tabs driven from a viewer
@@ -337,7 +339,7 @@ string Prove(Template template, string web, string app)
 }
 
 // The web mirror (Web-Mirror-Plan.md WM1, WM3): Counter run natively with BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0 (the
-// loopback, a free port), its startup unchanged,
+// loopback, a free port), which turns on the mirror its native start offers off (AddNativeStart),
 // and its button clicked twice by the input script at the point Chromium measured. A viewer opens the printed URL in
 // headless Chromium before the first click, a second one between the clicks; after load and after each click the
 // document the app writes as text (BLAZOR_NATIVE_WEB_MIRROR_DOM) must equal each viewer's DOM serialized the same way
@@ -1034,14 +1036,21 @@ void AddSdk(string project)
     Directory.Delete(Path.Combine(Path.GetDirectoryName(project), "obj"), true);
 }
 
-// The native start as the SDK's README gives it (Hosting-Model-Plan.md HM2, HM3). A WebAssembly app's builder line becomes
-// BlazorNativeHostBuilder's under #if BLAZOR_NATIVE, the rest unchanged (its HttpClient line included); a Web App's
-// startup gets a native branch after its usings that renders its App as the whole document.
+// The native start as the SDK's README gives it (Hosting-Model-Plan.md HM2, HM3), in #if BLAZOR_NATIVE. A WebAssembly
+// app's builder line becomes BlazorNativeHostBuilder's, the rest unchanged (its HttpClient line included); a Web App's
+// startup gets a native branch after its usings that renders its App as the whole document. Both offer the web mirror
+// off, for the mirror's proofs to turn on by BLAZOR_NATIVE_WEB_MIRROR (Web-Mirror-Plan.md §4: only the app's startup
+// offers one).
 static void AddNativeStart(string program, string document)
 {
+    const string Mirror = "BlazorNative.WebMirror.WebMirrorServices.AddWebMirror(builder.Services, options => options.Enabled = false);";
     List<string> lines = [.. File.ReadAllLines(program)];
     if (document is null)
     {
+        int run = lines.FindIndex(line => line.StartsWith("await builder.Build().RunAsync();", StringComparison.Ordinal));
+        if (run < 0)
+            throw new InvalidOperationException($"{program} has no RunAsync line");
+        lines.InsertRange(run, ["#if BLAZOR_NATIVE", Mirror, "#endif"]);
         int builder = lines.FindIndex(line => line.StartsWith("var builder = WebAssemblyHostBuilder.CreateDefault(args);", StringComparison.Ordinal));
         if (builder < 0)
             throw new InvalidOperationException($"{program} has no WebAssemblyHostBuilder line");
@@ -1057,6 +1066,7 @@ static void AddNativeStart(string program, string document)
             "#if BLAZOR_NATIVE",
             "var builder = BlazorNative.Components.BlazorNativeHostBuilder.CreateDefault(args);",
             $"builder.RootComponents.AddDocument<{document}>();",
+            Mirror,
             "await builder.Build().RunAsync();",
             "#else",
         ]);

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
@@ -172,17 +171,13 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// The variable that turns the web mirror on for an app whose startup does not register it (Web-Mirror-Plan.md WM1):
-    /// <c>on</c>, a port, or <c>address:port</c> to serve on. Its assembly must be beside the app (BlazorNative.Sdk references it).
+    /// The variable that adjusts the web mirror an app's startup registers (Web-Mirror-Plan.md §4): <c>off</c>, <c>on</c>,
+    /// a port, or <c>address:port</c>; an alias of <see cref="BlazorNativeSettings.WebMirror"/>'s keys
+    /// (<see cref="BlazorNativeSettings.Aliases"/>). It never starts a mirror the app does not register.
     /// </summary>
     public const string WebMirrorVariable = "BLAZOR_NATIVE_WEB_MIRROR";
 
-    private readonly List<IUiPageCompanion> _ownCompanions = new List<IUiPageCompanion>();
-
-    /// <summary>
-    /// The app's <see cref="IUiPageCompanion"/> services attached to the page, and the web mirror when
-    /// <see cref="WebMirrorVariable"/> asks for it and the app registered none.
-    /// </summary>
+    /// <summary>The app's <see cref="IUiPageCompanion"/> services attached to the page; a web mirror asked for and not registered, reported.</summary>
     private void AttachCompanions(UiPage page)
     {
         // The address bar's URL, a fragment link's included, as the history's entries hold it.
@@ -197,21 +192,19 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             Navigating = () => Navigation.Navigating,
         };
         var companions = new List<IUiPageCompanion>(_provider.GetServices<IUiPageCompanion>());
-        if (WebMirrorAsked(Environment.GetEnvironmentVariable(WebMirrorVariable)))
-        {
-            Type type = WebMirrorType();
-            if (type == null)
-                Console.WriteLine($"{_app}: {WebMirrorVariable} is set, but the web mirror (BlazorNative.WebMirror) is not beside the app");
-            else if (!companions.Any(companion => companion.GetType() == type))
-            {
-                var mirror = (IUiPageCompanion)Activator.CreateInstance(type);
-                _ownCompanions.Add(mirror);
-                companions.Add(mirror);
-            }
-        }
+        if (WebMirrorNotOffered(Configuration, companions))
+            Console.WriteLine($"{_app}: the app does not offer a web mirror: the configuration asks for one ({BlazorNativeSettings.WebMirrorEnabled}, {WebMirrorVariable}), but its startup registers none (AddWebMirror)");
         foreach (IUiPageCompanion companion in companions)
             companion.Attach(app);
     }
+
+    /// <summary>
+    /// Whether the configuration turns the web mirror on (<see cref="BlazorNativeSettings.WebMirrorEnabled"/> true) for an
+    /// app that registered none: configuration never starts one, as the mirror has no login (Web-Mirror-Plan.md §4).
+    /// </summary>
+    internal static bool WebMirrorNotOffered(IConfiguration configuration, IEnumerable<IUiPageCompanion> companions)
+        => bool.TryParse(configuration[BlazorNativeSettings.WebMirrorEnabled], out bool asked) && asked
+            && !companions.Any(companion => companion.GetType().FullName == "BlazorNative.WebMirror.WebMirrorService");
 
     private bool _eventsMarked;
 
@@ -242,13 +235,6 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
             Navigation.NavigateTo(url);
         Renderer.RunQueued();
     }
-
-    internal static bool WebMirrorAsked(string value)
-        => value is { Length: > 0 } && value.Trim().ToLowerInvariant() is not ("0" or "off" or "false" or "no");
-
-    /// <summary>The web mirror's type when its assembly is beside the app; a constant name, so trimming keeps it where it is referenced.</summary>
-    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
-    private static Type WebMirrorType() => Type.GetType("BlazorNative.WebMirror.WebMirrorService, BlazorNative.WebMirror", throwOnError: false);
 
     /// <summary>
     /// Starts the app headless, as a view another app's page shows (Mirror-Plan.md N5): the root components render into a
@@ -724,8 +710,6 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         if (_disposed)
             return;
         _disposed = true;
-        foreach (IUiPageCompanion companion in _ownCompanions)
-            companion.Dispose();
         _views?.Dispose();
         Listen(_listened, false);
         _listened = null;

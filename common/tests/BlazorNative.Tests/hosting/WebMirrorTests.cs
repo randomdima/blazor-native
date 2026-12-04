@@ -1026,50 +1026,6 @@ public class WebMirrorTests
         Assert.Equal("<html>\n  <head>\n  <body>\n    <p class=\"x\" title=\"a\\\"b\">\n      \"One\"\n      <!--\" c \"-->\n", DomText.Of(document));
     }
 
-    [Theory]
-    [InlineData("on", true, null, 0)]
-    [InlineData(" ON ", true, null, 0)]
-    [InlineData("8123", true, null, 8123)]
-    [InlineData("127.0.0.1:8123", true, "127.0.0.1", 8123)]
-    [InlineData("0.0.0.0:0", true, "0.0.0.0", 0)]
-    [InlineData("[::1]:8123", true, "::1", 8123)]
-    [InlineData("[::]:8123", true, "::", 8123)]
-    [InlineData("80", false, null, 0)]
-    [InlineData("70000", false, null, 0)]
-    [InlineData("::1:8123", false, null, 0)]
-    [InlineData("[127.0.0.1]:8123", false, null, 0)]
-    [InlineData("[::1]", false, null, 0)]
-    [InlineData("example.org:8123", false, null, 0)]
-    [InlineData("127.0.0.1:", false, null, 0)]
-    [InlineData("yes", false, null, 0)]
-    public void TheVariableNamesAnAddressAndPort(string value, bool valid, string address, int port)
-    {
-        Assert.Equal(valid, WebMirrorService.TryEndpointOf(value, out IPAddress parsed, out int parsedPort));
-        Assert.Equal(address, parsed?.ToString());
-        Assert.Equal(port, parsedPort);
-    }
-
-    /// <summary>Whoever runs an app that registers the mirror decides: the variable turns it off, or replaces what it names.</summary>
-    [Theory]
-    [InlineData(null, false, "127.0.0.1", 5000)]
-    [InlineData("", false, "127.0.0.1", 5000)]
-    [InlineData("off", true, null, 0)]
-    [InlineData(" OFF ", true, null, 0)]
-    [InlineData("0", true, null, 0)]
-    [InlineData("no", true, null, 0)]
-    [InlineData("on", false, "127.0.0.1", 5000)]
-    [InlineData("8123", false, "127.0.0.1", 8123)]
-    [InlineData("0.0.0.0:0", false, "0.0.0.0", 0)]
-    [InlineData("[::]:8123", false, "::", 8123)]
-    [InlineData("yes", false, "127.0.0.1", 5000)]
-    public void TheVariableWinsOverTheStartupsOptions(string value, bool off, string address, int port)
-    {
-        (bool isOff, IPAddress endpoint, int endpointPort) = WebMirrorService.EndpointOf(value, new WebMirrorOptions { Address = IPAddress.Loopback, Port = 5000 });
-        Assert.Equal(off, isOff);
-        Assert.Equal(address, endpoint?.ToString());
-        Assert.Equal(port, endpointPort);
-    }
-
     /// <summary>A companion the app runs on without: a port it cannot listen on leaves the mirror off, not the app stopped.</summary>
     [Fact]
     public void APortTakenLeavesTheMirrorOffAndTheAppRunning()

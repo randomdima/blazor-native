@@ -4,7 +4,7 @@
        -r linux-x64` (win-x64 on Windows) compiles it with NativeAOT into one executable beside its fonts and wwwroot.
        -p:BlazorNative=false: a stock Blazor WebAssembly app, from Microsoft's packages, for any browser; its obj and bin
        are obj/web and bin/web. -p:UiDemoWeb=true: the native build publishes that one into web/ beside it, for the web
-       mirror to serve at /web/. -p:BlazorNativeWebMirror=false: native, without the web mirror. -->
+       mirror to serve at /web/. -->
   <PropertyGroup>
     <BlazorNative Condition="'$(BlazorNative)' == ''">true</BlazorNative>
     <BaseIntermediateOutputPath Condition="'$(BlazorNative)' != 'true'">obj/web/</BaseIntermediateOutputPath>
@@ -25,7 +25,6 @@
     <OutputType>Exe</OutputType>
     <PublishAot>true</PublishAot>
     <DefineConstants>$(DefineConstants);BLAZOR_NATIVE</DefineConstants>
-    <DefineConstants Condition="'$(BlazorNativeWebMirror)' != 'false'">$(DefineConstants);WEB_MIRROR</DefineConstants>
     <!-- wwwroot at the root of the app's URLs, as a web app's own assets are, not under _content/uidemo/. -->
     <StaticWebAssetBasePath>/</StaticWebAssetBasePath>
     <!-- The fonts it uses: no italics. -->
@@ -35,6 +34,18 @@
     <!-- The host page's script fingerprint and import map filled in. -->
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
   </PropertyGroup>
+  <!-- Each build's own files, as BlazorNative.Sdk compiles them: *.Native.cs natively (Program.Native.cs, the native
+       startup), *.Web.cs in the web build. -->
+  <ItemGroup>
+    <Compile Remove="**/*.Web.cs" Condition="'$(BlazorNative)' == 'true'" />
+    <Compile Remove="**/*.Native.cs" Condition="'$(BlazorNative)' != 'true'" />
+  </ItemGroup>
+  <!-- The native build's settings, beside the app; outside wwwroot, which the web mirror serves to its viewers. -->
+  <ItemGroup>
+    <Content Remove="appsettings.json" />
+    <None Remove="appsettings.json" />
+    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BlazorNative)' == 'true'" />
+  </ItemGroup>
   <ItemGroup Condition="'$(BlazorNative)' != 'true'">
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.0" PrivateAssets="all" />

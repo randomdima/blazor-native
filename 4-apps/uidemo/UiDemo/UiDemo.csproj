@@ -2,7 +2,8 @@
   <!-- A tour of what Razor components on the UI engine can do: a tab panel of dashboards, forms, data, widgets, events,
        scrolling and the performance work's test scenarios. A stock Blazor WebAssembly project (Hosting-Model-Plan.md HM8)
        that builds natively with BlazorNative.Sdk and BlazorNative=true, here the default, so the repository's tests, the
-       samples' package and the APK take it as before; -p:BlazorNative=false builds the web app from the same components.
+       samples' package and the APK take it as before; -p:BlazorNative=false builds the web app from the same components,
+       each build's startup its own file (Program.Native.cs, Program.Web.cs: BlazorNative.Sdk's build files).
        The SDKs are imported by hand: BlazorNative.Sdk's files from source, an app's `<Sdk Name="BlazorNative.Sdk" />` from
        its package. Sdk.targets adds no package from source (no version), so the native build references the project. -->
   <PropertyGroup>
@@ -21,12 +22,16 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(BlazorNative)' == 'true'">
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
-    <!-- As BlazorNative.Sdk's package reference adds it (Web-Mirror-Plan.md WM1); Program.cs registers it under WEB_MIRROR. -->
-    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" Condition="'$(BlazorNativeWebMirror)' != 'false'" />
+    <!-- As BlazorNative.Sdk's package reference adds it (Web-Mirror-Plan.md §4); Program.Native.cs registers it. -->
+    <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(BlazorNative)' == 'true' and '$(BlazorNativeWebMirror)' != 'false'">
-    <DefineConstants>$(DefineConstants);WEB_MIRROR</DefineConstants>
-  </PropertyGroup>
+  <!-- The native build's settings (the web mirror's address), beside the app; outside wwwroot, which the mirror serves to
+       its viewers. -->
+  <ItemGroup>
+    <Content Remove="appsettings.json" />
+    <None Remove="appsettings.json" />
+    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BlazorNative)' == 'true'" />
+  </ItemGroup>
   <ItemGroup Condition="'$(BlazorNative)' != 'true'">
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.0" PrivateAssets="all" />

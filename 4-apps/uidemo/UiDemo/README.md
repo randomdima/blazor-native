@@ -27,7 +27,7 @@ Every cell and arrow is a real element, styled and laid out, with nothing left o
 
 Each control's change is measured as it is drawn. The box above the scenario shows what it cost: Razor's handling of the event (the components it rendered again and the edits it made to the page), then the engine's time for style, layout and paint, the elements restyled, the boxes laid out and painted, and the memory allocated. While the pointer moves, the box shows the last move once the pointer rests.
 
-The figures come from the engine's diagnostics, which are off in every app unless turned on. uidemo turns them on in the first line of `Program.cs` (`PerformanceDiagnostics.Enable()`). Without that line, the box says what is missing instead of showing figures. Diagnostics can also be turned on from outside the app: set the `BlazorNative.Diagnostics` switch in the project's runtime config (`<RuntimeHostConfigurationOption Include="BlazorNative.Diagnostics" Value="true" />` in the project file), or set the environment variable `BLAZOR_NATIVE_DIAGNOSTICS=1`. Measuring costs a little time on every change, so an app you ship should leave them off.
+The figures come from the engine's diagnostics, which are off in every app unless turned on. uidemo turns them on in the first line of its native startup (`PerformanceDiagnostics.Enable()` in `Program.Native.cs`). Without that line, the box says what is missing instead of showing figures. Diagnostics can also be turned on from outside the app: set the `BlazorNative.Diagnostics` switch in the project's runtime config (`<RuntimeHostConfigurationOption Include="BlazorNative.Diagnostics" Value="true" />` in the project file), or set the environment variable `BLAZOR_NATIVE_DIAGNOSTICS=1`. Measuring costs a little time on every change, so an app you ship should leave them off.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ Unpack the archive. Then, in a terminal in the unpacked folder, run:
 dotnet uidemo.dll
 ```
 
-A build whose name ends in `-aot` is started as a program instead: `./uidemo` on Linux, `uidemo.exe` on Windows. Keep the `fonts` and `wwwroot` folders next to it.
+A build whose name ends in `-aot` is started as a program instead: `./uidemo` on Linux, `uidemo.exe` on Windows. Keep `appsettings.json` and the `fonts` and `wwwroot` folders next to it.
 
 To stop the app, close the window or press Ctrl+C in the terminal.
 
@@ -65,21 +65,24 @@ The Modes tab shows how the running app was started, the web mirror's address an
 | Way | Command | What you get | Off |
 |---|---|---|---|
 | Native window | `dotnet uidemo.dll` (`./uidemo` for an `-aot` build) | The app in its window, drawn through Vulkan. | Close the window or press Ctrl+C. |
-| Web mirror | On with every native run | The app prints `uidemo: web mirror at http://127.0.0.1:PORT/`. Open that URL in a browser on the same machine: it shows the app's page live, and a click, a typed value or a key there acts on the app. Every browser and the window share one session. | `BLAZOR_NATIVE_WEB_MIRROR=off dotnet uidemo.dll` |
-| Web mirror at a fixed port | `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:8123 dotnet uidemo.dll` | As above, at `http://127.0.0.1:8123/`. | As above. |
+| Web mirror | On with every native run | The app prints `uidemo: web mirror at http://127.0.0.1:PORT/`. Open that URL in a browser on the same machine: it shows the app's page live, and a click, a typed value or a key there acts on the app. Every browser and the window share one session. | `BLAZOR_NATIVE_WEB_MIRROR=off dotnet uidemo.dll`, or `BlazorNative__WebMirror__Enabled=false` |
+| Web mirror at a fixed port | `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:8123 dotnet uidemo.dll`, or `dotnet uidemo.dll --BlazorNative:WebMirror:Port=8123` | As above, at `http://127.0.0.1:8123/`. | As above. |
 | Web mirror for other machines | `BLAZOR_NATIVE_WEB_MIRROR=0.0.0.0:8123 dotnet uidemo.dll` | Every network interface; the app prints this machine's addresses. | As above. |
-| Headless, a server for browsers | `BLAZOR_NATIVE_PLATFORM=Headless dotnet uidemo.dll` | No window: the app draws off screen and browsers use it through the mirror. Needs Vulkan, not a desktop session. | Ctrl+C. |
+| Headless, a server for browsers | `BLAZOR_NATIVE_PLATFORM=Headless dotnet uidemo.dll`, or `BlazorNative__Platform=Headless` | No window: the app draws off screen and browsers use it through the mirror. Needs Vulkan, not a desktop session. | Ctrl+C. |
 | WebAssembly | Built from the source (below) | The same components running in the browser itself, each browser tab a session of its own; nothing native runs. | |
 | All at once | A WebAssembly build's `wwwroot` folder in `web/wwwroot` beside the app, then `dotnet uidemo.dll` | The window, the mirror, and the WebAssembly app at `http://127.0.0.1:PORT/web/` on the mirror's address. | Each as above. |
 
-The mirror has no login: anyone who can reach its address and port can see and use the app, and traffic is plain HTTP. That is why uidemo listens on this machine only (127.0.0.1) unless told otherwise. `BLAZOR_NATIVE_WEB_MIRROR` takes `off`, `on` (uidemo's own choice), a port (`8123`), or an address and port (`127.0.0.1:8123`, `[::1]:8123`, `0.0.0.0:8123`); it wins over what the app's startup sets.
+The mirror has no login: anyone who can reach its address and port can see and use the app, and traffic is plain HTTP. That is why uidemo listens on this machine only (127.0.0.1) unless told otherwise.
+
+How it runs is its configuration, each later source winning: `appsettings.json` next to the app (uidemo's says `"BlazorNative": { "WebMirror": { "Address": "127.0.0.1" } }`; without the file the mirror would listen on every interface), environment variables (`BlazorNative__WebMirror__Port=8123`, `__` for `:`), then the command line (`--BlazorNative:WebMirror:Enabled=false`). The settings are `BlazorNative:Platform` (`Headless`, or a desktop's), `BlazorNative:StartPath` (a route to start at), and the mirror's `Enabled`, `Address`, `Port`, `WebAppFolder` and limits under `BlazorNative:WebMirror`. The older variables still work as aliases: `BLAZOR_NATIVE_PLATFORM`, `BLAZOR_NATIVE_START`, and `BLAZOR_NATIVE_WEB_MIRROR`, which takes `off`, `on`, a port (`8123`), or an address and port (`127.0.0.1:8123`, `[::1]:8123`, `0.0.0.0:8123`). They win over what the app's startup sets, but only turn off or move a mirror the app offers: an app whose startup does not call `AddWebMirror` has none, whatever is set.
 
 From the source (the Blazor Native SDK's uidemo project, or the repository's `4-apps/uidemo/UiDemo`), in the project's folder:
 
 - **Native, with the mirror:** `dotnet run -c Release`; add `BLAZOR_NATIVE_PLATFORM=Headless` before it for no window.
 - **WebAssembly:** `dotnet publish -c Release -p:BlazorNative=false -o out-web`, then serve `out-web/wwwroot` with any static file server.
 - **All at once:** `dotnet run -c Release -p:UiDemoWeb=true`. The native build also publishes the WebAssembly build into `web/` beside it, and the mirror serves it at `/web/`.
-- **Without the mirror:** at run time `BLAZOR_NATIVE_WEB_MIRROR=off`; in code, remove the `AddWebMirror` call from `Program.cs`; in the build, `-p:BlazorNativeWebMirror=false` leaves the mirror's assembly out and compiles the call out with it.
+- **Without the mirror:** at run time `BLAZOR_NATIVE_WEB_MIRROR=off` or `BlazorNative__WebMirror__Enabled=false`; for every run, `"Enabled": false` in `appsettings.json`; in code, remove the `AddWebMirror` call from `Program.Native.cs`.
+- **The startup:** `Program.cs` holds what both builds start with; `Program.Native.cs` compiles only in the native build, `Program.Web.cs` only in the WebAssembly one (as do `EngineServices.Native.cs` and `BrowserServices.Web.cs`).
 
 ## Android (preview)
 

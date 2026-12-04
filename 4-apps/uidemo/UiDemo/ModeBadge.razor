@@ -22,6 +22,6 @@
         DemoMirror mirror = Host.Mirror;
         if (mirror.Serving)
             return $"{mode} · mirrored to {mirror.Viewers} {(mirror.Viewers == 1 ? "viewer" : "viewers")}";
-        return mirror.Built && Host.Mode != DemoMode.View ? mode + " · mirror off" : mode;
+        return mirror.Offered && Host.Mode != DemoMode.View ? mode + " · mirror off" : mode;
     }
 }

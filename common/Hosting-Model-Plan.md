@@ -21,7 +21,7 @@ Verified against the code and the templates of SDK 11.0.100 on 2026-12-03.
 
 **The contract:**
 
-1. **App code is unchanged.** Components, pages, layouts, controllers and services reference nothing of Blazor Native. Only startup and DI registrations differ, behind a compile-time constant.
+1. **App code is unchanged.** Components, pages, layouts, controllers and services reference nothing of Blazor Native. Only startup and DI registrations differ, chosen by the build: each build's own files (`*.Native.cs`, `*.Web.cs`), or a compile-time constant (§4).
 2. **Native is chosen at build time:** the app references the package and builds with a property. Two builds are enough; one binary that runs either way is a Could, cheap only for apps on the web SDK.
 3. **Components get what a browser gives them, minus JS, plus nothing:** Blazor's .NET API and HTML and CSS, rendered as Chromium renders them. A difference from Chromium is a bug. Hints a browser ignores (the `bn-viewport` meta) are allowed.
 4. **Hosting behaves as Blazor Server with one user, or WebAssembly:** components and services in the app's process, everything interactive (`@rendermode` and `[StreamRendering]` accepted and ignored), no `HttpContext`, no prerendering, scoped services living as long as the app (or the view, Mirror-Plan).
@@ -70,6 +70,33 @@ Checked against the templates at HM9: nothing the proof compared failed on these
 ## 4. Key design decisions and constraints
 
 - **Startup mirrors WebAssembly's.** The native entry point has the shape of a Blazor host builder (services, configuration, root components by selector, then run), so an app's `Program.cs` needs a short conditional block, not a rewrite. Its exact API is HM2's.
+- **Each build's startup is a file of its own** (user, 2026-12-04; §9, "After HM9: modes as configuration"). Native against WebAssembly is the one build switch (`-p:BlazorNative=false`), and BlazorNative.Sdk compiles `*.Native.cs` only natively and `*.Web.cs` only in the web build (`BlazorNativeBuildFiles=false` keeps both). The recommended shape for an app with both builds: `Program.cs` holds what both register and calls two methods each build defines in its own file, so it has no `#if`:
+
+  ```csharp
+  // Program.cs
+  var builder = CreateBuilder(args);
+  builder.RootComponents.Add<App>("#app");
+  builder.RootComponents.Add<HeadOutlet>("head::after");
+  builder.Services.AddAppServices();
+  return await RunAsync(builder, args);
+
+  // Program.Native.cs
+  partial class Program
+  {
+      static BlazorNativeHostBuilder CreateBuilder(string[] args) => BlazorNativeHostBuilder.CreateDefault(args);
+      static Task<int> RunAsync(BlazorNativeHostBuilder builder, string[] args) => Task.FromResult(builder.Build().Run());
+  }
+
+  // Program.Web.cs
+  partial class Program
+  {
+      static WebAssemblyHostBuilder CreateBuilder(string[] args) => WebAssemblyHostBuilder.CreateDefault(args);
+      static async Task<int> RunAsync(WebAssemblyHostBuilder builder, string[] args) { await builder.Build().RunAsync(); return 0; }
+  }
+  ```
+
+  `var` takes each build's builder type, whose `RootComponents` and `Services` read the same. A DI implementation per build is a file per build too (UiDemo's `EngineServices.Native.cs`, `BrowserServices.Web.cs`). `#if BLAZOR_NATIVE` stays supported (the templates proof uses it).
+- **A native app's modes are configuration, not build switches** (user, 2026-12-04). `BlazorNativeHostBuilder.Configuration` reads `appsettings.json` (beside the app and in its `wwwroot`, then the environment's file), the environment and the command line, later winning, as .NET's hosts do. Blazor Native's keys sit under `BlazorNative` (`BlazorNativeSettings`): `Platform` (a platform's name, `Default` for the session's), `StartPath`, and the web mirror's `WebMirror:Enabled`, `Address`, `Port`, `WebAppFolder`, `WebAppPath`, `MaxViewers`, `MaxQueuedBytes`, `MaxMessagesPerSecond`, `MaxMessageBytes` (its options' names). The variables read before are aliases, mapped in after the environment's own form and before the command line: `BLAZOR_NATIVE_PLATFORM`, `BLAZOR_NATIVE_START`, `BLAZOR_NATIVE_WEB_MIRROR` (`off`, `on`, a port, `address:port`). The platform is taken from it at `Build`, before the host opens a window. Variables read below the host builder stay variables: the headless platform's (`BLAZOR_NATIVE_HEADLESS_*`), the ratio, diagnostics, metrics and pacing.
 - **Both template shapes are hosted:** a root component that renders the whole document (`App.razor` with `html`, `head` and `body`), and a host page with root components mounted by selector (`index.html` and `#app`), as Hybrid does.
 - **Render modes:** a custom renderer must resolve components that carry a render mode; natively every mode resolves to interactive, in process.
 - **Navigation:** a native `NavigationManager`, as Hybrid's own; links on the app's origin navigate in place, other links go to the platform's opener where it has one, else nowhere.
@@ -111,7 +138,7 @@ Checked against the templates at HM9: nothing the proof compared failed on these
 - ~~Whether the package's targets live in `BlazorNative.Components`' package or a package of their own~~: an MSBuild project SDK of their own, `BlazorNative.Sdk` (HM1, §9).
 - ~~Where the URL resolver sits: the UI host (`BlazorNative.App`) or the engine, since `iframe` (N1) needs it below the framework (HM3, with N1).~~ Decided at HM3 (§9): split. The URL-to-content interface is the engine's resource port, `IResourcePort` (`Load`, `Locate`; `1-engine`), which images, linked sheets and their `@import`s (`DocumentLoader`), `@font-face` (`FontScope`) and frames (N1's `FrameResolver` through `DocumentLoader.Resolver`) read through; reading the build's manifests is layer 3's, `StaticWebAssets` in the UI host (`BlazorNative.App`), which implements the port and which `BlazorNativeHost` hands the page. N1 left two seams in the engine for it (Mirror-Plan §9): the `IResourcePort` that `DocumentLoader` reads documents, sheets and images through (with `Locate` for a document's own location), and the `FrameResolver` a view holds, from an `iframe`'s `src` to the nested document's view.
 - Whether external links open through the platform (a seam addition) or do nothing at first. At first they do nothing, reported once (HM2, Tech-Debt W30); the seam addition stays open.
-- ~~One binary for both modes, for web-SDK apps: after HM9, if cheap.~~ Decided at HM9: not taken. Two builds of one project cost a property (§2's contract, item 2) and the proof runs both from one generated project; one binary would ship the engine, its Vulkan bindings, the platforms and the fonts in every web deployment, and would choose its mode at run time in `Program.cs` in place of `#if BLAZOR_NATIVE`, so the native startup would compile into the web build. It cannot exist for WebAssembly apps at all (the package breaks their browser build, NETSDK1082, HM1). Reopened if an app needs one deployable that runs both ways.
+- ~~One binary for both modes, for web-SDK apps: after HM9, if cheap.~~ Decided at HM9: not taken. Two builds of one project cost a property (§2's contract, item 2) and the proof runs both from one generated project; one binary would ship the engine, its Vulkan bindings, the platforms and the fonts in every web deployment, and would choose its mode at run time in `Program.cs` in place of `#if BLAZOR_NATIVE`, so the native startup would compile into the web build. It cannot exist for WebAssembly apps at all (the package breaks their browser build, NETSDK1082, HM1). Reopened if an app needs one deployable that runs both ways. Kept on 2026-12-04, when the native side's other build switches became configuration (§4): native against WebAssembly stays the one, and leaves `Program.cs` for each build's own files.
 
 ## 8. Test intentions
 
@@ -351,3 +378,14 @@ Tech-Debt W60, found by os.net's desktop (its Desktop-Plan DT1, which waited for
 - **Gates:** `Test`, 2,445 passed; `Templates -p:TemplatesRun=true`, 3 passed and the mirror's 78 steps equal, run with this change in the tree.
 - **For a consumer:** os.net's desktop can drop its wait for the first layout before focusing.
 
+### After HM9: modes as configuration, each build's startup its own file (2026-12-04)
+
+Decided with the user: a native app's modes are .NET configuration, not `#if` switches, and native against WebAssembly, the one build switch left, leaves `Program.cs` (§4).
+
+- **Configuration.** `BlazorNativeHostBuilder.Configuration` adds the environment's variables (`AddEnvironmentVariables`, `__` for `:`) and the aliases between the JSON files and the command line. `BlazorNativeSettings` names the keys under `BlazorNative` (§4). `Build` hands `BlazorNative:Platform` to `UiHost.ConfiguredPlatform`, which `UiHost`'s choice of platform reads before `BLAZOR_NATIVE_PLATFORM` (the variable stays for apps without a host builder: htmlview, `RazorHost.Run`, the C# DOM API's); the builder exists before any window, so nothing chose a platform earlier. `StartPath` defaults to `BlazorNative:StartPath`. JSON settings are read beside the app and from its `wwwroot` (the static web assets), as before: native-only settings belong beside the app, as the web mirror serves `wwwroot` to its viewers (Engineering-Notes, "Configuration").
+- **The web mirror needs the app's opt-in** (Web-Mirror-Plan §4, §9): configuration adjusts or turns off a mirror the app's startup registers, and never starts one; the host's own mirror, loaded by name when the variable asked, is gone with Tech-Debt W52. `BlazorNative.Sdk` references the mirror in every native build; `BlazorNativeWebMirror` and `WEB_MIRROR` are gone.
+- **Each build's files.** `BlazorNative.Sdk` compiles `*.Native.cs` only natively and `*.Web.cs` only in the web build (`Sdk.targets`; `BlazorNativeBuildFiles=false` turns it off), and the zip SDK's project the same. UiDemo's `Program.cs` holds the root components and `AddDemoServices` and calls `CreateBuilder` and `RunAsync`, which `Program.Native.cs` (diagnostics, the host builder, `AddWebMirror`, the run's seconds) and `Program.Web.cs` define; `EngineServices.Native.cs` and `BrowserServices.Web.cs` lost their whole-file `#if`. UiDemo's mirror address is its `appsettings.json` beside the app (`127.0.0.1`), copied by the native build only. The sample shell and the templates proof's native start offer the mirror off (`Enabled = false`), which `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0` turns on.
+- **Tests.** `SettingsTests`: the sources' precedence (two JSON files, the environment's form, an alias, the command line); `BLAZOR_NATIVE_WEB_MIRROR`'s twelve forms and the platform's and start's aliases; the configuration over a startup's options (off, on, a port, an address, a value it cannot read); every option as a setting, unreadable ones left; the `Address` setting's forms; configuration alone starting no mirror and asking reported; `off` stopping an offered mirror and an address starting one offered off; UiDemo's project evaluated both ways, each compiling its own files (`dotnet msbuild -getItem:Compile`). `HeadlessTests` runs UiDemo with `BLAZOR_NATIVE_PLATFORM` and `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0` (the mirror on the loopback), then with `BlazorNative__Platform` and `BlazorNative__WebMirror__Enabled=false` (off). `WebMirrorTests`' two variable theories moved there. `PerformanceDiagnosticsTests.UiDemoTurnsThemOnFirst` reads `CreateBuilder`'s first call, the top-level `Program` being `async` now in both builds.
+- **UiDemo's figures** (`UiDemoFiguresTests`): every count equal to master's (renders, DOM edits, elements restyled, boxes, block layouts, commands); only Razor's and allocation bytes differ, as between runs of one build.
+- **Gates:** `Test` (the six tree checks clean; `BlazorNative.Tests` 2,458 passed, on master after its mirror robustness fixes); `Templates -p:TemplatesRun=true` (before the rebase onto them) with a NuGet cache of the worktree's own (Engineering-Notes, This machine): 3 passed, 15 of 15 pages matching, the mirror's 78 steps equal; UiDemo's web build published, no `appsettings.json` and nothing of the mirror in it; UiDemo headless 5 s with `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0` (the URL printed, 8 frames, exit 0) and with `off` (`web mirror off (BlazorNative:WebMirror:Enabled=false)`, 8 frames, exit 0); `Sdk`, its project built and run headless outside the repository.
+- **For a consumer:** `BlazorNativeWebMirror` and `WEB_MIRROR` are gone (the mirror is in every native build); `BLAZOR_NATIVE_WEB_MIRROR` no longer starts a mirror the app's startup does not register, so a host that relied on it calls `AddWebMirror` (with `Enabled = false` to keep it off until asked); `WebMirrorOptions.Enabled`, `BlazorNativeSettings`, `UiHost.ConfiguredPlatform` and `UiHost.PlatformVariable` are new; `WebMirrorService` no longer reads the variable itself, so one made directly takes its options as given.

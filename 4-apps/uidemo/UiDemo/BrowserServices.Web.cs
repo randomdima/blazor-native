@@ -1,4 +1,3 @@
-#if !BLAZOR_NATIVE
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -52,4 +51,3 @@ public sealed class BrowserServices : IDemoPage, IDemoCosts
 
     public DemoUpdateCosts LastUpdate => default;
 }
-#endif

@@ -49,13 +49,13 @@
             {
                 <p>Not this view's own: the page that shows it has the mirror.</p>
             }
-            else if (mirror.Built)
+            else if (mirror.Offered)
             {
-                <p>Off (<code>BLAZOR_NATIVE_WEB_MIRROR=off</code>).</p>
+                <p>Off: offered by the startup, turned off by configuration (its <code>Enabled</code> setting false, or <code>BLAZOR_NATIVE_WEB_MIRROR=off</code>), or it could not listen (the app's output says why).</p>
             }
             else
             {
-                <p>Not in this build: the startup registers none, or it was built with <code>-p:BlazorNativeWebMirror=false</code>.</p>
+                <p>Not offered: the startup does not call <code>AddWebMirror()</code>, and configuration alone never starts it.</p>
             }
         </div>
     </div>

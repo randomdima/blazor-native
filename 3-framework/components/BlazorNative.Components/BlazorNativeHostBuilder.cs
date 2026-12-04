@@ -15,9 +15,10 @@ namespace BlazorNative.Components;
 
 /// <summary>
 /// A Blazor app's native startup (Hosting-Model-Plan.md §4, HM2), shaped as WebAssembly's <c>WebAssemblyHostBuilder</c>: the
-/// app's services, configuration, logging and root components, then <see cref="Build"/> and run. An app's <c>Program.cs</c>
-/// changes in a short <c>#if BLAZOR_NATIVE</c> block: the builder's type, and for an app whose <c>App</c> renders the whole
-/// document, <see cref="UiRootComponents.AddDocument{TComponent}"/> in place of the web host's pipeline.
+/// app's services, configuration, logging and root components, then <see cref="Build"/> and run. An app's startup changes
+/// in its native file (<c>Program.Native.cs</c>, which BlazorNative.Sdk compiles only natively) or a short
+/// <c>#if BLAZOR_NATIVE</c> block: the builder's type, and for an app whose <c>App</c> renders the whole document,
+/// <see cref="UiRootComponents.AddDocument{TComponent}"/> in place of the web host's pipeline.
 /// </summary>
 /// <remarks>
 /// Hosting behaves as Blazor WebAssembly, or Server with one user: every component interactive, in process, whatever its
@@ -30,25 +31,46 @@ public sealed class BlazorNativeHostBuilder
         View = UiViewConnection.Current;
         if (View?.AppName is { } viewApp)
             AppName = viewApp;
-        StartPath = View != null ? View.StartPath : Environment.GetEnvironmentVariable(StartVariable);
         HostEnvironment = new BlazorNativeHostEnvironment(EnvironmentName(), View?.BaseAddress ?? BlazorNativeHost.Origin);
         Configuration = new ConfigurationManager();
-        // As Server reads the content root's settings, and WebAssembly its static web assets' (wwwroot): both, the environment's after.
-        foreach (string name in (string[])["appsettings.json", $"appsettings.{HostEnvironment.Environment}.json"])
-        {
-            Configuration.AddJsonFile(Path.Combine(AppDirectory, name), optional: true, reloadOnChange: false);
-            if (StaticWebAssets.FindFile(HostEnvironment.BaseAddress + name) is { } file)
-                Configuration.AddJsonFile(file, optional: true, reloadOnChange: false);
-        }
-        Configuration.AddCommandLine(args);
+        AddSettings(Configuration, SettingsFiles(), args);
         Services = new ServiceCollection();
         Logging = new LoggingBuilder(Services);
         Services.AddLogging(logging => logging.AddConfiguration(Configuration.GetSection("Logging")).SetMinimumLevel(LogLevel.Information)
             .AddProvider(new ConsoleLoggerProvider()));
     }
 
-    /// <summary>A builder with the defaults: settings from <c>appsettings.json</c> beside the app and in its <c>wwwroot</c>, and from <paramref name="args"/>; logging to the console.</summary>
+    /// <summary>
+    /// A builder with the defaults: settings from <c>appsettings.json</c> beside the app and in its <c>wwwroot</c>, then
+    /// <c>appsettings.{Environment}.json</c> in both, the environment's variables and Blazor Native's aliases
+    /// (<see cref="BlazorNativeSettings"/>), then <paramref name="args"/>, each later source winning; logging to the console.
+    /// </summary>
     public static BlazorNativeHostBuilder CreateDefault(string[] args = null) => new BlazorNativeHostBuilder(args ?? []);
+
+    /// <summary>
+    /// The settings files that exist, in their order: as Server reads its content root's and WebAssembly its static web
+    /// assets' (<c>wwwroot</c>), both; the environment's after.
+    /// </summary>
+    private IEnumerable<string> SettingsFiles()
+    {
+        foreach (string name in (string[])["appsettings.json", $"appsettings.{HostEnvironment.Environment}.json"])
+        {
+            string beside = Path.Combine(AppDirectory, name);
+            if (File.Exists(beside))
+                yield return beside;
+            if (StaticWebAssets.FindFile(HostEnvironment.BaseAddress + name) is { } file)
+                yield return file;
+        }
+    }
+
+    /// <summary>The configuration's sources, later winning: <paramref name="files"/>, the environment (<paramref name="variables"/> standing in for the process's, for tests), <paramref name="args"/>.</summary>
+    internal static void AddSettings(IConfigurationBuilder configuration, IEnumerable<string> files, string[] args, IDictionary variables = null)
+    {
+        foreach (string file in files)
+            configuration.AddJsonFile(file, optional: true, reloadOnChange: false);
+        BlazorNativeSettings.AddEnvironment(configuration, variables);
+        configuration.AddCommandLine(args);
+    }
 
     /// <summary>What the app's components and services inject.</summary>
     public IServiceCollection Services { get; }
@@ -89,16 +111,22 @@ public sealed class BlazorNativeHostBuilder
     /// <summary>The host page's markup, in place of reading <see cref="HostPage"/> (which still places it).</summary>
     public string HostPageMarkup { get; set; }
 
-    /// <summary>The variable that names the route an app starts at (<see cref="StartPath"/>).</summary>
+    /// <summary>The variable that names the route an app starts at (<see cref="StartPath"/>): an alias of <see cref="BlazorNativeSettings.StartPath"/>.</summary>
     public const string StartVariable = "BLAZOR_NATIVE_START";
 
     /// <summary>
     /// Where the app starts, relative to its base (<c>counter</c>, <c>/weather?day=2</c>): what a browser's address bar
-    /// gives a web app. Unless set, <see cref="StartVariable"/>'s value for an app in a window, and a view's
-    /// <see cref="UiViewConnection.StartPath"/> (the rest of its frame's <c>src</c>); the base itself when empty. A path
-    /// that leaves the base is reported, and the app starts at the base.
+    /// gives a web app. Unless set, the configuration's <see cref="BlazorNativeSettings.StartPath"/> (<see cref="StartVariable"/>
+    /// among its sources) for an app in a window, and a view's <see cref="UiViewConnection.StartPath"/> (the rest of its
+    /// frame's <c>src</c>); the base itself when empty. A path that leaves the base is reported, and the app starts at the base.
     /// </summary>
-    public string StartPath { get; set; }
+    public string StartPath
+    {
+        get => _startPath ?? (View != null ? View.StartPath : Configuration[BlazorNativeSettings.StartPath]);
+        set => _startPath = value;
+    }
+
+    private string _startPath;
 
     /// <summary>
     /// What URLs on the app's base resolve to (Hosting-Model-Plan.md HM3): its static web assets as its build laid them out
@@ -113,9 +141,15 @@ public sealed class BlazorNativeHostBuilder
 
     private StaticWebAssets _assets;
 
-    /// <summary>The host: the services built, with Blazor's hosting services that the app has not registered itself.</summary>
+    /// <summary>
+    /// The host: the services built, with Blazor's hosting services that the app has not registered itself. An app in a
+    /// window takes its platform from the configuration here (<see cref="BlazorNativeSettings.Platform"/>,
+    /// <see cref="UiHost.ConfiguredPlatform"/>), before the host opens one.
+    /// </summary>
     public BlazorNativeHost Build()
     {
+        if (View == null)
+            UiHost.ConfiguredPlatform = Configuration[BlazorNativeSettings.Platform];
         string hostPage = FollowHostPageBase();
         var navigation = new UiNavigationManager(HostEnvironment.BaseAddress, StartUri(HostEnvironment.BaseAddress, StartPath, AppName));
         Services.AddUiComponents();
@@ -200,7 +234,7 @@ public sealed class BlazorNativeHostBuilder
         if (Uri.TryCreate(new Uri(baseAddress), path.Trim().TrimStart('/'), out Uri start)
             && start.AbsoluteUri.StartsWith(baseAddress, StringComparison.OrdinalIgnoreCase))
             return start.AbsoluteUri;
-        Console.WriteLine($"{app}: the start '{path}' ({StartVariable}) is not a route within {baseAddress}: the app starts there");
+        Console.WriteLine($"{app}: the start '{path}' ({BlazorNativeSettings.StartPath}, {StartVariable}) is not a route within {baseAddress}: the app starts there");
         return baseAddress;
     }
 

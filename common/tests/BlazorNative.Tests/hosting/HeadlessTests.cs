@@ -173,25 +173,29 @@ public class HeadlessTests
     }
 
     /// <summary>
-    /// UiDemo in a process of its own, its platform chosen by BLAZOR_NATIVE_PLATFORM: it runs headless, and exits 0 when its
-    /// seconds are up and when SIGTERM stops it after its first frame, on whatever Vulkan device the machine has.
+    /// UiDemo in a process of its own, its platform chosen by its configuration from the environment (the alias
+    /// BLAZOR_NATIVE_PLATFORM, then .NET's form): it runs headless, and exits 0 when its seconds are up and when SIGTERM stops
+    /// it after its first frame, on whatever Vulkan device the machine has. The web mirror its startup offers is moved by
+    /// BLAZOR_NATIVE_WEB_MIRROR, then turned off by .NET's form.
     /// </summary>
     [Fact]
     public void UiDemoRunsHeadlessAndExitsZeroOnItsTimeLimitAndOnSigterm()
     {
         if (OperatingSystem.IsWindows() || RenderDevice.Get() is null)
             return;
-        (int code, string output) = RunUiDemo("1", terminate: false);
+        (int code, string output) = RunUiDemo("1", terminate: false, new() { ["BLAZOR_NATIVE_PLATFORM"] = "Headless", ["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0" });
         Assert.True(code == 0, output);
         Assert.Contains("uidemo: headless: 1280x800 CSS px at ratio 1", output);
         Assert.Contains("first frame presented", output);
+        Assert.Contains("uidemo: web mirror at http://127.0.0.1:", output);
 
-        (code, output) = RunUiDemo("", terminate: true);
+        (code, output) = RunUiDemo("", terminate: true, new() { ["BlazorNative__Platform"] = "Headless", ["BlazorNative__WebMirror__Enabled"] = "false" });
         Assert.True(code == 0, output);
         Assert.Contains("first frame presented", output);
+        Assert.Contains("uidemo: web mirror off (BlazorNative:WebMirror:Enabled=false)", output);
     }
 
-    private static (int Code, string Output) RunUiDemo(string arguments, bool terminate)
+    private static (int Code, string Output) RunUiDemo(string arguments, bool terminate, Dictionary<string, string> environment)
     {
         string dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
         var start = new ProcessStartInfo(dotnet, $"\"{Path.Combine(AppContext.BaseDirectory, "uidemo.dll")}\" {arguments}")
@@ -199,9 +203,10 @@ public class HeadlessTests
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        start.Environment["BLAZOR_NATIVE_PLATFORM"] = "Headless";
-        foreach (string variable in (string[])[HeadlessPlatform.SizeVariable, HeadlessPlatform.FrameVariable, "BLAZOR_NATIVE_RATIO"])
+        foreach (string variable in (string[])[HeadlessPlatform.SizeVariable, HeadlessPlatform.FrameVariable, "BLAZOR_NATIVE_RATIO", "BLAZOR_NATIVE_PLATFORM", "BLAZOR_NATIVE_WEB_MIRROR"])
             start.Environment.Remove(variable);
+        foreach ((string variable, string value) in environment)
+            start.Environment[variable] = value;
         var output = new System.Text.StringBuilder();
         using var firstFrame = new ManualResetEventSlim();
         using var process = Process.Start(start);

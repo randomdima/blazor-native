@@ -5,7 +5,7 @@ namespace UiDemo;
 /// <summary>
 /// What the demo asks of the page beyond Blazor's API, which a browser answers only through JavaScript: measuring an
 /// element, the viewport's size, and a callback before the next frame. Registered by <c>AddDemoServices</c>: the engine's
-/// answers natively (EngineServices.cs), stand-ins in a browser (BrowserServices.cs).
+/// answers natively (EngineServices.Native.cs), stand-ins in a browser (BrowserServices.Web.cs).
 /// </summary>
 public interface IDemoPage
 {
@@ -70,10 +70,10 @@ public enum DemoMode
     WebAssembly,
 }
 
-/// <param name="Built">Whether the build carries the mirror at all.</param>
+/// <param name="Offered">Whether the startup registered the mirror (AddWebMirror), whether or not configuration turned it off.</param>
 /// <param name="Urls">Where viewers open it; empty while it serves nothing.</param>
 /// <param name="WebAppUrl">The WebAssembly build served beside it, if any.</param>
-public sealed record DemoMirror(bool Built, IReadOnlyList<string> Urls, int Viewers, string WebAppUrl)
+public sealed record DemoMirror(bool Offered, IReadOnlyList<string> Urls, int Viewers, string WebAppUrl)
 {
     public static readonly DemoMirror None = new DemoMirror(false, [], 0, null);
 
@@ -91,4 +91,4 @@ public readonly record struct DemoEventCosts(double Milliseconds, long Bytes, in
 public readonly record struct DemoUpdateCosts(bool LaidOut, double StyleMilliseconds, double LayoutMilliseconds, double PaintMilliseconds,
     long StyleBytes, long LayoutBytes, long PaintBytes, int ElementsRestyled, int Boxes, int BlockLayouts, int BoxesClassified, int PaintCommands);
 
-/// <summary>The demo's services; <c>AddDemoServices</c> is in EngineServices.cs natively and in BrowserServices.cs on the web.</summary>public static partial class DemoServices;
+/// <summary>The demo's services; <c>AddDemoServices</c> is in EngineServices.Native.cs natively and in BrowserServices.Web.cs on the web.</summary>public static partial class DemoServices;

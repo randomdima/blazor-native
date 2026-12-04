@@ -1,4 +1,4 @@
-<!-- Imported after the app's own SDK's targets. Without BlazorNative=true nothing here applies. -->
+<!-- Imported after the app's own SDK's targets. Without BlazorNative=true nothing here applies but the build files' rule. -->
 <Project>
   <PropertyGroup Condition="'$(BlazorNative)' == 'true'">
     <DefineConstants>$(DefineConstants);BLAZOR_NATIVE</DefineConstants>
@@ -7,13 +7,20 @@
     <RunCommand>$(TargetDir)$(AssemblyName)$(_NativeExecutableExtension)</RunCommand>
     <RunArguments>$(StartArguments)</RunArguments>
   </PropertyGroup>
+  <!-- Each build's own files (Hosting-Model-Plan.md §4): *.Native.cs compile only natively, *.Web.cs only in the web build,
+       so an app's startup for each build is a file of its own rather than #if BLAZOR_NATIVE. BlazorNativeBuildFiles=false
+       keeps every file in both. -->
+  <ItemGroup Condition="'$(BlazorNativeBuildFiles)' != 'false'">
+    <Compile Remove="**/*.Web.cs" Condition="'$(BlazorNative)' == 'true'" />
+    <Compile Remove="**/*.Native.cs" Condition="'$(BlazorNative)' != 'true'" />
+  </ItemGroup>
   <!-- Evaluated before restore, as an SDK is: a package's own build files could not add it. Its framework reference
        (Microsoft.AspNetCore.App) has no browser-wasm runtime pack, so it must not reach the web build (NETSDK1082). From
        source (no Version.props) there is no version to name: the project references BlazorNative.Components itself (UiDemo). -->
   <ItemGroup Condition="'$(BlazorNative)' == 'true' and '$(BlazorNativeVersion)' != ''">
     <PackageReference Include="BlazorNative.Components" Version="$(BlazorNativeVersion)" />
-    <!-- The web mirror, off unless the app's startup registers it or BLAZOR_NATIVE_WEB_MIRROR asks for it
-         (Web-Mirror-Plan.md WM1); BlazorNativeWebMirror=false leaves it out. -->
-    <PackageReference Include="BlazorNative.WebMirror" Version="$(BlazorNativeVersion)" Condition="'$(BlazorNativeWebMirror)' != 'false'" />
+    <!-- The web mirror, in every native build so that AddWebMirror compiles; it serves only when the app's startup
+         registers it (Web-Mirror-Plan.md §4). -->
+    <PackageReference Include="BlazorNative.WebMirror" Version="$(BlazorNativeVersion)" />
   </ItemGroup>
 </Project>

@@ -125,7 +125,7 @@ public static class UiHost
         if (type == null)
         {
             reason = known ? $"no display: the {name} platform (BlazorNative.Platform.{name}) is not beside the app"
-                : $"no display: there is no platform named {name} (BLAZOR_NATIVE_PLATFORM)";
+                : $"no display: there is no platform named {name} (BlazorNative:Platform, {PlatformVariable})";
             return null;
         }
         return (UiPlatform)Activator.CreateInstance(type);
@@ -164,12 +164,23 @@ public static class UiHost
     /// </summary>
     public static string PlatformName => UiPlatform.OnOsNet ? "OsNet" : DesktopPlatform;
 
+    /// <summary>The variable that names the platform for an app with no configuration of its own (<see cref="ConfiguredPlatform"/>).</summary>
+    public const string PlatformVariable = "BLAZOR_NATIVE_PLATFORM";
+
+    /// <summary>
+    /// The platform the app's configuration names (<c>BlazorNative:Platform</c>, which <c>BlazorNativeHostBuilder.Build</c>
+    /// sets here, <see cref="PlatformVariable"/> among its sources): a platform's name, or <c>Default</c> for the session's.
+    /// Null: <see cref="PlatformVariable"/>, for an app that has no configuration.
+    /// </summary>
+    public static string ConfiguredPlatform { get; set; }
+
     /// <summary>
     /// The desktop platform's name: Win32 on Windows; Android there; on Linux Wayland in a Wayland session, else X11 with an X
-    /// server; else null. BLAZOR_NATIVE_PLATFORM names one instead (X11 under a Wayland session's XWayland; Headless, no window).
+    /// server; else null. <see cref="ConfiguredPlatform"/>, else <see cref="PlatformVariable"/>, names one instead (X11 under a
+    /// Wayland session's XWayland; Headless, no window).
     /// </summary>
     internal static string DesktopPlatform
-        => Environment.GetEnvironmentVariable("BLAZOR_NATIVE_PLATFORM") is { Length: > 0 } chosen ? chosen
+        => (ConfiguredPlatform ?? Environment.GetEnvironmentVariable(PlatformVariable)) is { Length: > 0 } chosen && !chosen.Equals("Default", StringComparison.OrdinalIgnoreCase) ? chosen
             : OperatingSystem.IsWindows() ? "Win32"
             : OperatingSystem.IsAndroid() ? "Android"
             : !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ? "Wayland"

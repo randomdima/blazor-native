@@ -371,6 +371,17 @@ Read at Hosting-Model-Plan.md HM1 (2026-12-03, SDK 11.0.100's `Sdks/` and its te
 - **A guest's load context falls back to the host's for an assembly not beside the guest** (`GuestContext.Load` returns null): an app on the DOM API has no `BlazorNative.Components`, so a seam type looked up there is the host's, which sets the host's statics, not the guest's (S103, 2026-12-04). What a guest must see is set through an assembly it has itself (`BlazorNative.App`'s `UiViewSeat`); check `AssemblyLoadContext.GetLoadContext` of what was loaded.
 - **`GetChildren()` of a configuration section sorts its keys** (Mirror-Plan N6): `--Apps:uidemo=… --Apps:counter=…` lists counter first, so the shell's tabs are in the names' order, not the command line's.
 
+### Configuration
+
+Found while moving a native app's modes into configuration (Hosting-Model-Plan §9, "After HM9: modes as configuration", 2026-12-04):
+
+- **A `wwwroot/appsettings.json` is public.** The native builder reads it, as WebAssembly does, but the web mirror serves the app's static web assets to anyone who reaches it, and a browser downloads a WebAssembly app's. Settings only the native app reads, and anything secret, go in `appsettings.json` beside the app (UiDemo's, copied by `None … CopyToOutputDirectory` in the native build only, which also keeps it out of the WebAssembly publish).
+- **A project's `CopyToOutputDirectory` files flow to the projects that reference it:** UiDemo's `appsettings.json` lands in `BlazorNative.Tests`' output, so every `BlazorNativeHostBuilder.CreateDefault()` in the tests reads it (its mirror address, `127.0.0.1`), and `HeadlessTests`, which runs `uidemo.dll` from that folder, needs it there. Tests that compose configuration themselves call `BlazorNativeHostBuilder.AddSettings` with their own files and variables.
+- **Two keys for one value meet across sources.** A JSON `Address` of `127.0.0.1:5000` and an environment `Port` of `8123` are separate keys, so neither source's precedence decides between them: `WebMirrorOptions.Apply` reads `Address`, then lets a set `Port` win, and the alias `BLAZOR_NATIVE_WEB_MIRROR=address:port` writes both keys so that it wins whole. Keep a default's port out of `Address` (UiDemo's is `127.0.0.1`).
+- **The command line provider skips arguments without `--`, `-` or `/`**, so `uidemo 5 --BlazorNative:Platform=Headless` keeps its seconds as the first argument; a setting given as `--key value` (two arguments) would put its value where UiDemo looks for seconds: use `--key=value`.
+- **SDK default items are added in the props** (`Microsoft.NET.Sdk.DefaultItems.props`), so a `Compile Remove` in the project file or in `Sdk.targets` removes them; properties are all evaluated before items, so an item condition on `BlazorNative` sees the final value wherever it sits.
+- **An `async` top-level `Program`** makes the entry point a wrapper around a state machine: a check of "the first call" on the entry point's IL (`PerformanceDiagnosticsTests.UiDemoTurnsThemOnFirst`) reads `CreateBuilder`'s instead.
+
 ## Views in one process
 
 Found at Mirror-Plan N6, running guests as views in the host's process (`BlazorNativeViews`):
@@ -436,6 +447,7 @@ Found showing UiDemo's ways to run (Web-Mirror-Plan §9, "After WM5"):
 
 ## This machine
 
+- **Worktrees share the NuGet cache, and every tree packs one version** (`0.1.0-dev`). `Pack` drops that version from `~/.nuget/packages`, but another tree's `Templates` restoring at the same time puts its own build back, from its own `build/packages`: the proof then compiles against another tree's assemblies (2026-12-04: `'WebMirrorOptions' does not contain a definition for 'Enabled'`, the cached package's `.nupkg.metadata` naming the main repository's source). Run `Templates` (and `Sdk`, `SdkAot`) from a worktree with a cache of its own: `NUGET_PACKAGES=$PWD/.tmp/nuget-packages`, seeded by copying `~/.nuget/packages` without `blazornative*` (a hard-link copy fails: the cache is another mount).
 - **The sandbox is a container** (`dev-sandbox`, podman) with its own loopback. A server bound to 127.0.0.1 inside it cannot be reached by a browser on the host. Its network is podman's pasta (`eno1` a tap device, operstate `UNKNOWN`, nameserver 169.254.1.1), which copies the host's LAN address (`ip -br addr`: `eno1` 192.168.88.218/24 on 2026-12-04). A server bound to every interface, as the web mirror is by default, answers curl from inside the sandbox at that address (checked 2026-12-04). Whether a browser on the host reaches it there is not verified: with pasta that address is the host's own, and inbound connections reach the container only through the ports podman forwards. Until checked, open the viewer with the container's Chromium on the Wayland socket: `chromium-browser --ozone-platform=wayland --user-data-dir=.tmp/chromium-profile URL`. UiDemo's mirror is on by default on 127.0.0.1 (Web-Mirror-Plan §9, "After WM5"), so here it is the container's Chromium that reaches it; binding every interface (`BLAZOR_NATIVE_WEB_MIRROR=0.0.0.0:PORT`) makes it answer at the LAN address, and lets any machine that reaches that address see and drive the app. Test and proof runs bind the loopback.
 
 - Wayland only: the socket is `/run/grants/wayland-0`; there is no X server or Xwayland, so X11 has never run (W20).
@@ -457,3 +469,4 @@ os.net takes the packages and checks them in its own pipeline; nothing here runs
 - **A shader change** (quad, glyph or image shaders, `ui.glsl`): os.net compiles the renderer's SPIR-V into an AMD pipeline bundle it checks in, and its checks fail on a stale bundle until it rebuilds it (Review-Plan Q6, 2026-12-02).
 - **The startup line's text:** its guest harness waited on "640x400 on", which HiDPI H3 changed (HiDPI-Plan §9).
 - **A public API** it calls, renamed or removed.
+- **A build property or define it sets, removed:** `BlazorNativeWebMirror` and `WEB_MIRROR` went on 2026-12-04 (the mirror is in every native build), and a variable's meaning narrowed: `BLAZOR_NATIVE_WEB_MIRROR` no longer starts a mirror the app's startup does not register (Web-Mirror-Plan §9, "Opt-in by the app").

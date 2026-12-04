@@ -14,5 +14,6 @@
     <ProjectReference Include="../../../1-engine/mirror/BlazorNative.Mirror/BlazorNative.Mirror.csproj" />
     <!-- PrivateAssets none: the App package's buildTransitive targets (the fonts) reach apps through this one. -->
     <ProjectReference Include="../../common/BlazorNative.App/BlazorNative.App.csproj" PrivateAssets="none" />
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
   </ItemGroup>
 </Project>

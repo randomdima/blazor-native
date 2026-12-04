@@ -6,12 +6,11 @@
     <!-- The XML docs serve the editor from lib/; an app's users have no use for them. -->
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
-  <!-- BlazorNativeWebMirror=false leaves the web mirror out, as for an app on the packages. Its viewer script is embedded
-       in its assembly, which serves it to viewers: a lib/ reference brings no static web assets. -->
+  <!-- The web mirror's assembly among them, as for an app on the packages: it serves only when the app's startup registers
+       it. Its viewer script is embedded in it, which serves it to viewers: a lib/ reference brings no static web assets. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Reference Include="$(MSBuildThisFileDirectory)*.dll" Exclude="$(MSBuildThisFileDirectory)BlazorNative.WebMirror.dll" Private="true" />
-    <Reference Include="$(MSBuildThisFileDirectory)BlazorNative.WebMirror.dll" Private="true" Condition="'$(BlazorNativeWebMirror)' != 'false'" />
+    <Reference Include="$(MSBuildThisFileDirectory)*.dll" Private="true" />
   </ItemGroup>
   <!-- The fonts the project names in BlazorNativeFonts (file names without .ttf), else all of them; with their licence. -->
   <PropertyGroup>

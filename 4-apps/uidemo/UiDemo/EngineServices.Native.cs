@@ -1,10 +1,7 @@
-#if BLAZOR_NATIVE
 using BlazorNative;
 using BlazorNative.App;
 using BlazorNative.Components;
-#if WEB_MIRROR
 using BlazorNative.WebMirror;
-#endif
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,12 +19,10 @@ public static partial class DemoServices
 
 /// <summary>
 /// <see cref="IDemoHost"/> natively: the platform the host opens (<see cref="UiHost.PlatformName"/>), or a view's seat,
-/// and the web mirror when startup registered it (<c>AddWebMirror</c>). One started only by <c>BLAZOR_NATIVE_WEB_MIRROR</c>
-/// is the host's own, not in the container, so it is not seen here.
+/// and the web mirror when startup registered it (<c>AddWebMirror</c>), the only way one serves.
 /// </summary>
 public sealed class EngineHost : IDemoHost
 {
-#if WEB_MIRROR
     private readonly WebMirrorService _mirror;
 
     public EngineHost(UiWindow window, IServiceProvider services)
@@ -42,13 +37,6 @@ public sealed class EngineHost : IDemoHost
     public DemoMirror Mirror => _mirror == null ? DemoMirror.None : new DemoMirror(true, _mirror.Urls, _mirror.Viewers, _mirror.WebAppUrl);
 
     public event Action Changed;
-#else
-    public EngineHost() => Mode = ModeOf();
-
-    public DemoMirror Mirror => DemoMirror.None;
-
-    public event Action Changed { add { } remove { } }
-#endif
 
     private static DemoMode ModeOf()
         => UiViewSeat.Current != null ? DemoMode.View : UiHost.PlatformName == "Headless" ? DemoMode.Headless : DemoMode.Window;
@@ -100,4 +88,3 @@ public sealed class EngineServices(UiWindow window) : IDemoPage, IDemoCosts
         }
     }
 }
-#endif

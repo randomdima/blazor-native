@@ -8,7 +8,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../../3-framework/components/BlazorNative.Components/BlazorNative.Components.csproj" />
-    <!-- As BlazorNative.Sdk's package reference adds it: BLAZOR_NATIVE_WEB_MIRROR turns it on, its views in frames (Web-Mirror-Plan.md WM5). -->
+    <!-- As BlazorNative.Sdk's package reference adds it: offered off by the startup, configuration turns it on, its views in frames (Web-Mirror-Plan.md WM5). -->
     <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
     <!-- Built before the shell, which finds it beside its own output (ShellStartup.FindApp); not referenced. -->
     <ProjectReference Include="../Counter/Counter.csproj" ReferenceOutputAssembly="false" />

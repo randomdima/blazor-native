@@ -43,11 +43,14 @@ public class PerformanceDiagnosticsTests
     [Fact]
     public void TurningThemOnAfterTheEngineReadThemOffFails() => RunOff(nameof(Checks.EnableAfterTheRead));
 
-    /// <summary>uidemo's first statement turns them on, before anything can read the setting (a later Enable() would throw).</summary>
+    /// <summary>
+    /// uidemo's native startup turns them on first, before anything can read the setting (a later Enable() would throw): its
+    /// <c>CreateBuilder</c> (Program.Native.cs), which Program.cs calls first.
+    /// </summary>
     [Fact]
     public void UiDemoTurnsThemOnFirst()
     {
-        MethodInfo main = typeof(UiDemo.DemoRoot).Assembly.EntryPoint!;
+        MethodInfo main = typeof(UiDemo.DemoRoot).Assembly.EntryPoint!.DeclaringType!.GetMethod("CreateBuilder", BindingFlags.NonPublic | BindingFlags.Static)!;
         byte[] il = main.GetMethodBody()!.GetILAsByteArray()!;
         const byte Nop = 0x00, Call = 0x28;
         int first = Array.FindIndex(il, b => b != Nop);

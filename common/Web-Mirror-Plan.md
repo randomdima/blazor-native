@@ -4,7 +4,7 @@ A native app keeps running and drawing its own window through Vulkan, and at the
 
 It builds on [Mirror-Plan.md](Mirror-Plan.md), whose mutation feed, encoding and event path already carry a live document between two sides, and on [Hosting-Model-Plan.md](Hosting-Model-Plan.md), whose contract it keeps: the mirror is switched on in startup, and pages and components know nothing of it. Its stages are WM1–WM6.
 
-**Status (2026-12-04): WM1–WM5 done (§9): control state crosses both ways, the app's focus and scroll calls reach every viewer, and a browser's input acts on the app where its document listens, and its links, Back and Forward navigate it; a shell's views are frames in the viewer, each its view's document over a connection of its own. A viewer's queue is bounded (one too far behind is dropped and reconnects to a fresh snapshot), a viewer reconnects after its socket drops, and viewers, their messages and their sizes are limited; its history follows the app's. After WM1, no token and any address: the mirror serves on every interface unless configured otherwise, with no authentication of its own (user, 2026-12-04). After WM5, UiDemo shows the three ways an app runs, with its mirror on by default on the loopback, and the variable wins over a startup's options (§9).** Next: WM6, when remote use is wanted.
+**Status (2026-12-04): WM1–WM5 done (§9): control state crosses both ways, the app's focus and scroll calls reach every viewer, and a browser's input acts on the app where its document listens, and its links, Back and Forward navigate it; a shell's views are frames in the viewer, each its view's document over a connection of its own. A viewer's queue is bounded (one too far behind is dropped and reconnects to a fresh snapshot), a viewer reconnects after its socket drops, and viewers, their messages and their sizes are limited; its history follows the app's. After WM1, no token and any address: the mirror serves on every interface unless configured otherwise, with no authentication of its own (user, 2026-12-04). After WM5, UiDemo shows the three ways an app runs, with its mirror on by default on the loopback, and the variable wins over a startup's options (§9). Since 2026-12-04 the mirror serves only where the app's startup registers it, configuration adjusting or turning it off, and is in every native build (§4, §9 "Opt-in by the app").** Next: WM6, when remote use is wanted.
 
 ## 1. Starting point
 
@@ -87,11 +87,10 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
   - styles, images and fonts load by their URLs from the same server;
   - `<base href>` as the app's;
   - the body, and what `HeadOutlet` writes in the head, come from the snapshot.
-- **Opt-in by startup only:**
-  - a registration or a builder option, plus an environment variable for an app whose startup cannot change;
-  - absent from the web build, under `BLAZOR_NATIVE`, as the rest of the native startup is.
-  
-  The exact API is WM1's to decide.
+- **Opt-in by startup only** (user, 2026-12-04, §9 "Opt-in by the app"):
+  - the app's native startup registers it (`AddWebMirror`), and only that starts one: configuration from any source (`appsettings.json`, the environment, the command line; `BLAZOR_NATIVE_WEB_MIRROR` an alias among them) adjusts a registered mirror (address, port, web app folder, limits) or turns it off (`Enabled=false`, `off`), and never turns on a mirror the app did not register. Asked for one anyway, the app prints that it does not offer a web mirror. The mirror has no login, so a variable must not be able to expose an app that never offered one;
+  - an app may offer it off (`Enabled = false` in its options), for configuration to turn on;
+  - absent from the web build, in the native startup's file or under `BLAZOR_NATIVE`, as the rest of the native startup is.
 - **Where it lives:**
   - feed fan-out and the joining snapshot work on documents alone, so layer 1, beside the mirror;
   - the server, the page and the wiring into the host need static web assets and the host builder, so layer 3, a slice of its own;
@@ -99,8 +98,8 @@ Recommendation: A or B for local use (WM1–WM5), chosen in WM1. Kestrel comes i
   
   Structure-Plan's rules apply, and the tree check stays clean.
 - **Off unless enabled; whoever enables it chooses its exposure** (user, 2026-12-04: "Token is not needed, and localhost only as well. If you enable it, you know how it works. Real use cases will do some login flow."):
-  - It serves only when the app's startup registers it or `BLAZOR_NATIVE_WEB_MIRROR` asks for it; for an app that registers it, the variable wins (`off`, or the address and port it names; §9, "After WM5").
-  - It binds every interface by default; the address and port are options, and the variable takes `address:port`.
+  - It serves only when the app's startup registers it, unless configuration turns it off; configuration wins over the startup's options (`off`, or the address and port it names; §9, "After WM5", "Opt-in by the app").
+  - It binds every interface by default; the address and port are options and settings (`BlazorNative:WebMirror:Address`, `Port`), and the variable takes `address:port`.
   - It has no token and no authentication: anyone who can reach the port sees and drives the app, and its printed line says so. An app that needs authentication brings its own login flow.
   - The WebSocket checks `Origin` against the page's (`http://` and the request's `Host`), so another site open in a viewer's browser cannot drive the app.
 - **Versioning.** The script and the native side ship in one package, so they agree. The encoding's version check still refuses a mismatch with a clear message in the viewer.
@@ -359,7 +358,7 @@ With WM3's first part pulled forward, at the user's request for a demo: a browse
   - `Templates -p:TemplatesRun=true`: 3 passed, the mirror's 78 steps equal (77 before and UiDemo's Modes tab clicked in the viewer).
   - UiDemo headless for 5 s with `BLAZOR_NATIVE_WEB_MIRROR=127.0.0.1:0`: the URL printed, exit 0; with `-p:UiDemoWeb=true`, the Chromium check above.
   - `Sdk`: the project built natively, as WebAssembly and with `-p:BlazorNativeWebMirror=false`, published with `-p:UiDemoWeb=true` (`web/` beside it), and run headless with the Chromium check above.
-- **Left:** Tech-Debt W52 (a mirror only the variable started is not in the app's services, so UiDemo's panel does not see it), W53 (the WebAssembly build's `dotnet run` answers 404 at its root).
+- **Left:** Tech-Debt W52 (a mirror only the variable started is not in the app's services, so UiDemo's panel does not see it; closed by "Opt-in by the app" below), W53 (the WebAssembly build's `dotnet run` answers 404 at its root).
 - **For a consumer:** `WebMirrorService` gains `Urls`, `WebAppUrl` and `Changed`, `WebMirrorOptions` gains `WebAppFolder` and `WebAppPath`; the variable now wins over a registration's options; `UiHost.PlatformName` is public.
 
 ### After WM5: a viewer's garbage and backlog close it alone (2026-12-04)
@@ -417,3 +416,13 @@ After the pointer mapping, UiDemo's pointer scenario still showed its dot and th
 - **Points.** An event's point inside the frame is in the app's layout already; the pointer mapping still applies and absorbs what differs (fonts).
 - **Proof.** `MirrorFanOutTests.TheAppsViewportGoesWithTheFirstBatchAndEachChange` (400 × 300, then 500 × 250 at a ratio of 2 from 1000 × 500 device px; an applier ignores it). The templates' proof drives its viewers inside `#bn-page` (`InPage`; clicks through the frame's scale, `TopPoint`), its 78 steps equal. By hand, UiDemo headless at 1280 × 800 with viewers of 900 × 560 and 1600 × 1000 (scaled 0.7 and 1.25): the pointer moved a quarter across and a third down the pointer area, inline styles; the dot's centre at the pointer to 0.1 px in both, the arrows meeting there.
 - **Left** (Tech-Debt W66): the browser's classic scrollbars inside scroll containers take width the engine's overlay does not; the page's favicon is not followed; a page smaller than its window is scaled up, its text blurred by the scale.
+
+### Opt-in by the app: configuration, not the variable alone (user, 2026-12-04)
+
+With Hosting-Model-Plan §9, "After HM9: modes as configuration".
+
+- **Only the app's startup starts a mirror** (§4). `BlazorNativeHost` no longer loads `WebMirrorService` by name when `BLAZOR_NATIVE_WEB_MIRROR` asks and the app registered none; asked for one by configuration (`BlazorNative:WebMirror:Enabled` true, which `on`, a port or an address set), such an app prints "the app does not offer a web mirror" and runs without. A mirror only the variable started, which the app could not see (Tech-Debt W52), no longer exists.
+- **Configuration over the options.** `AddWebMirror` applies the app's configuration, section `BlazorNative:WebMirror` (`WebMirrorOptions.Section`, keys named as the options: `Enabled`, `Address`, `Port`, `WebAppFolder`, `WebAppPath`, `MaxViewers`, `MaxQueuedBytes`, `MaxMessagesPerSecond`, `MaxMessageBytes`), over the startup's options when the mirror is made. A value it cannot read is reported and the option kept. `Address` takes an IP address, or `address:port` (`[address]:port` for IPv6), whose port `Port`, when set, overrides; the variable's `address:port` sets both, so it wins whole. A relative `WebAppFolder` is the app directory's. `WebMirrorOptions.Enabled` (true by default) lets an app offer the mirror off, for configuration to turn on: the sample shell and the templates proof's native start do. Turned off by configuration, the app prints `web mirror off (BlazorNative:WebMirror:Enabled=false)`; a path the server refuses (`WebAppPath`) leaves the mirror off with its reason, where it threw out of the start.
+- **Always in the native build.** `BlazorNative.Sdk` references `BlazorNative.WebMirror` in every native build and the zip SDK's `lib/BlazorNative.targets` every assembly beside it, so `AddWebMirror` compiles without a define: `BlazorNativeWebMirror` and `WEB_MIRROR` are gone. Its cost in an app that does not register it, nothing running (Release, 2026-12-04): `BlazorNative.WebMirror.dll`, 97 KB with the script embedded (40 KB gzipped), and for an app on the packages the script again as a static web asset, 32 KB (9 KB gzipped).
+- **UiDemo** registers it on a desktop (`Program.Native.cs`), its address in `appsettings.json` beside the app (`127.0.0.1`, a free port); its Modes tab says "Not offered" or "Off" by what the startup and configuration did, and lists the settings' ways.
+- **Proof and gates:** Hosting-Model-Plan §9's (`SettingsTests`; the templates proof's 78 mirror steps equal, each template's native start now offering the mirror off and the variable turning it on).
