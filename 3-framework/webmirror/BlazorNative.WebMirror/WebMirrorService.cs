@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using BlazorNative.App;
+using BlazorNative.Dom;
 using BlazorNative.Mirror;
 
 namespace BlazorNative.WebMirror;
@@ -10,9 +11,10 @@ namespace BlazorNative.WebMirror;
 /// <summary>
 /// A native app's window document, live in browsers (Web-Mirror-Plan.md WM1): a server, on every interface unless
 /// <see cref="WebMirrorOptions.Address"/> says otherwise, serves the viewer page and a WebSocket per viewer; each viewer gets the document as it stands when it joins, then
-/// every change after a settled render, applied in its browser by the applier script. A viewer's events come back where
-/// the document listens, with the target's control state, and are dispatched natively before the next update; its Back
-/// and Forward navigate the app (WM3).
+/// every change after a settled render, control state included, applied in its browser by the applier script; the app's
+/// focus and scroll calls are repeated in each viewer (WM2). A viewer's events come back where the document listens,
+/// with the target's control state, and are dispatched natively before the next update; its Back and Forward navigate
+/// the app (WM3).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -108,6 +110,7 @@ public sealed class WebMirrorService : IUiPageCompanion
         _domFile = Environment.GetEnvironmentVariable(DomVariable) is { Length: > 0 } dom ? Path.GetFullPath(dom) : null;
         app.Page.BeforeUpdate += Receive;
         app.Page.AfterUpdate += Flush;
+        app.Page.Interaction.Called += Called;
         Url = _server.Urls[0];
         if (_options.Started != null)
             _options.Started(Url);
@@ -169,6 +172,23 @@ public sealed class WebMirrorService : IUiPageCompanion
         }
     }
 
+    /// <summary>The app's focus, blur and scroll calls on the window's document, repeated in every viewer (Web-Mirror-Plan.md §4); viewers' own focus otherwise stays theirs.</summary>
+    private void Called(UiCall call, Element element, bool flag)
+    {
+        switch (call)
+        {
+            case UiCall.Focus:
+                _fanOut.Focus(element, preventScroll: flag);
+                break;
+            case UiCall.Blur:
+                _fanOut.Blur(element);
+                break;
+            case UiCall.ScrollIntoView:
+                _fanOut.ScrollIntoView(element, alignToTop: flag);
+                break;
+        }
+    }
+
     private void Received(ViewerConnection viewer, byte[] message)
     {
         _events.Enqueue((viewer, message));
@@ -224,6 +244,7 @@ public sealed class WebMirrorService : IUiPageCompanion
         {
             _app.Page.BeforeUpdate -= Receive;
             _app.Page.AfterUpdate -= Flush;
+            _app.Page.Interaction.Called -= Called;
         }
         _server?.Dispose();
         _fanOut?.Dispose();

@@ -31,7 +31,8 @@
 //            (Web-Mirror-Plan.md WM1, WM3; MirrorProof): Counter natively, BLAZOR_NATIVE_WEB_MIRROR on the loopback, viewers
 //            in Chromium, the DOMs equal after load, after native clicks, for a viewer that joins late, after each viewer's
 //            click, its Home link and its Back; a page added to each template (HeldPage) whose held link and box the
-//            viewer clicks (HeldProof); and UiDemo's tabs driven from a viewer (UiDemoProof). A page not
+//            viewer clicks (HeldProof); UiDemo's tabs driven from a viewer (UiDemoProof); and control state both ways
+//            (WM2, MirrorStateProof) on another added page (MirrorState.razor beside Counter). A page not
 //            in Expected must match; one listed there with its known difference is reported and fails nothing unless it
 //            matches (then the list is stale). Frames, diffs and proof.md in build/templates/proof/. Without Chromium
 //            the proof fails, unless BLAZOR_NATIVE_REQUIRE_CHROMIUM=0.
@@ -154,6 +155,9 @@ int Check(Template template)
     string home = Directory.EnumerateFiles(folder, "Home.razor", SearchOption.AllDirectories).Single();
     File.AppendAllText(home, LongHome);
     File.WriteAllText(Path.Combine(Path.GetDirectoryName(home), "MirrorHeld.razor"), HeldPage);
+    string counterPage = Directory.EnumerateFiles(folder, "Counter.razor", SearchOption.AllDirectories).Single();
+    File.WriteAllText(Path.Combine(Path.GetDirectoryName(counterPage), "MirrorState.razor"),
+        MirrorStatePage(File.ReadLines(counterPage).Where(line => line.StartsWith("@rendermode", StringComparison.Ordinal))));
     // The web app as changed, for the proof: published before the native build restores the project for its runtime.
     string web = Path.Combine(root, template.Name + "-web");
     if (browser is not null && !Dotnet(["publish", project, "-o", web, .. buildOptions]))
@@ -323,6 +327,7 @@ string Prove(Template template, string web, string app)
     results.Add(backResult);
     MirrorProof(template, app, x, y);
     HeldProof(template, app);
+    MirrorStateProof(template, app);
     return null;
 }
 
@@ -463,6 +468,94 @@ void UiDemoProof()
     Step("ArrowRight on the viewer's focused strip", MirrorEqual(dom, [viewer], CurrentTab("Dashboard"), Path.Combine(folder, "key")), null);
 }
 
+// Control state both ways and the app's calls (Web-Mirror-Plan.md WM2): the proof's MirrorState page (MirrorStatePage)
+// natively with the mirror on, a viewer and a slow one, whose WebSocket messages each wait SlowSocketMilliseconds both
+// ways (SlowSocket), in Chromium. The viewer types into a bound field; the slow one types, moves its caret back and types
+// again, its field's value and caret checked after every key; the viewer opens a details; the input script types into
+// another field and makes the app open the other details; last the viewer follows the Counter link and FocusOnNavigate's
+// focus must reach both. After each step the app's document as text, control state included, equals each viewer's.
+void MirrorStateProof(Template template, string app)
+{
+    string folder = Path.Combine(proof, $"{template.Name}-mirror-state");
+    Directory.CreateDirectory(folder);
+    string dom = Path.Combine(folder, "native-dom.txt");
+    File.Delete(dom);
+    Dictionary<string, string> environment = NativeEnvironment(MirrorStateRoute, Path.Combine(folder, "native.png"),
+        $"wait 15000; click {NativeField.X},{NativeField.Y}; type {NativeTyped}; wait 2000; click {AppToggle.X},{AppToggle.Y}");
+    environment["BLAZOR_NATIVE_WEB_MIRROR"] = "127.0.0.1:0";
+    environment["BLAZOR_NATIVE_WEB_MIRROR_DOM"] = dom;
+    using var native = NativeRun.Start(app, environment, Path.Combine(folder, "native.log"));
+    void Step(string step, bool equal, string note) => mirrorResults.Add(new MirrorResult(template.Name, step, equal, note));
+    if (ViewerUrl(native) is not { } url)
+    {
+        Step("state: start", false, $"printed no viewer URL ({Path.GetRelativePath(Repository.Root, native.Log)})");
+        return;
+    }
+    using DevToolsPage viewer = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-state-1"), Size.Width, Size.Height, Ratio);
+    viewer.Navigate(url);
+    using DevToolsPage slow = DevToolsPage.Launch(browser, Path.Combine(root, "chromium-state-2"), Size.Width, Size.Height, Ratio);
+    slow.Send("Page.enable");                                   // without it the script below never runs
+    slow.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject { ["source"] = SlowSocket });
+    slow.Navigate(url);
+    if (slow.Evaluate("WebSocket.prototype.send.toString().includes('setTimeout')")?.GetValue<bool>() != true)
+        Step("state: a slow viewer", false, "the slow viewer's WebSocket was not slowed");
+    DevToolsPage[] both = [viewer, slow];
+    string At(string step) => Path.Combine(folder, step);
+    Step("state: after load", MirrorEqual(dom, both, "\"Mirror state\"", At("load")), MirrorScripts(viewer) ?? MirrorScripts(slow));
+
+    viewer.Evaluate("document.getElementById('viewer-typed').focus()");
+    viewer.Type(ViewerTyped);
+    Step("@bind typed in a viewer reaches the window", MirrorEqual(dom, both, Control("viewer-typed", ViewerTyped, ViewerTyped.Length), At("viewer-typed")), null);
+
+    // "Jo Smith", the caret back after "Jo", then "hn": every character kept and the caret where the keys left it, while
+    // the app's answers to the earlier keys arrive.
+    slow.Evaluate("document.getElementById('slow').focus()");
+    string typed = "", jump = null;
+    int caret = 0;
+    string[] keys = [.. "Jo Smith".Select(c => c.ToString()), .. Enumerable.Repeat("ArrowLeft", 6), "h", "n"];
+    foreach (string key in keys)
+    {
+        if (key == "ArrowLeft")
+        {
+            slow.Press(key, 37);
+            caret--;
+        }
+        else
+        {
+            slow.Type(key);
+            (typed, caret) = (typed[..caret] + key + typed[caret..], caret + 1);
+        }
+        Thread.Sleep(60);
+        string field = slow.Evaluate("(() => { const f = document.getElementById('slow'); return JSON.stringify([f.value, f.selectionStart, f.selectionEnd]); })()").GetValue<string>();
+        string expected = $"[{JsonValue.Create(typed).ToJsonString()},{caret},{caret}]";
+        if (jump is null && field != expected)
+            jump = $"after '{key}' the slow viewer's field showed {field}, not {expected}";
+    }
+    Step($"typing with {SlowSocketMilliseconds} ms each way loses no character and keeps the caret", MirrorEqual(dom, both, Control("slow", "John Smith", 4), At("slow")), jump);
+
+    viewer.Evaluate("document.querySelector('#viewer-details summary').click()");
+    Step("a details opened in a viewer is open natively", MirrorEqual(dom, both, "<details id=\"viewer-details\"[^\\n]* open=\"\"", At("viewer-details")), null);
+
+    if (native.WaitFor(": headless: typed", TimeSpan.FromSeconds(30)) is null)
+        Step("typed natively", false, "the input script did not type");
+    else
+        Step("typed natively reaches the viewers", MirrorEqual(dom, both, Control("native-typed", NativeTyped, NativeTyped.Length), At("native-typed")), null);
+    if (native.WaitFor($": headless: clicked at {AppToggle.X},{AppToggle.Y}", TimeSpan.FromSeconds(30)) is null)
+        Step("opened natively", false, "the input script did not click the app's button");
+    else
+        Step("a details the app opens is open in the viewers", MirrorEqual(dom, both, "<details id=\"app-details\"[^\\n]* open=\"\"", At("app-details")), null);
+
+    viewer.Evaluate("document.querySelector(\"a.nav-link[href='counter']\").click()");
+    bool navigated = MirrorEqual(dom, both, "\"Current count: \"", At("navigated"));
+    const string HeadingFocused = "document.activeElement?.localName === 'h1' && document.activeElement.textContent === 'Counter'";
+    string unfocused = both.All(v => v.WaitFor(HeadingFocused, TimeSpan.FromSeconds(15))) ? null : "Counter's heading is not focused in each viewer";
+    Step("FocusOnNavigate focuses the heading in each viewer", navigated, unfocused);
+
+    // A text control's state in the document as text: its value and selection.
+    static string Control(string id, string value, int caret)
+        => $"id=\"{id}\"[^\\n]*\\{{value=\"{Regex.Escape(value)}\" selection={caret},{caret}\\}}";
+}
+
 // The viewer's URL the app printed, within 60 s; null if none.
 static string ViewerUrl(NativeRun native)
     => native.WaitFor("web mirror at ", TimeSpan.FromSeconds(60)) is { } line ? line[line.IndexOf("http://", StringComparison.Ordinal)..].Split(' ')[0] : null;
@@ -503,7 +596,7 @@ static string MirrorScripts(DevToolsPage viewer) => viewer.Evaluate("typeof Blaz
 // Prints the web mirror's steps, adds them to proof.md, and counts those that failed.
 int ReportMirror()
 {
-    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1, WM3)\n\n| Template | Step | Result |\n|---|---|---|\n");
+    var table = new StringBuilder("\n## The web mirror (Web-Mirror-Plan.md WM1–WM3)\n\n| Template | Step | Result |\n|---|---|---|\n");
     int failed = 0;
     foreach (MirrorResult r in mirrorResults)
     {
@@ -897,16 +990,59 @@ static class Proof
     public const int ThumbStrip = 12;
 
     // The viewer's twin of the web mirror's DomText (3-framework/webmirror): one line per node, two spaces a level, an
-    // element's attributes in order, strings as JSON.stringify writes them; the doctype left out.
+    // element's attributes in order and a control's state in braces, strings as JSON.stringify writes them; the doctype left out.
     public const string MirrorDom = """
         (() => { const q = s => JSON.stringify(s); const out = [];
           const walk = (n, d) => { const pad = ' '.repeat(2 * d);
             if (n.nodeType === 3) { out.push(pad + q(n.data)); return; }
             if (n.nodeType === 8) { out.push(pad + '<!--' + q(n.data) + '-->'); return; }
             if (n.nodeType !== 1) return;
-            let line = pad + '<' + n.localName; for (const a of n.attributes) line += ' ' + a.name + '=' + q(a.value); out.push(line + '>');
+            let line = pad + '<' + n.localName; for (const a of n.attributes) line += ' ' + a.name + '=' + q(a.value); line += '>';
+            if (n.localName === 'select') line += ' {chosen=' + n.selectedIndex + '}';
+            else if (n.localName === 'input' && (n.type === 'checkbox' || n.type === 'radio')) line += ' {checked=' + n.checked + '}';
+            else if (n.localName === 'textarea' || n.localName === 'input' && !['button', 'submit', 'reset', 'hidden'].includes(n.type)) {
+              line += ' {value=' + q(n.value); if (typeof n.selectionStart === 'number') line += ' selection=' + n.selectionStart + ',' + n.selectionEnd; line += '}'; }
+            out.push(line);
             for (const c of n.childNodes) walk(c, d + 1); };
           for (const c of document.childNodes) walk(c, 0); return out.length ? out.join('\n') + '\n' : ''; })()
+        """;
+
+    // The web mirror's control state page (MirrorStateProof), beside Counter with its render mode: its controls placed at
+    // fixed points, so the input script reaches them where Chromium has them.
+    public const string MirrorStateRoute = "mirror-state";
+    public static readonly (int X, int Y) NativeField = (550, 336), AppToggle = (500, 516);
+    public const string ViewerTyped = "Jane Doe", NativeTyped = "John Doe";
+
+    public static string MirrorStatePage(IEnumerable<string> renderMode) => $$"""
+        @page "/{{MirrorStateRoute}}"
+        {{string.Join('\n', renderMode)}}
+        <PageTitle>Mirror state</PageTitle>
+        <h1>Mirror state</h1>
+        <input id="viewer-typed" style="position: fixed; left: 400px; top: 200px; width: 300px; height: 32px" @bind="viewerTyped" @bind:event="oninput" />
+        <p id="viewer-typed-shown" style="position: fixed; left: 750px; top: 200px">@viewerTyped</p>
+        <input id="slow" style="position: fixed; left: 400px; top: 260px; width: 300px; height: 32px" @bind="slow" @bind:event="oninput" />
+        <p id="slow-shown" style="position: fixed; left: 750px; top: 260px">@slow</p>
+        <input id="native-typed" style="position: fixed; left: {{NativeField.X - 150}}px; top: {{NativeField.Y - 16}}px; width: 300px; height: 32px" @bind="nativeTyped" @bind:event="oninput" />
+        <p id="native-typed-shown" style="position: fixed; left: 750px; top: 320px">@nativeTyped</p>
+        <details id="viewer-details" style="position: fixed; left: 400px; top: 380px"><summary>Opened in a viewer</summary><p>Inside</p></details>
+        <details id="app-details" style="position: fixed; left: 750px; top: 380px" open="@appOpen"><summary>Opened by the app</summary><p>Inside</p></details>
+        <button id="app-toggle" style="position: fixed; left: {{AppToggle.X - 100}}px; top: {{AppToggle.Y - 16}}px; width: 200px; height: 32px" @onclick="() => appOpen = !appOpen">Open by the app</button>
+        @code {
+            private string viewerTyped = "", slow = "", nativeTyped = "";
+            private bool appOpen;
+        }
+        """;
+
+    // A viewer whose WebSocket messages wait SlowSocketMilliseconds each way, in order: a slow round trip while it types.
+    public const int SlowSocketMilliseconds = 300;
+    public static readonly string SlowSocket = $$"""
+        (() => {
+          const delay = {{SlowSocketMilliseconds}}, send = WebSocket.prototype.send, handler = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+          WebSocket.prototype.send = function (data) { setTimeout(() => send.call(this, data), delay); };
+          Object.defineProperty(WebSocket.prototype, 'onmessage', {
+            get() { return handler.get.call(this); },
+            set(f) { handler.set.call(this, e => setTimeout(() => f.call(this, e), delay)); } });
+        })();
         """;
 
     public static readonly TemplatePage[] Pages =

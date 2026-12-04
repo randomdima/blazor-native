@@ -92,6 +92,14 @@ namespace BlazorNative
     /// </summary>
     public readonly record struct UiEvent(UiEventType Type, Element Target, double X, double Y, int Button);
 
+    /// <summary>What code asked of an element (<see cref="Interaction.Called"/>): the DOM's <c>focus()</c>, <c>blur()</c> and <c>scrollIntoView()</c>.</summary>
+    public enum UiCall : byte
+    {
+        Focus,
+        Blur,
+        ScrollIntoView,
+    }
+
     /// <summary>
     /// Pointer and key input on a document (Interaction-Plan.md §4.2–§4.4, U3.1, U3.2): each event is hit-tested against the display
     /// list, the hover chain (the hit element and its ancestors) and the active chain follow it, the style engine is told
@@ -151,6 +159,14 @@ namespace BlazorNative
         /// relative to the document. A link to a fragment of this document is not raised: it sets <c>:target</c> here.
         /// </summary>
         public event Action<string> NavigationRequested;
+
+        /// <summary>
+        /// Code called <see cref="RequestFocus"/>, <see cref="Blur"/> or <see cref="ScrollIntoView"/> on an element in the
+        /// document, with the call's flag (<c>preventScroll</c>, <c>start</c>; false for a blur): raised after the call acted,
+        /// whether or not it moved anything, for what repeats the app's calls elsewhere (a web mirror's viewers,
+        /// Web-Mirror-Plan.md §4). The engine's own focusing and scrolling (input, Tab, a link to a fragment) raise nothing.
+        /// </summary>
+        public event Action<UiCall, Element, bool> Called;
 
         /// <summary>The pointer is a finger (the platform's touch gestures drive it), so its events say <c>touch</c>.</summary>
         public bool Touch { get; set; }
@@ -808,11 +824,13 @@ namespace BlazorNative
         {
             view.EnsureLayout();
             ForgetRemoved();
-            if (element == null || !element.IsConnected || !IsFocusable(element))
+            if (element == null || !element.IsConnected)
                 return false;
-            bool visible = FormControl.Of(element) is { IsText: true } || !_pointerModality;
-            SetFocus(element, visible, scroll: !preventScroll);
-            return true;
+            bool focusable = IsFocusable(element);
+            if (focusable)
+                SetFocus(element, FormControl.Of(element) is { IsText: true } || !_pointerModality, scroll: !preventScroll);
+            Called?.Invoke(UiCall.Focus, element, preventScroll);
+            return focusable;
         }
 
         /// <summary>Takes the focus from <paramref name="element"/>, as HTML's <c>blur()</c>; nothing when it does not have it.</summary>
@@ -820,6 +838,8 @@ namespace BlazorNative
         {
             if (element != null && element == _focused)
                 SetFocus(null, false, scroll: false);
+            if (element is { IsConnected: true })
+                Called?.Invoke(UiCall.Blur, element, false);
         }
 
         private void SetFocus(Element element, bool visible, bool scroll)
@@ -853,9 +873,9 @@ namespace BlazorNative
             Dispatch(UiEventType.FocusIn, element, 0, 0, -1);
             if (scroll)
             {
-                ScrollIntoView(element, start: false);
+                Reveal(element, start: false);
                 for (Interaction inner = this; inner.Parent is { } parent; inner = parent)
-                    parent.ScrollIntoView(inner._owner, start: false);  // the frames around it too, as Chromium scrolls them
+                    parent.Reveal(inner._owner, start: false);          // the frames around it too, as Chromium scrolls them
             }
         }
 
@@ -923,7 +943,7 @@ namespace BlazorNative
             if (next != null && next.SetState(ElementState.Target, true))
                 style.StateChanged(next, ElementState.Target);
             if (next != null)
-                ScrollIntoView(next, start: true);
+                Reveal(next, start: true);
         }
 
         /// <summary>
@@ -1206,6 +1226,13 @@ namespace BlazorNative
         /// each (<paramref name="start"/>, as a fragment does), or by the least that brings it into view (focus).
         /// </summary>
         public void ScrollIntoView(Element element, bool start)
+        {
+            Reveal(element, start);
+            if (element.IsConnected)
+                Called?.Invoke(UiCall.ScrollIntoView, element, start);
+        }
+
+        private void Reveal(Element element, bool start)
         {
             Layout.LayoutRect box = view.Layout.BoxOf(element);
             int x = box.X / Layout.LayoutUnits.PerPixel, y = box.Y / Layout.LayoutUnits.PerPixel;

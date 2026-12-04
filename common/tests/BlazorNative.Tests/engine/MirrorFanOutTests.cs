@@ -183,6 +183,70 @@ public class MirrorFanOutTests
         return writer.Message.ToArray();
     }
 
+    /// <summary>A batch's calls for its receiver (focus, blur, scrolling into view), in order, as <c>"Focus ID FLAG"</c>, <c>"Blur ID"</c>; its records read past.</summary>
+    internal static List<string> Calls(byte[] batch)
+    {
+        var calls = new List<string>();
+        var reader = new MirrorReader(batch, out MirrorMessage kind);
+        Assert.Equal(MirrorMessage.Batch, kind);
+        reader.UInt();
+        reader.Byte();
+        while (!reader.End)
+        {
+            MirrorOp op = reader.Op();
+            switch (op)
+            {
+                case MirrorOp.DefineName: reader.String(); break;
+                case MirrorOp.CreateElement or MirrorOp.RemoveAttribute or MirrorOp.ChooseOption: reader.Id(); reader.Id(); break;
+                case MirrorOp.CreateText or MirrorOp.CreateComment or MirrorOp.SetText or MirrorOp.SetValue: reader.Id(); reader.String(); break;
+                case MirrorOp.Insert or MirrorOp.Select: reader.Id(); reader.Id(); reader.Id(); break;
+                case MirrorOp.SetAttribute: reader.Id(); reader.Id(); reader.String(); break;
+                case MirrorOp.Remove or MirrorOp.Check or MirrorOp.Uncheck or MirrorOp.Release or MirrorOp.Acknowledge or MirrorOp.Measure: reader.Id(); break;
+                case MirrorOp.Location: reader.String(); reader.String(); break;
+                case MirrorOp.Focus or MirrorOp.ScrollIntoView: calls.Add($"{op} {reader.Id()} {reader.Byte()}"); break;
+                case MirrorOp.Blur: calls.Add($"{op} {reader.Id()}"); break;
+                default: Assert.Fail($"an unknown record {op}"); break;
+            }
+        }
+        return calls;
+    }
+
+    /// <summary>
+    /// The app's focus, blur and scroll calls go to every viewer after the batch's records (Web-Mirror-Plan.md WM2), a
+    /// joiner's too; one on an element out of the document by then is left out, and none is kept with no viewer.
+    /// </summary>
+    [Fact]
+    public void TheAppsCallsFollowTheRecordsToEveryViewer()
+    {
+        Document document = MutationFeedTests.Parse();
+        using var fanOut = new MirrorFanOut(document);
+        fanOut.Focus(document.DocumentElement!, preventScroll: false);     // no viewer: not kept
+        var first = new Viewer(fanOut);
+        fanOut.Flush();
+        Assert.Empty(Calls(first.Messages[^1]));
+
+        Element body = document.DocumentElement!, field = document.CreateElement("input"), gone = document.CreateElement("p");
+        body.AppendChild(field);
+        body.AppendChild(gone);
+        fanOut.Flush();
+        body.RemoveChild(gone);
+        var late = new Viewer(fanOut);
+        fanOut.Focus(field, preventScroll: true);
+        fanOut.Focus(gone, preventScroll: false);
+        fanOut.ScrollIntoView(field, alignToTop: false);
+        fanOut.Blur(field);
+        fanOut.Flush();
+        int id = field.FeedId;
+        Assert.Equal([$"Focus {id} 1", $"ScrollIntoView {id} 0", $"Blur {id}"], Calls(first.Messages[^1]));
+        Assert.Equal([$"Focus {id} 1", $"ScrollIntoView {id} 0", $"Blur {id}"], Calls(late.Messages[^1]));
+        Assert.Equal(MirrorTests.Describe(document), first.Apply());
+        Assert.Equal(MirrorTests.Describe(document), late.Apply());
+
+        int sent = first.Messages.Count;
+        fanOut.Flush();
+        Assert.All(first.Messages.Skip(sent), message => Assert.Empty(Calls(message)));   // sent once
+    }
+
     [Fact]
     public void WithNoViewerTheFeedIsOffAndAFlushDoesNothing()
     {

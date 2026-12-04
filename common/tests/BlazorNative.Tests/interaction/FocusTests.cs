@@ -248,4 +248,30 @@ public class FocusTests
         Assert.Same(made, interaction.Focused);
         Assert.Equal(ViewChange.Repainted, view.Update(400, 300));     // laid out already: the frame paints it
     }
+
+    /// <summary>
+    /// Code's focus, blur and scroll calls are reported (what a web mirror repeats in its viewers, Web-Mirror-Plan.md WM2),
+    /// whether they moved anything or not; the engine's own focusing and scrolling (Tab, a fragment link) are not.
+    /// </summary>
+    [Fact]
+    public void CodesFocusBlurAndScrollCallsAreReportedAndInputIsNot()
+    {
+        (Document document, DocumentView view, Interaction interaction, _, _) = Setup();
+        view.Update(400, 300);
+        var calls = new List<string>();
+        interaction.Called += (call, element, flag) => calls.Add($"{call} {document.Atoms.Name(element.Id)} {flag}");
+        interaction.KeyDown(UiKey.Tab, UiModifiers.None);
+        interaction.Focus(Id(document, "jump"), visible: true);
+        interaction.KeyDown(UiKey.Enter, UiModifiers.None);            // the fragment: :target, scrolled to
+        Assert.Empty(calls);
+
+        Assert.True(interaction.RequestFocus(Id(document, "zero"), preventScroll: true));
+        Assert.False(interaction.RequestFocus(Id(document, "never")));  // not focusable: reported all the same
+        interaction.Blur(Id(document, "zero"));
+        interaction.ScrollIntoView(Id(document, "fragment"), start: true);
+        Element removed = Id(document, "never");
+        removed.Parent!.RemoveChild(removed);
+        interaction.Blur(removed);
+        Assert.Equal(["Focus zero True", "Focus never False", "Blur zero False", "ScrollIntoView fragment True"], calls);
+    }
 }

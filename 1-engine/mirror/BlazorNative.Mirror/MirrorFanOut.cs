@@ -27,6 +27,7 @@ namespace BlazorNative.Mirror
         private readonly MirrorNameTable _names;
         private readonly MirrorWriter _records = new MirrorWriter(), _header = new MirrorWriter();
         private readonly List<MirrorViewer> _viewers = new List<MirrorViewer>(), _joining = new List<MirrorViewer>();
+        private readonly List<(MirrorOp Op, Element Element, bool Flag)> _calls = new List<(MirrorOp, Element, bool)>();
         private readonly EventDispatcher _dispatcher = new EventDispatcher();
         private MutationFeed _feed;
         private string _url, _base, _sentUrl, _sentBase;
@@ -78,6 +79,24 @@ namespace BlazorNative.Mirror
         public void SetLocation(string url, string baseUri) => (_url, _base) = (url, baseUri);
 
         /// <summary>
+        /// The app asked to focus <paramref name="element"/> (Blazor's <c>FocusAsync</c>, <c>FocusOnNavigate</c>): every viewer
+        /// is asked too, with the next batch, after its records (Web-Mirror-Plan.md §4, WM2). Nothing with no viewer, or for an
+        /// element out of the document by then.
+        /// </summary>
+        public void Focus(Element element, bool preventScroll) => Call(MirrorOp.Focus, element, preventScroll);
+
+        public void Blur(Element element) => Call(MirrorOp.Blur, element, false);
+
+        /// <summary>The app scrolled <paramref name="element"/> into view: its top at the top (<paramref name="alignToTop"/>), else by the least scroll.</summary>
+        public void ScrollIntoView(Element element, bool alignToTop) => Call(MirrorOp.ScrollIntoView, element, alignToTop);
+
+        private void Call(MirrorOp op, Element element, bool flag)
+        {
+            if (element != null && Viewers > 0)
+                _calls.Add((op, element, flag));
+        }
+
+        /// <summary>
         /// At a settled point (after a render, on the document's thread): what changed since the last flush, as one batch to
         /// every viewer in step, and to each viewer that joined since, the document as it stands. Nothing is sent to a
         /// viewer when nothing changed for it.
@@ -105,6 +124,7 @@ namespace BlazorNative.Mirror
                 _viewers.AddRange(_joining);
                 _joining.Clear();
             }
+            _calls.Clear();
             (_sentUrl, _sentBase) = (_url, _base);
         }
 
@@ -118,7 +138,8 @@ namespace BlazorNative.Mirror
         /// A viewer's message (Web-Mirror-Plan.md WM3). Events: each dispatched on its target in the document as a native
         /// one's listeners see it, the target's control state taken first; what came before each is flushed to every viewer
         /// first, so the viewer learns where the answer to its event starts. An event whose target was released after the
-        /// last batch the viewer had applied, or of a type the engine does not raise, is dropped. The browser has done the
+        /// last batch the viewer had applied is dropped; one of a type the engine does not raise (a details' <c>toggle</c>)
+        /// only sets its target's state (WM2). The browser has done the
         /// event's default actions (typing, checking, choosing, a label's click on its control) and they arrive as control
         /// state; what is the app's, a link's following, its listeners do. Navigate: <see cref="NavigationRequested"/>. The
         /// events and navigations handled.
@@ -139,9 +160,11 @@ namespace BlazorNative.Mirror
                     return handled;
                 Flush();                                            // a settled point: what came before answers no event
                 viewer.Answered = e.Sequence;
-                if (!e.Known || Stale(viewer, e.Target, seen) || _feed.NodeOf(e.Target) is not Element element)
+                if (Stale(viewer, e.Target, seen) || _feed.NodeOf(e.Target) is not Element element)
                     continue;
                 e.TakeState(element, Stale(viewer, e.Option, seen) ? null : _feed.NodeOf(e.Option) as Element);
+                if (!e.Known)
+                    continue;                                       // a type the engine does not raise (a details' toggle) brings its state alone
                 e.Dispatch(_dispatcher, element);
                 handled++;
             }
@@ -201,6 +224,16 @@ namespace BlazorNative.Mirror
                     _releasedAt[record.Node] = _flushes;
                 }
             }
+            foreach ((MirrorOp op, Element element, bool flag) in _calls)
+            {
+                int id = _feed.IdOf(element);
+                if (id == 0)
+                    continue;                                       // not in the document: the DOM's call does nothing either
+                _records.Op(op);
+                _records.UInt(id);
+                if (op != MirrorOp.Blur)
+                    _records.Byte(flag ? (byte)1 : (byte)0);
+            }
         }
 
         /// <summary>
@@ -244,6 +277,7 @@ namespace BlazorNative.Mirror
         {
             _feed?.Dispose();
             _feed = null;
+            _calls.Clear();
         }
 
         /// <summary>Every viewer dropped, the feed off.</summary>

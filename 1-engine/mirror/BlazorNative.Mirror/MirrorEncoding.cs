@@ -88,8 +88,9 @@ namespace BlazorNative.Mirror
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM
     /// event type (<c>click</c>), x and y (CSS px, floats), the button (signed), the DOM key name (<c>Enter</c>; empty for
     /// another), the character typed, modifiers (1 Shift, 2 Control, 4 Alt, 8 Meta), the wheel's notches x and y (signed),
-    /// touch (a byte), and the target's control state: a byte, 0 none, 1 text (value, anchor, focus), 2 checkable (a byte),
-    /// 3 select (the chosen option's id, 0 for none). Frame: the last batch sequence applied, the viewport's width and
+    /// touch (a byte), and the target's control state: a byte, 0 none, 1 text (value, anchor, focus), 2 checkable (a byte;
+    /// on a <c>details</c> or <c>dialog</c>, whether it is open: a browser's own toggle, Web-Mirror-Plan.md WM2), 3 select
+    /// (the chosen option's id, 0 for none). Frame: the last batch sequence applied, the viewport's width and
     /// height (CSS px, floats); since version 2 the device pixel ratio (a float) and a flags byte (1: the view is shown,
     /// Embedding-Requirements.md ER8); then <c>Rect</c> records: id, x, y, width, height. Close: the reason. Navigate: the
     /// absolute URL.

@@ -1,10 +1,11 @@
-// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1, WM3). Runs only in a viewer's browser, as
+// Blazor Native's web mirror, the viewer's side (Web-Mirror-Plan.md WM1–WM3). Runs only in a viewer's browser, as
 // blazor.web.js does for Blazor Server; the native app runs no script. It reads the app's batches in the mirror's
 // encoding (MirrorEncoding.cs) from a WebSocket and applies them to this document: the tree, attributes, text, the head,
-// and the app's URL in the address bar and this page's history. It sends back, as the encoding's events, what the
-// document listens to (its elements' event attributes, kept as data), a control's input and change with its state, and
-// keys to the focused element; Back and Forward as Navigate messages. The app's handlers run natively and their changes
-// come back as batches.
+// control state (WM2: value, caret and selection, checkedness, the chosen option, a details' or dialog's open), the app's
+// focus and scroll calls, and the app's URL in the address bar and this page's history. It sends back, as the
+// encoding's events, what the document listens to (its elements' event attributes, kept as data), a control's input
+// and change with its state, a details' or dialog's own toggle, and keys to the focused element; Back and Forward as
+// Navigate messages. The app's handlers run natively and their changes come back as batches.
 (() => {
     "use strict";
 
@@ -130,18 +131,20 @@
                 case 4: { const id = reader.uint(); add(id, document.createComment(reader.string() ?? "")); break; }
                 case 5: { const id = reader.uint(), parent = reader.uint(), before = reader.uint(); insert(node(id), node(parent), before === 0 ? null : node(before)); break; }
                 case 6: node(reader.uint()).remove(); break;
-                case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else set(element, attribute, value); break; }
-                case 8: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index); if (marks[index]) setMark(element, marks[index], false); else element.removeAttribute(attribute); break; }
+                case 7: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index), value = reader.string() ?? ""; if (marks[index]) setMark(element, marks[index], true); else if (stateOpen(element, attribute, true)) set(element, attribute, value); break; }
+                case 8: { const element = node(reader.uint()), index = reader.uint(), attribute = name(index); if (marks[index]) setMark(element, marks[index], false); else if (stateOpen(element, attribute, false)) element.removeAttribute(attribute); break; }
                 case 9: { const text = node(reader.uint()); text.data = reader.string() ?? ""; break; }
-                case 10: { const control = node(reader.uint()), value = reader.string() ?? ""; if (holdsValue(control) && !pending(control)) control.value = value; break; }
+                case 10: { const control = node(reader.uint()), value = reader.string() ?? ""; if (holdsValue(control) && !pending(control)) setValue(control, value); break; }
                 case 11: { const control = node(reader.uint()); if (!pending(control)) control.checked = true; break; }
                 case 12: { const control = node(reader.uint()); if (!pending(control)) control.checked = false; break; }
-                case 13: reader.uint(); reader.uint(); reader.uint(); break;           // a selection: WM2's
+                case 13: { const control = node(reader.uint()), anchor = reader.uint(), focus = reader.uint(); if (holdsValue(control) && !pending(control)) setSelection(control, anchor, focus); break; }
                 case 14: { const select = node(reader.uint()), option = reader.uint(); if (option !== 0 && !pending(select)) node(option).selected = true; break; }
                 case 15: nodes.delete(reader.uint()); break;
                 case 32: acknowledged = reader.uint(); break;
-                case 33: case 35: reader.uint(); reader.byte(); break;                  // focus, scroll into view: WM2's
-                case 34: case 36: reader.uint(); break;                                 // blur, a measurement: never asked of viewers
+                case 33: { const element = node(reader.uint()), preventScroll = reader.byte() !== 0; call(() => element.focus({ preventScroll })); break; }
+                case 34: { const element = node(reader.uint()); call(() => element.blur()); break; }
+                case 35: { const element = node(reader.uint()), start = reader.byte() !== 0; element.scrollIntoView({ block: start ? "start" : "nearest", inline: "nearest" }); break; }
+                case 36: reader.uint(); break;                                          // a measurement: never asked of viewers
                 case 37: { const url = reader.string(), base = reader.string(); follow(url, base); break; }
                 default: throw new Error(`a mirror batch holds an unknown record ${op}`);
             }
@@ -194,6 +197,74 @@
     function holdsValue(control) {
         return control.localName === "textarea" || control.localName === "select"
             || control.localName === "input" && !DEFAULT_VALUE.has(control.type);
+    }
+
+    // The app's value; in the field this viewer is at, the caret and selection stay in the text around the change
+    // (MirrorApplier.SetKeepingCaret's rule), where setting the value alone would move them to its end.
+    function setValue(control, value) {
+        const old = control.value;
+        if (old === value)
+            return;
+        const range = control === document.activeElement ? selection(control) : null;
+        control.value = value;
+        if (range === null)
+            return;
+        let prefix = 0;
+        const limit = Math.min(old.length, value.length);
+        while (prefix < limit && old[prefix] === value[prefix])
+            prefix++;
+        let suffix = 0;
+        while (suffix < limit - prefix && old[old.length - 1 - suffix] === value[value.length - 1 - suffix])
+            suffix++;
+        const map = position => position <= prefix ? position
+            : position >= old.length - suffix ? value.length - (old.length - position)
+            : value.length - suffix;
+        control.setSelectionRange(map(range.start), map(range.end), range.direction);
+    }
+
+    // A text control's selection; null for a select, or a type whose selection the browser does not expose (email, number).
+    function selection(control) {
+        try {
+            return typeof control.selectionStart !== "number" ? null : { start: control.selectionStart, end: control.selectionEnd, direction: control.selectionDirection };
+        } catch {
+            return null;
+        }
+    }
+
+    // The app's selection, its anchor and focus as the engine's: a focus before the anchor selects backward.
+    function setSelection(control, anchor, focus) {
+        if (selection(control) === null)
+            return;
+        const start = Math.min(anchor, focus), end = Math.max(anchor, focus);
+        if (control.selectionStart !== start || control.selectionEnd !== end)
+            control.setSelectionRange(start, end, focus < anchor ? "backward" : "forward");
+    }
+
+    // The app's focus and blur, done here as natively: the focus events they raise ran there already, so they are not sent.
+    const FOCUS_EVENTS = new Set(["focus", "blur", "focusin", "focusout"]);
+    let calling = false;
+    function call(action) {
+        calling = true;
+        try {
+            action();
+        } finally {
+            calling = false;
+        }
+    }
+
+    // A details' or dialog's open is control state here, as the browser toggles it itself. What the app said last tells
+    // the browser's own toggle from the one that applying it sets off.
+    const appOpen = new WeakMap();
+    function openable(element) {
+        return element.localName === "details" || element.localName === "dialog";
+    }
+    function stateOpen(element, attribute, on) {
+        if (attribute !== "open" || !openable(element))
+            return true;
+        if (pending(element))
+            return false;
+        appOpen.set(element, on);
+        return true;
     }
 
     function set(element, attribute, value) {
@@ -328,6 +399,8 @@
     }
 
     function send(type, event, target) {
+        if (calling && FOCUS_EVENTS.has(type))
+            return;
         const id = target && ids.get(target);
         if (id === undefined || socket.readyState !== WebSocket.OPEN)
             return;
@@ -361,6 +434,9 @@
         if (target.localName === "input" && (target.type === "checkbox" || target.type === "radio")) {
             w.byte(2);
             w.byte(target.checked ? 1 : 0);
+        } else if (openable(target)) {
+            w.byte(2);
+            w.byte(target.open ? 1 : 0);
         } else if (target.localName === "select") {
             w.byte(3);
             const option = target.selectedOptions[0];
@@ -368,15 +444,11 @@
         } else if (holdsValue(target)) {
             w.byte(1);
             w.string(target.value);
-            let start = target.value.length, end = start;
-            try {
-                start = target.selectionStart ?? start;
-                end = target.selectionEnd ?? end;
-            } catch {
-                // a type without a selection (email, number): the caret at the end
-            }
-            w.uint(start);
-            w.uint(end);
+            // A type without a selection (email, number) has its caret at the end.
+            const range = selection(target) ?? { start: target.value.length, end: target.value.length, direction: "none" };
+            const backward = range.direction === "backward";
+            w.uint(backward ? range.end : range.start);
+            w.uint(backward ? range.start : range.end);
         } else {
             w.byte(0);
             return;
@@ -398,6 +470,18 @@
         }, { capture: true, passive: false });
     }
     document.addEventListener("submit", event => event.preventDefault(), true);
+
+    // Control state the browser changes on its own (WM2, Web-Mirror-Plan.md §7): autofill, a spelling fix, a picker fire
+    // input and change above, which carry it; a details' or dialog's own toggle crosses as its state; what would change
+    // state with no event the app sees (a form's reset) or show what the window does not (validation's bubbles) is prevented.
+    for (const type of ["toggle", "close"])
+        document.addEventListener(type, event => {
+            const target = event.target;
+            if (target instanceof Element && openable(target) && target.open !== (appOpen.get(target) ?? false))
+                send("toggle", event, target);
+        }, true);
+    document.addEventListener("reset", event => event.preventDefault(), true);
+    document.addEventListener("invalid", event => event.preventDefault(), true);
 
     // ---- the app's URL and this page's history ----
 

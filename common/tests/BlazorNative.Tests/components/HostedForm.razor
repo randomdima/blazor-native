@@ -1,0 +1,19 @@
+@page "/form"
+@* Control state and the app's calls for the web mirror (Web-Mirror-Plan.md WM2): a bound field, a details the app opens, a focus and a scroll into view. *@
+@using BlazorNative.Components
+<PageTitle>Form</PageTitle>
+<h1 id="form">Form</h1>
+<input id="name" @ref="name" @bind="Name" @bind:event="oninput" />
+<span id="shown">@Name</span>
+<details id="more" open="@open"><summary>More</summary><p>Inside</p></details>
+<button id="toggle" @onclick="() => open = !open">Toggle</button>
+<button id="focus" @onclick="async () => await name.FocusAsync()">Focus</button>
+<button id="scroll" @onclick="() => far.ScrollIntoView()">Scroll</button>
+<div id="far" @ref="far" style="margin-top: 2000px">Far</div>
+
+@code {
+    public string Name { get; set; } = "";
+
+    private ElementReference name, far;
+    private bool open;
+}

@@ -28,9 +28,11 @@ public sealed class HeadlessPlatform : UiPlatform
     /// The variable that scripts input (Hosting-Model-Plan.md HM9): steps separated by <c>;</c>, run in order from the first
     /// frame on: <c>wait MS</c> waits that long, <c>click X,Y [BUTTON]</c> clicks a button (the DOM's number: 0 the primary,
     /// 3 back, 4 forward; 0 when left out) at a point in CSS px, <c>key [MODIFIER+]...KEY</c> presses and releases a key
-    /// (<c>key Alt+ArrowLeft</c>; the engine's key names, modifiers Shift, Control, Alt, Meta), <c>wheel X,Y NOTCHES</c> turns
-    /// the wheel there (positive down). Each click, key and wheel is reported (<c>APP: headless: clicked at X,Y</c>,
-    /// <c>APP: headless: pressed KEY</c>, <c>APP: headless: wheel N at X,Y</c>), so a test knows when to look.
+    /// (<c>key Alt+ArrowLeft</c>; the engine's key names, modifiers Shift, Control, Alt, Meta), <c>type TEXT</c> types the
+    /// rest of the step a character at a time to the focused element, <c>wheel X,Y NOTCHES</c> turns the wheel there
+    /// (positive down). Each click, key, text and wheel is reported (<c>APP: headless: clicked at X,Y</c>,
+    /// <c>APP: headless: pressed KEY</c>, <c>APP: headless: typed "TEXT"</c>, <c>APP: headless: wheel N at X,Y</c>), so a
+    /// test knows when to look.
     /// </summary>
     public const string InputVariable = "BLAZOR_NATIVE_HEADLESS_INPUT";
 
@@ -96,7 +98,18 @@ public sealed class HeadlessPlatform : UiPlatform
             }
             input.Taken(Stopwatch.GetTimestamp());
             int x = (int)MathF.Round(step.X * _ratio), y = (int)MathF.Round(step.Y * _ratio);
-            if (step.Kind == HeadlessStepKind.Key)
+            if (step.Kind == HeadlessStepKind.Type)
+            {
+                for (int i = 0; i < step.Text.Length; i += char.IsSurrogatePair(step.Text, i) ? 2 : 1)
+                {
+                    int character = char.ConvertToUtf32(step.Text, i);
+                    UiKey key = character == ' ' ? UiKey.Space : UiKey.Other;
+                    input.Key(key, UiModifiers.None, character, down: true);
+                    input.Key(key, UiModifiers.None, character, down: false);
+                }
+                Console.WriteLine($"{_app}: headless: typed \"{step.Text}\"");
+            }
+            else if (step.Kind == HeadlessStepKind.Key)
             {
                 input.Key(step.Key, step.Modifiers, 0, down: true);
                 input.Key(step.Key, step.Modifiers, 0, down: false);
@@ -182,15 +195,16 @@ internal enum HeadlessStepKind : byte
     Click,
     Key,
     Wheel,
+    Type,
 }
 
-/// <summary>A step of <see cref="HeadlessPlatform.InputVariable"/>'s script: a wait in milliseconds, a click of a button or a wheel's notches at a point in CSS px, or a key.</summary>
-internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMilliseconds, float X, float Y, int Button = 0, UiKey Key = UiKey.Other, UiModifiers Modifiers = UiModifiers.None, int Notches = 0)
+/// <summary>A step of <see cref="HeadlessPlatform.InputVariable"/>'s script: a wait in milliseconds, a click of a button or a wheel's notches at a point in CSS px, a key, or text typed.</summary>
+internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMilliseconds, float X, float Y, int Button = 0, UiKey Key = UiKey.Other, UiModifiers Modifiers = UiModifiers.None, int Notches = 0, string Text = null)
 {
     /// <summary>
     /// Steps separated by <c>;</c>: <c>wait MS</c> (0 to 600,000), <c>click X,Y [BUTTON]</c> (finite, not negative; a button
-    /// from 0 to 4), <c>wheel X,Y NOTCHES</c> (the point as a click's; notches a whole number, not 0), or
-    /// <c>key [MODIFIER+]KEY</c> (a named key, not <c>Other</c>).
+    /// from 0 to 4), <c>wheel X,Y NOTCHES</c> (the point as a click's; notches a whole number, not 0),
+    /// <c>key [MODIFIER+]KEY</c> (a named key, not <c>Other</c>), or <c>type TEXT</c> (not empty; spaces within it kept).
     /// </summary>
     public static bool TryParse(string script, out HeadlessStep[] steps)
     {
@@ -199,7 +213,9 @@ internal readonly record struct HeadlessStep(HeadlessStepKind Kind, int WaitMill
         foreach (string text in script.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words is ["wait", string ms] && int.TryParse(ms, NumberStyles.None, CultureInfo.InvariantCulture, out int wait) && wait <= 600_000)
+            if (words is ["type", _, ..])
+                parsed.Add(new HeadlessStep(HeadlessStepKind.Type, 0, 0, 0, Text: text["type".Length..].Trim()));
+            else if (words is ["wait", string ms] && int.TryParse(ms, NumberStyles.None, CultureInfo.InvariantCulture, out int wait) && wait <= 600_000)
                 parsed.Add(new HeadlessStep(HeadlessStepKind.Wait, wait, 0, 0));
             else if (words is ["click", string point, ..] && words.Length <= 3 && ParsePoint(point) is { } clickAt
                 && ParseButton(words.Length == 3 ? words[2] : "0") is { } button)

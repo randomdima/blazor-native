@@ -248,8 +248,98 @@ public class WebMirrorTests
         Assert.Equal("Current count: 1", app.Document.GetElementById("count").TextContent);
     }
 
+    /// <summary>The viewer's messages applied until one carries calls for it (focus, blur, scrolling into view): those calls.</summary>
+    private static List<string> NextCalls(SocketViewer viewer)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            byte[] message = viewer.Next();
+            viewer.Send(message);
+            if (MirrorFanOutTests.Calls(message) is { Count: > 0 } calls)
+                return calls;
+        }
+        Assert.Fail("no calls in 10 messages");
+        return null;
+    }
+
+    /// <summary>
+    /// The app's calls go to every viewer (Web-Mirror-Plan.md WM2): Blazor's <c>FocusAsync</c>, the engine's scroll into view,
+    /// and <c>FocusOnNavigate</c>'s focus of the heading after a viewer's navigation, without scrolling.
+    /// </summary>
+    [Fact]
+    public void TheAppsFocusAndScrollCallsReachEveryViewer()
+    {
+        using var app = new MirroredApp("form");
+        using var first = new SocketViewer(app);
+        using var second = new SocketViewer(app);
+        first.Apply();
+        second.Apply();
+        int name = app.Document.GetElementById("name").FeedId, far = app.Document.GetElementById("far").FeedId;
+        app.Click("focus");
+        Assert.Equal([$"Focus {name} 0"], NextCalls(first));
+        Assert.Equal([$"Focus {name} 0"], NextCalls(second));
+        Assert.Same(app.Document.GetElementById("name"), app.Host.Page.Interaction.Focused);
+
+        app.Click("scroll");
+        Assert.Equal([$"ScrollIntoView {far} 1"], NextCalls(first));
+        Assert.Equal([$"ScrollIntoView {far} 1"], NextCalls(second));
+
+        first.Post(Click(first.Applier.LastBatch, 1, app.Document.GetElementById("nav-counter").FeedId));     // the viewer follows a link
+        List<string> calls = NextCalls(first);
+        Element heading = app.Document.GetElementById("counter");
+        Assert.Equal([$"Focus {heading.FeedId} 1"], calls);
+        Assert.Equal("-1", heading.GetAttribute("tabindex"));
+        Assert.Equal(MirrorTests.Describe(app.Document), MirrorTests.Describe(first.Applier.Document));
+    }
+
+    /// <summary>
+    /// A viewer's typing reaches the app with its caret, and every other viewer with both; a details its browser opened is
+    /// open natively and for the others, and the app's own opening and closing reaches every viewer.
+    /// </summary>
+    [Fact]
+    public void AViewersControlStateReachesTheAppAndEveryViewer()
+    {
+        using var app = new MirroredApp("form");
+        using var typist = new SocketViewer(app);
+        using var other = new SocketViewer(app);
+        typist.Apply();
+        other.Apply();
+        Element field = app.Document.GetElementById("name"), more = app.Document.GetElementById("more");
+        typist.Post(Event(typist.Applier.LastBatch, 1, field.FeedId, "input", w =>
+        {
+            w.Byte(1);
+            w.String("Jane Doe");
+            w.UInt(8);
+            w.UInt(4);
+        }));
+        typist.Apply();
+        Assert.Equal(("Jane Doe", 8, 4), (field.Control.Value, field.Control.Anchor, field.Control.Focus));
+        Assert.Equal("Jane Doe", app.Document.GetElementById("shown").TextContent);
+        other.Apply();
+        FormControl seen = other.Applier.Document.GetElementById("name").Control;
+        Assert.Equal(("Jane Doe", 8, 4), (seen.Value, seen.Anchor, seen.Focus));
+
+        typist.Post(Event(typist.Applier.LastBatch, 2, more.FeedId, "toggle", w =>
+        {
+            w.Byte(2);
+            w.Byte(1);
+        }));
+        typist.Apply();
+        Assert.Equal("", more.GetAttribute("open"));
+        Assert.Equal(MirrorTests.Describe(app.Document), other.Apply());
+
+        app.Click("toggle");                                    // the app's open: true, as the viewer left it
+        app.Click("toggle");
+        Assert.Null(more.GetAttribute("open"));
+        Assert.Equal(MirrorTests.Describe(app.Document), other.Apply());
+        Assert.Null(other.Applier.Document.GetElementById("more").GetAttribute("open"));
+    }
+
     /// <summary>An events message of one primary click (or another <paramref name="type"/>) on <paramref name="target"/>, as the viewer's applier writes it.</summary>
-    private static byte[] Click(int seen, int sequence, int target, string type = "click")
+    private static byte[] Click(int seen, int sequence, int target, string type = "click") => Event(seen, sequence, target, type);
+
+    /// <summary>An events message of one event of <paramref name="type"/> on <paramref name="target"/>, with the target's state as <paramref name="state"/> writes it (none without).</summary>
+    private static byte[] Event(int seen, int sequence, int target, string type, Action<MirrorWriter> state = null)
     {
         var writer = new MirrorWriter();
         writer.Begin(MirrorMessage.Events);
@@ -257,7 +347,7 @@ public class WebMirrorTests
         writer.Op(MirrorOp.Event);
         writer.UInt(sequence);
         writer.UInt(target);
-        writer.Utf8(Encoding.UTF8.GetBytes(type));
+        writer.String(type);
         writer.Float(10);
         writer.Float(10);
         writer.Int(0);
@@ -267,7 +357,10 @@ public class WebMirrorTests
         writer.Int(0);
         writer.Int(0);
         writer.Byte(0);
-        writer.Byte(0);
+        if (state is null)
+            writer.Byte(0);
+        else
+            state(writer);
         return writer.Message.ToArray();
     }
 

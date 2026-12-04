@@ -265,6 +265,24 @@ sealed class DevToolsPage : IDisposable
         }
     }
 
+    /// <summary>Types <paramref name="text"/> to the focused element through Chromium's input path, a key with its character at a time.</summary>
+    public void Type(string text)
+    {
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            string character = rune.ToString();
+            Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = "keyDown", ["key"] = character, ["text"] = character });
+            Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = "keyUp", ["key"] = character });
+        }
+    }
+
+    /// <summary>Presses and releases a key that types nothing: its DOM key name, and Windows' virtual key code, which Chromium's editing reads (37: ArrowLeft).</summary>
+    public void Press(string key, int keyCode)
+    {
+        foreach (string type in (string[])["rawKeyDown", "keyUp"])
+            Send("Input.dispatchKeyEvent", new JsonObject { ["type"] = type, ["key"] = key, ["code"] = key, ["windowsVirtualKeyCode"] = keyCode });
+    }
+
     public void Dispose()
     {
         _socket.Dispose();
