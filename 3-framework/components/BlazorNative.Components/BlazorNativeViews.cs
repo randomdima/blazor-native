@@ -232,6 +232,10 @@ public sealed class BlazorNativeViews : IDisposable
                 Console.WriteLine($"view {view.Name}: ended: {view.Applier.EndReason}");
                 Forget(view);
                 break;
+            case MirrorTrouble.Refused:
+                Console.WriteLine($"view {view.Name}: closed: {view.Applier.EndReason}");
+                Forget(view);
+                break;
             case MirrorTrouble.Hung:
                 Console.WriteLine($"view {view.Name}: its app has not answered for {view.Applier.HangMilliseconds} ms");
                 break;
@@ -298,6 +302,12 @@ public sealed class BlazorNativeViews : IDisposable
             Open(name, start);
         _openAtAttach.Clear();
     }
+
+    /// <summary>
+    /// On a pass of the host's loop, drawing or not: what the guests sent taken, so a host that does not draw (minimised,
+    /// suspended) still bounds it (<see cref="MirrorViews.Take"/>).
+    /// </summary>
+    internal void Take() => _mirror?.Take();
 
     /// <summary>The page's views by source, once attached.</summary>
     internal MirrorViews Mirror => _mirror;

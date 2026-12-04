@@ -33,6 +33,13 @@ namespace BlazorNative.Mirror
 
         /// <summary>The guest closed the view or ended (<see cref="MirrorApplier.EndReason"/>).</summary>
         Ended,
+
+        /// <summary>
+        /// The guest sent what the host does not take: a malformed batch, or one past the applier's limits
+        /// (<see cref="MirrorApplier.MaxNodes"/>, <see cref="MirrorApplier.MaxQueuedBytes"/>). The applier closed the view
+        /// (<see cref="MirrorState.Closed"/>) and told the guest why (<see cref="MirrorApplier.EndReason"/>).
+        /// </summary>
+        Refused,
     }
 
     /// <summary>
@@ -74,7 +81,10 @@ namespace BlazorNative.Mirror
         private readonly List<(EventAttribute Kind, UiEventType Type)> _eventNames = new List<(EventAttribute, UiEventType)>();
 
         private int _applied, _acknowledged, _eventSequence;
-        private long _unansweredSince = -1;
+        // The event the hang test waits on and when it was taken as unanswered (-1: none waits). Moved to the latest event
+        // whenever the guest answers this one, so input answered a little behind never adds up to a hang.
+        private int _waitingFor;
+        private long _waitingSince = -1;
         private bool _frameWanted, _batchApplied, _floodReported, _hangReported;
         private int _floodFrames, _painted = -1;
         private float _sentWidth = -1, _sentHeight = -1;
@@ -176,10 +186,10 @@ namespace BlazorNative.Mirror
 
         public MirrorState State { get; private set; }
 
-        /// <summary>Why the guest ended the view, when it did.</summary>
+        /// <summary>Why the guest ended the view, or why the applier refused what it sent; null while open, or when the host closed it.</summary>
         public string EndReason { get; private set; }
 
-        /// <summary>Raised on the host's thread when the guest floods, hangs or ends; each once until it clears.</summary>
+        /// <summary>Raised on the host's thread when the guest floods, hangs, ends or is refused; each once until it clears.</summary>
         public event Action<MirrorApplier, MirrorTrouble> Trouble;
 
         /// <summary>The batch bytes one <see cref="Apply"/> applies at most (whole batches; at least one).</summary>
@@ -188,6 +198,19 @@ namespace BlazorNative.Mirror
         /// <summary>Batch bytes waiting that, for <see cref="FloodFrames"/> applies in a row, report <see cref="MirrorTrouble.Flooding"/>.</summary>
         public long FloodBytes { get; set; } = 8 << 20;
         public int FloodFrames { get; set; } = 30;
+
+        /// <summary>
+        /// The highest node id a guest may make: one past it is refused (<see cref="MirrorTrouble.Refused"/>) before anything
+        /// is allocated for it. A guest's ids are its feed's, which reuses released ids, so they stay under the most nodes
+        /// its document held at once.
+        /// </summary>
+        public int MaxNodes { get; set; } = 1 << 20;
+
+        /// <summary>
+        /// The most batch bytes taken and not yet applied: past it the view is refused (<see cref="MirrorTrouble.Refused"/>),
+        /// whether the host draws or not (<see cref="Take"/>). Over <see cref="FloodBytes"/>, the soft report, by design.
+        /// </summary>
+        public long MaxQueuedBytes { get; set; } = 64 << 20;
 
         /// <summary>How long an event may wait for the guest's answer before <see cref="MirrorTrouble.Hung"/> is reported.</summary>
         public int HangMilliseconds { get; set; } = 5000;
@@ -244,48 +267,36 @@ namespace BlazorNative.Mirror
         /// At the host's frame, before its update: takes what the guest sent and applies whole batches, in order, up to
         /// <see cref="MaxBytesPerFrame"/>; reports a flooding, hung or ended guest. Whether the nested document changed.
         /// </summary>
-        /// <exception cref="MirrorFormatException">A batch of another encoding version, or malformed: the view is closed first.</exception>
+        /// <remarks>
+        /// Never throws for what the guest sent: a batch of another encoding version, a malformed one, or one past the limits
+        /// closes the view and reports <see cref="MirrorTrouble.Refused"/>.
+        /// </remarks>
         public bool Apply()
         {
             if (State != MirrorState.Open)
                 return false;
-            while (_channel.TryReceive(out byte[] message))
-            {
-                _queue.Enqueue(message);
-                QueuedBytes += message.Length;
-            }
+            if (!Take())
+                return true;                                        // refused: the view is gone
             long start = Stopwatch.GetTimestamp();
-            int spent = 0;
-            bool applied = false;
-            while (_queue.Count > 0 && State == MirrorState.Open)
+            bool applied, headChanged;
+            try
             {
-                byte[] next = _queue.Peek();
-                if (applied && spent + next.Length > MaxBytesPerFrame)
-                    break;
-                _queue.Dequeue();
-                QueuedBytes -= next.Length;
-                spent += next.Length;
-                try
-                {
-                    ApplyMessage(next);
-                }
-                catch (Exception e) when (e is MirrorFormatException or InvalidCastException or ArgumentOutOfRangeException or InvalidOperationException)
-                {
-                    Close("a batch could not be applied");
-                    throw e as MirrorFormatException ?? new MirrorFormatException($"a batch names what it did not make: {e.Message}");
-                }
-                applied = true;
+                (applied, headChanged) = ApplyQueued();
+            }
+            catch (Exception e) when (State == MirrorState.Open)
+            {
+                // Whatever a batch makes the engine throw (a reference node that is not a child, a cast, an index) is the
+                // guest's: its view is in an unknown state, and closing it is all the host can do. A host's handler that
+                // throws after the view stopped is not caught here.
+                Refuse(e as MirrorFormatException ?? new MirrorFormatException($"{e.GetType().Name}: {e.Message}"));
+                return true;
             }
             if (State != MirrorState.Open)
                 return true;
             if (applied)
             {
-                _batchApplied = true;
-                if (View == null)
-                    MakeView();
-                Listen();
                 LastApplyMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                if (ReadHead())
+                if (headChanged)
                     HeadChanged?.Invoke(this);
                 if (_locationChanged)
                 {
@@ -301,6 +312,54 @@ namespace BlazorNative.Mirror
             }
             Watch();
             return applied;
+        }
+
+        /// <summary>
+        /// Takes what the guest sent into the queue, without applying it: past <see cref="MaxQueuedBytes"/> the view is
+        /// refused. <see cref="Apply"/> takes first; a host's pass that does not draw (minimised, suspended) calls this
+        /// (<see cref="MirrorViews.Take"/>), so what a guest sends is bounded whether the host draws or not. Whether the view
+        /// is still open.
+        /// </summary>
+        public bool Take()
+        {
+            if (State != MirrorState.Open)
+                return false;
+            while (_channel.TryReceive(out byte[] message))
+            {
+                _queue.Enqueue(message);
+                QueuedBytes += message.Length;
+                if (QueuedBytes > MaxQueuedBytes)
+                {
+                    Refuse(new MirrorFormatException($"the guest sent more than {MaxQueuedBytes} B the host has not applied"));
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Whole batches applied in order up to <see cref="MaxBytesPerFrame"/>, the view made and listened to: whether any was, and whether the head's title or icon changed.</summary>
+        private (bool Applied, bool HeadChanged) ApplyQueued()
+        {
+            int spent = 0;
+            bool applied = false;
+            while (_queue.Count > 0 && State == MirrorState.Open)
+            {
+                byte[] next = _queue.Peek();
+                if (applied && spent + next.Length > MaxBytesPerFrame)
+                    break;
+                _queue.Dequeue();
+                QueuedBytes -= next.Length;
+                spent += next.Length;
+                ApplyMessage(next);
+                applied = true;
+            }
+            if (!applied || State != MirrorState.Open)
+                return (applied, false);
+            _batchApplied = true;
+            if (View == null)
+                MakeView();
+            Listen();
+            return (true, ReadHead());
         }
 
         /// <summary><see cref="Title"/> and <see cref="Icon"/> from the head as it is now; whether either changed.</summary>
@@ -370,7 +429,7 @@ namespace BlazorNative.Mirror
             }
             else
                 (_floodFrames, _floodReported) = (0, false);
-            if (_unansweredSince >= 0 && Clock() - _unansweredSince > HangMilliseconds)
+            if (_waitingSince >= 0 && Clock() - _waitingSince > HangMilliseconds)
             {
                 if (!_hangReported)
                 {
@@ -416,7 +475,7 @@ namespace BlazorNative.Mirror
                 case MirrorOp.CreateElement:
                 {
                     int id = reader.Id(), name = reader.Id();
-                    Element element = Document.CreateElement(_atoms[name]);
+                    Element element = Document.CreateElement(Atom(name));
                     Add(id, element);
                     _ids.Add(element, id);
                     break;
@@ -434,7 +493,10 @@ namespace BlazorNative.Mirror
                     Node node = Known(reader.Id());
                     var parent = (ParentNode)Known(reader.Id());
                     int before = reader.Id();
-                    parent.InsertBefore(node, before == 0 ? null : Known(before));
+                    Node reference = before == 0 ? null : Known(before);
+                    if (reference != null && reference.Parent != parent)
+                        throw new MirrorFormatException($"a batch inserts before node {before}, which is not a child of the parent");
+                    parent.InsertBefore(node, reference);
                     break;
                 }
                 case MirrorOp.Remove:
@@ -447,21 +509,21 @@ namespace BlazorNative.Mirror
                 {
                     int id = reader.Id(), name = reader.Id();
                     string value = reader.String();
-                    (EventAttribute kind, UiEventType type) = _eventNames[name];
+                    (EventAttribute kind, UiEventType type) = EventName(name);
                     if (kind != EventAttribute.None)
                         SetMask(id, kind, type, true);
                     else
-                        ((Element)Known(id)).SetAttribute(_atoms[name], value);
+                        ((Element)Known(id)).SetAttribute(Atom(name), value);
                     break;
                 }
                 case MirrorOp.RemoveAttribute:
                 {
                     int id = reader.Id(), name = reader.Id();
-                    (EventAttribute kind, UiEventType type) = _eventNames[name];
+                    (EventAttribute kind, UiEventType type) = EventName(name);
                     if (kind != EventAttribute.None)
                         SetMask(id, kind, type, false);
                     else
-                        ((Element)Known(id)).RemoveAttribute(_atoms[name]);
+                        ((Element)Known(id)).RemoveAttribute(Atom(name));
                     break;
                 }
                 case MirrorOp.SetText:
@@ -505,8 +567,8 @@ namespace BlazorNative.Mirror
                     break;
                 case MirrorOp.Acknowledge:
                     _acknowledged = reader.Id();
-                    if (_acknowledged >= _eventSequence)
-                        _unansweredSince = -1;
+                    if (_waitingSince >= 0 && _acknowledged >= _waitingFor)
+                        (_waitingFor, _waitingSince) = _acknowledged >= _eventSequence ? (0, -1L) : (_eventSequence, Clock());
                     break;
                 case MirrorOp.Focus or MirrorOp.ScrollIntoView:
                     _calls.Add((op, reader.Id(), reader.Byte() != 0));
@@ -517,6 +579,8 @@ namespace BlazorNative.Mirror
                 case MirrorOp.Measure:
                 {
                     int id = reader.Id();
+                    if (Known(id) is not Element)
+                        throw new MirrorFormatException($"a batch measures node {id}, which is not an element");
                     if (_measured.TryAdd(id, (float.NaN, 0, 0, 0)))
                         _measuredIds.Add(id);
                     _measureNew = true;
@@ -544,6 +608,8 @@ namespace BlazorNative.Mirror
 
         private void Add(int id, Node node)
         {
+            if (id <= MutationFeed.DocumentId || id > MaxNodes)
+                throw new MirrorFormatException(id > MaxNodes ? $"a batch makes node {id}, past the most a view holds ({MaxNodes})" : $"a batch makes node {id}, which no guest makes");
             if (id >= _nodes.Length)
             {
                 int size = Math.Max(_nodes.Length * 2, id + 1);
@@ -557,6 +623,12 @@ namespace BlazorNative.Mirror
         }
 
         private Node Known(int id) => NodeOf(id) ?? throw new MirrorFormatException($"a batch names node {id}, which it has not made");
+
+        private int Atom(int name) => (uint)name < (uint)_atoms.Count ? _atoms[name] : throw UndefinedName(name);
+
+        private (EventAttribute Kind, UiEventType Type) EventName(int name) => (uint)name < (uint)_eventNames.Count ? _eventNames[name] : throw UndefinedName(name);
+
+        private static MirrorFormatException UndefinedName(int name) => new MirrorFormatException($"a batch uses name {name}, which it has not defined");
 
         private void Release(int id)
         {
@@ -577,7 +649,7 @@ namespace BlazorNative.Mirror
         /// <summary>The person changed the control in an event the guest has not answered yet: its value here is newer than the guest's.</summary>
         private bool Newer(int id)
         {
-            if (_changed[id] <= _acknowledged)
+            if ((uint)id >= (uint)_changed.Length || _changed[id] <= _acknowledged)
                 return false;
             DroppedStates++;
             return true;
@@ -786,8 +858,8 @@ namespace BlazorNative.Mirror
             if (change && control != null)
                 _changed[target] = sequence;
             _channel.Send(_out.Message);
-            if (_unansweredSince < 0)
-                _unansweredSince = Clock();
+            if (_waitingSince < 0)
+                (_waitingFor, _waitingSince) = (sequence, Clock());
         }
 
         /// <summary>
@@ -914,6 +986,14 @@ namespace BlazorNative.Mirror
             _out.String(reason);
             _channel.Send(_out.Message);
             Drop(MirrorState.Closed);
+        }
+
+        /// <summary>What the guest sent is not taken: the view closed with the reason, which the guest is told, and reported.</summary>
+        private void Refuse(MirrorFormatException why)
+        {
+            Close("a batch was refused: " + why.Message);
+            EndReason = "a batch was refused: " + why.Message;
+            Trouble?.Invoke(this, MirrorTrouble.Refused);
         }
 
         private void End(string reason)

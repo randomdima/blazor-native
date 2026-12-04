@@ -539,7 +539,8 @@ internal sealed class Request
 /// <remarks>
 /// Its limits (Web-Mirror-Plan.md WM4, <see cref="WebMirrorOptions"/>): a viewer more than
 /// <see cref="WebMirrorOptions.MaxQueuedBytes"/> behind is dropped, its socket aborted off the UI thread and its queue
-/// freed with it, for its script to reconnect to a fresh snapshot; a message over
+/// freed with it, for its script to reconnect to a fresh snapshot; one whose own messages wait for the app past that many
+/// bytes (a host that does not draw takes none) is closed; a message over
 /// <see cref="WebMirrorOptions.MaxMessageBytes"/>, or more than <see cref="WebMirrorOptions.MaxMessagesPerSecond"/> or 16
 /// times the largest message's bytes in a second, closes the connection. Each ends this connection only.
 /// </remarks>
@@ -548,7 +549,7 @@ internal sealed class ViewerConnection(WebSocket socket, WebMirrorOptions limits
     private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _abort = new CancellationTokenSource();
     private readonly TaskCompletionSource _done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    private long _queued;
+    private long _queued, _unread;
     private string _ended;
 
     /// <summary>Its viewer in the fan-out, once the UI thread took it in; the UI thread's alone.</summary>
@@ -566,6 +567,12 @@ internal sealed class ViewerConnection(WebSocket socket, WebMirrorOptions limits
 
     /// <summary>The bytes queued and not yet taken by the socket.</summary>
     public long Queued => Interlocked.Read(ref _queued);
+
+    /// <summary>The bytes of its messages handed to the app and not yet taken (<see cref="Taken"/>).</summary>
+    public long Unread => Interlocked.Read(ref _unread);
+
+    /// <summary>The app took <paramref name="message"/>, one of this viewer's; on the UI thread.</summary>
+    public void Taken(byte[] message) => Interlocked.Add(ref _unread, -message.Length);
 
     /// <summary>Why the connection was ended on this side, over a limit; null while open, or when the viewer left or the app closed.</summary>
     public string Ended => Volatile.Read(ref _ended);
@@ -684,7 +691,16 @@ internal sealed class ViewerConnection(WebSocket socket, WebMirrorOptions limits
                     return;
                 }
                 if (part.MessageType == WebSocketMessageType.Binary)
+                {
+                    long unread = Interlocked.Add(ref _unread, length);
+                    if (unread > length && unread > limits.MaxQueuedBytes)
+                    {
+                        Interlocked.Add(ref _unread, -length);
+                        Refuse($"more than {limits.MaxQueuedBytes} B of its messages wait for the app");
+                        return;
+                    }
                     received(this, buffer.AsSpan(0, length).ToArray());
+                }
                 length = 0;
             }
         }

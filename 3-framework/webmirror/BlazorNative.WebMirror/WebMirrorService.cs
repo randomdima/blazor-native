@@ -186,11 +186,12 @@ public sealed class WebMirrorService : IUiPageCompanion
 
     /// <summary>
     /// On the UI thread after each update: viewers that left dropped, those that joined added, then what changed sent, each
-    /// joiner's first batch the document as it stands. Nothing to do and nothing allocated with no viewer.
+    /// joiner's first batch the document as it stands. Nothing to do and nothing allocated with no viewer, once the count
+    /// says so: the last viewer may have been dropped by <see cref="Receive"/>, before this update.
     /// </summary>
     public void Flush()
     {
-        if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
+        if (_fanOut == null || _joins.IsEmpty && _leaves.IsEmpty && _fanOut.Viewers == 0 && _viewers == 0 && _frames.Count == 0 && _waiting.Count == 0)
             return;
         TakeViewers();
         int viewers = _viewers;
@@ -257,6 +258,7 @@ public sealed class WebMirrorService : IUiPageCompanion
         SetLocation();
         while (_events.TryDequeue(out (ViewerConnection From, byte[] Message) received))
         {
+            received.From.Taken(received.Message);
             if (received.From.Viewer == null)
                 continue;
             try

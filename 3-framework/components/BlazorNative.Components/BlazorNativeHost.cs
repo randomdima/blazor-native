@@ -161,7 +161,11 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         Mount(rendered);
         page.WantsFrame = _views != null ? () => Renderer.Window.FrameRequested || _load != null || _views.WantsFrame : () => Renderer.Window.FrameRequested || _load != null;
         page.BeforeFrame = Pump;
-        page.WhileSuspended = () => Renderer.RunQueued();
+        page.WhileSuspended = () =>
+        {
+            _views?.Take();
+            Renderer.RunQueued();
+        };
         Follow();
         AttachCompanions(page);
         return page;
@@ -436,10 +440,12 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
     /// <summary>
     /// Before each frame (the page's <see cref="UiPage.BeforeFrame"/>): the components' queued work, a load of the app asked
     /// for (<see cref="UiNavigationManager"/>), the window's title from the page's, the listeners on the document's root
-    /// element, a focus by selector that waited for the first frame, then the window's frame callbacks.
+    /// element, a focus by selector that waited for the first frame, then the window's frame callbacks. What the host's
+    /// views' guests sent is taken first, as on a suspended pass, so a minimised host, which draws nothing, bounds it too.
     /// </summary>
     public void Pump()
     {
+        _views?.Take();
         Renderer.RunQueued();
         LoadIfAsked();
         Follow();

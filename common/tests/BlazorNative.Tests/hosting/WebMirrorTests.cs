@@ -588,6 +588,12 @@ public class WebMirrorTests
 
         broken.Post([0x42, 0x4E, 0x4D, 0x52, 3, 0, (byte)MirrorMessage.Events, 0, 0x80]);
         Assert.Equal(MirrorMessage.Close, MirrorEncoding.KindOf(broken.Next()));
+
+        // A Navigate of 13 bytes whose URL length is 0x80000000 (Tech-Debt W54, os.net's Desktop-Plan DN1): its viewer alone.
+        using var overflowing = new SocketViewer(app);
+        overflowing.Apply();
+        overflowing.Post([0x42, 0x4E, 0x4D, 0x52, 4, 0, (byte)MirrorMessage.Navigate, 0, 0x80, 0x80, 0x80, 0x80, 0x08]);
+        Assert.Equal(MirrorMessage.Close, MirrorEncoding.KindOf(overflowing.Next()));
         other.Post(Click(1, 2, button));
         other.ApplyUntil(() => other.Applier.Document.GetElementById("count").TextContent == "Current count: 1");
         Assert.Null(Wait(Receive(broken.Socket)));                          // then the WebSocket's close
@@ -721,6 +727,48 @@ public class WebMirrorTests
             while (received.TryDequeue(out byte[] message))
                 reading.Send(message);
         }
+    }
+
+    /// <summary>
+    /// A viewer whose messages the app does not take (it does not draw: minimised, suspended) is closed once they pass the
+    /// limit, not queued without bound (Tech-Debt W56, os.net's Desktop-Plan DN3); the app takes the rest and runs on.
+    /// </summary>
+    [Fact]
+    public void AViewersMessagesTheAppDoesNotTakeAreBoundedByItsLimit()
+    {
+        const int Limit = 16 << 10;
+        using var app = new MirroredApp(limits: options => options.MaxQueuedBytes = Limit);
+        using var viewer = new SocketViewer(app);
+        viewer.Apply();
+        ViewerConnection connection = app.Mirror.Server.Connections.Single();
+        int field = app.Document.GetElementById("increment").FeedId;
+        string kilobytes = new string('x', 2048);
+        for (int sequence = 1; sequence <= 20; sequence++)
+        {
+            try
+            {
+                viewer.Post(Event(1, sequence, field, "input", w =>
+                {
+                    w.Byte(1);
+                    w.String(kilobytes);
+                    w.UInt(0);
+                    w.UInt(0);
+                }));
+            }
+            catch (Exception e) when (e is WebSocketException or IOException or OperationCanceledException)
+            {
+                break;                                                      // closed by the server meanwhile
+            }
+        }
+        var clock = Stopwatch.StartNew();
+        while (connection.Ended == null && clock.Elapsed < TimeSpan.FromSeconds(10))
+            Thread.Sleep(5);
+        Assert.Equal($"more than {Limit} B of its messages wait for the app", connection.Ended);
+        Assert.InRange(connection.Unread, Limit - 4096, Limit);
+        while (app.Mirror.Viewers > 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+            app.Frame();
+        Assert.Equal(0, app.Mirror.Viewers);
+        Assert.Equal(0, connection.Unread);
     }
 
     /// <summary>

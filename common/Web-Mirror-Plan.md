@@ -360,3 +360,13 @@ With WM3's first part pulled forward, at the user's request for a demo: a browse
   - `Sdk`: the project built natively, as WebAssembly and with `-p:BlazorNativeWebMirror=false`, published with `-p:UiDemoWeb=true` (`web/` beside it), and run headless with the Chromium check above.
 - **Left:** Tech-Debt W52 (a mirror only the variable started is not in the app's services, so UiDemo's panel does not see it), W53 (the WebAssembly build's `dotnet run` answers 404 at its root).
 - **For a consumer:** `WebMirrorService` gains `Urls`, `WebAppUrl` and `Changed`, `WebMirrorOptions` gains `WebAppFolder` and `WebAppPath`; the variable now wins over a registration's options; `UiHost.PlatformName` is public.
+
+### After WM5: a viewer's garbage and backlog close it alone (2026-12-04)
+
+Part of Tech-Debt W54 and W56 (os.net's Desktop-Plan DN1, DN3; Mirror-Plan §9, "garbage in is a closed view", for the readers).
+
+- **Malformed messages are `MirrorFormatException`s,** the one exception `WebMirrorService.Receive` closes a viewer for: a Navigate of 13 bytes whose URL length was `0x80000000` threw `ArgumentOutOfRangeException` through `Receive` and ended the app; a character that is not a Unicode scalar and a navigation to a URL that is not absolute are refused too.
+- **A viewer's messages waiting for the app are bounded:** the app takes them before it draws, so one that does not draw (minimised, suspended) queued them without bound. `ViewerConnection` counts the bytes it handed on and the app has not taken (`Unread`); past `WebMirrorOptions.MaxQueuedBytes` (one message alone always passes, as on the way out) it closes with the reason.
+- **Found: the viewer count stayed stale** when the last viewer was dropped by `Receive` (a viewer leaving with events pending): `Flush` returned early on an empty fan-out before updating `Viewers` or raising `Changed`. It now returns early only once the count says none.
+- **Proof.** `WebMirrorTests.AnUnknownEventIsDroppedAndAMalformedMessageClosesOnlyItsViewer` sends the 13-byte Navigate from a second viewer; `AViewersMessagesTheAppDoesNotTakeAreBoundedByItsLimit` posts 2 KB input events to an app that does not take them under a 16 KB limit: the connection closes with the reason, at most the limit unread, and the count drops to 0.
+- **For a consumer:** `WebMirrorOptions.MaxQueuedBytes` bounds both ways now.

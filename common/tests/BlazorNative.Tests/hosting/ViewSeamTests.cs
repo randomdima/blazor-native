@@ -397,6 +397,58 @@ public class ViewSeamTests
         Assert.Same(shown, host.Page.View.Frames.ViewOf(frame));
     }
 
+    /// <summary>
+    /// A guest sending garbage and one ending at once, each in a plain <c>iframe</c> of the host's page (Tech-Debt W55, W56;
+    /// os.net's Desktop-Plan DN2, DN3): the first's view is closed and reported, never the host; both are forgotten and
+    /// started once, not again by their frames at every frame; the first opens again when the host asks.
+    /// </summary>
+    [Fact]
+    public void GarbageOrAnEndClosesAViewOnceWhichOpensAgainOnlyWhenAsked()
+    {
+        int bad = 0, quitter = 0;
+        byte[] garbage = [.. "BNMR"u8, 4, 0, (byte)MirrorMessage.Batch, 0, 1, 0, 200];
+        BlazorNativeHostBuilder builder = BlazorNativeHostBuilder.CreateDefault();
+        builder.HostPageMarkup = """<!DOCTYPE html><html><head></head><body><iframe src="/apps/bad/"></iframe><iframe src="/apps/quitter/"></iframe></body></html>""";
+        builder.Views.Add("bad", _ =>
+        {
+            Interlocked.Increment(ref bad);
+            UiViewConnection.Current!.Channel.Send(garbage);
+            return 0;
+        });
+        builder.Views.Add("quitter", _ =>
+        {
+            Interlocked.Increment(ref quitter);
+            return 0;
+        });
+        using BlazorNativeHost host = builder.Build();
+        var text = (TextPort)TextPorts.Vendored;
+        host.Start(text, new GlyphCache(text));
+        BlazorNativeViews views = Views(host);
+        var seen = new List<UiView>();
+        views.Changed += view =>
+        {
+            if (!seen.Contains(view))
+                seen.Add(view);
+        };
+        Until(host, () => seen.Count >= 2 && views.Views.Count == 0, "both views opened and gone");
+        UiView first = seen.First(view => view.Name == "bad");
+        Assert.Equal(MirrorState.Closed, first.State);
+        Assert.Equal("a batch was refused: a batch holds an unknown record (200)", first.Applier.EndReason);
+        Assert.True(Ended(first.Unloaded!), "the refused view's guest did not end");
+        for (int i = 0; i < 50; i++)
+        {
+            Frame(host);
+            Thread.Sleep(2);
+        }
+        Assert.Equal((1, 1), (Volatile.Read(ref bad), Volatile.Read(ref quitter)));
+        Assert.Null(views["bad"]);
+
+        UiView again = views.Open("bad");
+        Assert.NotSame(first, again);
+        Until(host, () => again.State != MirrorState.Open, "the view opened again and refused again");
+        Assert.Equal(2, Volatile.Read(ref bad));
+    }
+
     [Fact]
     public void ArrivalsAndWakesEndTheWaitsThatReplacedPolling()
     {

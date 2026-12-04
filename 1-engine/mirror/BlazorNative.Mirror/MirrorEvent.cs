@@ -31,7 +31,10 @@ namespace BlazorNative.Mirror
             (e.X, e.Y) = (reader.Float(), reader.Float());
             e.Button = reader.Int();
             e.Key = MirrorNames.Key(reader.Utf8());
-            e.Text = (int)reader.UInt();
+            uint text = reader.UInt();
+            if (text != 0 && !System.Text.Rune.IsValid(text))
+                throw new MirrorFormatException($"an event's character {text:X} is not a Unicode scalar");
+            e.Text = (int)text;
             e.Modifiers = MirrorNames.Modifiers(reader.UInt());
             (e.DeltaX, e.DeltaY) = (reader.Int(), reader.Int());
             e.Touch = reader.Byte() != 0;

@@ -175,6 +175,77 @@ public class MirrorFanOutTests
         Assert.Throws<MirrorFormatException>(() => fanOut.Receive(navigating.Handle, MirrorEncoding.Close("no")));
     }
 
+    /// <summary>
+    /// Whatever a viewer sends that does not follow the encoding is a <see cref="MirrorFormatException"/>, the one exception
+    /// a viewer's connection is closed for, never another (Tech-Debt W54, os.net's Desktop-Plan DN1): a 13-byte Navigate
+    /// whose URL length is <c>0x80000000</c>, an event's type of length <c>uint.MaxValue</c>, ids past <c>int.MaxValue</c>,
+    /// a typed character that is not a Unicode scalar (a lone surrogate), a URL that is not absolute.
+    /// </summary>
+    [Fact]
+    public void AViewersGarbageIsAFormatErrorAndNothingElse()
+    {
+        Document document = MutationFeedTests.Parse();
+        using var fanOut = new MirrorFanOut(document);
+        fanOut.SetLocation("https://app.invalid/now", "https://app.invalid/");
+        var viewer = new Viewer(fanOut);
+        fanOut.Flush();
+        viewer.Apply();
+        byte[][] garbage =
+        [
+            [.. "BNMR"u8, 4, 0, (byte)MirrorMessage.Navigate, 0, 0x80, 0x80, 0x80, 0x80, 0x08],
+            Events(w => { w.UInt(1); w.UInt(1); w.UInt(uint.MaxValue); }),
+            Events(w => Key(w, 0x80000000u, 'a')),
+            Events(w => Key(w, 1, 0xD800u)),
+            Events(w => Key(w, 1, 0x110000u)),
+            Navigate("not a url"),
+        ];
+        Assert.Equal(13, garbage[0].Length);
+        foreach (byte[] message in garbage)
+        {
+            try
+            {
+                fanOut.Receive(viewer.Handle, message);
+                Assert.Fail($"{Convert.ToHexString(message)} was taken");
+            }
+            catch (Exception e) when (e is not MirrorFormatException and not Xunit.Sdk.XunitException)
+            {
+                Assert.Fail($"{Convert.ToHexString(message)}: {e.GetType().Name}: {e.Message}");
+            }
+            catch (MirrorFormatException)
+            {
+            }
+        }
+
+        // A keydown on the document with the typed character, whole, its sequence given.
+        static void Key(MirrorWriter w, uint sequence, uint text)
+        {
+            w.UInt(sequence);
+            w.UInt(1);
+            w.Utf8("keydown"u8);
+            w.Float(0);
+            w.Float(0);
+            w.Int(-1);
+            w.Utf8("a"u8);
+            w.UInt(text);
+            w.UInt(0);
+            w.Int(0);
+            w.Int(0);
+            w.Byte(0);
+            w.Byte(0);
+        }
+
+        // An events message: what the viewer applied, then one Event record started by the writer.
+        static byte[] Events(Action<MirrorWriter> record)
+        {
+            var writer = new MirrorWriter();
+            writer.Begin(MirrorMessage.Events);
+            writer.UInt(1);
+            writer.Op(MirrorOp.Event);
+            record(writer);
+            return writer.Message.ToArray();
+        }
+    }
+
     private static byte[] Navigate(string url)
     {
         var writer = new MirrorWriter();

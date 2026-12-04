@@ -154,12 +154,20 @@ namespace BlazorNative.Mirror
         /// state; what is the app's, a link's following, its listeners do. Navigate: <see cref="NavigationRequested"/>. The
         /// events and navigations handled.
         /// </summary>
-        /// <exception cref="MirrorFormatException">Neither events nor a navigation, or malformed.</exception>
+        /// <exception cref="MirrorFormatException">
+        /// Neither events nor a navigation, or malformed (a navigation to a URL that is not absolute, a typed character that
+        /// is not a Unicode scalar): the one exception a viewer's message raises, so its connection alone is closed.
+        /// </exception>
         public int Receive(MirrorViewer viewer, ReadOnlySpan<byte> message)
         {
             var reader = new MirrorReader(message, out MirrorMessage kind);
             if (kind == MirrorMessage.Navigate)
-                return Navigate(viewer, reader.String());
+            {
+                string url = reader.String();
+                if (url != null && !Uri.TryCreate(url, UriKind.Absolute, out _))
+                    throw new MirrorFormatException("a viewer's navigation is not to an absolute URL");
+                return Navigate(viewer, url);
+            }
             if (kind != MirrorMessage.Events)
                 throw new MirrorFormatException($"a viewer sends only events and navigations, not {kind}");
             int seen = reader.Id(), handled = 0;

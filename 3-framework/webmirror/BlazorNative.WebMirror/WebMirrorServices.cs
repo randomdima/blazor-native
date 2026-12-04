@@ -61,7 +61,9 @@ public sealed class WebMirrorOptions
     /// <summary>
     /// The most bytes queued for a viewer and not yet taken by its socket. A viewer that falls further behind (a stalled
     /// tab, a slow link under a flood of changes) is dropped, its queue freed, and its script reconnects for a fresh
-    /// snapshot (Web-Mirror-Plan.md WM4); a message alone in the queue is always taken, however large.
+    /// snapshot (Web-Mirror-Plan.md WM4); a message alone in the queue is always taken, however large. The same bounds a
+    /// viewer's own messages waiting for the app, which takes them before it draws (a minimised or suspended app takes
+    /// none): past it that viewer's connection is closed.
     /// </summary>
     public int MaxQueuedBytes { get; set; } = 4 << 20;
 

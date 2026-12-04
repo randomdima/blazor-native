@@ -279,7 +279,14 @@ namespace BlazorNative.Mirror
             throw new MirrorFormatException("a mirror message's number runs past 32 bits");
         }
 
-        public int Id() => (int)UInt();
+        /// <summary>An id or a sequence: never past <c>int.MaxValue</c>, so never negative.</summary>
+        public int Id()
+        {
+            uint value = UInt();
+            if (value > int.MaxValue)
+                throw new MirrorFormatException($"a mirror message's id {value} is past {int.MaxValue}");
+            return (int)value;
+        }
 
         public int Int()
         {
@@ -289,7 +296,7 @@ namespace BlazorNative.Mirror
 
         public float Float()
         {
-            if (_at + 4 > _data.Length)
+            if (_data.Length - _at < 4)
                 throw Truncated();
             float value = BinaryPrimitives.ReadSingleLittleEndian(_data[_at..]);
             _at += 4;
@@ -299,12 +306,9 @@ namespace BlazorNative.Mirror
         /// <summary>A string's UTF-8 bytes, without decoding; empty for null.</summary>
         public ReadOnlySpan<byte> Utf8()
         {
-            uint length = UInt();
-            if (length == 0)
+            int bytes = StringBytes();
+            if (bytes < 0)
                 return default;
-            int bytes = (int)(length - 1);
-            if (bytes < 0 || _at + bytes > _data.Length)
-                throw Truncated();
             ReadOnlySpan<byte> value = _data.Slice(_at, bytes);
             _at += bytes;
             return value;
@@ -312,15 +316,24 @@ namespace BlazorNative.Mirror
 
         public string String()
         {
-            uint length = UInt();
-            if (length == 0)
+            int bytes = StringBytes();
+            if (bytes < 0)
                 return null;
-            int bytes = (int)(length - 1);
-            if (bytes < 0 || _at + bytes > _data.Length)
-                throw Truncated();
             string value = bytes == 0 ? "" : Encoding.UTF8.GetString(_data.Slice(_at, bytes));
             _at += bytes;
             return value;
+        }
+
+        /// <summary>A string's length in bytes, within what is left of the message; -1 for null.</summary>
+        private int StringBytes()
+        {
+            uint length = UInt();
+            if (length == 0)
+                return -1;
+            // Compared unsigned and against what is left: _at + bytes overflows for a length near int.MaxValue.
+            if (length - 1 > (uint)(_data.Length - _at))
+                throw Truncated();
+            return (int)(length - 1);
         }
 
         private static MirrorFormatException Truncated() => new MirrorFormatException("a mirror message ends inside a record");

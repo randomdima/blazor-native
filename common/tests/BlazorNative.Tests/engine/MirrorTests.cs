@@ -8,7 +8,7 @@ namespace BlazorNative.Tests;
 /// The mirror and the applier on documents alone (Mirror-Plan.md N5; ER11–ER13, ER16, ER17, ER19): a guest document's
 /// changes cross as bytes and apply to an equal nested document; events come back as data, stale ones dropped; declared
 /// defaults are prevented in the host; the newer value wins and keeps the caret; a flooding guest is bounded and reported;
-/// each end of a view's life.
+/// each end of a view's life; garbage and floods close the view alone.
 /// </summary>
 [Collection(TextPorts.Collection)]
 public class MirrorTests
@@ -77,10 +77,219 @@ public class MirrorTests
 
         (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
         var applier = new MirrorApplier(host, TextPorts.Vendored);
+        var troubles = new List<MirrorTrouble>();
+        applier.Trouble += (_, trouble) => troubles.Add(trouble);
         guest.Send(message);
-        Assert.Throws<MirrorFormatException>(() => applier.Apply());
+        applier.Apply();
         Assert.Equal(MirrorState.Closed, applier.State);
+        Assert.Equal([MirrorTrouble.Refused], troubles);
+        Assert.Equal("a batch was refused: a mirror message of encoding version 5; this side reads versions 1 to 4", applier.EndReason);
         Assert.Null(applier.Document);
+    }
+
+    /// <summary>A batch as a guest's would be, its records written by <paramref name="records"/>.</summary>
+    private static byte[] Batch(Action<MirrorWriter> records)
+    {
+        var writer = new MirrorWriter();
+        writer.Begin(MirrorMessage.Batch);
+        writer.UInt(1);
+        writer.Byte(0);
+        records(writer);
+        return writer.Message.ToArray();
+    }
+
+    private static void Define(MirrorWriter writer, string name)
+    {
+        writer.Op(MirrorOp.DefineName);
+        writer.String(name);
+    }
+
+    private static void Create(MirrorWriter writer, uint id, int name)
+    {
+        writer.Op(MirrorOp.CreateElement);
+        writer.UInt(id);
+        writer.UInt(name);
+    }
+
+    /// <summary>
+    /// Garbage from a guest (Tech-Debt W54, W55; os.net's Desktop-Plan DN1, DN2) closes its view and is reported, and
+    /// <see cref="MirrorApplier.Apply"/> never throws: lengths and ids past <c>int.MaxValue</c>, ids never made, a reference
+    /// node that is not the parent's child, names never defined, a record of another kind. The guest is told, the frame
+    /// shows nothing, and the host's own focus stays.
+    /// </summary>
+    [Fact]
+    public void GarbageFromAGuestClosesItsViewAndIsReportedNeverThrown()
+    {
+        var batches = new Dictionary<string, byte[]>
+        {
+            ["a string's length past int.MaxValue"] = Batch(w => { w.Op(MirrorOp.SetValue); w.UInt(1); w.UInt(0x80000000u); }),
+            ["a string's length of uint.MaxValue"] = Batch(w => { w.Op(MirrorOp.SetValue); w.UInt(1); w.UInt(uint.MaxValue); }),
+            ["an id past int.MaxValue"] = Batch(w => { Define(w, "div"); Create(w, 0x80000000u, 0); }),
+            ["a value for an id never made"] = Batch(w => { w.Op(MirrorOp.SetValue); w.UInt(1_000_000); w.String("x"); }),
+            ["a check of an id never made"] = Batch(w => { w.Op(MirrorOp.Check); w.UInt(1_000_000); }),
+            ["an insert before a node not the parent's child"] = Batch(w =>
+            {
+                Define(w, "div");
+                for (uint id = 900; id <= 902; id++)
+                    Create(w, id, 0);
+                w.Op(MirrorOp.Insert);
+                w.UInt(900);
+                w.UInt(901);
+                w.UInt(902);
+            }),
+            ["a node inserted into itself"] = Batch(w => { Define(w, "div"); Create(w, 900, 0); w.Op(MirrorOp.Insert); w.UInt(900); w.UInt(900); w.UInt(0); }),
+            ["a name never defined"] = Batch(w => Create(w, 900, 10_000)),
+            ["an attribute on a text"] = Batch(w => { Define(w, "id"); w.Op(MirrorOp.CreateText); w.UInt(900); w.String("t"); w.Op(MirrorOp.SetAttribute); w.UInt(900); w.UInt(0); w.String("x"); }),
+            ["a measure of an id never made"] = Batch(w => { w.Op(MirrorOp.Measure); w.UInt(1_000_000); }),
+            ["a record of another kind"] = Batch(w => w.Byte(200)),
+            ["a message of another kind"] = [.. "BNMR"u8, 4, 0, (byte)MirrorMessage.Frame, 0],
+        };
+        foreach ((string what, byte[] batch) in batches)
+        {
+            var host = new MirrorHost(before: """<button id="own">own</button>""");
+            var guest = new Listening(host.GuestChannel);
+            host.Settle(guest.Pump);
+            host.Interaction.Focus(host.Document.GetElementById("own"), visible: true);
+            var troubles = new List<MirrorTrouble>();
+            host.Applier.Trouble += (_, trouble) => troubles.Add(trouble);
+            host.GuestChannel.Send(batch);
+            try
+            {
+                host.FrameUpdate();
+            }
+            catch (Exception e)
+            {
+                Assert.Fail($"{what}: {e.GetType().Name} escaped Apply: {e.Message}");
+            }
+            Assert.True(host.Applier.State == MirrorState.Closed, $"{what}: the view is {host.Applier.State}");
+            Assert.True(troubles.SequenceEqual([MirrorTrouble.Refused]), $"{what}: reported {string.Join(", ", troubles)}");
+            Assert.StartsWith("a batch was refused: ", host.Applier.EndReason);
+            guest.Pump();
+            Assert.True(guest.Mirror.Closed, what);
+            Assert.Equal(host.Applier.EndReason, guest.Mirror.CloseReason);
+            host.FrameUpdate();
+            Assert.Null(host.View.Frames.ViewOf(host.Frame));
+            Assert.Same(host.Document.GetElementById("own"), host.Interaction.Focused);
+        }
+    }
+
+    /// <summary>
+    /// What a guest may make is capped (Tech-Debt W56, Desktop-Plan DN3): an id past <see cref="MirrorApplier.MaxNodes"/>
+    /// is refused before anything is allocated for it, and bytes queued past <see cref="MirrorApplier.MaxQueuedBytes"/> are
+    /// refused as they are taken, whether the host draws (<see cref="MirrorApplier.Apply"/>) or not
+    /// (<see cref="MirrorViews.Take"/>, a minimised or suspended host's pass).
+    /// </summary>
+    [Fact]
+    public void WhatAGuestMayMakeAndQueueIsCapped()
+    {
+        (MirrorHost host, Listening guest) = Open();
+        var troubles = new List<MirrorTrouble>();
+        host.Applier.Trouble += (_, trouble) => troubles.Add(trouble);
+        host.GuestChannel.Send(Batch(w => { Define(w, "div"); Create(w, 0x7FFFFFC0u, 0); }));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        host.FrameUpdate();
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1 << 20, $"{GC.GetAllocatedBytesForCurrentThread() - before} B allocated");
+        Assert.Equal(MirrorState.Closed, host.Applier.State);
+        Assert.Equal([MirrorTrouble.Refused], troubles);
+        Assert.Equal($"a batch was refused: a batch makes node {0x7FFFFFC0}, past the most a view holds ({host.Applier.MaxNodes})", host.Applier.EndReason);
+
+        (host, guest) = Open();
+        troubles.Clear();
+        host.Applier.Trouble += (_, trouble) => troubles.Add(trouble);
+        host.Applier.MaxQueuedBytes = 256 << 10;
+        var text = (TextNode)guest.Document.CreateText("");
+        guest.Document.GetElementById("log").AppendChild(text);
+        string big = new string('x', 20_000);
+        for (int i = 0; i < 10; i++)
+        {
+            text.Data = big + i;
+            guest.Mirror.Flush();
+        }
+        host.Views.Take();
+        Assert.Equal(MirrorState.Open, host.Applier.State);
+        Assert.Equal(10, host.Applier.QueuedBatches);
+        for (int i = 0; i < 20; i++)
+        {
+            text.Data = big + i;
+            guest.Mirror.Flush();
+        }
+        host.Views.Take();
+        Assert.Equal(MirrorState.Closed, host.Applier.State);
+        Assert.Equal([MirrorTrouble.Refused], troubles);
+        Assert.Equal($"a batch was refused: the guest sent more than {256 << 10} B the host has not applied", host.Applier.EndReason);
+        Assert.Equal(0, host.Applier.QueuedBytes);
+    }
+
+    /// <summary>
+    /// A frame whose view stopped (Tech-Debt W56, Desktop-Plan DN3) is not opened again by the frame's next resolution, which
+    /// would restart a guest that ends at once at the frame rate: it shows nothing until its <c>src</c> changes, or the host
+    /// adds a view under its source again.
+    /// </summary>
+    [Fact]
+    public void AFrameWhoseViewStoppedIsNotReopenedUntilAsked()
+    {
+        (MirrorHost host, Listening guest) = Open();
+        int opened = 0;
+        host.Views.Opening = _ => opened++;
+        host.Applier.Trouble += (applier, _) => host.Views.Remove(MirrorHost.Source);
+        guest.Mirror.Dispose();
+        for (int i = 0; i < 5; i++)
+            host.FrameUpdate();
+        Assert.Equal(MirrorState.Ended, host.Applier.State);
+        Assert.Equal(0, opened);
+        Assert.Null(host.View.Frames.ViewOf(host.Frame));
+
+        // Added again under its source: the frame shows the new view.
+        (MirrorChannel hostEnd, MirrorChannel guestEnd) = MirrorChannel.CreatePair();
+        var again = new MirrorApplier(hostEnd, TextPorts.Vendored);
+        host.Views.Add(MirrorHost.Source, again);
+        var second = new Listening(guestEnd);
+        for (int i = 0; i < 10; i++)
+        {
+            host.FrameUpdate();
+            second.Pump();
+        }
+        Assert.Same(again.View, host.View.Frames.ViewOf(host.Frame));
+
+        // A src that changes resolves anew, through Opening.
+        again.Close();
+        host.Views.Remove(MirrorHost.Source);
+        host.FrameUpdate();
+        Assert.Equal(0, opened);
+        host.Frame.SetAttribute("src", "/apps/other/");
+        host.FrameUpdate();
+        Assert.Equal(1, opened);
+    }
+
+    /// <summary>
+    /// A guest answering every event, a little behind, under continuous input is not reported hung (Tech-Debt W58,
+    /// Desktop-Plan DN5); one that answers nothing for the time is.
+    /// </summary>
+    [Fact]
+    public void ContinuousInputAnsweredALittleBehindIsNotAHang()
+    {
+        (MirrorHost host, Listening guest) = Open();
+        long now = 0;
+        host.Applier.Clock = () => now;
+        var troubles = new List<MirrorTrouble>();
+        host.Applier.Trouble += (_, trouble) => troubles.Add(trouble);
+        for (int i = 0; i < 200; i++)
+        {
+            now += 100;
+            guest.Pump();                                                       // answers the click before this one
+            host.Interaction.PointerDown(Interaction.PrimaryButton, 50, 20);
+            host.Interaction.PointerUp(Interaction.PrimaryButton, 50, 20);
+            host.FrameUpdate();
+            Assert.True(host.Applier.EventsSent > host.Applier.EventsAnswered);
+        }
+        Assert.Empty(troubles);
+
+        now += 4000;
+        host.FrameUpdate();
+        Assert.Empty(troubles);
+        now += 2000;
+        host.FrameUpdate();
+        Assert.Equal([MirrorTrouble.Hung], troubles);
     }
 
     /// <summary>A guest of the page above with listeners of its own, and a log of what they saw.</summary>

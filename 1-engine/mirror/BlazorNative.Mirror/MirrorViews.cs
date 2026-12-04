@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using BlazorNative.Dom;
 
 namespace BlazorNative.Mirror
@@ -9,8 +10,11 @@ namespace BlazorNative.Mirror
     /// the host view's <see cref="FrameResolver"/>, and the appliers driven at the host's frames.
     /// </summary>
     /// <remarks>
-    /// The host's loop calls <see cref="Apply"/> before each update and <see cref="Shown"/> after it. A source the views do
-    /// not hold goes to the resolver that was there before (a file beside the page, say). On the host's UI thread only.
+    /// The host's loop calls <see cref="Apply"/> before each update and <see cref="Shown"/> after it, and <see cref="Take"/>
+    /// on a pass that does not update. A source the views do not hold goes to the resolver that was there before (a file
+    /// beside the page, say). A frame whose view stopped (closed, ended, refused) and was removed shows nothing until its
+    /// <c>src</c> changes or a view is added under its source again: it does not open its view again by itself, which would
+    /// restart a guest that ends at once at the frame rate. On the host's UI thread only.
     /// </remarks>
     public sealed class MirrorViews
     {
@@ -18,6 +22,7 @@ namespace BlazorNative.Mirror
         private readonly FrameResolver _otherwise;
         private readonly Dictionary<string, MirrorApplier> _views = new Dictionary<string, MirrorApplier>(StringComparer.Ordinal);
         private readonly List<MirrorApplier> _appliers = new List<MirrorApplier>();
+        private readonly ConditionalWeakTable<Element, string> _stopped = new ConditionalWeakTable<Element, string>();    // a frame whose view stopped: its src then
 
         /// <summary>Resolves <paramref name="host"/>'s frames through these views from now on.</summary>
         public MirrorViews(Interaction host)
@@ -35,6 +40,13 @@ namespace BlazorNative.Mirror
                 Remove(source, old);
             _views[source] = applier;
             _appliers.Add(applier);
+            // Stopped frames under its source resolve anew at the next update, to this view. They stay stopped until it shows
+            // in them: a view refused before that leaves them showing nothing, not opening another.
+            foreach ((Element frame, string src) in _stopped)
+            {
+                if (Find(src) == applier)
+                    _host.View.Frames.Close(frame);
+            }
         }
 
         /// <summary>Stops showing the view named <paramref name="source"/>; the applier is not closed. Whether there was one.</summary>
@@ -45,7 +57,11 @@ namespace BlazorNative.Mirror
             _views.Remove(source);
             _appliers.Remove(applier);
             if (applier.Frame != null)
+            {
+                if (applier.State != MirrorState.Open)
+                    _stopped.AddOrUpdate(applier.Frame, applier.Frame.GetAttribute(KnownAtoms.Src));
                 _host.View.Frames.Close(applier.Frame);
+            }
             return true;
         }
 
@@ -95,6 +111,20 @@ namespace BlazorNative.Mirror
         public Action<string> Opening { get; set; }
 
         /// <summary>
+        /// On a pass of the host's loop that does not update (minimised, suspended): each open view takes what its guest sent
+        /// without applying it (<see cref="MirrorApplier.Take"/>), so a guest that floods a host that does not draw is refused
+        /// at its limit rather than queued without bound.
+        /// </summary>
+        public void Take()
+        {
+            for (int i = _appliers.Count - 1; i >= 0; i--)
+            {
+                if (i < _appliers.Count)
+                    _appliers[i].Take();
+            }
+        }
+
+        /// <summary>
         /// The view a frame's <c>src</c> names: the one added under it, else the one added under the longest source ending in
         /// <c>/</c> it lies under (<c>/apps/{name}/</c> holds <c>/apps/{name}/counter</c>). An absolute URL is matched by its
         /// path, a fragment or query left out. A frame resolved to a view has its guest follow the source
@@ -127,6 +157,12 @@ namespace BlazorNative.Mirror
         private DocumentView Resolve(Element frame, string source)
         {
             MirrorApplier applier = Find(source);
+            if (applier == null && _stopped.TryGetValue(frame, out string stopped))
+            {
+                if (stopped == frame.GetAttribute(KnownAtoms.Src))
+                    return null;
+                _stopped.Remove(frame);
+            }
             if (applier == null && Opening != null)
             {
                 Opening(PathOf(source));
@@ -136,6 +172,7 @@ namespace BlazorNative.Mirror
                 return _otherwise?.Invoke(frame, source);
             if (applier.State != MirrorState.Open)
                 return null;
+            _stopped.Remove(frame);
             applier.Follow(source);
             return applier.Show(_host, frame);
         }
