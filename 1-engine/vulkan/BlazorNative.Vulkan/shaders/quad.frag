@@ -5,6 +5,12 @@
 // cover whole pixels, and corners are anti-aliased. Box shadows are blurred rounded rectangles, computed analytically.
 #include "ui.glsl"
 
+// The kinds besides fills a pipeline draws (UiRenderer's QuadKinds, above Tests' own flags): the others are compiled out,
+// so a batch of fills does not hold the registers of borders and shadows (Performance-Plan.md P25).
+const bool Gradients = (Tests & 4u) != 0u;
+const bool Borders = (Tests & 8u) != 0u;
+const bool Shadows = (Tests & 16u) != 0u;
+
 layout(location = 0) flat in vec4 qRect;
 layout(location = 1) flat in vec4 qRadiiX;
 layout(location = 2) flat in vec4 qRadiiY;
@@ -227,7 +233,7 @@ void main()
     if (kept == 0.0)
         discard;
     float opacity = uintBitsToFloat(quad.mode.w) * kept;
-    if (kind >= 3u)
+    if (Shadows && kind >= 3u)
     {
         float shade = shadow(quad, p, kind == 4u, m);
         if (shade == 0.0)
@@ -236,13 +242,14 @@ void main()
         colour = vec4(tint.rgb, tint.a * shade * opacity);
         return;
     }
-    vec4 box = kind == 2u ? quad.line : vec4(quad.rect.xy, quad.rect.xy + quad.rect.zw);    // a border's rect may be a strip of its ring
+    bool border = Borders && kind == 2u;
+    vec4 box = border ? quad.line : vec4(quad.rect.xy, quad.rect.xy + quad.rect.zw);    // a border's rect may be a strip of its ring
     float cover = coverage(roundedBox(p, box, quad.radiiX, quad.radiiY, m));
     vec4 paint;
-    if (kind == 0u)
-        paint = unpackColour(quad.colours.x);
-    else if (kind == 1u)
+    if (Gradients && kind == 1u)
         paint = gradient(quad, p);
+    else if (!border)
+        paint = unpackColour(quad.colours.x);
     else
     {
         vec4 w = quad.widths;   // top, right, bottom, left

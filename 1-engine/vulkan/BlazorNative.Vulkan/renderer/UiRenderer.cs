@@ -150,10 +150,21 @@ namespace BlazorNative.Vulkan
         private enum Tests : byte { None = 0, RoundedClips = 1, Transforms = 2 }
 
         /// <summary>
-        /// Consecutive instances of one kind (and for images, one texture: an image id), all needing the same tests: under a
-        /// rounded clip or none, transformed or none. Each batch is drawn by the pipeline making its tests.
+        /// The kinds of quad a batch draws besides fills (quad.frag's flags above <see cref="Tests"/>'): its pipeline
+        /// compiles only their code (Performance-Plan.md P25). Outer and inset shadows share their code and their flag.
         /// </summary>
-        private readonly record struct Batch(Kind Kind, int First, int Count, Tests Tests, int Texture = -1);
+        [Flags]
+        private enum QuadKinds : byte { Fills = 0, Gradients = 1, Borders = 2, Shadows = 4, All = 7 }
+
+        private const int TestsCount = 4, QuadKindsCount = 8;
+
+        /// <summary>
+        /// Consecutive instances of one kind (and for images, one texture: an image id), all needing the same tests: under a
+        /// rounded clip or none, transformed or none. Each batch is drawn by the pipeline making its tests, and for quads
+        /// compiling the kinds its instances have: a quad of another kind widens the batch's kinds rather than starting a
+        /// batch, so the draws are those one pipeline for every kind would make.
+        /// </summary>
+        private readonly record struct Batch(Kind Kind, int First, int Count, Tests Tests, int Texture = -1, QuadKinds Kinds = QuadKinds.Fills);
 
         /// <summary>A clip's rectangle, intersected with those around it, and the innermost rounded clip (0 for none).</summary>
         private readonly record struct ClipInForce(int X0, int Y0, int X1, int Y1, int Rounded);
@@ -163,8 +174,8 @@ namespace BlazorNative.Vulkan
         private Images.ImageStore _images;
         private readonly VkDescriptorSetLayout _setLayout, _imageSetLayout;
         private readonly VkPipelineLayout _layout;
-        // By kind, then by the tests their fragment shaders make; those with tests made when first drawn.
-        private readonly VkPipeline[] _pipelines = new VkPipeline[3 * 4];
+        // By kind, then by the quad kinds and the tests their fragment shaders make; all but the plain ones made when first drawn.
+        private readonly VkPipeline[] _pipelines = new VkPipeline[3 * QuadKindsCount * TestsCount];
         private readonly VkPipelineColorBlendAttachmentState _blend, _premultipliedBlend;
         private readonly VkRenderPass _renderPass;     // Vulkan 1.1's in place of dynamic rendering; null on 1.3
         private readonly VkDescriptorPool _pool;
@@ -298,7 +309,7 @@ namespace BlazorNative.Vulkan
             // Images are premultiplied, as they are filtered: a transparent texel's colour must not bleed into its neighbours.
             _premultipliedBlend = blend with { srcColorBlendFactor = VkBlendFactor.One };
             foreach (Kind kind in new[] { Kind.Quad, Kind.Glyph, Kind.Image })
-                Pipeline(kind, Tests.None);
+                Pipeline(kind, Tests.None, QuadKinds.Fills);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -930,7 +941,13 @@ namespace BlazorNative.Vulkan
         private void AddQuad(in QuadInstance quad)
         {
             _quads.Add(quad);
-            Extend(Kind.Quad, _quads.Count - 1, quad.RoundedClip, (int)(quad.Kind >> 8));
+            Extend(Kind.Quad, _quads.Count - 1, quad.RoundedClip, (int)(quad.Kind >> 8), quadKinds: (quad.Kind & 0xFF) switch
+            {
+                0 => QuadKinds.Fills,
+                1 => QuadKinds.Gradients,
+                2 => QuadKinds.Borders,
+                _ => QuadKinds.Shadows,
+            });
         }
 
         /// <summary>A border's hole (x0, y0, x1, y1), where quad.frag covers nothing: its padding box less the inner corners' radii.</summary>
@@ -997,15 +1014,15 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// Adds instance <paramref name="index"/> of <paramref name="kind"/> to the last batch, or starts one where the kind,
-        /// the texture or the tests it needs change.
+        /// the texture or the tests it needs change; a quad's kind joins the batch's kinds.
         /// </summary>
-        private void Extend(Kind kind, int index, int roundedClip, int transform, int texture = -1)
+        private void Extend(Kind kind, int index, int roundedClip, int transform, int texture = -1, QuadKinds quadKinds = QuadKinds.Fills)
         {
             Tests tests = (roundedClip != 0 ? Tests.RoundedClips : Tests.None) | (transform != 0 ? Tests.Transforms : Tests.None);
             if (_batches.Count > _listBatch && _batches[^1].Kind == kind && _batches[^1].Texture == texture && _batches[^1].Tests == tests)
-                _batches[^1] = _batches[^1] with { Count = _batches[^1].Count + 1 };
+                _batches[^1] = _batches[^1] with { Count = _batches[^1].Count + 1, Kinds = _batches[^1].Kinds | quadKinds };
             else
-                _batches.Add(new Batch(kind, index, 1, tests, texture));
+                _batches.Add(new Batch(kind, index, 1, tests, texture, quadKinds));
         }
 
         /// <summary>
@@ -1290,15 +1307,15 @@ namespace BlazorNative.Vulkan
 
         // ---- recording a frame ----
 
-        private VkPipeline Pipeline(Kind kind, Tests tests)
+        private VkPipeline Pipeline(Kind kind, Tests tests, QuadKinds kinds)
         {
-            ref VkPipeline pipeline = ref _pipelines[(int)kind * 4 + (int)tests];
+            ref VkPipeline pipeline = ref _pipelines[((int)kind * QuadKindsCount + (int)kinds) * TestsCount + (int)tests];
             if (pipeline != VkPipeline.Null)
                 return pipeline;
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             (uint[] vertex, uint[] fragment) = ShadersOf(kind);
             pipeline = GraphicsPipelines.Create(_gpu, _layout, vertex, fragment, &vertexInput, kind == Kind.Image ? _premultipliedBlend : _blend, Format,
-                renderPass: _renderPass, fragmentConstant: tests != Tests.None ? (uint)tests : null);
+                renderPass: _renderPass, fragmentConstant: Constant(tests, kinds));
             return pipeline;
         }
 
@@ -1317,9 +1334,25 @@ namespace BlazorNative.Vulkan
         {
             var variants = new List<(string, uint[], uint)>();
             foreach (Kind kind in new[] { Kind.Quad, Kind.Glyph, Kind.Image })
-                for (Tests tests = Tests.None; tests <= (Tests.RoundedClips | Tests.Transforms); tests++)
-                    variants.Add(($"{kind}, tests {tests}", ShadersOf(kind).Fragment, (uint)tests));
+                for (QuadKinds kinds = QuadKinds.Fills; kinds <= (kind == Kind.Quad ? QuadKinds.All : QuadKinds.Fills); kinds++)
+                    for (Tests tests = Tests.None; tests <= (Tests.RoundedClips | Tests.Transforms); tests++)
+                        variants.Add((kind == Kind.Quad ? $"{kind}, kinds {kinds}, tests {tests}" : $"{kind}, tests {tests}", ShadersOf(kind).Fragment, Constant(tests, kinds)));
             return variants.ToArray();
+        }
+
+        /// <summary>The fragment shader's specialization constant 0: Tests in ui.glsl, the quad kinds above its flags.</summary>
+        private static uint Constant(Tests tests, QuadKinds kinds) => (uint)tests | (uint)kinds << 2;
+
+        /// <summary>The quad batches' kinds in drawing order (for tests).</summary>
+        internal List<string> QuadBatchKinds()
+        {
+            var kinds = new List<string>();
+            foreach (Batch batch in _batches)
+            {
+                if (batch.Kind == Kind.Quad)
+                    kinds.Add(batch.Kinds.ToString());
+            }
+            return kinds;
         }
 
         /// <summary>Vulkan 1.1's render pass the frames draw in, which a target's framebuffers are made for; null with dynamic rendering.</summary>
@@ -1399,7 +1432,7 @@ namespace BlazorNative.Vulkan
                     (frame[2], frame[3]) = (_pageX, _pageY);
                     _gpu.Api.vkCmdPushConstants(commands, _layout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 16, frame);
                 }
-                VkPipeline pipeline = Pipeline(batch.Kind, batch.Tests);
+                VkPipeline pipeline = Pipeline(batch.Kind, batch.Tests, batch.Kinds);
                 if (pipeline != bound)
                 {
                     _gpu.Api.vkCmdBindPipeline(commands, VkPipelineBindPoint.Graphics, pipeline);

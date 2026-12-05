@@ -24,6 +24,33 @@ public class RenderTests(ITestOutputHelper output)
             _chromium.Compare(page, pixels, width, height);
     }
 
+    /// <summary>
+    /// Quad batches compile only the kinds they draw (Performance-Plan.md P25) and still split only where kind, texture or
+    /// tests change: the batch counts are those measured before (pagebench's draws on 4a35d27). Every quad pipeline
+    /// draws fills, so a batch of fills and borders is "Borders".
+    /// </summary>
+    [Theory]
+    [InlineData("11-transforms", 12, "Fills; Fills; Fills; Fills; Fills; Borders")]
+    [InlineData("13-shadows", 18, "Shadows; Shadows; Shadows; Shadows; Shadows; Borders, Shadows; Shadows; Shadows; Borders, Shadows")]
+    [InlineData("15-border-styles", 1, "Borders")]
+    [InlineData("27-rounded-clips", 19, "Fills; Fills; Fills; Fills; Fills; Fills; Borders; Fills; Fills; Fills; Fills; Fills; Gradients; Fills; Shadows; Fills; Fills")]
+    [InlineData("51-background-gradients", 4, "Gradients; Gradients, Borders; Gradients")]
+    public void QuadBatchesCompileOnlyTheirKinds(string page, int batches, string quadKinds)
+    {
+        if (RenderDevice.Get(output) is not { } device)
+            return;
+        (Document _, LayoutEngine engine) = ReferencePages.Layout(page, 1);
+        var list = new BlazorNative.Paint.DisplayList();
+        new BlazorNative.Paint.Painter(engine).Paint(list);
+        using var renderer = new UiRenderer(device, RenderDevice.Glyphs.Value, engine.Images);
+        renderer.SetDisplayList(list);
+        using var target = new UiOffscreen(device, list.Width, list.Height);
+        target.Render(renderer);
+        output.WriteLine($"{page}: {renderer.BatchCount} batches; quad batches' kinds: {string.Join("; ", renderer.QuadBatchKinds())}");
+        Assert.Equal(batches, renderer.BatchCount);
+        Assert.Equal(quadKinds, string.Join("; ", renderer.QuadBatchKinds()));
+    }
+
     [Theory]
     [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]
     public void Vulkan11DrawsTheSameFrames(string page)

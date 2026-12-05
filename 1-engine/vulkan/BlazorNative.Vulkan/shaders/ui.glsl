@@ -175,7 +175,7 @@ layout(std430, set = 0, binding = 6) readonly buffer RoundedClips { RoundedClip 
 
 // What the fragment shader tests, as flags: rounded clips (1) and transforms (2). Only the pipelines drawing batches that
 // need a test make it, as a test costs fills on lavapipe even where it is skipped (Engineering-Notes.md); a batch's
-// instances are all transformed or none.
+// instances are all transformed or none. quad.frag takes the kinds a batch draws besides fills above them (QuadKinds).
 layout(constant_id = 0) const uint Tests = 0u;
 const bool TestsRoundedClips = (Tests & 1u) != 0u;
 const bool Transformed = (Tests & 2u) != 0u;

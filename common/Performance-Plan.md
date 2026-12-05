@@ -372,7 +372,7 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
 
 - The fourth round's open decisions:
   - how the size report counts (SPIR-V instructions after `spirv-opt` with constants folded, or something closer to a driver's own count, such as Mesa's NIR statistics on lavapipe), and the budgets' figures (P23). **Decided in P23: SPIR-V after `spirv-opt`,** with the variant's specialization constant set, frozen and folded, then `-O` (`ShaderSizeTests`), every instruction of the module counted, with blocks, divisions and `length()` beside it. It measures the words the renderer ships (`Shaders.QuadFrag` and the rest), not a recompile with a macro, and the variants come from the renderer's own list (`UiRenderer.PipelineVariants`), so a new variant is measured without the test knowing of it. Mesa's statistics would be closer to one driver but are not there: lavapipe (Mesa 26.2.8) lacks `VK_KHR_pipeline_executable_properties`, which RADV has, and `NIR_DEBUG` printing is output to scrape, not an API; a driver's count is also that driver's, while the target is another (PowerVR), so a driver-neutral count serves as well. `spirv-opt` is SPIRV-Tools, beside `glslc` on every machine that builds the shaders. Budgets are each variant's size when its stage lands, exactly: a growth of one instruction fails, and the test prints every variant's size to see by how much;
-  - which kinds get specialization bits (P25);
+  - which kinds get specialization bits (P25). **Decided in P25: three,** gradients, borders and shadows (outer and inset together), above `Tests`' two flags in the same specialization constant 0, fills in every pipeline. Each bit pays by the size report (P25, §9): gradients add 155 instructions to a fill-only pipeline, borders 734, shadows 444; outer and inset shadows are one code path whose kind is a branch, so a bit each would only double their pipelines. One constant keeps `GraphicsPipelines.Create` as it is. Up to 32 quad pipelines, each made on first use and kept by P27's cache;
   - which per-box values move to the vertex shader (P26);
   - where the pipeline cache lives per platform, and when it is saved: at exit, after first use, or both (P27). **Decided in P27:**
     - **The platform places it; the engine takes bytes.** `UiPlatform.PipelineStore` (an `IUiPipelineStore`: bytes by key, saved atomically) is null by default, which means nowhere, and the device then compiles at every launch. Wayland, X11 and Headless keep it in `$XDG_CACHE_HOME/blazor-native/APP` (else `~/.cache/…`), Win32 in `%LOCALAPPDATA%\BlazorNative\APP`, Android in the app's cache directory (`blazor-native/`); `BLAZOR_NATIVE_PIPELINE_CACHE` names another folder, or `none`. os.net's platform gives none until it has somewhere to put it.
@@ -1290,3 +1290,37 @@ P21 shared style attributes by text, P19 evaluated var() inside math functions w
 - **Pixels:** the frames of `BLAZOR_NATIVE_RENDER_DUMP=1` (every reference page, UiDemo's tabs and Tests scenarios at four sizes) are byte for byte P23's, 271 of 326; the other 55, UiDemo's Tests scenarios, differ between two runs of the same tree too (Engineering-Notes.md). No reference page had a radius over half its box, so `57-large-radii.html` is new: fills, rings of one colour and of four, elliptical radii, sharp outer and inset shadows, a rounded clip and a turned box with corners of 80 and 20 px on 100 px sides. The old shader draws it byte for byte as the new one does. Its first version also had a blurred shadow and a dashed ring with such corners, which the engine draws differently from Chromium with either shader (0.74% of pixels by more than 32): Tech-Debt S125.
 - **Lavapipe** (pagebench `--frames 200`, two runs each, ms): no change beyond the runs' spread, as llvmpipe runs every kind's code under a mask either way. 13-shadows' shadows 0.310–0.313 → 0.328–0.341, its fills 0.558–0.560 → 0.534–0.579; 15-border-styles' borders 0.177–0.181 → 0.181–0.184; 51-background-gradients' gradients 1.143–1.154 → 1.168–1.186; 27-rounded-clips all 0.744–0.745 → 0.739–0.743. The shadows' few percent may be the shape's radii now unpacked before the cut's early exit.
 - **Gates:** `Test` 2,554 passed; `UiReferenceCheck` 90 of 90 pages match; `Templates -p:TemplatesRun=true` (with a worktree's own `NUGET_PACKAGES`) 3 templates passed, 78 proof steps equal, exit 0.
+
+**P25 result (done, 2026-12-05).** Each quad pipeline compiles only the kinds its batch draws: a batch of fills gets a 276-instruction shader where every batch had 1,591, with the same batches, draws and pixels.
+
+- **How:** `quad.frag` reads three flags above `Tests`' two in specialization constant 0, gradients (4), borders (8) and shadows (16), and tests `kind` only behind them: with a flag off its kind's code folds away, with all on the shader is P24's to the instruction. `UiRenderer` keeps a `QuadKinds` set per batch: `Extend` merges as before (the same kind of instance, texture and tests) and ORs the quad's kind into the batch's set, so a border after a fill widens the batch instead of starting one. `Pipeline(kind, tests, kinds)` looks up one of up to 32 quad pipelines (and 4 each for glyphs and images), made on first use through P27's cache; the startup still makes the plain ones, now fill-only for quads. Which kinds have a bit: §8.
+- **Sizes** (instructions, `ShaderSizeTests`' budgets; tests None / RoundedClips / Transforms / both):
+
+  | Quad kinds | Instructions |
+  |---|---|
+  | Fills | 276 / 525 / 348 / 576 |
+  | Gradients | 431 / 680 / 502 / 730 |
+  | Borders | 1,010 / 1,259 / 1,077 / 1,305 |
+  | Gradients, borders | 1,159 / 1,408 / 1,226 / 1,454 |
+  | Shadows | 720 / 968 / 792 / 1,019 |
+  | Gradients, shadows | 869 / 1,117 / 941 / 1,168 |
+  | Borders, shadows | 1,442 / 1,690 / 1,510 / 1,737 |
+  | All | 1,591 / 1,839 / 1,659 / 1,886 |
+
+  A batch of fills is now smaller than `glyph.frag` and `image.frag` with the same tests, the plan's goal. Correction to P24's table: the glyph and image shaders with rounded clips were measured before `roundedBox`'s final form; at P24 they were already 408 / 553 (glyph) and 559 / 617 (image), from 516 / 664 and 667 / 725, and their budgets are those now.
+- **Batches and draws unchanged:** `RenderTests.QuadBatchesCompileOnlyTheirKinds` pins five pages' batch counts at P23's pagebench draws (11-transforms 12, 13-shadows 18, 15-border-styles 1, 27-rounded-clips 19, 51-background-gradients 4) and their quad batches' kinds (11-transforms: five of fills alone and one with borders; 51-background-gradients: gradients, gradients and borders, gradients). The spike page still makes 30 draws.
+- **Pixels:** the `BLAZOR_NATIVE_RENDER_DUMP=1` frames are byte for byte P23's (and P24's), 271 of 326; the 55 UiDemo Tests scenarios vary between runs anyway.
+- **Lavapipe** (pagebench `--frames 200`, two runs each, ms; before is P24): llvmpipe runs a branch's code under a mask whether taken or not, so compiling the other kinds out pays even there.
+
+  | Page | Fills | Gradients | Borders | Shadows | All |
+  |---|---|---|---|---|---|
+  | Spike page (P23's `Perf`) | 0.612 → 0.462–0.470 | — | 0.175 → 0.165–0.170 | — | 0.755 → 0.642–0.663 |
+  | 13-shadows | 0.534–0.579 → 0.458–0.469 | — | 0.164–0.174 → 0.173–0.180 | 0.328–0.341 → 0.350–0.370 | 0.751–0.799 → 0.741–0.780 |
+  | 15-border-styles | 0.547–0.552 → 0.466–0.473 | — | 0.181–0.184 → 0.188–0.190 | — | 0.581–0.590 → 0.546–0.563 |
+  | 51-background-gradients | 0.578–0.594 → 0.450 | 1.168–1.186 → 1.059–1.060 | 0.172–0.174 → 0.162–0.163 | — | 1.607–1.615 → 1.465–1.479 |
+  | 27-rounded-clips | 0.660–0.671 → 0.556–0.562 | 0.226–0.231 → 0.213–0.214 | 0.185–0.201 → 0.176 | 0.199–0.203 → 0.187–0.192 | 0.739–0.743 → 0.621–0.633 |
+  | 11-transforms | 0.563–0.624 → 0.446–0.459 | — | 0.185–0.212 → 0.180–0.187 | — | 0.617–0.669 → 0.482–0.494 |
+
+  Shadows alone on 13-shadows run in a "shadows" pipeline when other kinds are left out, and a few percent dearer, within what two runs spread; the rest is cheaper by up to a fifth.
+- **Found:** `LiveImageTests.AProducerThreadSetsFramesWhileTheUiThreadRenders` failed twice in five full runs with 120 B on its producer thread, both under `BLAZOR_NATIVE_RENDER_DUMP=1`, and passed five times alone: Tech-Debt S126. Nothing here touches live images.
+- **Gates:** `Test` 2,559 passed (run with `-m:1`: the sandbox's 2,048 tasks were exhausted once by builds in other worktrees, Engineering-Notes.md, This machine); `UiReferenceCheck` 90 of 90 pages match; `Templates -p:TemplatesRun=true` (own `NUGET_PACKAGES`) 3 templates passed, 78 proof steps equal, exit 0.
