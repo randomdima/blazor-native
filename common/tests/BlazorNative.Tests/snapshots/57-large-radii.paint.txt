@@ -1,0 +1,23 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+rect 16,16 100x100 #2e6da4ff radii 80 20 20 20
+rect 148,16 100x100 #16a34aff radii 20 20 80 20
+rect 280,16 100x100 #f59e0bff radii 10 85 10 10
+rect 412,16 100x100 #ffffffff radii 80 20 20 20
+border 412,16 100x100 6 #374151ff solid radii 80 20 20 20
+rect 16,136 100x100 #ffffffff radii 20 20 20 80
+border 16,136 100x100 6 #dc2626ff/#2563ebff/#16a34aff/#f59e0bff solid radii 20 20 20 80
+rect 148,136 100x60 #7c3aedff radii 85/51 15/9 15/9 15/9
+shadow 271,127 118x118 shape 272,128 116x116 radii 88 28 28 28 sigma 0 #a855f7ff cut 280,136 100x100 radii 80 20 20 20
+rect 280,136 100x100 #2e6da4ff radii 80 20 20 20
+rect 16,256 100x100 #ffffffff radii 20 20 80 20
+inset shadow 16,256 100x100 shape 26,266 92x92 radii 16 16 76 16 sigma 0 #0ea5e9ff cut 16,256 100x100 radii 20 20 80 20
+rect 148,256 100x100 #ffffffff radii 80 20 20 20
+clip 148,256 100x100 radii 80 20 20 20
+  gradient 128,236 140x140 line 128,236 to 268,376 stops #4f46e5ff 0, #22c55eff 1
+end clip
+transform matrix(0.966, 0.259, -0.259, 0.966, 90.443, -74.984)
+  rect 280,256 100x100 #f59e0bff radii 10 85 10 10
+end transform
+partition 0 html [0,20)
+partition 1 div [17,20) in 0

@@ -54,6 +54,7 @@ public class LayoutTests(ITestOutputHelper output)
     [InlineData("54-inline-white-space")]
     [InlineData("55-control-heights")]
     [InlineData("56-stretched-controls")]
+    [InlineData("57-large-radii")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

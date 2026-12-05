@@ -139,17 +139,20 @@ float rectDistance(vec2 p, vec4 box, Metric m)
 }
 
 /// The signed distance in target pixels from p to the rounded rectangle (x0, y0, x1, y1) with per-corner radii.
+/// The first corner (top left, top right, bottom right, bottom left) whose radii's rectangle holds p is the one: a corner
+/// may reach past the box's middle when its neighbour's radius is small, so the quadrant of p does not name it.
+/// The corner is selected before the one call to ellipse, which every caller would otherwise inline four times.
 float roundedBox(vec2 p, vec4 box, vec4 rx, vec4 ry, Metric m)
 {
-    if (rx.x > 0.0 && ry.x > 0.0 && p.x < box.x + rx.x && p.y < box.y + ry.x)
-        return ellipse(p - vec2(box.x + rx.x, box.y + ry.x), vec2(rx.x, ry.x), m);
-    if (rx.y > 0.0 && ry.y > 0.0 && p.x > box.z - rx.y && p.y < box.y + ry.y)
-        return ellipse(p - vec2(box.z - rx.y, box.y + ry.y), vec2(rx.y, ry.y), m);
-    if (rx.z > 0.0 && ry.z > 0.0 && p.x > box.z - rx.z && p.y > box.w - ry.z)
-        return ellipse(p - vec2(box.z - rx.z, box.w - ry.z), vec2(rx.z, ry.z), m);
-    if (rx.w > 0.0 && ry.w > 0.0 && p.x < box.x + rx.w && p.y > box.w - ry.w)
-        return ellipse(p - vec2(box.x + rx.w, box.w - ry.w), vec2(rx.w, ry.w), m);
-    return rectDistance(p, box, m);
+    vec4 cx = vec4(box.x + rx.x, box.z - rx.y, box.z - rx.z, box.x + rx.w);   // the corners' centres
+    vec4 cy = vec4(box.y + ry.x, box.y + ry.y, box.w - ry.z, box.w - ry.w);
+    bvec4 inX = mix(greaterThan(p.xxxx, cx), lessThan(p.xxxx, cx), bvec4(true, false, false, true));
+    bvec4 inY = mix(greaterThan(p.yyyy, cy), lessThan(p.yyyy, cy), bvec4(true, true, false, false));
+    bvec4 holds = bvec4(uvec4(greaterThan(rx, vec4(0.0))) & uvec4(greaterThan(ry, vec4(0.0))) & uvec4(inX) & uvec4(inY));
+    if (!any(holds))
+        return rectDistance(p, box, m);
+    int corner = holds.x ? 0 : holds.y ? 1 : holds.z ? 2 : 3;
+    return ellipse(p - vec2(cx[corner], cy[corner]), vec2(rx[corner], ry[corner]), m);
 }
 
 /// A pixel's coverage from its centre's signed distance to an edge: straight edges on pixel boundaries cover whole pixels.

@@ -1267,3 +1267,26 @@ P21 shared style attributes by text, P19 evaluated var() inside math functions w
 
   pointerbench's transformed arrows (`Perf`): 10,000 arrows 13.0–15.6 ms of GPU a frame, 100,000 84.5–84.9 ms. Draws: the spike page 30, 13-shadows 18, 15-border-styles 1, 51-background-gradients 4, 27-rounded-clips 19, 11-transforms 12 (P25 must keep these).
 - **Needs:** `spirv-opt` for `Test` (README.md, Building). A newer SPIRV-Tools may fold a few instructions differently; the test then prints every size, and a budget is re-measured, not raised blindly.
+
+**P24 result (done, 2026-12-05).** Each piece of `quad.frag`'s maths is inlined once, with the same pixels. The quad pipelines are less than half their size.
+
+- **The changes:**
+  - `sidePaint` selects the side's arguments (along, across, length, width) and calls `borderPattern` once.
+  - `roundedBox` works out the four corners' centres and their "radii's rectangle holds p" tests as vectors, takes the first corner that holds p in today's order (top left, top right, bottom right, bottom left), and calls `ellipse` once. The prototype's quadrant (§1.4) was not used: a corner may reach past the middle when its neighbour's radius is small.
+  - The nearest side's and the next side's paint come from a loop of two passes over one `sidePaint`, and an outer or inset shadow's cut and sharp shape from a loop over one `roundedBox`. A driver may unroll them again, which costs it what today's code did.
+  - Left as they are: the side and next-side searches (loops, one copy each), `clipCover`'s loop (one `roundedBox`), the border's outer and inner `roundedBox` (two boxes every border pixel needs).
+- **Sizes** (`ShaderSizeTests`, instructions / blocks / divisions; the budgets tightened to them):
+
+  | Variant | Before | After |
+  |---|---|---|
+  | Quad, tests None | 3,433 / 555 / 134 | 1,591 / 220 / 39 |
+  | Quad, RoundedClips | 3,797 / 601 / 146 | 1,839 / 242 / 42 |
+  | Quad, Transforms | 3,481 / 557 / 134 | 1,659 / 222 / 39 |
+  | Quad, both | 3,824 / 601 / 146 | 1,886 / 242 / 42 |
+  | Glyph, RoundedClips; both | 516; 664 | 495; 643 |
+  | Image, RoundedClips; both | 667; 725 | 646; 704 |
+
+  Each kind alone (the kind forced, a throwaway in `.tmp/`, `Tests` 0): fill 362 → 275, gradient 492 → 402, border 2,521 → 963, shadow 820 → 546. The rounded clips still add about 250 instructions to each shader: `clipCover`'s `roundedBox`. The plan's goal for the costliest pipeline, half of 3,830, is met (1,886); a fill-only pipeline (P25) is 275.
+- **Pixels:** the frames of `BLAZOR_NATIVE_RENDER_DUMP=1` (every reference page, UiDemo's tabs and Tests scenarios at four sizes) are byte for byte P23's, 271 of 326; the other 55, UiDemo's Tests scenarios, differ between two runs of the same tree too (Engineering-Notes.md). No reference page had a radius over half its box, so `57-large-radii.html` is new: fills, rings of one colour and of four, elliptical radii, sharp outer and inset shadows, a rounded clip and a turned box with corners of 80 and 20 px on 100 px sides. The old shader draws it byte for byte as the new one does. Its first version also had a blurred shadow and a dashed ring with such corners, which the engine draws differently from Chromium with either shader (0.74% of pixels by more than 32): Tech-Debt S125.
+- **Lavapipe** (pagebench `--frames 200`, two runs each, ms): no change beyond the runs' spread, as llvmpipe runs every kind's code under a mask either way. 13-shadows' shadows 0.310–0.313 → 0.328–0.341, its fills 0.558–0.560 → 0.534–0.579; 15-border-styles' borders 0.177–0.181 → 0.181–0.184; 51-background-gradients' gradients 1.143–1.154 → 1.168–1.186; 27-rounded-clips all 0.744–0.745 → 0.739–0.743. The shadows' few percent may be the shape's radii now unpacked before the cut's early exit.
+- **Gates:** `Test` 2,554 passed; `UiReferenceCheck` 90 of 90 pages match; `Templates -p:TemplatesRun=true` (with a worktree's own `NUGET_PACKAGES`) 3 templates passed, 78 proof steps equal, exit 0.

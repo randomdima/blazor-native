@@ -17,18 +17,18 @@ public sealed class ShaderSizeTests(ITestOutputHelper output)
     /// <summary>The most instructions each variant may have, by <see cref="UiRenderer.PipelineVariants"/>' names.</summary>
     private static readonly Dictionary<string, int> Budgets = new()
     {
-        ["Quad, tests None"] = 3433,
-        ["Quad, tests RoundedClips"] = 3797,
-        ["Quad, tests Transforms"] = 3481,
-        ["Quad, tests RoundedClips, Transforms"] = 3824,
+        ["Quad, tests None"] = 1591,
+        ["Quad, tests RoundedClips"] = 1839,
+        ["Quad, tests Transforms"] = 1659,
+        ["Quad, tests RoundedClips, Transforms"] = 1886,
         ["Glyph, tests None"] = 148,
-        ["Glyph, tests RoundedClips"] = 516,
+        ["Glyph, tests RoundedClips"] = 495,
         ["Glyph, tests Transforms"] = 321,
-        ["Glyph, tests RoundedClips, Transforms"] = 664,
+        ["Glyph, tests RoundedClips, Transforms"] = 643,
         ["Image, tests None"] = 301,
-        ["Image, tests RoundedClips"] = 667,
+        ["Image, tests RoundedClips"] = 646,
         ["Image, tests Transforms"] = 381,
-        ["Image, tests RoundedClips, Transforms"] = 725,
+        ["Image, tests RoundedClips, Transforms"] = 704,
     };
 
     [Fact]

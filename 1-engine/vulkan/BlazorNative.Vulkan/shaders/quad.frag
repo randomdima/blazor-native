@@ -68,15 +68,29 @@ float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
 float shadow(Quad quad, vec2 p, bool inset, Metric m)
 {
     vec4 shape = quad.line, cut = quad.widths;
-    float inside = coverage(roundedBox(p, cut, quad.radiiX, quad.radiiY, m));
-    if (inside == (inset ? 0.0 : 1.0))
-        return 0.0;                                             // the cut leaves nothing: the blur is not worked out
     vec4 rx = vec4(unpackHalf2x16(quad.colours.z), unpackHalf2x16(quad.colours.w));
     vec4 ry = vec4(unpackHalf2x16(quad.mode.y), unpackHalf2x16(quad.mode.z));
     float sigma = uintBitsToFloat(quad.colours.y);
-    float shaped = sigma < 0.05
-        ? (shape.z > shape.x && shape.w > shape.y ? coverage(roundedBox(p, shape, rx, ry, m)) : 0.0)
-        : blurredBox(p, shape, rx, ry, sigma);
+    bool blurred = sigma >= 0.05, sharp = !blurred && shape.z > shape.x && shape.w > shape.y;
+    // The cut's coverage, then a sharp shape's: a loop, so that roundedBox is inlined once (Performance-Plan.md P24).
+    float inside = 0.0, shaped = 0.0;
+    for (uint k = 0u; k < 2u; k++)
+    {
+        bool isCut = k == 0u;
+        float covered = coverage(roundedBox(p, isCut ? cut : shape, isCut ? quad.radiiX : rx, isCut ? quad.radiiY : ry, m));
+        if (!isCut)
+        {
+            shaped = covered;
+            break;
+        }
+        if (covered == (inset ? 0.0 : 1.0))
+            return 0.0;                                         // the cut leaves nothing: the blur is not worked out
+        inside = covered;
+        if (!sharp)
+            break;
+    }
+    if (blurred)
+        shaped = blurredBox(p, shape, rx, ry, sigma);
     return inset ? (1.0 - shaped) * inside : shaped * (1.0 - inside);
 }
 
@@ -146,11 +160,11 @@ vec4 sidePaint(Quad quad, uint side, vec2 p, vec4 box, vec4 w)
     uint style = (quad.mode.y >> (8u * side)) & 0xFFu;          // a byte per side: top, right, bottom, left
     if (style != 0u)
     {
+        // The side's arguments selected first, so that borderPattern is inlined once (Performance-Plan.md P24).
+        bool vertical = (side & 1u) != 0u;                      // right and left run along y
         vec2 size = box.zw - box.xy;
-        paint.a *= side == 0u ? borderPattern(style, p.x - box.x, p.y - box.y, size.x, w.x)
-                 : side == 1u ? borderPattern(style, p.y - box.y, box.z - p.x, size.y, w.y)
-                 : side == 2u ? borderPattern(style, p.x - box.x, box.w - p.y, size.x, w.z)
-                 : borderPattern(style, p.y - box.y, p.x - box.x, size.y, w.w);
+        float across = side == 0u ? p.y - box.y : side == 1u ? box.z - p.x : side == 2u ? box.w - p.y : p.x - box.x;
+        paint.a *= borderPattern(style, vertical ? p.y - box.y : p.x - box.x, across, vertical ? size.y : size.x, w[side]);
     }
     return vec4(paint.rgb * paint.a, paint.a);
 }
@@ -251,14 +265,21 @@ void main()
         uint next = side == 0u ? 1u : 0u;
         for (uint i = 0u; i < 4u; i++)
             next = i != side && into[i] < into[next] ? i : next;
-        vec4 premultiplied = sidePaint(quad, side, p, box, w);
         bool same = quad.colours[side] == quad.colours[next] && ((quad.mode.y >> (8u * side)) & 0xFFu) == ((quad.mode.y >> (8u * next)) & 0xFFu);
+        float share = 1.0;                                      // the nearest side's, the next side taking the rest
         if (into[next] < far && !same)
         {
             float split = (into[next] - into[side]) / max(length(m.gradients * (sideSlope(side, w) - sideSlope(next, w))), 1e-6);
-            float share = clamp(0.5 + split, 0.0, 1.0);
-            if (share < 1.0)
-                premultiplied = mix(sidePaint(quad, next, p, box, w), premultiplied, share);
+            share = clamp(0.5 + split, 0.0, 1.0);
+        }
+        // A loop rather than two calls, so that sidePaint is inlined once (Performance-Plan.md P24).
+        vec4 premultiplied;
+        for (uint k = 0u; k < 2u; k++)
+        {
+            vec4 painted = sidePaint(quad, k == 0u ? side : next, p, box, w);
+            premultiplied = k == 0u ? painted : mix(painted, premultiplied, share);
+            if (share >= 1.0)
+                break;
         }
         paint = premultiplied.a > 0.0 ? vec4(premultiplied.rgb / premultiplied.a, premultiplied.a) : vec4(0.0);
     }
