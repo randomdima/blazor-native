@@ -83,6 +83,11 @@ public sealed unsafe class WaylandPlatform : UiPlatform
 
     public override string Name => "Wayland";
 
+    private PipelineCacheFolder _pipelines;
+
+    /// <summary>The user's cache folder for the app (<see cref="PipelineCacheFolder.ForUser"/>), from <see cref="Open"/> on.</summary>
+    public override IUiPipelineStore PipelineStore => _pipelines;
+
     public override UiSurface Surface => _uiSurface;
 
     public override (int Width, int Height) Size => (SurfaceScale.Device(_logical.Width, _scale), SurfaceScale.Device(_logical.Height, _scale));
@@ -226,6 +231,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         _toplevel = Wl.Request(_xdgSurface, 1, Protocols.XdgToplevel, [0]);
         Listen(_toplevel, s_toplevelListener);
         Title = app;
+        _pipelines = PipelineCacheFolder.ForUser(app);
         RequestString(_toplevel, 2, app);                   // set_title
         RequestString(_toplevel, 3, app);                   // set_app_id
         if (_decorationManager != null)

@@ -20,6 +20,13 @@ internal sealed unsafe class Gpu : IDisposable
     public readonly uint QueueFamily;
     public readonly string Name;
 
+    /// <summary>What a pipeline cache's header must name to be this device's (VkPipelineCacheHeaderVersionOne).</summary>
+    public readonly uint VendorId, DeviceId;
+    public readonly byte[] PipelineCacheUuid = new byte[16];
+
+    /// <summary>The cache every pipeline is created through (<see cref="OpenPipelineCache"/>); null until opened.</summary>
+    public PipelineCache Pipelines { get; private set; }
+
     /// <summary>
     /// Vulkan 1.3's dynamic rendering and synchronization2 are there (enabled on a graphics device); else 1.1's render passes
     /// and barriers stand in (<see cref="Barriers"/>, <see cref="GraphicsPipelines"/>).
@@ -70,6 +77,9 @@ internal sealed unsafe class Gpu : IDisposable
             VkPhysicalDeviceProperties properties;
             InstanceApi.vkGetPhysicalDeviceProperties(PhysicalDevice, &properties);
             Name = Marshal.PtrToStringUTF8((nint)properties.deviceName) ?? "?";
+            VendorId = properties.vendorID;
+            DeviceId = properties.deviceID;
+            new ReadOnlySpan<byte>(properties.pipelineCacheUUID, 16).CopyTo(PipelineCacheUuid);
             Vulkan13 = vulkan13 && properties.apiVersion >= VkVersion.Version_1_3;     // both features are required in 1.3
             TimestampPeriod = properties.limits.timestampPeriod;
             VkQueueFamilyProperties* families = stackalloc VkQueueFamilyProperties[16];
@@ -216,8 +226,20 @@ internal sealed unsafe class Gpu : IDisposable
 
     public CommandRecorder CreateRecorder() => new CommandRecorder(this);
 
+    /// <summary>
+    /// Opens the device's pipeline cache from <paramref name="stored"/> (null for none), before any pipeline is created; bytes
+    /// that are not this device's are dropped (<see cref="PipelineCache.Dropped"/>).
+    /// </summary>
+    public PipelineCache OpenPipelineCache(byte[] stored)
+    {
+        if (Pipelines != null)
+            throw new InvalidOperationException("the pipeline cache is already open");
+        return Pipelines = new PipelineCache(this, stored);
+    }
+
     public void Dispose()
     {
+        Pipelines?.Dispose();
         Api.vkDestroyDevice();
         InstanceApi.vkDestroyInstance();
     }

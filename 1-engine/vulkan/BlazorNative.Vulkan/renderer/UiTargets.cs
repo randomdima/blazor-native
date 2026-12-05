@@ -38,11 +38,22 @@ namespace BlazorNative.Vulkan
         /// <param name="preferredDevice">Part of a device's name to prefer: llvmpipe (lavapipe) renders the same frames on any host.</param>
         /// <param name="vulkan13">False draws as on a Vulkan 1.1 device: tests of that path.</param>
         /// <exception cref="VulkanException">No Vulkan, or no device that draws.</exception>
-        public static UiDevice Create(string application, UiSurface surface, string preferredDevice = null, bool vulkan13 = true)
+        /// <param name="pipelineStore">Where the device's pipeline cache is kept between runs (<see cref="PipelineCacheReport"/>); null: nowhere, each run compiles its pipelines.</param>
+        public static UiDevice Create(string application, UiSurface surface, string preferredDevice = null, bool vulkan13 = true, IUiPipelineStore pipelineStore = null)
         {
             try
             {
-                return new UiDevice(new Gpu(application, surface?.InstanceExtensions, surface?.DeviceExtensions, preferredDevice, vulkan13), surface);
+                var device = new UiDevice(new Gpu(application, surface?.InstanceExtensions, surface?.DeviceExtensions, preferredDevice, vulkan13), surface);
+                try
+                {
+                    device.OpenPipelineCache(pipelineStore);
+                }
+                catch
+                {
+                    device.Dispose();
+                    throw;
+                }
+                return device;
             }
             catch (VulkanFailure e)
             {
@@ -53,6 +64,82 @@ namespace BlazorNative.Vulkan
                 throw new VulkanException(e.Message, VkResult.ErrorInitializationFailed);   // no device, or none with a graphics queue
             }
         }
+
+        private IUiPipelineStore _pipelineStore;
+
+        /// <summary>A stored pipeline cache larger than this is not read: no cache of the renderer's few pipelines comes near it.</summary>
+        public const int PipelineCacheMaxBytes = PipelineCache.MaxBytes;
+
+        /// <summary>The key of this device's cache in its store: one per vendor and device, so each GPU of a machine keeps its own.</summary>
+        internal string PipelineCacheKey => $"pipelines-{Gpu.VendorId:x4}-{Gpu.DeviceId:x4}";
+
+        /// <summary>What became of the stored pipeline cache at startup (loaded, none yet, dropped and why), for the app's log; null without a store.</summary>
+        public string PipelineCacheReport { get; private set; }
+
+        /// <summary>Pipelines created on the device, and the milliseconds their creation took (a cache hit's or a compile's).</summary>
+        public int PipelinesCreated => Gpu.Pipelines?.Created ?? 0;
+        public double PipelineMilliseconds => Gpu.Pipelines == null ? 0 : Gpu.Pipelines.CreateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+        /// <summary>Bytes of pipeline data the cache started with; 0 when it started empty.</summary>
+        public int PipelineCacheLoadedBytes => Gpu.Pipelines?.LoadedBytes ?? 0;
+
+        private void OpenPipelineCache(IUiPipelineStore store)
+        {
+            _pipelineStore = store;
+            byte[] stored = null;
+            string where = null;
+            if (store != null)
+            {
+                try
+                {
+                    where = store.Describe(PipelineCacheKey);
+                    stored = store.Load(PipelineCacheKey);
+                }
+                catch (Exception e)                                 // a store's failure must not stop the app: it starts without a cache
+                {
+                    PipelineCacheReport = $"the pipeline cache could not be read from {where}: {e.Message}";
+                    _pipelineStore = null;
+                }
+            }
+            PipelineCache cache = Gpu.OpenPipelineCache(stored);
+            if (_pipelineStore == null)
+                return;
+            PipelineCacheReport = cache.Dropped != null ? $"the pipeline cache at {where} was dropped ({cache.Dropped}): its pipelines are compiled again"
+                : cache.LoadedBytes > 0 ? $"the pipeline cache: {Kib(cache.LoadedBytes)} loaded from {where}"
+                : $"the pipeline cache: none yet at {where}";
+        }
+
+        /// <summary>
+        /// Saves the pipeline cache to its store when it gained entries since it was loaded or last saved: after the first frame
+        /// and at exit (Performance-Plan.md P27). What was saved, for the app's log; null when nothing was (no store, nothing new).
+        /// Never throws: a cache that cannot be saved is reported, and the next run compiles again.
+        /// </summary>
+        /// <param name="reportUnchanged">Reports the pipelines' time also when nothing was saved (at exit).</param>
+        /// <remarks>Not on a lost device: its cache may hold what the loss left half made.</remarks>
+        public string SavePipelineCache(bool reportUnchanged = false)
+        {
+            if (Gpu.Pipelines == null)
+                return null;
+            if (_pipelineStore == null)
+                return reportUnchanged && PipelinesCreated > 0 ? $"{PipelinesCreated} pipelines made in {PipelineMilliseconds:F1} ms, no pipeline cache kept" : null;
+            string where = null;
+            try
+            {
+                where = _pipelineStore.Describe(PipelineCacheKey);
+                byte[] bytes = Gpu.Pipelines.TakeChanged();
+                string made = $"{PipelinesCreated} pipelines made in {PipelineMilliseconds:F1} ms";
+                if (bytes == null)
+                    return reportUnchanged ? $"the pipeline cache: {made}, none new" : null;
+                return _pipelineStore.Save(PipelineCacheKey, bytes) ? $"the pipeline cache: {made}; {Kib(bytes.Length)} saved to {where}"
+                    : $"the pipeline cache: {made}; it could not be saved to {where}";
+            }
+            catch (Exception e)
+            {
+                return $"the pipeline cache could not be saved to {where}: {e.Message}";
+            }
+        }
+
+        private static string Kib(int bytes) => $"{(bytes + 1023) / 1024} KiB";
 
         public void Dispose() => Gpu.Dispose();
     }

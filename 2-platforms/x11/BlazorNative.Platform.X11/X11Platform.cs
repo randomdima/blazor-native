@@ -29,6 +29,11 @@ public sealed unsafe class X11Platform : UiPlatform
 
     public override string Name => "X11";
 
+    private PipelineCacheFolder _pipelines;
+
+    /// <summary>The user's cache folder for the app (<see cref="PipelineCacheFolder.ForUser"/>), from <see cref="Open"/> on.</summary>
+    public override IUiPipelineStore PipelineStore => _pipelines;
+
     public override UiSurface Surface => _surface;
 
     /// <summary>The window's size; 0×0 while it is minimised (unmapped), when nothing is drawn.</summary>
@@ -77,6 +82,7 @@ public sealed unsafe class X11Platform : UiPlatform
         Xcb.CreateWindow(_connection, 0, _window, _root, 0, 0, (ushort)width, (ushort)height, 0, 1, 0, Xcb.CwEventMask, &events);
         _size = (width, height);
         Title = app;
+        _pipelines = PipelineCacheFolder.ForUser(app);
         uint utf8 = Atom("UTF8_STRING");
         SetProperty(Atom("_NET_WM_NAME"), utf8, Encoding.UTF8.GetBytes(app));
         SetProperty(39, 31, Encoding.UTF8.GetBytes(app));                         // WM_NAME, STRING

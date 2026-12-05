@@ -314,7 +314,9 @@ public static class UiHost
     /// <paramref name="platform"/>'s surface, or off screen without one) and a renderer for <paramref name="page"/>. A device
     /// lost once is made anew, and <paramref name="show"/> runs again with the page as it is, drawn from its display list
     /// (<see cref="UiPage.Render"/>); a second loss, or Vulkan failing otherwise, is reported. Returns
-    /// <paramref name="show"/>'s exit code, or 3 when Vulkan failed.
+    /// <paramref name="show"/>'s exit code, or 3 when Vulkan failed. The device's pipeline cache is loaded from the
+    /// platform's store and saved there when <paramref name="show"/> returns; a lost device's is not saved, and the next
+    /// device loads what was saved before the loss.
     /// </summary>
     public static int WithDevice(string app, UiPlatform platform, UiPage page, string device, Func<UiDevice, UiRenderer, int> show)
     {
@@ -322,11 +324,15 @@ public static class UiHost
         {
             try
             {
-                using UiDevice gpu = UiDevice.Create(app, platform?.Surface, device);
+                using UiDevice gpu = UiDevice.Create(app, platform?.Surface, device, pipelineStore: platform?.PipelineStore);
+                if (gpu.PipelineCacheReport is { } cache)
+                    Console.WriteLine($"{app}: {cache}");
                 UiStartup.Mark("device");
                 using var renderer = new UiRenderer(gpu, page.Glyphs, page.Images);
                 UiStartup.Mark("renderer");
-                return show(gpu, renderer);
+                int code = show(gpu, renderer);
+                SavePipelineCache(app, gpu, atExit: true);
+                return code;
             }
             catch (VulkanException e) when (e.DeviceLost && attempt == 0)
             {
@@ -338,6 +344,16 @@ public static class UiHost
                 return 3;
             }
         }
+    }
+
+    /// <summary>
+    /// Saves the device's pipeline cache where the platform keeps it, if it gained pipelines (<see cref="UiDevice.SavePipelineCache"/>):
+    /// after the first frame, whose pipelines are most of an app's, so a process the system kills keeps them, and at exit.
+    /// </summary>
+    private static void SavePipelineCache(string app, UiDevice device, bool atExit = false)
+    {
+        if (device.SavePipelineCache(reportUnchanged: atExit) is { } saved)
+            Console.WriteLine($"{app}: {saved}");
     }
 
     /// <summary>The screen on <paramref name="platform"/>'s surface, at its window's size; null with the reason when there is none.</summary>
@@ -387,6 +403,7 @@ public static class UiHost
         Console.WriteLine($"{app}: first frame presented, {cost:F2} ms on the app thread, {UiStartup.SinceStart()}");
         UiStartup.FirstFrame(app, "present");
         UiMetrics.FirstFrame(app);
+        SavePipelineCache(app, device);
         afterFirstFrame?.Invoke(page);
         var clock = Stopwatch.StartNew();
         int frames = 1;

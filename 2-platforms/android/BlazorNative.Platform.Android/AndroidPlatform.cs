@@ -24,6 +24,11 @@ public sealed class AndroidPlatform : UiPlatform
 
     public override string Name => "Android";
 
+    private PipelineCacheFolder _pipelines;
+
+    /// <summary>In the app's cache directory (Context.getCacheDir: the system may clear it when storage runs low), from <see cref="Open"/> on.</summary>
+    public override IUiPipelineStore PipelineStore => _pipelines;
+
     public override UiSurface Surface => _surface;
 
     public override (int Width, int Height) Size => _view?.BufferSize ?? (0, 0);
@@ -37,6 +42,8 @@ public sealed class AndroidPlatform : UiPlatform
         if (window == 0)
             return "the activity has no surface";
         _surface = UiSurface.Android(window);
+        if (_view.Context?.CacheDir?.AbsolutePath is { Length: > 0 } cache)
+            _pipelines = new PipelineCacheFolder(Path.Combine(cache, "blazor-native"));
         _gestures = new TouchGestures(_view.TouchFigures);
         Title = app;
         _view.Lost = SurfaceLost;

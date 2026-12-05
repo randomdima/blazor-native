@@ -63,6 +63,11 @@ public sealed class HeadlessPlatform : UiPlatform
     internal string Input { get; init; }
 
     public override string Name => "Headless";
+
+    private PipelineCacheFolder _pipelines;
+
+    /// <summary>The user's cache folder for the app (<see cref="PipelineCacheFolder.ForUser"/>), from <see cref="Open"/> on.</summary>
+    public override IUiPipelineStore PipelineStore => _pipelines;
     public override UiSurface Surface => _surface;
     public override (int Width, int Height) Size => _size;
     public override float DeviceScale => _ratio;
@@ -148,6 +153,7 @@ public sealed class HeadlessPlatform : UiPlatform
         if (script is { Length: > 0 } && !HeadlessStep.TryParse(script, out _steps))
             return $"{InputVariable} is \"{script}\", not steps such as \"wait 500; click 120,48; wheel 640,400 5; key Alt+ArrowLeft\"";
         _app = app;
+        _pipelines = PipelineCacheFolder.ForUser(app);
         if ((FramePath ?? Environment.GetEnvironmentVariable(FrameVariable)) is { Length: > 0 } path)
         {
             _framePath = Path.GetFullPath(path);

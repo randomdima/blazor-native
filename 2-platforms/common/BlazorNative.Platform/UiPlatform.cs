@@ -289,6 +289,12 @@ public abstract class UiPlatform : IDisposable
     /// <summary>How to fix the reason <see cref="Open"/> gave, asked before the platform is disposed; null when the platform names none.</summary>
     public virtual string OpenFix(string reason) => null;
 
+    /// <summary>
+    /// Where the device keeps its pipeline cache between runs (Performance-Plan.md P27), known once <see cref="Open"/> named
+    /// the app; null (the default) for nowhere: the pipelines are compiled at every launch.
+    /// </summary>
+    public virtual IUiPipelineStore PipelineStore => null;
+
     /// <summary>What the platform needs from the machine before <see cref="Open"/> (its libraries, a session), as found now.</summary>
     public virtual IReadOnlyList<UiRequirement> Check() => [];
 

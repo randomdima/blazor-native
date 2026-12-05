@@ -28,12 +28,18 @@ public sealed unsafe partial class Win32Platform : UiPlatform
 
     public override string Name => "Win32";
 
+    private PipelineCacheFolder _pipelines;
+
+    /// <summary>The user's cache folder for the app (<see cref="PipelineCacheFolder.ForUser"/>), from <see cref="Open"/> on.</summary>
+    public override IUiPipelineStore PipelineStore => _pipelines;
+
     public override UiSurface Surface => _surface;
 
     public override (int Width, int Height) Size => _size;
 
     public override string Open(string app, int width, int height)
     {
+        _pipelines = PipelineCacheFolder.ForUser(app);
         SetProcessDpiAwarenessContext(-4);                  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
         _instance = GetModuleHandleW(null);
         s_current = this;

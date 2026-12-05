@@ -1,10 +1,11 @@
+using System.Diagnostics;
 using Vortice.Vulkan;
 
 namespace BlazorNative.Vulkan.Glue;
 
 /// <summary>
 /// The graphics pipelines the samples draw with: triangle lists, no culling, dynamic viewport and scissor, dynamic rendering
-/// (or on Vulkan 1.1, a render pass).
+/// (or on Vulkan 1.1, a render pass); through the device's pipeline cache once it is open (<see cref="Gpu.OpenPipelineCache"/>).
 /// </summary>
 internal static unsafe class GraphicsPipelines
 {
@@ -69,7 +70,9 @@ internal static unsafe class GraphicsPipelines
                     basePipelineIndex = -1,
                 };
                 VkPipeline pipeline;
-                Gpu.Check(gpu.Api.vkCreateGraphicsPipelines(VkPipelineCache.Null, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
+                long start = Stopwatch.GetTimestamp();
+                Gpu.Check(gpu.Api.vkCreateGraphicsPipelines(gpu.Pipelines?.Handle ?? VkPipelineCache.Null, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
+                gpu.Pipelines?.Counted(Stopwatch.GetTimestamp() - start);
                 return pipeline;
             }
         }
