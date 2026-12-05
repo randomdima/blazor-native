@@ -1296,15 +1296,30 @@ namespace BlazorNative.Vulkan
             if (pipeline != VkPipeline.Null)
                 return pipeline;
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
-            (uint[] vertex, uint[] fragment) = kind switch
-            {
-                Kind.Quad => (Shaders.QuadVert, Shaders.QuadFrag),
-                Kind.Glyph => (Shaders.GlyphVert, Shaders.GlyphFrag),
-                _ => (Shaders.ImageVert, Shaders.ImageFrag),
-            };
+            (uint[] vertex, uint[] fragment) = ShadersOf(kind);
             pipeline = GraphicsPipelines.Create(_gpu, _layout, vertex, fragment, &vertexInput, kind == Kind.Image ? _premultipliedBlend : _blend, Format,
                 renderPass: _renderPass, fragmentConstant: tests != Tests.None ? (uint)tests : null);
             return pipeline;
+        }
+
+        private static (uint[] Vertex, uint[] Fragment) ShadersOf(Kind kind) => kind switch
+        {
+            Kind.Quad => (Shaders.QuadVert, Shaders.QuadFrag),
+            Kind.Glyph => (Shaders.GlyphVert, Shaders.GlyphFrag),
+            _ => (Shaders.ImageVert, Shaders.ImageFrag),
+        };
+
+        /// <summary>
+        /// Every pipeline <see cref="Pipeline"/> can create: a name, its fragment shader, and the value of the shader's
+        /// specialization constant 0. What ShaderSizeTests holds to budgets (Performance-Plan.md P23).
+        /// </summary>
+        internal static (string Name, uint[] Fragment, uint Constant)[] PipelineVariants()
+        {
+            var variants = new List<(string, uint[], uint)>();
+            foreach (Kind kind in new[] { Kind.Quad, Kind.Glyph, Kind.Image })
+                for (Tests tests = Tests.None; tests <= (Tests.RoundedClips | Tests.Transforms); tests++)
+                    variants.Add(($"{kind}, tests {tests}", ShadersOf(kind).Fragment, (uint)tests));
+            return variants.ToArray();
         }
 
         /// <summary>Vulkan 1.1's render pass the frames draw in, which a target's framebuffers are made for; null with dynamic rendering.</summary>

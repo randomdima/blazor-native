@@ -48,7 +48,7 @@ Host code, everything in a `tools/` or `tests/` folder, runs on the development 
 What the repository needs (the one list; other docs link here):
 
 - every build: the .NET 11 SDK, git and `glslc` (shaderc);
-- `Test` and `Perf`: lavapipe (Mesa's software Vulkan);
+- `Test` and `Perf`: lavapipe (Mesa's software Vulkan); `Test` also `spirv-opt` (SPIRV-Tools), which measures the shaders' sizes;
 - the Chromium references and the colour snapshot: Chromium;
 - the text references and the Unicode snapshot: the host's ICU, HarfBuzz and FreeType;
 - `wayland-info`: libwayland-client;
