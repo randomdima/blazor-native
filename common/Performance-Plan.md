@@ -1,8 +1,8 @@
 # Blazor Native — Performance plan
 
-How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found, and a third, P17–P22, for styles that change on every pointer move (§1.3).
+How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found, and a third, P17–P22, for styles that change on every pointer move (§1.3), and a fourth, P23–P28, for the size of the fragment shaders on small GPUs (§1.4).
 
-**Status (2026-12-01): done** (P0–P22, §9; P13 measured and not needed, P22 dropped), and after it Tech-Debt S56, S58, S60, S64, S80 and W23 taken the same way (§9, their results). What is left is in Tech-Debt: S50 (damage-limited redraw), S51 (layout by dirty subtree), S56, S60, S80, S82 and W23.
+**Status (2026-12-05): fourth round open** (P23–P28, Tech-Debt S124). The first three rounds are done (P0–P22, §9; P13 measured and not needed, P22 dropped), and after them Tech-Debt S56, S58, S60, S64, S80 and W23 were taken the same way (§9, their results). What is left from them is in Tech-Debt: S50 (damage-limited redraw), S51 (layout by dirty subtree), S56, S60, S80, S82 and W23.
 
 ## 1. Starting point
 
@@ -118,6 +118,30 @@ Leads, from the code and the stages before; the spikes of P17 confirm or refute 
 - **Style attributes:** each arrow's new style attribute is parsed on its own, and elements with a style attribute are kept out of the shared-style cache (P2), although the inline mode writes at most 3,600 distinct strings (angles to 0.1°).
 - **Transforms repaint:** a change of `transform` alone is paint-only (P3), but paint then writes the arrows' commands again, and transformed boxes are never culled (P15). Interaction-Plan.md §3.1–3.2 planned a transform per partition, changed in place without repainting (its option B); whether partitions carry their transforms that far is not known.
 - **Razor:** the field renders a frame per arrow and the diff compares every arrow's string; its share of the 0.6 s is not measured.
+
+### 1.4 After P22: the fourth round, shaders too big for small GPUs
+
+A report (user, 2026-12-05; Tech-Debt S124): on a small tile-based GPU, a PowerVR BXE-2-32 with Mesa, the box fragment shader overflows the GPU's registers, takes over 2 s to compile, and a full page costs about 220 ms of GPU time. Older builds ran there; the shader grew with box shadows (bd3a927), border styles (d65a66d), border corner blending (b543092), rounded clips (0447077) and transformed edges (7617773). The other two fragment shaders (`glyph.frag`, `image.frag`) are about 750–800 SPIR-V instructions each.
+
+`quad.frag` draws every kind of box in one pipeline: fills, gradients, borders, outer and inset shadows. The kind is read per pixel from the instance. Only the clip and transform tests are a specialization constant (`Tests` in `ui.glsl`). A driver compiles every kind's code into every quad pipeline, so it allocates registers for the costliest kind, borders, even where a batch has only plain fills. Measured on 2026-12-05 (`glslc -O`, Vulkan 1.1, `Tests` folded as a driver folds it; prototypes in `.tmp/shx/`):
+
+| `quad.frag`, `Tests` 0 | SPIR-V instructions / blocks | `length()` | divisions |
+|---|---|---|---|
+| All kinds (what each pipeline compiles today) | 3,433 / 555 | — | — |
+| All kinds, `Tests` 3 | 3,830 / 601 | — | — |
+| Fill alone | 362 / 43 | 8 | 12 |
+| Gradient alone | 492 / 55 | 8 | 15 |
+| Border alone | 2,521 / 426 | 25 | 102 |
+| Shadow alone (outer or inset) | 820 / 110 | 16 | 29 |
+
+Unfolded, as shipped, the module is 3,960 instructions in 612 blocks, with 146 divisions and 49 `length()` calls. The causes, from the code:
+
+- **Inlined calls copied many times.** `sidePaint` picks a side's arguments with a four-way ternary, and each branch calls `borderPattern`. It is called for the nearest side and for the next one, so the dash, dot and double logic is inlined 8 times, each copy with its own `dashGap`. `roundedBox` tests its four corners in four `if` branches, each with its own inlined `ellipse` (two `length()` calls and several divisions). It is called for the fill, the border's outer and inner edges, the shadow's cut and shape, and each rounded clip.
+- **Per-box maths done per pixel.** The border's inner box and radii, the side styles, the dash period of each side (`dashGap`, the same for every pixel of a side), the unpacked colours, and the shadow's radii and sigma depend only on the instance, but each pixel works them out again.
+- **Every box is blended and may `discard`.** All quads draw with source-over blending, and the rectangle clip is tested per pixel with `discard`. On a tile-based GPU, `discard` turns off hidden-surface removal, and blending reads the tile back, so overdraw is paid in full.
+- **No pipeline cache.** `GraphicsPipelines` creates pipelines with `VkPipelineCache.Null`. P9 found no need on RADV (2–5 ms, Mesa keeps its own shader cache) or lavapipe (12–16 ms). On the PowerVR, compiling costs seconds at every launch.
+
+Two prototypes measured in `.tmp/shx/`, not yet checked against the references: one `borderPattern` call per `sidePaint`, with its arguments selected first (border 2,521 → 1,424), and one `ellipse` per `roundedBox` (fill 362 → 275, shadow 820 → 643). Together, all kinds 3,433 → 1,957 and 555 → 327 blocks. The `roundedBox` prototype picked the corner by the box's quadrant, which is wrong when one corner's radius exceeds half the box (radii of 80 and 20 on a 100 px side are valid CSS). The real change keeps today's first-corner-that-contains-p test and calls `ellipse` once.
 
 ## 2. Goal and success criteria
 
@@ -270,6 +294,35 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
 - **P21. Style attributes by text** (if spike D holds). Parsed style attributes are shared by text, and elements whose only difference is a shared style attribute share computed styles.
 - **P22. Razor's side** (if spike E finds a share worth it; dropped by P17, §9: 4–5% of a move, and the fast path skips nothing). The cheapest of: strings made once, a reference-equal fast path in `DomRenderer`'s attribute edits, or an engine API to set one property without text. That last would be an escape hatch beside Razor, as `style.setProperty` is in browsers.
 
+**The fourth round (§1.4): shaders small GPUs can run.** The goal is a quad pipeline that a small GPU compiles without spilling registers. For a batch of plain fills it should be no bigger than `glyph.frag` or `image.frag` (about 800 instructions), and the costliest pipeline (borders with clip and transform tests) should be at most half of today's 3,830. Pixels must not change: the `UiReferenceCheck` and `Templates -p:TemplatesRun=true` comparisons stay where they are. Each stage records SPIR-V sizes and lavapipe's GPU time per kind (`Perf`) before and after. P24–P26 change the same shader, so they run in order; P27 is independent.
+
+- **P23. Size as a gate.**
+  - A way to measure each pipeline variant's fragment shader as a driver sees it: specialization constants folded, one row per variant the renderer can create. A tool under `tools/` or a test, decided in the stage.
+  - A test in `Test` that holds every variant to a budget, so that a later feature cannot grow a shader past what small GPUs run without a test failing. The budgets start at today's sizes; each later stage tightens them to what it reaches.
+  - §9 records the baseline: sizes per variant, and lavapipe's GPU time on the `Perf` pages.
+- **P24. One copy of each piece of maths.** A refactor only; pixels stay the same.
+  - `sidePaint` selects a side's arguments first and calls `borderPattern` once.
+  - `roundedBox` finds the corner containing p (today's order and conditions, which handle a radius over half the box) and calls `ellipse` once.
+  - Then look for other repeated inlining the size report shows (the border's side and next-side search, `clipCover`'s loop, the shadow's two `roundedBox` calls).
+  - Expected from the prototypes: all kinds about 1,950 instructions with `Tests` 0.
+- **P25. Kinds as specialization constants.**
+  - Each batch records which kinds its quads use (gradient, border, shadow; fills always), and its pipeline is specialized for that set, as `Tests` is today. Batches split exactly as before: a new kind widens the batch's set instead of starting a new batch. The draw count must not change.
+  - A batch of plain fills compiles only the fill path (about 275 instructions after P24).
+  - More pipeline variants: they are created on first use, as `Tests`' are, and P27's cache keeps them across launches. Which kinds get a bit of their own (gradient apart from fill? outer and inset shadows as one?) is decided by the size report.
+- **P26. Per-box maths in the vertex shader.**
+  - What depends only on the instance moves to the vertex shader and reaches the fragments as flat inputs, which arrive unchanged (`ui.glsl`'s note on instances). Candidates: the border's inner box and radii, each side's dash period, the unpacked colours, the shadow's radii and sigma, reciprocals the fragments divide by.
+  - Limits: 16 vec4 locations between stages are guaranteed (9 used), and no structs between stages (Android 10, Engineering-Notes.md). If something does not fit, keep the moves that save the most per pixel.
+  - Gate: fewer divisions per kind in the size report, and lavapipe's fill time not worse.
+- **P27. A persistent pipeline cache.**
+  - Pipelines are created through one `VkPipelineCache`, loaded at startup from the app's local data and saved when it changes. The first launch on a device pays the compile; later launches do not.
+  - Vulkan validates a cache's header against the device and driver. A file that is wrong or from another driver still must not break startup: it is dropped and rebuilt.
+  - Where the file lives is the platform's choice (a per-user cache folder on Linux, the app's cache on Android); the renderer only takes its bytes. os.net, which brings its own platform, may have nowhere to keep it and runs without one.
+  - Reverses P9's "no pipeline cache" for small GPUs (§8).
+- **P28. Less discard and less blending** (if P23's GPU times, or a run on a small GPU, still ask for it).
+  - The rectangle clip of an untransformed quad applied in the vertex shader (the quad shrunk to its clip) instead of `discard` per pixel. This also rasterizes less area.
+  - Opaque boxes (opaque colour, opacity 1, no corners or rounded clip in the way) drawn without blending.
+  - Whether opaque boxes also get a depth value per instance, so a tile-based GPU's hidden-surface removal shades only what is seen, is decided by the measurements. It changes the draw order and overlaps with S50's "fills wholly covered by a later opaque one".
+
 **Later, outside this plan's stages:** damage-limited redraw and layers (S50), unless P12 asks for them; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
 
 ## 6. Risks and failure modes
@@ -278,6 +331,9 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
 - **Invalidation too narrow:** a self-only restyle that misses a child whose style depends on the change (inheritance of a non-inherited property through `inherit`, sibling combinators, `:has()` later). Mitigation: fall back to the subtree whenever any rule could see past the subject; an A/B test against a full restyle over the reference pages and synthetic changes.
 - **Chromium parity in line breaking:** a running width must reproduce today's rounding exactly. Mitigation: reference geometry, and the line breaker's oracle tests.
 - **Measurement noise** hides small wins or invents them. Mitigation: §4's A/B in one process; allocation as the gate.
+- **A shader refactor changes pixels** (P24–P26). Moved maths rounds differently, or a corner is picked differently where radii overlap. Mitigation: `UiReferenceCheck` and the Templates comparison at every stage. Radii over half a box must be checked even if no reference page has them yet; if none does, the stage adds a page.
+- **Pipelines multiply** (P25). Kinds × `Tests` × three shaders: each new pipeline is a compile on first use, and a stall where it first appears. Mitigation: P27's cache, and kind bits only where the size report shows they pay.
+- **Never run on the target.** No PowerVR or other tile-based GPU is here (CLAUDE.md, Verified on target). The size report and lavapipe stand in for it, and S124 stays open until a run on such a GPU.
 - **Pacing on Wayland** can stall a hidden window if frame callbacks are waited for unconditionally (why MAILBOX was chosen). Mitigation: a timeout fallback, and no frames at all once the compositor says the window is suspended (P14); tried by hand minimised and covered, not on another workspace.
 
 ## 7. Test intentions
@@ -288,6 +344,9 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
 - Restyle counts: a subject-only hover restyles one element; an untested attribute restyles none; results equal a full restyle.
 - Layout reuse: after text edits, inserts, removes and `display` toggles, the tree equals a fresh full pass (geometry, fragments, ellipses, markers).
 - Allocation bounds per change, at the targets P0 sets, so a regression fails the `Test` target.
+- Shader size per pipeline variant within its budget (P23), each stage tightening the budget to what it reaches.
+- A batch's draw count is the same with kind specialization as without it (P25); a batch of fills gets the fill-only pipeline.
+- A corrupt, truncated or foreign pipeline cache is dropped and startup continues (P27).
 
 ## 8. Open decisions
 
@@ -310,6 +369,13 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
 - Whether layout by dirty subtree (S51 option A) is built now (P13). **Decided in P13: not now.** The budget, one row's text in a 10,000-row list within a 60 Hz frame (16.7 ms) with layout at most half of it, is met by the full pass: 8.4–9.3 ms in all, layout 5.2–5.7 ms (§9). It comes back when a budget needs it: 120 Hz at 10,000 rows (8.3 ms: missed by 0.1–1.0 ms on lavapipe, and on RADV, whose frame takes 0.5 ms, met in two runs of three), or 60 Hz at 20,000 (20–22 ms). Paint, a full pass too, is then a third of what is left, so the two go together.
 - How parsed style attributes are kept and when they go (P21). **Decided in P21:** by text, in two generations of 4,096 texts each. A text not in the newer generation is looked up in the older and moved to the newer; when the newer is full it becomes the older, and the older is dropped. So at most 8,192 texts are held, a working set of up to 4,096 is never lost at once (a cache that empties itself when full drops every text in use and parses them all again on the next move, as `TextCache` found in P10), and nothing is allocated once the two dictionaries have grown. A text whose parse reported a diagnostic is not kept (Engineering-Notes.md). The matched-properties cache stays one dictionary emptied when full, starting at 512 entries and doubled, up to 8,192, each time it fills having hit at least as often as it holds entries. A fixed 8,192 cost the spike page's first load 547 KB of keys (style 2.20 → 2.75 MB, over P2's 2.5 MB target) for 3 more hits of 2,853; grown by hits, the page stays at 512 and the arrows reach 8,192 within their first move. At 100,000 arrows by inline styles, fixed capacities of 4,096, 8,192 and 16,384 gave 96,566, 96,649 and 96,941 hits of 100,197 elements a move and style in 176, 174 and 171 ms (within the runs' spread): the area's custom properties change with the cursor, so each move's keys are new and the cache has to hold one move's 3,000–3,500, not every move's. 8,192 leaves room for a page whose keys last from move to move (the arrows' 3,601 texts and the rest of the page); its cost is up to 8,192 keys of about 80 B and the styles they keep alive.
 - How paint follows the change (P15): culling, partition splicing, or both. **Decided in P15: culling, with classification following the change; no splicing.** At 10,000 rows the list has one partition (the root's stacking context holds every row), so repainting the partitions a change touches repaints the page; finer partitions would need every side array (glyphs, runs, borders, stops, hit regions, transforms) spliced and renumbered, and still leave each scroll step, which repaints the list since offsets are baked into it (Interaction-Plan.md U3.3), and every repaint after a layout, a full pass. Culling makes any repaint cost what the viewport shows. Measured on the 10,000-row page: the painter's 2.3 ms went to writing 30,001 commands, 30,003 hit regions and 78,890 glyphs (about 1.85 ms) and to classifying all 30,004 boxes (0.43 ms). Culled, a repaint writes 110–115 commands. Classification then dominates, so it follows the change too: after a layout every box is classified, between layouts only the boxes of elements marked for paint. No margin: since every scroll step repaints, painting past the viewport would cost without saving a repaint.
+
+- The fourth round's open decisions:
+  - how the size report counts (SPIR-V instructions after `spirv-opt` with constants folded, or something closer to a driver's own count, such as Mesa's NIR statistics on lavapipe), and the budgets' figures (P23);
+  - which kinds get specialization bits (P25);
+  - which per-box values move to the vertex shader (P26);
+  - where the pipeline cache lives per platform, and when it is saved: at exit, after first use, or both (P27);
+  - whether P28 is needed, and whether it brings depth.
 
 ## 9. Results
 
