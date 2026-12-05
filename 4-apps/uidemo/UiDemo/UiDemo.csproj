@@ -25,12 +25,18 @@
     <!-- As BlazorNative.Sdk's package reference adds it (Web-Mirror-Plan.md §4); Program.Native.cs registers it. -->
     <ProjectReference Include="../../../3-framework/webmirror/BlazorNative.WebMirror/BlazorNative.WebMirror.csproj" />
   </ItemGroup>
+  <!-- The components sit in subfolders by topic but compile as if at the root: their namespace stays UiDemo, and the one
+       app/_Imports.razor applies to all of them. Razor takes both from a component's target path, which Link sets; on
+       Content, since the Razor SDK makes its RazorComponent items from Content after the project is read. -->
+  <ItemGroup>
+    <Content Update="**/*.razor" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
   <!-- The native build's settings (the web mirror's address), beside the app; outside wwwroot, which the mirror serves to
        its viewers. -->
   <ItemGroup>
-    <Content Remove="appsettings.json" />
-    <None Remove="appsettings.json" />
-    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BlazorNative)' == 'true'" />
+    <Content Remove="app/appsettings.json" />
+    <None Remove="app/appsettings.json" />
+    <None Include="app/appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BlazorNative)' == 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(BlazorNative)' != 'true'">
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />

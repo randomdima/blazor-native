@@ -83,6 +83,7 @@ From the source (the Blazor Native SDK's uidemo project, or the repository's `4-
 - **All at once:** `dotnet run -c Release -p:UiDemoWeb=true`. The native build also publishes the WebAssembly build into `web/` beside it, and the mirror serves it at `/web/`.
 - **Without the mirror:** at run time `BLAZOR_NATIVE_WEB_MIRROR=off` or `BlazorNative__WebMirror__Enabled=false`; for every run, `"Enabled": false` in `appsettings.json`; in code, remove the `AddWebMirror` call from `Program.Native.cs`.
 - **The startup:** `Program.cs` holds what both builds start with; `Program.Native.cs` compiles only in the native build, `Program.Web.cs` only in the WebAssembly one (as do `EngineServices.Native.cs` and `BrowserServices.Web.cs`).
+- **The files:** `app/` holds the startup, the services, the tab panel, `_Imports.razor` and `appsettings.json` (copied beside the app); `tabs/` the tabs; `scenarios/` the Tests tab and its scenarios, but for `pointer/` and `matrix/`, the two with components of their own; `wwwroot/` the host page and stylesheets. The project compiles every component as if it sat at its root (its `Content` items' `Link`), so all are in the namespace `UiDemo` and the one `_Imports.razor` applies to them all.
 
 ## Android (preview)
 

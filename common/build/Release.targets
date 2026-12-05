@@ -88,14 +88,14 @@
       <_SdkFile Include="3-framework/sdk/**" Exclude="3-framework/sdk/template/**;3-framework/sdk/bin/**;3-framework/sdk/obj/**;3-framework/sdk/out/**" />
       <_SdkLib Include="$(_SdkPublish)BlazorNative*.dll;$(_SdkPublish)BlazorNative*.xml;$(_SdkPublish)Vortice.Vulkan.dll" />
       <_SdkFont Include="$(_SdkPublish)fonts/**" />
-      <_SdkSource Include="4-apps/uidemo/UiDemo/*.cs;4-apps/uidemo/UiDemo/*.razor;4-apps/uidemo/UiDemo/appsettings.json" />
+      <_SdkSource Include="4-apps/uidemo/UiDemo/**/*.cs;4-apps/uidemo/UiDemo/**/*.razor;4-apps/uidemo/UiDemo/**/appsettings.json" Exclude="4-apps/uidemo/UiDemo/wwwroot/**;4-apps/uidemo/UiDemo/bin/**;4-apps/uidemo/UiDemo/obj/**" />
       <_SdkWebRoot Include="4-apps/uidemo/UiDemo/wwwroot/**" />
     </ItemGroup>
     <Copy SourceFiles="@(_SdkFile)" DestinationFiles="@(_SdkFile->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="3-framework/sdk/template/UiDemo.csproj.template" DestinationFiles="$(SdkDir)UiDemo.csproj" />
     <Copy SourceFiles="@(_SdkLib);3-framework/common/BlazorNative.App/BlazorNative.Fonts.targets" DestinationFolder="$(SdkDir)lib/" />
     <Copy SourceFiles="@(_SdkFont)" DestinationFiles="@(_SdkFont->'$(SdkDir)lib/fonts/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <Copy SourceFiles="@(_SdkSource)" DestinationFolder="$(SdkDir)" />
+    <Copy SourceFiles="@(_SdkSource)" DestinationFiles="@(_SdkSource->'$(SdkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(_SdkWebRoot)" DestinationFiles="@(_SdkWebRoot->'$(SdkDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" />
     <BlazorNativeZip Folder="$(SdkDir)" />
   </Target>
