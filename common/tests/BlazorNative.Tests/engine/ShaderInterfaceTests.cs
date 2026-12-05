@@ -30,6 +30,25 @@ public partial class ShaderInterfaceTests
         Assert.Empty(structVariables);
     }
 
+    [GeneratedRegex(@"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*(?:flat\s+)?out\b")]
+    private static partial Regex VertexOutput();
+
+    /// <summary>
+    /// The vertex shaders' outputs fit the 16 locations every Vulkan device has (maxVertexOutputComponents is at least 64),
+    /// each a vec4 at most (Performance-Plan.md P26).
+    /// </summary>
+    [Fact]
+    public void VertexOutputsFitSixteenLocations()
+    {
+        foreach (string file in Directory.GetFiles(Shaders, "*.vert"))
+        {
+            int[] locations = VertexOutput().Matches(File.ReadAllText(file)).Select(m => int.Parse(m.Groups[1].Value)).ToArray();
+            Assert.NotEmpty(locations);
+            Assert.True(locations.Max() < 16, $"{Path.GetFileName(file)}: location {locations.Max()}");
+            Assert.Equal(locations.Length, locations.Distinct().Count());
+        }
+    }
+
     [Theory]
     [InlineData("layout(location = 0) flat in Quad quad;", true)]
     [InlineData("layout(location = 0) flat out Glyph instance;", true)]

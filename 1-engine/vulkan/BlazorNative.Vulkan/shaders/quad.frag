@@ -20,6 +20,11 @@ layout(location = 5) flat in ivec4 qClip;
 layout(location = 6) flat in uvec4 qMode;
 layout(location = 7) flat in vec4 qLine;
 layout(location = 8) flat in uint rounded;
+layout(location = 9) flat in vec4 qPaint;
+layout(location = 10) flat in vec4 qPeriods;
+layout(location = 11) flat in vec4 qInner;
+layout(location = 12) flat in vec4 qInnerRadiiX;
+layout(location = 13) flat in vec4 qInnerRadiiY;
 Quad quad;
 layout(location = 0) out vec4 colour;
 
@@ -33,21 +38,22 @@ vec2 erf2(vec2 x)
 }
 
 /// How much of a row of the box at height y (from its centre) a Gaussian of deviation sigma along x puts at x: the row is
-/// the box's width, narrowed in its corners by an ellipse of radii corner; integrated exactly through erf.
-float blurredRow(float x, float y, vec2 halfSize, vec2 corner, float sigma)
+/// the box's width, narrowed in its corners by an ellipse of radii corner; integrated exactly through erf. scale is
+/// 1 / (sigma √2).
+float blurredRow(float x, float y, vec2 halfSize, vec2 corner, float scale)
 {
     if (abs(y) > halfSize.y)
         return 0.0;
     float into = max(abs(y) - (halfSize.y - corner.y), 0.0) / max(corner.y, 1e-6);
     float halfWidth = halfSize.x - corner.x + corner.x * sqrt(max(1.0 - into * into, 0.0));
-    vec2 ends = erf2((vec2(x) + vec2(halfWidth, -halfWidth)) * (0.70710678 / sigma));
+    vec2 ends = erf2((vec2(x) + vec2(halfWidth, -halfWidth)) * scale);
     return 0.5 * (ends.x - ends.y);
 }
 
 /// The coverage at p of the rounded box (x0, y0, x1, y1), its corners' radii (top left, top right, bottom right, bottom
 /// left) in rx and ry, blurred by a Gaussian of deviation sigma: exact along x, integrated along y over ±3 sigma by the
-/// midpoint rule. Each quadrant takes its own corner's radii.
-float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
+/// midpoint rule. Each quadrant takes its own corner's radii. blur is sigma, 1 / (sigma √2) and sigma √(2π).
+float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, vec3 blur)
 {
     vec2 halfSize = (box.zw - box.xy) * 0.5;
     if (halfSize.x <= 0.0 || halfSize.y <= 0.0)
@@ -55,6 +61,7 @@ float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
     p -= (box.xy + box.zw) * 0.5;
     int quadrant = p.y < 0.0 ? (p.x < 0.0 ? 0 : 1) : (p.x < 0.0 ? 3 : 2);
     vec2 corner = min(vec2(rx[quadrant], ry[quadrant]), halfSize);
+    float sigma = blur.x;
     const int Samples = 8;
     float from = max(p.y - 3.0 * sigma, -halfSize.y), to = min(p.y + 3.0 * sigma, halfSize.y);
     if (to <= from)
@@ -64,9 +71,9 @@ float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
     {
         float y = from + (float(i) + 0.5) * step;                 // a row of the box; the Gaussian weighs its distance from p
         float d = (p.y - y) / sigma;
-        sum += blurredRow(p.x, y, halfSize, corner, sigma) * exp(-0.5 * d * d);
+        sum += blurredRow(p.x, y, halfSize, corner, blur.y) * exp(-0.5 * d * d);
     }
-    return sum * step / (2.50662827 * sigma);
+    return sum * step / blur.z;
 }
 
 /// A shadow's coverage at p: its shape blurred (or, without blur, its edge anti-aliased), outside the cut box for an outer
@@ -74,10 +81,9 @@ float blurredBox(vec2 p, vec4 box, vec4 rx, vec4 ry, float sigma)
 float shadow(Quad quad, vec2 p, bool inset, Metric m)
 {
     vec4 shape = quad.line, cut = quad.widths;
-    vec4 rx = vec4(unpackHalf2x16(quad.colours.z), unpackHalf2x16(quad.colours.w));
-    vec4 ry = vec4(unpackHalf2x16(quad.mode.y), unpackHalf2x16(quad.mode.z));
-    float sigma = uintBitsToFloat(quad.colours.y);
-    bool blurred = sigma >= 0.05, sharp = !blurred && shape.z > shape.x && shape.w > shape.y;
+    vec4 rx = qInnerRadiiX, ry = qInnerRadiiY;                 // the shape's, unpacked by quad.vert
+    vec3 blur = qPeriods.xyz;                                  // a shadow's blur, worked out by quad.vert
+    bool blurred = blur.x >= 0.05, sharp = !blurred && shape.z > shape.x && shape.w > shape.y;
     // The cut's coverage, then a sharp shape's: a loop, so that roundedBox is inlined once (Performance-Plan.md P24).
     float inside = 0.0, shaped = 0.0;
     for (uint k = 0u; k < 2u; k++)
@@ -96,18 +102,8 @@ float shadow(Quad quad, vec2 p, bool inset, Metric m)
             break;
     }
     if (blurred)
-        shaped = blurredBox(p, shape, rx, ry, sigma);
+        shaped = blurredBox(p, shape, rx, ry, blur);
     return inset ? (1.0 - shaped) * inside : shaped * (1.0 - inside);
-}
-
-/// The gap that fits whole dashes of length dash along a side of length side, starting and ending on a dash, nearest to
-/// gap (Chromium's StrokeData::SelectBestDashGap).
-float dashGap(float side, float dash, float gap)
-{
-    float fewer = floor((side + gap) / (dash + gap)), more = fewer + 1.0;
-    float fewerGap = fewer > 1.0 ? (side - fewer * dash) / (fewer - 1.0) : side;
-    float moreGap = (side - more * dash) / (more - 1.0);
-    return moreGap <= 0.0 || abs(fewerGap - gap) < abs(moreGap - gap) ? fewerGap : moreGap;
 }
 
 /// How much of the pixel at t along a side the dashes of length dash, every period, cover.
@@ -125,8 +121,9 @@ float dashes(float t, float dash, float period)
 /// - 2 dotted: dots a width wide, about a width apart: round from 4 px, square on whole pixels at 3 px; thinner, at the
 ///   odd multiples of the width, and the corners;
 /// - 3 double: two lines of a third, solid under 3 px; anything else solid.
-/// A side starts and ends on a dash or dot, the gap fitted to its length.
-float borderPattern(uint style, float along, float across, float side, float width)
+/// A side starts and ends on a dash or dot, the gap fitted to its length: period is the dash's or dot's and the gap's
+/// (dashPeriod, worked out once per side by quad.vert).
+float borderPattern(uint style, float along, float across, float side, float width, float period)
 {
     if (style == 2u && width < 3.0)
     {
@@ -135,9 +132,7 @@ float borderPattern(uint style, float along, float across, float side, float wid
     }
     if (style == 1u || style == 2u)
     {
-        bool thin = width < 3.0;
-        float dash = style == 2u ? width : thin ? 3.0 * width : 2.0 * width;
-        float period = dash + dashGap(side, dash, style == 2u ? width : thin ? 2.0 * width : width);
+        float dash = style == 2u ? width : width < 3.0 ? 3.0 * width : 2.0 * width;
         if (style == 2u && width < 4.0)
         {
             float k = floor(along / period), start = round(k * period);
@@ -170,7 +165,7 @@ vec4 sidePaint(Quad quad, uint side, vec2 p, vec4 box, vec4 w)
         bool vertical = (side & 1u) != 0u;                      // right and left run along y
         vec2 size = box.zw - box.xy;
         float across = side == 0u ? p.y - box.y : side == 1u ? box.z - p.x : side == 2u ? box.w - p.y : p.x - box.x;
-        paint.a *= borderPattern(style, vertical ? p.y - box.y : p.x - box.x, across, vertical ? size.y : size.x, w[side]);
+        paint.a *= borderPattern(style, vertical ? p.y - box.y : p.x - box.x, across, vertical ? size.y : size.x, w[side], qPeriods[side]);
     }
     return vec4(paint.rgb * paint.a, paint.a);
 }
@@ -238,8 +233,7 @@ void main()
         float shade = shadow(quad, p, kind == 4u, m);
         if (shade == 0.0)
             discard;
-        vec4 tint = unpackColour(quad.colours.x);
-        colour = vec4(tint.rgb, tint.a * shade * opacity);
+        colour = vec4(qPaint.rgb, qPaint.a * shade * opacity);
         return;
     }
     bool border = Borders && kind == 2u;
@@ -249,13 +243,11 @@ void main()
     if (Gradients && kind == 1u)
         paint = gradient(quad, p);
     else if (!border)
-        paint = unpackColour(quad.colours.x);
+        paint = qPaint;
     else
     {
         vec4 w = quad.widths;   // top, right, bottom, left
-        vec4 inner = vec4(box.x + w.w, box.y + w.x, box.z - w.y, box.w - w.z);
-        vec4 innerX = max(quad.radiiX - vec4(w.w, w.y, w.y, w.w), 0.0);
-        vec4 innerY = max(quad.radiiY - vec4(w.x, w.x, w.z, w.z), 0.0);
+        vec4 inner = qInner, innerX = qInnerRadiiX, innerY = qInnerRadiiY;
         float inside = inner.z > inner.x && inner.w > inner.y ? coverage(roundedBox(p, inner, innerX, innerY, m)) : 0.0;
         if (inside == 1.0)
             discard;                                            // within the ring's hole

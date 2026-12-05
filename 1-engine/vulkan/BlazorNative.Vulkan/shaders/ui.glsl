@@ -132,6 +132,27 @@ float ellipse(vec2 p, vec2 r, Metric m)
     return (f - 1.0) / max(length(m.gradients * gradient), 1e-6);
 }
 
+/// The gap that fits whole dashes of length dash along a side of length side, starting and ending on a dash, nearest to
+/// gap (Chromium's StrokeData::SelectBestDashGap).
+float dashGap(float side, float dash, float gap)
+{
+    float fewer = floor((side + gap) / (dash + gap)), more = fewer + 1.0;
+    float fewerGap = fewer > 1.0 ? (side - fewer * dash) / (fewer - 1.0) : side;
+    float moreGap = (side - more * dash) / (more - 1.0);
+    return moreGap <= 0.0 || abs(fewerGap - gap) < abs(moreGap - gap) ? fewerGap : moreGap;
+}
+
+/// A dashed or dotted side's period, dash or dot and gap, along a side of length side and thickness width (quad.frag's
+/// borderPattern); 0 for other styles.
+float dashPeriod(uint style, float side, float width)
+{
+    if (style != 1u && style != 2u)
+        return 0.0;
+    bool thin = width < 3.0;
+    float dash = style == 2u ? width : thin ? 3.0 * width : 2.0 * width;
+    return dash + dashGap(side, dash, style == 2u ? width : thin ? 2.0 * width : width);
+}
+
 /// The signed distance in target pixels from p to the rectangle (x0, y0, x1, y1).
 float rectDistance(vec2 p, vec4 box, Metric m)
 {
