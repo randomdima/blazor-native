@@ -68,6 +68,7 @@ namespace BlazorNative.Css
             CssValueKind.Shadow => CssValue.Shadows((ShadowList)data),
             CssValueKind.Content => CssValue.Contents((ContentList)data),
             CssValueKind.Url => CssValue.Image((CssUrl)data),
+            CssValueKind.Cursor => CssValue.Cursors((CursorList)data),
             _ => default,
         };
 

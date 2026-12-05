@@ -36,6 +36,8 @@ public class CssValueTests
         CssValueKind.List => string.Join(" ", ((ValueList)value.Data!).Items.Select(Show)),
         CssValueKind.Time => $"{value.Number}s",
         CssValueKind.Timing => "timing",
+        CssValueKind.Cursor => string.Join(",", ((CursorList)value.Data!).Images.Select(i => $"url({i.Url})" + (i.HasHotSpot ? $" {i.HotX} {i.HotY}" : "")))
+                               + "," + _atoms.Name(((CursorList)value.Data!).Fallback),
         _ => value.ToString(),
     };
 
@@ -85,6 +87,9 @@ public class CssValueTests
     [InlineData("width: calc(50% + 2em); margin-left: max(1rem, 2px)", "width=calc margin-left=calc")]
     [InlineData("content: \"\\201C\" attr(data-tip) \")\"", "content='“'+attr(data-tip)+')'")]
     [InlineData("content: none", "content=none")]
+    [InlineData("cursor: not-allowed", "cursor=not-allowed")]
+    [InlineData("cursor: url(bn-cursor:tab) 3 4, url(\"hand.png\"), Pointer", "cursor=url(bn-cursor:tab) 3 4,url(hand.png),pointer")]
+    [InlineData("cursor: url(bn-cursor:tab), auto", "cursor=url(bn-cursor:tab),auto")]
     [InlineData("box-shadow: red 0 -2px 4px, inset 1em 0 0 3px rgba(0, 0, 0, 0.5)", "box-shadow=0px -2px 4px 0px #ff0000ff,inset 1em 0px 0px 3px #00000080")]
     [InlineData("box-shadow: 1px 2px 3px blue inset", "box-shadow=inset 1px 2px 3px 0px #0000ffff")]
     // Review-Plan Q4, each against Chromium 158's computed values: a centre before the keyword naming its axis, math in a
@@ -203,6 +208,11 @@ public class CssValueTests
     [InlineData("border: 1px 2px", "style:1:13: warning: invalid value for 'border': '2px' fits none of the shorthand's properties, or one given twice; ignored")]
     [InlineData("text-decoration: underline underline", "style:1:28: warning: invalid value for 'text-decoration': 'underline' fits none of the shorthand's properties, or one given twice; ignored")]
     [InlineData("background-image: linear-gradient(red)", "style:1:19: warning: invalid value for 'background-image': a gradient needs two colour stops; ignored")]
+    [InlineData("cursor: url(bn-cursor:a)", "style:1:9: warning: invalid value for 'cursor': a cursor ends with a keyword, after any url() images; ignored")]
+    [InlineData("cursor: url(a.png) 1, auto", "style:1:9: warning: invalid value for 'cursor': a cursor image is url() and an optional hot spot (two numbers), followed by a comma; ignored")]
+    [InlineData("cursor: url(a.png) -1 0, auto", "style:1:20: warning: invalid value for 'cursor': a cursor's hot spot is two numbers, not negative; ignored")]
+    [InlineData("cursor: pointer, auto", "style:1:9: warning: invalid value for 'cursor': a cursor image is url() and an optional hot spot (two numbers), followed by a comma; ignored")]
+    [InlineData("cursor: zoom-in", "style:1:9: warning: invalid value for 'cursor': 'zoom-in' is not a valid keyword here; ignored")]
     public void InvalidValuesAreDroppedWithAReason(string css, string message)
     {
         (CssDeclaration[] declarations, Diagnostics diagnostics) = Declarations(css);

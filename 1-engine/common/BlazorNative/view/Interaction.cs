@@ -216,7 +216,7 @@ namespace BlazorNative
         /// <summary>
         /// The cursor keyword for where the pointer is (a <see cref="CssKeywords"/> atom): the hovered element's
         /// <c>cursor</c>, with <c>auto</c> resolved to <c>text</c> over text and <c>default</c> elsewhere (CSS UI 4 §5.1); over a
-        /// frame's content, its nested document's.
+        /// frame's content, its nested document's. With images before it, this is their fallback (<see cref="CursorImages"/>).
         /// </summary>
         public int Cursor
         {
@@ -224,10 +224,17 @@ namespace BlazorNative
             {
                 if (_pointerFrame != null)
                     return _pointerFrame.Cursor;
-                int keyword = _hovered?.Style?.Cursor.Keyword ?? CssKeywords.Auto;
+                CssValue cursor = _hovered?.Style?.Cursor ?? default;
+                int keyword = cursor.Data is CursorList list ? list.Fallback : cursor.Kind == CssValueKind.Keyword ? cursor.Keyword : CssKeywords.Auto;
                 return keyword != CssKeywords.Auto ? keyword : _overText ? CssKeywords.Text : CssKeywords.Default;
             }
         }
+
+        /// <summary>
+        /// The images the hovered element's <c>cursor</c> names before its keyword, the first that can be shown winning
+        /// (Mirror-Plan.md N9); over a frame's content, its nested document's. Null when it names none.
+        /// </summary>
+        public CursorList CursorImages => _pointerFrame != null ? _pointerFrame.CursorImages : _hovered?.Style?.Cursor.Data as CursorList;
 
         public void PointerMove(int x, int y)
         {

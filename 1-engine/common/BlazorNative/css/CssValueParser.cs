@@ -225,6 +225,8 @@ namespace BlazorNative.Css
                 return Shadow(components, out value);
             if (grammar == CssGrammar.Content)
                 return Content(components, out value);
+            if (grammar == CssGrammar.Cursor)
+                return Cursor(components, out value);
             if (grammar == CssGrammar.Ratio)
                 return Ratio(components, out value);
             if (grammar == CssGrammar.Origin)
@@ -291,6 +293,49 @@ namespace BlazorNative.Css
                 return Fail(rest[1].Start, "a ratio is a number, or width / height");
             CssValue ratio = CssValue.FromNumber(height);
             value = CssValue.List(new ValueList(rest.Count == components.Count ? [width, ratio] : [CssValue.FromKeyword(CssKeywords.Auto), width, ratio]));
+            return true;
+        }
+
+        // ---- cursor (CSS UI 4 §5.1) ----
+
+        private static readonly int[] CursorKeywords =
+        [
+            CssKeywords.Auto, CssKeywords.Default, CssKeywords.None, CssKeywords.Pointer, CssKeywords.Text, CssKeywords.Move, CssKeywords.NotAllowed,
+            CssKeywords.Grab, CssKeywords.Grabbing, CssKeywords.Wait, CssKeywords.Progress, CssKeywords.Crosshair, CssKeywords.Help,
+            CssKeywords.EwResize, CssKeywords.NsResize, CssKeywords.NeswResize, CssKeywords.NwseResize,
+        ];
+
+        /// <summary>A keyword, or <c>url()</c> images each with an optional hot spot (two numbers), separated by commas, then a keyword.</summary>
+        private bool Cursor(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            components = new List<(int Start, int End)>(components);       // a math function's arguments are split into _components
+            var images = new List<CursorUrl>();
+            int first = 0;
+            for (int c = 0; c < components.Count; c++)
+            {
+                if (_tokens[components[c].Start].Kind != CssTokenKind.Comma)
+                    continue;
+                int count = c - first;
+                if (count is not (1 or 3) || Url(components[first].Start, components[first].End) is not { } url)
+                    return Fail(components[first < c ? first : c].Start, "a cursor image is url() and an optional hot spot (two numbers), followed by a comma");
+                float x = float.NaN, y = float.NaN;
+                if (count == 3)
+                {
+                    if (!Number(components[first + 1].Start, out CssValue hotX) || !Number(components[first + 2].Start, out CssValue hotY))
+                        return false;
+                    if (hotX.Kind != CssValueKind.Number || hotY.Kind != CssValueKind.Number || hotX.Number < 0 || hotY.Number < 0)
+                        return Fail(components[first + 1].Start, "a cursor's hot spot is two numbers, not negative");
+                    (x, y) = (hotX.Number, hotY.Number);
+                }
+                images.Add(new CursorUrl(url, x, y));
+                first = c + 1;
+            }
+            if (components.Count - first != 1 || Url(components[first].Start, components[first].End) != null)
+                return Fail(components[Math.Min(first, components.Count - 1)].Start, "a cursor ends with a keyword, after any url() images");
+            if (!KeywordOf(components[first].Start, CursorKeywords, out CssValue fallback))
+                return false;
+            value = images.Count == 0 ? fallback : CssValue.Cursors(new CursorList(images.ToArray(), fallback.Keyword));
             return true;
         }
 

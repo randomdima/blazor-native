@@ -152,5 +152,36 @@ public class InteractionTests
         Assert.Equal(CssKeywords.Pointer, interaction.Cursor);
     }
 
+    /// <summary>
+    /// A <c>cursor</c> with images (Mirror-Plan.md N9): the keyword after them is the cursor, <c>auto</c> resolved as
+    /// always, and the images are inherited with it; an element with a keyword alone names none.
+    /// </summary>
+    [Fact]
+    public void ACursorsImagesComeWithItsKeyword()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html><html><head><style>
+            body { margin: 0; } div { width: 200px; height: 40px; }
+            #tab { cursor: url(bn-cursor:tab) 1 2, auto; }
+            </style></head><body><div id="tab"><p style="margin: 0">Some text</p></div><div id="plain" style="cursor: move"></div></body></html>
+            """);
+        var interaction = new Interaction(view, view.Style);
+        (int x, int y) = Inside(view, Tree.ById(document, "tab"));
+        interaction.PointerMove(x + 150, y + 30);
+        Assert.Equal(CssKeywords.Default, interaction.Cursor);
+        CursorList images = Assert.IsType<CursorList>(interaction.CursorImages);
+        Assert.Equal([new CursorUrl("bn-cursor:tab", 1, 2)], images.Images);
+        int tx = 0, ty = y + 4;
+        while (tx < 200 && !view.List.HitTest(tx, ty).OverText)
+            tx++;
+        interaction.PointerMove(tx, ty);
+        Assert.Equal(CssKeywords.Text, interaction.Cursor);                                 // auto over the paragraph's text
+        Assert.Equal(images, interaction.CursorImages);                                     // inherited by the paragraph
+        (x, y) = Inside(view, Tree.ById(document, "plain"));
+        interaction.PointerMove(x, y);
+        Assert.Equal(CssKeywords.Move, interaction.Cursor);
+        Assert.Null(interaction.CursorImages);
+    }
+
     private static uint Colour(CompactValue value) => value.Rgba;
 }

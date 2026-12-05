@@ -38,14 +38,20 @@ namespace BlazorNative.Images
         /// <exception cref="ArgumentException">A name empty, longer than 128 characters, or of characters other than ASCII letters, digits, <c>-</c>, <c>_</c> and <c>.</c>.</exception>
         public static string Url(string name)
         {
+            CheckName(name, "a live image");
+            return Prefix + name;
+        }
+
+        /// <summary>A name in an engine scheme (<c>bn-live:</c>, <c>bn-cursor:</c>): 1 to 128 ASCII letters, digits, <c>-</c>, <c>_</c> and <c>.</c>.</summary>
+        internal static void CheckName(string name, string what)
+        {
             if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength)
-                throw new ArgumentException("a live image's name is 1 to 128 characters", nameof(name));
+                throw new ArgumentException($"{what}'s name is 1 to 128 characters", nameof(name));
             foreach (char c in name)
             {
                 if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))
-                    throw new ArgumentException($"a live image's name is ASCII letters, digits, '-', '_' and '.': '{name}'", nameof(name));
+                    throw new ArgumentException($"{what}'s name is ASCII letters, digits, '-', '_' and '.': '{name}'", nameof(name));
             }
-            return Prefix + name;
         }
 
         /// <summary>Whether <paramref name="url"/> is in the live images' scheme, registered or not.</summary>

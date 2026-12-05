@@ -50,6 +50,9 @@ namespace BlazorNative.Css
 
         /// <summary>An image by URL (<c>url()</c>, Hosting-Model-Plan.md HM4): a <see cref="CssUrl"/> in <see cref="CssValue.Data"/>.</summary>
         Url,
+
+        /// <summary>A <c>cursor</c> with images before its keyword (Mirror-Plan.md N9): a <see cref="CursorList"/> in <see cref="CssValue.Data"/>.</summary>
+        Cursor,
     }
 
     /// <summary>
@@ -59,6 +62,33 @@ namespace BlazorNative.Css
     public sealed record CssUrl(string Url, string Base)
     {
         public override string ToString() => $"url({Url})";
+    }
+
+    /// <summary>
+    /// One image of <c>cursor</c> (CSS UI 4 §5.1): its URL and the hot spot written after it, in the image's CSS px; NaN
+    /// when left out, so the image's own hot spot is used.
+    /// </summary>
+    public readonly record struct CursorUrl(string Url, float HotX, float HotY)
+    {
+        public bool HasHotSpot => !float.IsNaN(HotX);
+    }
+
+    /// <summary>
+    /// A <c>cursor</c> with images: the first of <see cref="Images"/> the platform can show, else the keyword
+    /// <see cref="Fallback"/> (an atom), which the grammar requires last.
+    /// </summary>
+    public sealed class CursorList(CursorUrl[] images, int fallback) : IEquatable<CursorList>
+    {
+        public CursorUrl[] Images { get; } = images;
+        public int Fallback { get; } = fallback;
+
+        public bool Equals(CursorList other) => other != null && Fallback == other.Fallback && Images.AsSpan().SequenceEqual(other.Images);
+
+        public override bool Equals(object obj) => obj is CursorList other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(Fallback, Images.Length);
+
+        public override string ToString() => $"{Images.Length} cursor images, keyword {Fallback}";
     }
 
     /// <summary>One part of <c>content</c>: a string, or <c>attr()</c> of the attribute whose atom is <see cref="Attribute"/>.</summary>
@@ -229,6 +259,7 @@ namespace BlazorNative.Css
         public static CssValue Expression(CalcNode node) => new CssValue(CssValueKind.Calc, data: node);
         public static CssValue Sum(float pixels, float percent) => new CssValue(CssValueKind.Sum, pixels, rgba: BitConverter.SingleToUInt32Bits(percent));
         public static CssValue Image(CssUrl url) => new CssValue(CssValueKind.Url, data: url);
+        public static CssValue Cursors(CursorList cursor) => new CssValue(CssValueKind.Cursor, data: cursor);
 
         /// <summary>A <see cref="CssValueKind.Sum"/>'s percentage.</summary>
         public float Percent => Kind == CssValueKind.Sum ? BitConverter.UInt32BitsToSingle(Rgba) : 0;

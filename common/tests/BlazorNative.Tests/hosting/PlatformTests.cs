@@ -1,6 +1,7 @@
 using BlazorNative.App;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Images;
 using BlazorNative.Platform;
 using BlazorNative.Platform.Wayland;
 using BlazorNative.Platform.Win32;
@@ -221,6 +222,128 @@ public class PlatformTests
         Assert.Equal(UiCursor.None, UiCursors.FromCss(CssKeywords.None));
         Assert.Equal(UiCursor.NwseResize, UiCursors.FromCss(CssKeywords.NwseResize));
         Assert.Equal(UiCursor.Default, UiCursors.FromCss(CssKeywords.Default));
+    }
+
+    /// <summary>A platform that shows cursor images, or only keywords (the seam's default) when <see cref="Images"/> is false.</summary>
+    private sealed class CursorPlatform : UiPlatform
+    {
+        public (int X, int Y) Pointer;
+        public bool Images = true;
+        public UiCursor Cursor = (UiCursor)(-1);
+        public CursorImage Image;
+        public int Calls, Wakes;
+
+        public override string Name => "cursors";
+
+        public override UiSurface Surface => UiSurface.Screen;
+
+        public override bool Wait(int milliseconds, IUiInputSink input)
+        {
+            input.PointerMove(Pointer.X, Pointer.Y);
+            return true;
+        }
+
+        public override void SetCursor(UiCursor cursor) => (Cursor, Image, Calls) = (cursor, null, Calls + 1);
+
+        public override void SetCursor(CursorImage image, UiCursor fallback)
+        {
+            if (!Images)
+                base.SetCursor(image, fallback);
+            else
+                (Cursor, Image, Calls) = (fallback, image, Calls + 1);
+        }
+
+        protected override void WakeWait() => Wakes++;
+
+        public override string Open(string app, int width, int height) => null;
+    }
+
+    private static CursorImage Shape(uint colour, float scale = 1, int size = 4) => new CursorImage(size, size, 0, 0, Enumerable.Repeat(colour, size * size).ToArray(), scale);
+
+    /// <summary>
+    /// Mirror-Plan.md N9 (Embedding-Requirements ER39, os.net's Desktop-Plan DN10): an element whose <c>cursor</c> names a
+    /// host's cursor image (<c>url(bn-cursor:NAME)</c>) shows the image the host set, from another thread, waking the page;
+    /// a new image shows at once, an unchanged one is not set again; the first image set wins, a hot spot written after the
+    /// URL is in the image's CSS px; <see cref="CursorImage.Hidden"/> hides the pointer; a removed or unset name, or a URL
+    /// outside the scheme, falls to the keyword, <c>auto</c> resolved as for any cursor.
+    /// </summary>
+    [Fact]
+    public void AHostsCursorImageShowsWhereTheCursorNamesIt()
+    {
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("cursor.html", """
+            <!DOCTYPE html><html><head><style>
+            body { margin: 0; } div { width: 100px; height: 20px; }
+            #app { cursor: url(bn-cursor:app), auto; }
+            #spot { cursor: url(bn-cursor:missing) 3 3, url(file.png), url("bn-cursor:app") 1 2, pointer; }
+            </style></head><body><div id="app"><span></span></div><div id="spot"></div><div id="plain"></div></body></html>
+            """, text, new GlyphCache(text));
+        page.View.Update(400, 300);
+        using var platform = new CursorPlatform { Pointer = (5, 5) };
+        var input = new UiInput(page, "test", platform);
+        input.Process(0);
+        Assert.Equal((UiCursor.Default, null), (platform.Cursor, platform.Image));          // nothing set yet: the keyword
+
+        CursorImage arrow = Shape(0xFF000000);
+        int wakes = platform.Wakes;
+        var setter = new Thread(() => page.CursorImages.Set("app", arrow));
+        setter.Start();
+        setter.Join();
+        Assert.True(platform.Wakes > wakes, "setting a cursor image wakes the page");
+        input.Process(0);
+        Assert.Equal((UiCursor.Default, arrow), (platform.Cursor, platform.Image));
+        int calls = platform.Calls;
+        input.Process(0);
+        Assert.Equal(calls, platform.Calls);                                                 // unchanged: not set again
+
+        CursorImage sharp = Shape(0xFFFFFFFF, scale: 2, size: 8);
+        page.CursorImages.Set("app", sharp);
+        input.Process(0);
+        Assert.Same(sharp, platform.Image);
+
+        platform.Pointer = (5, 25);
+        input.Process(0);
+        Assert.Equal(UiCursor.Pointer, platform.Cursor);
+        Assert.Equal((8, 8, 2, 4, 2f), (platform.Image!.Width, platform.Image.Height, platform.Image.HotX, platform.Image.HotY, platform.Image.Scale));
+
+        page.CursorImages.Set("app", CursorImage.Hidden);
+        input.Process(0);
+        Assert.Equal((UiCursor.None, null), (platform.Cursor, platform.Image));
+
+        Assert.True(page.CursorImages.Remove("app"));
+        Assert.False(page.CursorImages.Remove("app"));
+        input.Process(0);
+        Assert.Equal((UiCursor.Pointer, null), (platform.Cursor, platform.Image));
+
+        page.CursorImages.Set("app", arrow);
+        platform.Pointer = (5, 45);
+        input.Process(0);
+        Assert.Equal((UiCursor.Default, null), (platform.Cursor, platform.Image));          // an element naming none
+        platform.Pointer = (5, 5);
+        input.Process(0);
+        Assert.Same(arrow, platform.Image);
+
+        platform.Images = false;                                                            // a platform of keywords only
+        page.CursorImages.Set("app", sharp);
+        input.Process(0);
+        Assert.Equal((UiCursor.Default, null), (platform.Cursor, platform.Image));
+    }
+
+    [Fact]
+    public void ACursorImageIsCheckedAndItsHotSpotScaled()
+    {
+        Assert.Equal("bn-cursor:surface-1", CursorImages.Url("surface-1"));
+        Assert.Throws<ArgumentException>(() => CursorImages.Url("a b"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CursorImage(CursorImage.MaxSize + 1, 1, 0, 0, new uint[CursorImage.MaxSize + 1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CursorImage(2, 2, 2, 0, new uint[4]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CursorImage(2, 2, 0, 0, new uint[4], scale: 0));
+        Assert.Throws<ArgumentException>(() => new CursorImage(2, 2, 0, 0, new uint[3]));
+        CursorImage shape = Shape(0xFF000000, scale: 1.5f, size: 6);
+        Assert.Same(shape, shape.WithHotSpot(0, 0));
+        CursorImage moved = shape.WithHotSpot(2, 10);
+        Assert.Equal((3, 5), (moved.HotX, moved.HotY));                                     // 2 × 1.5, and 15 clamped into the image
+        Assert.True(moved.Pixels.SequenceEqual(shape.Pixels));
+        Assert.Same(CursorImage.Hidden, CursorImage.Hidden.WithHotSpot(1, 1));
     }
 
     private static (UiPage Page, UiInput Input, UiWindowFrame Frame) Framed(FramelessPlatform platform)

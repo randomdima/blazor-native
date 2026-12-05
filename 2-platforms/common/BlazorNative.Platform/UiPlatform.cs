@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using BlazorNative.Css;
+using BlazorNative.Images;
 using BlazorNative.Paint;
 using BlazorNative.Vulkan;
 
@@ -271,6 +272,17 @@ public abstract class UiPlatform : IDisposable
     public virtual void SetCursor(UiCursor cursor)
     {
     }
+
+    /// <summary>
+    /// The pointer's image from now on: a shape the host set (<see cref="CursorImages"/>, Mirror-Plan.md N9), never
+    /// <see cref="CursorImage.Hidden"/>; <paramref name="fallback"/> is the keyword the page names after it.
+    /// </summary>
+    /// <remarks>
+    /// The default shows <paramref name="fallback"/>, for a platform that shows only keyword cursors. One that shows images
+    /// scales this one from its <see cref="CursorImage.Scale"/> to <see cref="DeviceScale"/>, as it scales its keyword
+    /// cursors, and shows it again when the ratio changes.
+    /// </remarks>
+    public virtual void SetCursor(CursorImage image, UiCursor fallback) => SetCursor(fallback);
 
     /// <summary>
     /// Whether a text control has the focus: a platform with an on-screen keyboard shows it while one has, and again on

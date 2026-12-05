@@ -19,7 +19,7 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 ## How work is done
 
-- **By stages.** Each plan has stages (U1.x, U3.x and U4.x, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P28, H1–H5, T1–T5, R1–R6, Q1–Q8, HM0–HM9, N1–N8, WM1–WM6). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
+- **By stages.** Each plan has stages (U1.x, U3.x and U4.x, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P28, H1–H5, T1–T5, R1–R6, Q1–Q8, HM0–HM9, N1–N9, WM1–WM6). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **The build** is `BlazorNative.proj` (targets in `common/build/`; README.md, Building): `dotnet build BlazorNative.proj -t:TARGET`. Name the file: `BlazorNative.slnx` beside it, kept for the IDE, makes a bare `dotnet build` fail with MSB1011. Results dated before Tooling-Plan T4 say `make test`, `make pack`, `make perf` and the like: the targets of the same names (`make window` is `dotnet run`).
 - **Before a commit:**

@@ -81,6 +81,7 @@ public sealed class UiPage
         var style = new StyleEngine(_atoms, sheets.List, 1280, 800, Diagnostics);
         LiveImages = new LiveImages(Wake);
         Images.Live = LiveImages;
+        CursorImages = new CursorImages(Wake);
         // The images the document holds are decoded (off this thread) before the first layout; those it gains later as they come.
         Images.LoadAsync(_document, BaseLocation, resources, Diagnostics, follow: true).GetAwaiter().GetResult();
         _layout = new LayoutEngine(FontScope.Load(textPort, sheets.List, BaseLocation, resources, Diagnostics), Diagnostics) { Images = Images };
@@ -112,6 +113,13 @@ public sealed class UiPage
     /// its frames'. For the host app's services, never its components.
     /// </summary>
     public LiveImages LiveImages { get; }
+
+    /// <summary>
+    /// Pointer shapes the host sets by name, shown over an element whose <c>cursor</c> is <c>url(bn-cursor:NAME), KEYWORD</c>
+    /// (Mirror-Plan.md N9): set from any thread, which wakes the page; the platform shows the shape, or the keyword where it
+    /// shows only keywords. Its frames' documents name them too. For the host app's services, never its components.
+    /// </summary>
+    public CursorImages CursorImages { get; }
 
     /// <summary>What the page's relative URLs resolve against: its <c>base</c> element's URL, else <see cref="Path"/>.</summary>
     public string BaseLocation { get; }
@@ -589,6 +597,8 @@ public sealed class UiInput : IUiInputSink
     private UiPage _page;
     private Interaction _interaction;
     private UiCursor? _cursor;
+    private CursorImage _cursorImage;
+    private (CursorList List, int Version, CursorImage Image) _resolvedCursor;     // resolved again only when either changed
     private (string Href, int Steps)? _navigation;
     private (int X, int Y)? _move;
     private UiKey? _historyKeyUp;                           // an Alt+arrow taken for the history: its key-up is the viewer's too
@@ -611,7 +621,7 @@ public sealed class UiInput : IUiInputSink
         _interaction.Dispatched += Report;
         _interaction.NavigationRequested += Navigate;
         _pendingFragment = page.Fragment;
-        _cursor = null;
+        (_cursor, _cursorImage, _resolvedCursor) = (null, null, default);
     }
 
     /// <summary>Stops listening to the page's interaction, which outlives this input (the page is shown again after a device loss).</summary>
@@ -680,11 +690,18 @@ public sealed class UiInput : IUiInputSink
     {
         bool waited = _platform.Wait(milliseconds, (IUiInputSink)Frame ?? this);
         FlushMove();
-        UiCursor cursor = Frame?.Cursor ?? UiCursors.FromCss(_interaction.Cursor);
-        if (cursor != _cursor)
+        UiCursor? edge = Frame?.Cursor;
+        UiCursor cursor = edge ?? UiCursors.FromCss(_interaction.Cursor);
+        CursorImage image = edge == null ? HostCursor() : null;
+        if (image == CursorImage.Hidden)
+            (image, cursor) = (null, UiCursor.None);
+        if (cursor != _cursor || image != _cursorImage)
         {
-            _cursor = cursor;
-            _platform.SetCursor(cursor);
+            (_cursor, _cursorImage) = (cursor, image);
+            if (image != null)
+                _platform.SetCursor(image, cursor);
+            else
+                _platform.SetCursor(cursor);
         }
         bool text = FocusedText;
         if (text != _textInput || _textTapped)
@@ -694,6 +711,18 @@ public sealed class UiInput : IUiInputSink
         }
         (_textInput, _textTapped) = (text, false);
         return waited;
+    }
+
+    /// <summary>The host's cursor image the hovered element's <c>cursor</c> names (Mirror-Plan.md N9); null for its keyword.</summary>
+    private CursorImage HostCursor()
+    {
+        CursorList list = _interaction.CursorImages;
+        if (list == null)
+            return null;
+        int version = _page.CursorImages.Version;
+        if (list != _resolvedCursor.List || version != _resolvedCursor.Version)
+            _resolvedCursor = (list, version, _page.CursorImages.Resolve(list));
+        return _resolvedCursor.Image;
     }
 
     private bool FocusedText => _interaction.InnermostFocused is { IsDisabled: false, Control.IsText: true };
