@@ -217,7 +217,7 @@ namespace BlazorNative
         {
             ViewChange change = Run(width, height);
             FramesMilliseconds = ComposeMilliseconds = 0;
-            if (List.Frames.Count > 0 || Frames.Count > 0)
+            if (List.Frames.Count > 0 || Frames.Count > 0 || Frames.Composing)      // composing alone: a frame closed and removed while shown (Tech-Debt S151)
             {
                 long start = Stopwatch.GetTimestamp();
                 change = Frames.Update(change);

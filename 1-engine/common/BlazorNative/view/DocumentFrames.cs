@@ -100,6 +100,9 @@ namespace BlazorNative
         /// <summary>The list that draws the host and its shown frames: <see cref="DocumentView.List"/> itself while no frame shows a document.</summary>
         public DisplayList List => _composing ? _composed : _host.List;
 
+        /// <summary><see cref="List"/> is the composed list: true until an update finds no frame showing a document.</summary>
+        public bool Composing => _composing;
+
         /// <summary>The frame elements whose source was resolved, shown or not.</summary>
         public int Count => _frames.Count;
 

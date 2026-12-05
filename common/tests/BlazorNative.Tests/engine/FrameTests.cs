@@ -177,6 +177,21 @@ public class FrameTests(ITestOutputHelper output)
         Assert.Null(view.Frames.ViewOf(frame));
     }
 
+    /// <summary>Tech-Debt S151: closed while shown, then removed, the frame left no frames to update and its composed list in use.</summary>
+    [Fact]
+    public void AFrameClosedWhileShownThenRemovedStopsComposing()
+    {
+        (Document document, DocumentView view, _) = Load(Host("""<iframe id="f" src="nested.html"></iframe>"""));
+        Element frame = Frame(document);
+        Assert.NotSame(view.List, view.FrameList);
+
+        Assert.True(view.Frames.Close(frame));
+        frame.Parent!.RemoveChild(frame);
+        Assert.True(view.Update(400, 300) >= ViewChange.Repainted);
+        Assert.Same(view.List, view.FrameList);
+        Assert.False(view.Frames.Composing);
+    }
+
     [Fact]
     public void IdleFramesAllocateNothing()
     {
