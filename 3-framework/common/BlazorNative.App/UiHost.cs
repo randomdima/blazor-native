@@ -408,7 +408,7 @@ public static class UiHost
         {
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
-                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true || page.Loading, renderer.SettleMilliseconds);
+                int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0, page.WantsFrame?.Invoke() == true || page.Loading || page.LiveImages.Pending, renderer.SettleMilliseconds);
                 if (!pointer.Process(wait))
                     platform.Idle(wait, stopping);
                 pointer.Tick();

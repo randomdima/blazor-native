@@ -250,7 +250,8 @@ internal sealed unsafe class GpuImage : IDisposable
     private readonly Gpu _gpu;
     private readonly VkDeviceMemory _memory;
 
-    public GpuImage(Gpu gpu, VkExtent2D extent, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, int layers = 1)
+    /// <param name="opaque">The view reads alpha as 1, whatever the texels hold (a live image's X8, Mirror-Plan.md N7).</param>
+    public GpuImage(Gpu gpu, VkExtent2D extent, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, int layers = 1, bool opaque = false)
     {
         _gpu = gpu;
         Extent = extent;
@@ -285,6 +286,7 @@ internal sealed unsafe class GpuImage : IDisposable
             image = image,
             viewType = layers == 1 ? VkImageViewType.Image2D : VkImageViewType.Image2DArray,
             format = format,
+            components = opaque ? new VkComponentMapping { a = VkComponentSwizzle.One } : default,
             subresourceRange = new VkImageSubresourceRange(aspect, 0, 1, 0, (uint)layers),
         };
         VkImageView view;

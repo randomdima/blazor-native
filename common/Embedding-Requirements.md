@@ -2,9 +2,9 @@
 
 What the engine and framework must provide so that one app (the host) shows other apps' pages (views) inside its own page, as tabs of a browser-shaped shell, drawn as one frame. Written on 2026-12-03 from os.net's desktop plan (os.net's `4-apps/ui/Desktop-Plan.md`), its first consumer: a strip of tabs, each showing an app's view or a home screen, beside a sidebar of live widgets, every app a separate .NET app, and later web pages in tabs (os.net's U6).
 
-This file states what is needed, with priorities and acceptance; how it is built is [Mirror-Plan.md](Mirror-Plan.md) (stages N1–N6) and [Hosting-Model-Plan.md](Hosting-Model-Plan.md) (stages HM1–HM9), and the "Met by" column names the stage or Tech-Debt item that meets each row. Everything here is portable and tested on stock .NET and this machine's Wayland session. What carries the data between apps on a given runtime (os.net's exports, a socket elsewhere) is the runtime's, not the engine's.
+This file states what is needed, with priorities and acceptance; how it is built is [Mirror-Plan.md](Mirror-Plan.md) (stages N1–N8) and [Hosting-Model-Plan.md](Hosting-Model-Plan.md) (stages HM1–HM9), and the "Met by" column names the stage or Tech-Debt item that meets each row. Everything here is portable and tested on stock .NET and this machine's Wayland session. What carries the data between apps on a given runtime (os.net's exports, a socket elsewhere) is the runtime's, not the engine's.
 
-**Status (2026-12-03): approved by the user.** IDs are stable. Since 2026-12-04 (Mirror-Plan N6) every row met by a Mirror-Plan stage is met, ER8's guest told whether its view is shown, ER15 and ER18 with them; the rows met by Hosting-Model-Plan or Tech-Debt items keep their own state.
+**Status (2026-12-03): approved by the user.** IDs are stable. Since 2026-12-04 (Mirror-Plan N6) every row met by a Mirror-Plan stage is met, ER8's guest told whether its view is shown, ER15 and ER18 with them; the rows met by Hosting-Model-Plan or Tech-Debt items keep their own state. ER37 and ER38 were added on 2026-12-05 from the desktop's apps that present through Vulkan (its §4.8, DN8 and DN9): ER37 met by Mirror-Plan N7 that day, ER38 planned (N8).
 
 ## 1. Why the engine comes first
 
@@ -103,6 +103,15 @@ The budgets os.net's system UI works to (its System-UI-Plan §2), on its Venus g
 | ER34 | Must | A typical batch (tens of edits) encoded and applied in < 1 ms together; an event's crossing < 0.5 ms each way, transport excluded. | N5 |
 | ER35 | Must | Idle: no work and no allocation per frame when nothing changes, with views open and hidden. | N1, N5 |
 | ER36 | Should | Memory per view stated: the private document and the nested document together, against the same page in a window. | N5 |
+
+### 4.7 Pixels another producer draws
+
+An app that presents through Vulkan itself (os.net's GPU samples) has no document to nest: the host shows its frames in a tab as an image that changes (os.net's Desktop-Plan §4.8).
+
+| ID | Priority | Requirement | Accepted when | Met by |
+|---|---|---|---|---|
+| ER37 | Must | A live image: the host registers one by name through the engine's API (its own DI services, never its components) and an `img` shows it by a URL in a scheme the engine owns, which resolves only natively (a browser, the web mirror's viewers included, shows nothing broken). Its pixels and size are set from any thread with a version, copied into the engine's buffer with no allocation per frame once warm; the producer never waits on the UI thread for longer than a copy. A new version wakes the page and is uploaded at its next frame, only its changed rectangle when the producer says which; a new size lays the page out again, a new version of the same size does not; nothing is done while nothing changes. Its natural size is its frame's in device px. Unregistered, or never registered, its `img` draws nothing, without error. | Render tests on lavapipe: a frame drawn at its device-pixel size, opaque; a new version drawn without a layout and only its rectangle uploaded; an unchanged version neither a change nor uploaded; a new size laid out again; an unknown name drawing nothing until registered and nothing once removed; a producer thread setting frames while the UI thread renders, no frame torn and nothing allocated on either thread once warm | N7, done 2026-12-05 (Mirror-Plan §9) |
+| ER38 | Could | A live image's source given as a GPU image (memory another app's swapchain was allocated in), sampled in place, the producer told when an image it gave is no longer read once a newer one replaced it (as Wayland's linux-dmabuf with `wl_buffer.release`, Android's BufferQueue acquire and release); behind the same name and `img`, so pages do not change. | A second device or queue's image shown without a copy; each image released once the frames that sampled it finished; a page written for ER37 unchanged | N8 (Tech-Debt E27) |
 
 ## 5. Out of scope
 

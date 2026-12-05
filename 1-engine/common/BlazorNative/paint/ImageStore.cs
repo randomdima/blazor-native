@@ -67,7 +67,24 @@ namespace BlazorNative.Images
         private Diagnostics _diagnostics;
         private int _pruneAt = 64;
 
+        // Live images (Mirror-Plan.md N7): the registry the document's live img's resolve through, the id given to each
+        // image seen, and the elements naming one (registered or not), laid out again when what they name changes.
+        private LiveImages _live;
+        private readonly Dictionary<LiveImage, int> _liveIds = new Dictionary<LiveImage, int>();
+        private readonly HashSet<Element> _liveElements = new HashSet<Element>();
+        private int _seenRegistrations;
+
         public int Count => _images.Count;
+
+        /// <summary>
+        /// The live images an <c>img</c> whose <c>src</c> is in their scheme (<c>bn-live:NAME</c>) shows; null for none, when
+        /// such an <c>img</c> draws nothing. Set before the first layout.
+        /// </summary>
+        public LiveImages Live
+        {
+            get => _live;
+            set => (_live, _seenRegistrations) = (value, value?.Registrations ?? 0);
+        }
 
         /// <summary>The decoded image of id <paramref name="id"/>.</summary>
         public DecodedImage this[int id] => _images[id];
@@ -97,6 +114,8 @@ namespace BlazorNative.Images
         /// <remarks>While the store follows the document, an element not seen, or whose <c>src</c> changed, begins loading here.</remarks>
         public bool TryGet(Element element, out int id, out DecodedImage image)
         {
+            if (element != null && LiveImages.IsLive(element.GetAttribute(KnownAtoms.Src)))
+                return TryGetLive(element, out id, out image);
             if (element != null && _resources != null && (!_sourceOf.TryGetValue(element, out string loaded) || loaded != element.GetAttribute(KnownAtoms.Src)))
                 Begin(element);
             if (element != null && _ids.TryGetValue(element, out id) && id >= 0)
@@ -106,6 +125,76 @@ namespace BlazorNative.Images
             }
             (id, image) = (-1, null);
             return false;
+        }
+
+        /// <summary>
+        /// A live <c>img</c>'s image: the live image it names, with its size as of the last <see cref="FollowLive"/> (0 × 0
+        /// before its first frame); false for a name not registered. Never loaded through the resource port.
+        /// </summary>
+        private bool TryGetLive(Element element, out int id, out DecodedImage image)
+        {
+            _liveElements.Add(element);
+            if (_live?.Find(element.GetAttribute(KnownAtoms.Src)) is not { } live)
+            {
+                (id, image) = (-1, null);
+                return false;
+            }
+            if (!_liveIds.TryGetValue(live, out id))
+            {
+                (int width, int height) = live.Size;
+                id = _images.Count;
+                _images.Add(new DecodedImage(width, height, []) { Live = live });
+                _liveIds.Add(live, id);
+            }
+            image = _images[id];
+            return true;
+        }
+
+        /// <summary>
+        /// On the UI thread, before an update: live images registered or removed since the last call mark every live
+        /// <c>img</c> for layout, to be resolved again; a live image whose frame changed size takes the new size and marks
+        /// the <c>img</c>s naming it. A frame of the same size marks nothing: the renderer uploads it (ER37). Whether any
+        /// element was marked.
+        /// </summary>
+        public bool FollowLive()
+        {
+            if (_live == null)
+                return false;
+            bool marked = false;
+            int registrations = _live.Registrations;
+            if (registrations != _seenRegistrations)
+            {
+                _seenRegistrations = registrations;
+                List<LiveImage> gone = null;
+                foreach ((LiveImage live, int _) in _liveIds)
+                {
+                    if (!live.Registered)
+                        (gone ??= new List<LiveImage>()).Add(live);
+                }
+                foreach (LiveImage live in gone ?? [])
+                    _liveIds.Remove(live);
+                _liveElements.RemoveWhere(e => !e.IsConnected);
+                foreach (Element element in _liveElements)
+                    element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                marked = _liveElements.Count > 0;
+            }
+            foreach ((LiveImage live, int id) in _liveIds)
+            {
+                DecodedImage image = _images[id];
+                (int width, int height) = live.Size;
+                if (image.Width == width && image.Height == height)
+                    continue;
+                (image.Width, image.Height) = (width, height);
+                foreach (Element element in _liveElements)
+                {
+                    if (element.GetAttribute(KnownAtoms.Src) == live.Url)
+                    {
+                        element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                        marked = true;
+                    }
+                }
+            }
+            return marked;
         }
 
         /// <summary>Images begun since the load and not yet placed (<see cref="TakeArrived"/>).</summary>
@@ -236,7 +325,7 @@ namespace BlazorNative.Images
                 for (; element != null; element = element.NextElementSibling)
                 {
                     string source = element.Tag == KnownAtoms.Img ? element.GetAttribute(KnownAtoms.Src) : null;
-                    if (!string.IsNullOrEmpty(source))
+                    if (!string.IsNullOrEmpty(source) && !LiveImages.IsLive(source))
                     {
                         if (!sources.TryGetValue(source, out Task<DecodedImage> decoding))
                             sources[source] = decoding = Task.Run(() => Load(source, location, resources));
@@ -263,6 +352,8 @@ namespace BlazorNative.Images
             _backgrounds ??= new Dictionary<(string, string), int>();
             if (_backgrounds.TryGetValue((url, baseLocation), out int id))
                 return id;
+            if (LiveImages.IsLive(url))
+                return _backgrounds[(url, baseLocation)] = -1;          // a live image shows in an img only (Mirror-Plan.md N7)
             (IResourcePort resources, string documentLocation, Diagnostics diagnostics) = _backgroundsFrom;
             string location = baseLocation ?? documentLocation;
             try

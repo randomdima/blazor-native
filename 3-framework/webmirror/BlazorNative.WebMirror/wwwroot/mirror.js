@@ -316,8 +316,19 @@
         return framed && frameBase !== null && attribute === "href" && element.localName === "base" ? frameBase : value;
     }
 
+    // A live image (bn-live:NAME, Mirror-Plan.md N7) resolves only in the engine: a viewer's img gets no src, so nothing
+    // loads or shows broken, and data-bn-live names it for a placeholder the page's CSS may draw.
+    const LIVE = "bn-live:";
     function set(element, attribute, value) {
         try {
+            if (attribute === "src" && element.localName === "img") {
+                if (value.startsWith(LIVE)) {
+                    element.removeAttribute("src");
+                    element.setAttribute("data-bn-live", value.slice(LIVE.length));
+                    return;
+                }
+                element.removeAttribute("data-bn-live");
+            }
             element.setAttribute(attribute, value);
         } catch {
             // a name the DOM refuses is left out

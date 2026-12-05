@@ -558,7 +558,8 @@ namespace BlazorNative.Layout
 
         /// <summary>
         /// An <c>img</c>: inline ones are atomic, like inline-blocks; its image's size and its size attributes, in layout units.
-        /// An image pixel is a CSS px (no <c>srcset</c>, Design.md §3.4), zoomed by the ratio as Chromium does, unrounded.
+        /// An image pixel is a CSS px (no <c>srcset</c>, Design.md §3.4), zoomed by the ratio as Chromium does, unrounded; a
+        /// live image's pixel is a device px (Mirror-Plan.md N7), not zoomed.
         /// </summary>
         private void Replace(LayoutBox box, Element element)
         {
@@ -567,9 +568,10 @@ namespace BlazorNative.Layout
             box.Replaced = true;
             if (_images != null && _images.TryGet(element, out int id, out DecodedImage image))
             {
+                float zoom = image.Live != null ? 1 : DeviceScale;
                 box.ImageId = id;
-                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * DeviceScale);
-                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * DeviceScale);
+                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * zoom);
+                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * zoom);
             }
             box.HintWidth = Dimension(element, "width", DeviceScale);
             box.HintHeight = Dimension(element, "height", DeviceScale);

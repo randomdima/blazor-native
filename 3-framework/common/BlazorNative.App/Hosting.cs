@@ -79,6 +79,8 @@ public sealed class UiPage
         Glyphs = glyphs;
         Text = textPort;
         var style = new StyleEngine(_atoms, sheets.List, 1280, 800, Diagnostics);
+        LiveImages = new LiveImages(Wake);
+        Images.Live = LiveImages;
         // The images the document holds are decoded (off this thread) before the first layout; those it gains later as they come.
         Images.LoadAsync(_document, BaseLocation, resources, Diagnostics, follow: true).GetAwaiter().GetResult();
         _layout = new LayoutEngine(FontScope.Load(textPort, sheets.List, BaseLocation, resources, Diagnostics), Diagnostics) { Images = Images };
@@ -103,6 +105,14 @@ public sealed class UiPage
     /// </summary>
     public HostedResources Hosted { get; }
 
+    /// <summary>
+    /// Pixels another producer writes, shown by an <c>img</c> whose <c>src</c> is <c>bn-live:NAME</c> (Mirror-Plan.md N7):
+    /// the host registers each by name and its producer sets frames from any thread, which wake the page; a new frame is
+    /// uploaded at the next frame, the page laid out again only when its size changed. The page's own document only, not
+    /// its frames'. For the host app's services, never its components.
+    /// </summary>
+    public LiveImages LiveImages { get; }
+
     /// <summary>What the page's relative URLs resolve against: its <c>base</c> element's URL, else <see cref="Path"/>.</summary>
     public string BaseLocation { get; }
 
@@ -114,10 +124,11 @@ public sealed class UiPage
     /// <summary>
     /// Before an update (<see cref="Render"/> calls it): the head's stylesheets followed, a sheet added, changed or taken
     /// out, or one whose hosted content changed, restyling the page (Tech-Debt E16, <see cref="DocumentSheets"/>), and the
-    /// images begun since the page was built placed as they arrive; whether anything changed. New diagnostics are in
+    /// images begun since the page was built placed as they arrive, and live images registered, removed or resized
+    /// followed (<see cref="ImageStore.FollowLive"/>); whether anything changed. New diagnostics are in
     /// <see cref="Diagnostics"/>.
     /// </summary>
-    public bool Refresh() => Images.TakeArrived() | _view.RefreshSheets();
+    public bool Refresh() => Images.TakeArrived() | Images.FollowLive() | _view.RefreshSheets();
 
     /// <summary>
     /// What the page's user-preference media features see (<see cref="DocumentView.Preferences"/>): the platform's, which
@@ -224,16 +235,19 @@ public sealed class UiPage
     /// <summary>
     /// Brings the renderer up to date with the page at this size in device px; false when nothing changed. A renderer the
     /// page did not last render to (a new one after a device loss) gets the display list though the page did not change.
+    /// A live image the page draws with a frame the renderer has not uploaded is a change, uploaded by the next frame
+    /// recorded (<see cref="UiRenderer.LiveImagesChanged"/>).
     /// <paramref name="app"/>: print what each stage cost, with its bytes and counters when <see cref="PerformanceDiagnostics"/> are on.
     /// </summary>
     public bool Render(UiRenderer renderer, int width, int height, string app = null)
     {
+        LiveImages.TakePending();
         BeforeUpdate?.Invoke();
         Refresh();
         ViewChange change = _view.Update(width, height);
         AfterUpdate?.Invoke();
         if (change == ViewChange.None && renderer == _renderer)
-            return false;
+            return renderer.LiveImagesChanged;
         _renderer = renderer;
         bool measured = PerformanceDiagnostics.Enabled;
         long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
