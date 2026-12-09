@@ -573,4 +573,86 @@ public class AnimationTests
         view.Update(400, 300);
         Assert.Equal(5f, Of(b, CssProperty.ZIndex));
     }
+
+    /// <summary>
+    /// A desktop's window: an opening animation, then moves by its inline style, a hover and a class of its own (Tech-Debt
+    /// S158, os.net's register: each restyle started the ended animation again, so a dragged window faded in at every step).
+    /// </summary>
+    private const string OpenedStyle = "@keyframes open { from { opacity: 0 } to { opacity: 1 } } @keyframes other { from { opacity: 0 } to { opacity: 1 } }"
+        + " #w { position: absolute; width: 50px; height: 50px; animation: open 200ms linear; } #w:hover { background-color: #ff0000; }"
+        + " #w.active { color: #0000ff; } #w.renamed { animation-name: other; } #w.hidden { display: none; }";
+
+    private static (Document Document, DocumentView View, Func<long, long> Advance, Element Window) Opened()
+    {
+        (Document document, DocumentView view, Func<long, long> advance) = Load(OpenedStyle, "<div id=\"w\"></div>");
+        Element window = Id(document, "w");
+        Assert.Equal(0, window.Style!.Opacity.Number);                  // the animation's first frame
+        advance(300);
+        view.Update(400, 300);
+        Assert.Equal((1f, 0), (window.Style!.Opacity.Number, view.Animations.Count));
+        return (document, view, advance, window);
+    }
+
+    /// <summary>A restyle that keeps the animation's name leaves it ended (CSS Animations 1 §3): an inline style, a hover, a class.</summary>
+    [Fact]
+    public void ARestyleKeepingTheNameDoesNotStartAnEndedAnimationAgain()
+    {
+        (Document document, DocumentView view, Func<long, long> advance, Element window) = Opened();
+        void Expect(string what)
+        {
+            view.Update(400, 300);
+            Assert.True((1f, 0) == (window.Style!.Opacity.Number, view.Animations.Count), $"{what}: opacity {window.Style!.Opacity.Number}, {view.Animations.Count} animated");
+            advance(16);
+            view.Update(400, 300);
+            Assert.False(view.NeedsFrames, what);
+        }
+        int style = document.Atoms.Intern("style");
+        for (int step = 1; step <= 5; step++)
+        {
+            window.SetAttribute(style, $"left: {step * 10}px; top: {step * 7}px");
+            Expect($"move {step}");
+        }
+        if (window.SetState(ElementState.Hover, true))
+            document.StateChanged(window, ElementState.Hover);
+        Expect("hovered");
+        Assert.Equal(0xFF0000FFu, window.Style!.BackgroundColor.Rgba);
+        if (window.SetState(ElementState.Hover, false))
+            document.StateChanged(window, ElementState.Hover);
+        Expect("left");
+        window.SetAttribute(document.Atoms.Intern("class"), "active");
+        Expect("a class keeping the name");
+        Assert.Equal(0x0000FFFFu, window.Style!.Color.Rgba);
+    }
+
+    /// <summary>An ended animation starts again when its name is newly applied, the element is made anew, or it leaves display none.</summary>
+    [Fact]
+    public void ANewNameANewElementOrLeavingDisplayNoneStartsItAgain()
+    {
+        (Document document, DocumentView view, Func<long, long> advance, Element window) = Opened();
+        int @class = document.Atoms.Intern("class");
+        void Started(Element element, string what)
+        {
+            view.Update(400, 300);
+            Assert.True((0f, 1) == (element.Style!.Opacity.Number, view.Animations.Count), $"{what}: opacity {element.Style!.Opacity.Number}, {view.Animations.Count} animated");
+            advance(300);
+            view.Update(400, 300);
+            Assert.Equal((1f, 0), (element.Style!.Opacity.Number, view.Animations.Count));
+        }
+        window.SetAttribute(@class, "renamed");
+        Started(window, "another name");
+        window.SetAttribute(@class, "");
+        Started(window, "the first name again");
+        window.SetAttribute(@class, "hidden");
+        view.Update(400, 300);
+        Assert.Equal(0, view.Animations.Count);
+        window.SetAttribute(@class, "");
+        Started(window, "shown again");
+
+        ParentNode body = window.Parent!;
+        body.RemoveChild(window);
+        Element made = document.CreateElement(document.Atoms.Intern("div"));
+        made.SetAttribute(document.Atoms.Intern("id"), "w");
+        body.AppendChild(made);
+        Started(made, "made anew");
+    }
 }

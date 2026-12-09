@@ -111,6 +111,7 @@ namespace BlazorNative.Animation
                 after = animated.Base;                          // an unchanged element whose rendering flipped
             if ((unrendered & Unrendered.Now) != 0)
             {
+                element.AnimationsEnded = 0;                    // shown again, every animation starts anew
                 if (animated != null)
                 {
                     Forget(element);
@@ -121,6 +122,7 @@ namespace BlazorNative.Animation
             }
             ComputedStyle previous = (unrendered & Unrendered.Before) != 0 ? null
                 : animated != null && before == animated.Shown ? animated.Base : before;
+            element.AnimationsEnded = StillEnded(element.AnimationsEnded, previous, after);
             long now = Clock();
             if (animated != null)
             {
@@ -134,7 +136,7 @@ namespace BlazorNative.Animation
                 animated?.Transitions.Clear();
             else
                 UpdateTransitions(ref animated, previous, after, now);
-            UpdateAnimations(ref animated, after, now);
+            UpdateAnimations(ref animated, after, element.AnimationsEnded, now);
             if (animated == null)
                 return;
             if (animated.Transitions.Count == 0 && animated.Animations.Count == 0)
@@ -230,8 +232,30 @@ namespace BlazorNative.Animation
             return null;
         }
 
+        /// <summary>
+        /// Of the animations that ended (<see cref="Element.AnimationsEnded"/>), those still ended after the change: the name
+        /// at their index unchanged, the element styled and rendered before (<paramref name="before"/> not null).
+        /// </summary>
+        /// <remarks>
+        /// CSS Animations 1 §3 starts an animation when its name is newly applied, the element is created, or it leaves
+        /// display none; a restyle that keeps the name (an inline style, a hover, a theme) leaves an ended one ended.
+        /// </remarks>
+        private static uint StillEnded(uint ended, ComputedStyle before, ComputedStyle after)
+        {
+            if (ended == 0 || before == null)
+                return 0;
+            CssValue[] was = ((ValueList)before[CssProperty.AnimationName].Data).Items, now = ((ValueList)after[CssProperty.AnimationName].Data).Items;
+            for (int i = 0; i < 32; i++)
+            {
+                if ((ended & 1u << i) != 0 && (i >= was.Length || i >= now.Length || was[i].Keyword != now[i].Keyword))
+                    ended &= ~(1u << i);
+            }
+            return ended;
+        }
+
         /// <summary>Animations stopped and started by the change; <paramref name="animated"/> is made when the first starts.</summary>
-        private void UpdateAnimations(ref Animated animated, ComputedStyle after, long now)
+        /// <param name="ended">The indices whose animation ran and ended under the same name, not started again.</param>
+        private void UpdateAnimations(ref Animated animated, ComputedStyle after, uint ended, long now)
         {
             ValueList names = (ValueList)after[CssProperty.AnimationName].Data;
             if (animated != null)
@@ -250,7 +274,7 @@ namespace BlazorNative.Animation
             for (int i = 0; i < names.Items.Length; i++)
             {
                 int name = names.Items[i].Keyword;
-                if (name == CssKeywords.None || (animated != null && Runs(animated.Animations, i)))
+                if (name == CssKeywords.None || (i < 32 && (ended & 1u << i) != 0) || (animated != null && Runs(animated.Animations, i)))
                     continue;
                 if (_style.FindKeyframes(name) is { } keyframes)
                 {
@@ -350,7 +374,11 @@ namespace BlazorNative.Animation
             {
                 Running running = animated.Animations[a];
                 if (!Sample(element, animated, running, now, ref layout, ref paint, ref inherited))
+                {
                     animated.Animations.RemoveAt(a);
+                    if (running.Index < 32)
+                        element.AnimationsEnded |= 1u << running.Index;
+                }
             }
             for (int t = animated.Transitions.Count - 1; t >= 0; t--)
             {

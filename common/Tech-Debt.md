@@ -4,7 +4,7 @@ Open defects, cleanups and simplifications. Each item says where the problem is,
 
 Remove an item when it is fixed: git history keeps the record. IDs are stable and kept from os.net's register, where these items started (its 4-apps and 3-system layers); a reference such as `Tech-Debt S51` finds its row here. Rows stay in ID order within each table.
 
-IDs the plans cite that have no row here are os.net's and stay in its register: they concern its guest, drivers or runtime, not the engine (S33, S38, S39, S41, S44, S48, S49, C34, E24, G7, I4, I5, L1–L4, L9). Fixed ones among them are cited only as history.
+IDs the plans cite that have no row here are os.net's and stay in its register: they concern its guest, drivers or runtime, not the engine (S33, S38, S39, S41, S44, S48, S49, C34, E24, G7, I4, I5, L1–L4, L9). Fixed ones among them are cited only as history. So is S158, an engine defect os.net's desktop found and its register held (a finished CSS animation started again by any restyle of its element, so a dragged window faded in at each step), fixed here on 2026-12-09 (`AnimationTests.ARestyleKeepingTheNameDoesNotStartAnEndedAnimationAgain`, which failed before).
 
 - **A fix cites its evidence:** the faulting site, a reproducer, or a test that failed before the fix and passes after it. A plausible cause without one is a lead, and the item stays open.
 - **An item whose root cause is unknown stays open.** Not recurring is not a fix.

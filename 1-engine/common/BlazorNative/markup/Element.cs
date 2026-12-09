@@ -83,6 +83,12 @@ namespace BlazorNative.Dom
         /// <summary>Listed in <see cref="Document.SiblingsToCheck"/>: bit 1 for the reach after an insertion, 2 before.</summary>
         internal byte SiblingsToCheck;
 
+        /// <summary>
+        /// The animator's: bit i set when the animation at index i of <c>animation-name</c> ran and ended, so a restyle that
+        /// keeps that name there does not start it again (CSS Animations 1 §3, Tech-Debt S158). Indices from 32 are not kept.
+        /// </summary>
+        internal uint AnimationsEnded;
+
         /// <summary>The id attribute's atom; <see cref="AtomTable.None"/> without one.</summary>
         public int Id { get; private set; } = AtomTable.None;
 
