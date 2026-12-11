@@ -115,6 +115,16 @@ public sealed class UiPage
     public LiveImages LiveImages { get; }
 
     /// <summary>
+    /// The device of the renderer the page last rendered to: a host that gives its live images GPU frames
+    /// (<see cref="LiveGpuFrame"/>, Mirror-Plan.md N8) makes them of this device's handles. Null before the first frame;
+    /// another after the device was lost, when <see cref="DeviceChanged"/> is raised (frames of the old one are released unread).
+    /// </summary>
+    public UiDevice Device => _renderer?.Device;
+
+    /// <summary>On the UI thread: the page renders with another device (<see cref="Device"/>): its first, or a new one after a loss.</summary>
+    public event Action DeviceChanged;
+
+    /// <summary>
     /// Pointer shapes the host sets by name, shown over an element whose <c>cursor</c> is <c>url(bn-cursor:NAME), KEYWORD</c>
     /// (Mirror-Plan.md N9): set from any thread, which wakes the page; the platform shows the shape, or the keyword where it
     /// shows only keywords. Its frames' documents name them too. For the host app's services, never its components.
@@ -256,7 +266,10 @@ public sealed class UiPage
         AfterUpdate?.Invoke();
         if (change == ViewChange.None && renderer == _renderer)
             return renderer.LiveImagesChanged;
+        UiDevice device = Device;
         _renderer = renderer;
+        if (renderer.Device != device)
+            DeviceChanged?.Invoke();
         bool measured = PerformanceDiagnostics.Enabled;
         long start = Stopwatch.GetTimestamp(), allocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
         renderer.SetDisplayList(_view.FrameList);

@@ -24,6 +24,16 @@ namespace BlazorNative.Vulkan
         public bool CanPresent => Surface != null;
         public string Name => Gpu.Name;
 
+        /// <summary>
+        /// The device's Vulkan handles, for a host that makes GPU frames of its live images in it (<see cref="Images.LiveGpuFrame"/>,
+        /// Mirror-Plan.md N8): it imports its producer's images and fences into <see cref="Handle"/>, usable on
+        /// <see cref="QueueFamily"/>. The renderer owns the device; a host never destroys it or submits to its queue.
+        /// </summary>
+        public VkInstance Instance => Gpu.Instance;
+        public VkPhysicalDevice PhysicalDevice => Gpu.PhysicalDevice;
+        public VkDevice Handle => Gpu.Device;
+        public uint QueueFamily => Gpu.QueueFamily;
+
         /// <summary>Draws with Vulkan 1.3's dynamic rendering and synchronization2; else with 1.1's render pass and barriers.</summary>
         public bool Vulkan13 => Gpu.Vulkan13;
 
@@ -173,9 +183,10 @@ namespace BlazorNative.Vulkan
             {
                 renderer.ReadGpuTime();
                 _recorder.Begin();
-                _target.Record(_recorder.Buffer, renderer, readBack: true);
+                int frame = _target.Record(_recorder.Buffer, renderer, readBack: true);
                 _recorder.End();
                 _recorder.SubmitAndWait();
+                renderer.Finished(frame);
             }
             catch (VulkanFailure e)
             {
@@ -312,6 +323,25 @@ namespace BlazorNative.Vulkan
             try
             {
                 return _presenter.WaitForShown(timeoutMilliseconds);
+            }
+            catch (VulkanFailure e)
+            {
+                throw new VulkanException(e.Message, e.Result);
+            }
+        }
+
+        /// <summary>
+        /// Tells the renderer which of its frames the GPU finished, without waiting, so the GPU frames of live images they
+        /// read are released (Mirror-Plan.md N8). A host's loop calls it each pass while
+        /// <see cref="UiRenderer.LiveImagesWaiting"/>; nothing is asked of the GPU while the renderer holds no GPU frame.
+        /// </summary>
+        public void CollectFinished()
+        {
+            if (!_renderer.HoldsGpuFrames)
+                return;
+            try
+            {
+                _presenter.CollectFinished(_renderer);
             }
             catch (VulkanFailure e)
             {

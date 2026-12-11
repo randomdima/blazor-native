@@ -5,13 +5,17 @@ using BlazorNative.Layout;
 using BlazorNative.Paint;
 using BlazorNative.Text;
 using BlazorNative.Vulkan;
+using BlazorNative.Vulkan.Glue;
+using Vortice.Vulkan;
 
 namespace BlazorNative.Tests;
 
 /// <summary>
 /// Live images (Mirror-Plan.md N7, Embedding-Requirements ER37): pixels a producer sets from any thread, shown by an
 /// <c>img</c> naming them (<c>bn-live:NAME</c>) in a page drawn on lavapipe; uploaded again only for a new version, the
-/// page laid out again only for a new size, a name not registered drawing nothing.
+/// page laid out again only for a new size, a name not registered drawing nothing. GPU frames (N8, ER38): images a
+/// producer renders on its own submissions, sampled in place once their fence signalled and released once the frames
+/// that read them finished.
 /// </summary>
 [Collection(TextPorts.Collection)]
 public sealed class LiveImageTests
@@ -332,5 +336,349 @@ public sealed class LiveImageTests
         live.SetFrame(rows, 2, 2, 8);                                   // still taken, shown nowhere, no wake
         Assert.Equal(4, woken);
         Assert.False(images.Pending);
+    }
+
+    // ---- GPU frames (Mirror-Plan.md N8, Embedding-Requirements ER38) ----
+
+    /// <summary>
+    /// A producer's images on the renderer's device, each filled by its own submission, which signals the fence its frame
+    /// names: what a host hands over after importing another device's swapchain images and fences.
+    /// </summary>
+    private sealed unsafe class Producer : IDisposable
+    {
+        private readonly Gpu _gpu;
+        private readonly GpuImage[] _images;
+        private readonly CommandRecorder[] _recorders;
+        private readonly GpuBuffer[] _staging;
+        private readonly VkFence[] _fences;
+
+        public Producer(UiDevice device, int count, int width, int height)
+        {
+            _gpu = device.Gpu;
+            (Width, Height) = (width, height);
+            _images = new GpuImage[count];
+            _recorders = new CommandRecorder[count];
+            _staging = new GpuBuffer[count];
+            _fences = new VkFence[count];
+            for (int i = 0; i < count; i++)
+            {
+                _images[i] = new GpuImage(_gpu, new VkExtent2D(width, height), VkFormat.B8G8R8A8Unorm, VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst | VkImageUsageFlags.TransferSrc, VkImageAspectFlags.Color);
+                _recorders[i] = _gpu.CreateRecorder();
+                _staging[i] = _gpu.CreateBuffer((ulong)(width * height * 4), hostVisible: true, VkBufferUsageFlags.TransferSrc);
+                var info = new VkFenceCreateInfo();
+                VkFence fence;
+                Gpu.Check(_gpu.Api.vkCreateFence(&info, null, &fence), "vkCreateFence");
+                _fences[i] = fence;
+            }
+        }
+
+        public int Width { get; }
+        public int Height { get; }
+
+        /// <summary>Records image <paramref name="index"/>'s rendering of <paramref name="colour"/>, left in <paramref name="layout"/>; submitted by <see cref="Submit"/>.</summary>
+        public LiveGpuFrame Prepare(int index, Func<int, int, uint> colour, LiveGpuLayout layout = LiveGpuLayout.ShaderReadOnly)
+        {
+            Span<byte> rows = new Span<byte>(_staging[index].Mapped, Width * Height * 4);
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    uint rgb = colour(x, y);
+                    int at = (y * Width + x) * 4;
+                    (rows[at], rows[at + 1], rows[at + 2], rows[at + 3]) = ((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16), 0);
+                }
+            }
+            VkFence fence = _fences[index];
+            Gpu.Check(_gpu.Api.vkResetFences(1, &fence), "vkResetFences");
+            CommandRecorder recorder = _recorders[index];
+            recorder.Begin();
+            VkImage image = _images[index].Image;
+            Barriers.Image(_gpu, recorder.Buffer, image, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal,
+                VkPipelineStageFlags2.None, VkAccessFlags2.None, VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite);
+            var region = new VkBufferImageCopy
+            {
+                imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
+                imageExtent = new VkExtent3D(Width, Height, 1),
+            };
+            _gpu.Api.vkCmdCopyBufferToImage(recorder.Buffer, _staging[index].Buffer, image, VkImageLayout.TransferDstOptimal, 1, &region);
+            Barriers.Image(_gpu, recorder.Buffer, image, VkImageLayout.TransferDstOptimal, (VkImageLayout)layout,
+                VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite, VkPipelineStageFlags2.AllCommands, VkAccessFlags2.None);
+            recorder.End();
+            return new LiveGpuFrame(_gpu.Device.Handle, image.Handle, Width, Height, fence.Handle, LiveGpuFormat.B8G8R8X8, layout);
+        }
+
+        /// <summary>Submits image <paramref name="index"/>'s rendering, signalling its fence, and waits for it.</summary>
+        public void Submit(int index)
+        {
+            VkCommandBuffer buffer = _recorders[index].Buffer;
+            var submit = new VkSubmitInfo { commandBufferCount = 1, pCommandBuffers = &buffer };
+            VkFence fence = _fences[index];
+            Gpu.Check(_gpu.Api.vkQueueSubmit(_gpu.Queue, 1, &submit, fence), "vkQueueSubmit");
+            Gpu.Check(_gpu.Api.vkWaitForFences(1, &fence, true, ulong.MaxValue), "vkWaitForFences");
+        }
+
+        public LiveGpuFrame Render(int index, Func<int, int, uint> colour, LiveGpuLayout layout = LiveGpuLayout.ShaderReadOnly)
+        {
+            LiveGpuFrame frame = Prepare(index, colour, layout);
+            Submit(index);
+            return frame;
+        }
+
+        public void Dispose()
+        {
+            _gpu.Api.vkDeviceWaitIdle();
+            for (int i = 0; i < _images.Length; i++)
+            {
+                _images[i].Dispose();
+                _recorders[i].Dispose();
+                _staging[i].Dispose();
+                _gpu.Api.vkDestroyFence(_fences[i], null);
+            }
+        }
+    }
+
+    private static uint Solid(uint colour, int x, int y) => colour;
+
+    /// <summary>
+    /// A frame given as an image on the GPU is not read before its fence signalled: until then the page is laid out at its
+    /// size and draws nothing there. Once it signalled the image is sampled in place, opaque, with nothing uploaded, and
+    /// drawn again without being taken again; the page names the device its frames are made in.
+    /// </summary>
+    [Fact]
+    public void AGpuFrameIsSampledInPlaceOnlyOnceItsFenceSignalled()
+    {
+        if (RenderDevice.Get() is not { } device)
+            return;
+        UiPage page = Page();
+        int devices = 0;
+        page.DeviceChanged += () => devices++;
+        LiveImage live = page.LiveImages.Register("tab");
+        var released = new List<ulong>();
+        live.Released += frame => released.Add(frame.Image);
+        using var producer = new Producer(device, 1, 4, 3);
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new UiOffscreen(device, Width, Height);
+
+        LiveGpuFrame frame = producer.Prepare(0, Pattern);
+        Assert.Equal(1, live.SetFrame(frame));
+        Assert.True(live.OnGpu);
+        Assert.True(page.Render(renderer, Width, Height));
+        Assert.Same(device, page.Device);
+        Assert.Equal(1, devices);
+        Assert.Equal((4, 3), Box(page));                                // laid out at the frame's size before it is read
+        AssertDrawn(Draw(target, renderer), 0, 0, Pattern);            // its fence not signalled: nothing read
+        Assert.Equal(0, renderer.GpuFramesTaken);
+        Assert.True(renderer.LiveImagesWaiting);
+        Assert.False(page.Render(renderer, Width, Height));
+
+        producer.Submit(0);
+        Assert.True(page.Render(renderer, Width, Height));
+        AssertDrawn(Draw(target, renderer), 4, 3, Pattern);
+        Assert.Equal(1, renderer.GpuFramesTaken);
+        Assert.Equal(0, renderer.LiveUploads);                         // sampled in place: nothing copied
+        Assert.False(renderer.LiveImagesWaiting);
+        Assert.False(page.Render(renderer, Width, Height));
+        AssertDrawn(Draw(target, renderer), 4, 3, Pattern);
+        Assert.Equal(1, renderer.GpuFramesTaken);
+        Assert.Empty(released);                                         // still shown: still the engine's
+        Assert.Equal(1, devices);
+        Assert.Equal(0, page.Diagnostics.Count);
+    }
+
+    /// <summary>
+    /// A producer cycling two images, each given again once released: every frame drawn is the one given, each image
+    /// released once before it comes back, and once warm nothing is allocated per frame (Design.md §3.2).
+    /// </summary>
+    [Fact]
+    public void GpuFramesCycleThroughTheirImagesWithoutAllocating()
+    {
+        if (RenderDevice.Get() is not { } device)
+            return;
+        const int Frames = 60, Warm = 10;
+        UiPage page = Page();
+        LiveImage live = page.LiveImages.Register("tab");
+        int releases = 0;
+        live.Released += _ => releases++;
+        using var producer = new Producer(device, 2, 4, 3);
+        LiveGpuFrame[] frames = [producer.Render(0, (x, y) => Solid(0x00FF00, x, y)), producer.Render(1, (x, y) => Solid(0x0000FF, x, y))];
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new UiOffscreen(device, Width, Height);
+        long warm = 0;
+        for (int i = 0; i < Frames; i++)
+        {
+            if (i == Warm)
+                warm = GC.GetAllocatedBytesForCurrentThread();
+            // Asserts only on failure: xUnit's allocate.
+            if (releases != Math.Max(i - 1, 0))                         // the frame before the one shown, once it finished
+                Assert.Fail($"{releases} releases before frame {i}");
+            live.SetFrame(frames[i % 2]);
+            if (!page.Render(renderer, Width, Height))
+                Assert.Fail($"frame {i} not a change");
+            uint pixel = target.Render(renderer)[0] & 0xFFFFFF;
+            if (pixel != (i % 2 == 0 ? 0x00FF00u : 0x0000FFu))
+                Assert.Fail($"frame {i} drew #{pixel:x6}");
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - warm);
+        Assert.Equal(0, renderer.LiveUploads);
+    }
+
+    /// <summary>
+    /// Releases follow the reads, not the order frames were given. A is shown by a frame the GPU has not been said to
+    /// finish; B, given and replaced by C before any frame took it, is released at once, unread, before A; C is then shown
+    /// and A is held until the frame that read it is reported finished, after C was shown. Unregistered, C is released once
+    /// its last read finished, and a frame given to an image no longer registered is released at once.
+    /// </summary>
+    [Fact]
+    public void AGpuFrameIsReleasedOnceTheFramesThatReadItFinishedInTheOrderTheyFinish()
+    {
+        if (RenderDevice.Get() is not { } device)
+            return;
+        UiPage page = Page();
+        LiveImage live = page.LiveImages.Register("tab");
+        var released = new List<ulong>();
+        live.Released += frame => released.Add(frame.Image);
+        using var producer = new Producer(device, 3, 4, 3);
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new OffscreenTarget(device.Gpu, new VkExtent2D(Width, Height), UiDevice.Format);
+        using CommandRecorder first = device.Gpu.CreateRecorder(), second = device.Gpu.CreateRecorder();
+
+        int Record(CommandRecorder recorder, bool readBack = false)
+        {
+            recorder.Begin();
+            int number = target.Record(recorder.Buffer, renderer, readBack);
+            recorder.End();
+            recorder.Submit();
+            return number;
+        }
+
+        LiveGpuFrame a = producer.Render(0, (x, y) => Solid(0x00FF00, x, y));
+        live.SetFrame(a);
+        page.Render(renderer, Width, Height);
+        int readA = Record(first);                                      // in flight, as far as the renderer knows
+
+        LiveGpuFrame b = producer.Render(1, (x, y) => Solid(0x0000FF, x, y));
+        LiveGpuFrame c = producer.Render(2, Pattern, LiveGpuLayout.TransferSource);
+        live.SetFrame(b);
+        Assert.Empty(released);
+        live.SetFrame(c);
+        Assert.Equal([b.Image], released);                              // replaced before any frame took it: released unread
+
+        Assert.True(page.Render(renderer, Width, Height));
+        int readC = Record(second, readBack: true);                    // C shown, moved from TRANSFER_SRC to be sampled
+        Assert.Equal([b.Image], released);                              // A's frame not reported finished: A held
+        Assert.True(renderer.LiveImagesWaiting);
+
+        first.Wait();
+        renderer.Finished(readA);
+        Assert.Equal([b.Image, a.Image], released);                     // after the newer B's release, and after C was shown
+        second.Wait();
+        renderer.Finished(readC);
+        Assert.Equal(2, released.Count);                                // C is shown: still the engine's
+        uint[] pixels = target.Pixels.As<uint>()[..(Width * Height)].ToArray();
+        for (int i = 0; i < pixels.Length; i++)
+            pixels[i] &= 0xFFFFFF;
+        AssertDrawn(pixels, 4, 3, Pattern);
+        Assert.Equal(2, renderer.GpuFramesTaken);
+
+        Assert.True(page.LiveImages.Unregister("tab"));
+        page.Render(renderer, Width, Height);
+        int last = Record(first);
+        first.Wait();
+        renderer.Finished(last);
+        Assert.Equal([b.Image, a.Image, c.Image], released);
+        Assert.False(renderer.LiveImagesWaiting);
+        LiveGpuFrame late = producer.Render(0, Pattern);
+        live.SetFrame(late);
+        Assert.Equal(4, released.Count);                                // no longer registered: released at once
+        Assert.Equal(2, renderer.GpuFramesReleased);
+    }
+
+    /// <summary>
+    /// Rows and GPU frames take turns behind one name: rows after a GPU frame are uploaded whole and the GPU frame released
+    /// once the frame that drew the rows finished; a GPU frame after rows is sampled with nothing uploaded. A frame of
+    /// another device (one lost since) is taken and released unread, the frame shown before it kept.
+    /// </summary>
+    [Fact]
+    public void RowsAndGpuFramesTakeTurnsAndAnotherDevicesFrameIsReleasedUnread()
+    {
+        if (RenderDevice.Get() is not { } device)
+            return;
+        UiPage page = Page();
+        LiveImage live = page.LiveImages.Register("tab");
+        var released = new List<ulong>();
+        live.Released += frame => released.Add(frame.Image);
+        using var producer = new Producer(device, 2, 4, 3);
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new UiOffscreen(device, Width, Height);
+
+        LiveGpuFrame a = producer.Render(0, (x, y) => Solid(0x00FF00, x, y), LiveGpuLayout.General);
+        live.SetFrame(a);
+        page.Render(renderer, Width, Height);
+        AssertDrawn(Draw(target, renderer), 4, 3, (x, y) => 0x00FF00);
+
+        live.SetFrame(Frame(4, 3, Pattern, out int stride), 4, 3, stride, new PixelRect(0, 0, 1, 1));
+        Assert.False(live.OnGpu);
+        Assert.True(page.Render(renderer, Width, Height));
+        AssertDrawn(Draw(target, renderer), 4, 3, Pattern);
+        Assert.Equal(4 * 3 * 4, renderer.LiveBytesUploaded);           // after a GPU frame, rows are taken whole
+        Assert.Equal([a.Image], released);
+
+        LiveGpuFrame b = producer.Render(1, (x, y) => Solid(0x0000FF, x, y));
+        live.SetFrame(b);
+        Assert.True(page.Render(renderer, Width, Height));
+        AssertDrawn(Draw(target, renderer), 4, 3, (x, y) => 0x0000FF);
+        Assert.Equal(1, renderer.LiveUploads);
+
+        var foreign = new LiveGpuFrame(1234, 77, 4, 3);
+        live.SetFrame(foreign);
+        Assert.True(page.Render(renderer, Width, Height));
+        AssertDrawn(Draw(target, renderer), 4, 3, (x, y) => 0x0000FF);
+        Assert.Equal([a.Image, 77UL], released);
+        Assert.False(page.Render(renderer, Width, Height));
+
+        Assert.Throws<ArgumentException>(() => live.SetFrame(new LiveGpuFrame(0, 77, 4, 3)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => live.SetFrame(new LiveGpuFrame(1, 77, 0, 3)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => live.SetFrame(new LiveGpuFrame(1, 77, 4, 3, Format: (LiveGpuFormat)50)));
+    }
+
+    /// <summary>
+    /// Through a screen, its presenter says which frames finished: an off-screen screen's present waits for the frame
+    /// before, so the frame it replaces is released while it presents; a GPU frame no longer drawn is released once the
+    /// screen is asked (<see cref="UiScreen.CollectFinished"/>), with no frame drawn.
+    /// </summary>
+    [Fact]
+    public void AScreensPresenterReleasesTheGpuFramesItsFramesFinishedReading()
+    {
+        if (RenderDevice.Get() is null)
+            return;
+        using UiDevice device = UiDevice.Create("live-image-tests", UiSurface.Offscreen(), "llvmpipe");      // a device of the headless platform's surface
+        UiPage page = Page();
+        LiveImage live = page.LiveImages.Register("tab");
+        var released = new List<ulong>();
+        live.Released += frame => released.Add(frame.Image);
+        using var producer = new Producer(device, 2, 4, 3);
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using UiScreen screen = UiScreen.TryCreate(device, renderer, UiSurface.Offscreen(), mailbox: false, Width, Height, out string reason)!;
+        Assert.Null(reason);
+
+        LiveGpuFrame a = producer.Render(0, Pattern);
+        live.SetFrame(a);
+        page.Render(renderer, Width, Height);
+        screen.Present();
+        LiveGpuFrame b = producer.Render(1, Pattern);
+        live.SetFrame(b);
+        Assert.True(page.Render(renderer, Width, Height));
+        screen.Present();                                               // waits for A's frame, then shows B
+        Assert.Equal([a.Image], released);
+
+        Assert.True(page.LiveImages.Unregister("tab"));
+        Assert.True(page.Render(renderer, Width, Height));             // B no longer drawn, its frame not known finished
+        Assert.Equal([a.Image], released);
+        Assert.True(renderer.LiveImagesWaiting);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (released.Count == 1 && waited.ElapsedMilliseconds < 5000)
+            screen.CollectFinished();
+        Assert.Equal([a.Image, b.Image], released);
+        Assert.False(renderer.LiveImagesWaiting);
     }
 }

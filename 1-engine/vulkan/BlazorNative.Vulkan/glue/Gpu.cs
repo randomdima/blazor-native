@@ -377,6 +377,19 @@ internal sealed unsafe class CommandRecorder : IDisposable
         Gpu.Check(_gpu.Api.vkQueueSubmit(_gpu.Queue, 1, &submit, _fence), "vkQueueSubmit");
     }
 
+    /// <summary>Whether the last submission finished, without waiting; its fence is left as it is.</summary>
+    public bool Done
+    {
+        get
+        {
+            VkResult status = _gpu.Api.vkGetFenceStatus(_fence);
+            if (status == VkResult.NotReady)
+                return false;
+            Gpu.Check(status, "vkGetFenceStatus");
+            return true;
+        }
+    }
+
     /// <summary>Waits for the last submission and resets the fence.</summary>
     public void Wait()
     {

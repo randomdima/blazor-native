@@ -73,17 +73,22 @@ namespace BlazorNative.Images
             return image;
         }
 
-        /// <summary>Removes live image <paramref name="name"/>: an <c>img</c> naming it draws nothing from the next frame. False when none was registered.</summary>
+        /// <summary>
+        /// Removes live image <paramref name="name"/>: an <c>img</c> naming it draws nothing from the next frame, and a GPU
+        /// frame no renderer took yet is released now. False when none was registered.
+        /// </summary>
         public bool Unregister(string name)
         {
             string url = Url(name);
+            LiveImage image;
             lock (_lock)
             {
-                if (!_byUrl.Remove(url, out LiveImage image))
+                if (!_byUrl.Remove(url, out image))
                     return false;
                 image.Registered = false;
                 _registrations++;
             }
+            image.ReleasePending();
             Changed();
             return true;
         }
@@ -125,6 +130,38 @@ namespace BlazorNative.Images
         Span<byte> Rows(int width, int height, ref PixelRect changed);
     }
 
+    /// <summary>A GPU frame's pixel format (<see cref="LiveGpuFrame"/>): four bytes a pixel, the fourth ignored. The values are <c>VkFormat</c>'s.</summary>
+    public enum LiveGpuFormat
+    {
+        /// <summary><c>VK_FORMAT_B8G8R8A8_UNORM</c>, alpha ignored: the rows' format.</summary>
+        B8G8R8X8 = 44,
+
+        /// <summary><c>VK_FORMAT_R8G8B8A8_UNORM</c>, alpha ignored.</summary>
+        R8G8B8X8 = 37,
+    }
+
+    /// <summary>The layout a GPU frame's image is in once its fence signalled (<see cref="LiveGpuFrame"/>). The values are <c>VkImageLayout</c>'s.</summary>
+    public enum LiveGpuLayout
+    {
+        General = 1,
+        ColorAttachment = 2,
+        ShaderReadOnly = 5,
+        TransferSource = 6,
+        PresentSource = 1000001002,
+    }
+
+    /// <summary>
+    /// A live image's frame as an image on the GPU (Mirror-Plan.md N8, Embedding-Requirements ER38), sampled in place by the
+    /// renderer: no copy. Handles are the renderer's device's (<see cref="Device"/>, a <c>VkDevice</c>): a host whose
+    /// producer renders on another device imports the producer's memory and fence into it first.
+    /// </summary>
+    /// <param name="Device">The <c>VkDevice</c> <paramref name="Image"/> and <paramref name="AcquireFence"/> belong to. A renderer on another device takes the frame and releases it unread.</param>
+    /// <param name="Image">A 2D <c>VkImage</c> of one level and one layer, made with <c>VK_IMAGE_USAGE_SAMPLED_BIT</c>, usable on the renderer's queue family.</param>
+    /// <param name="AcquireFence">A <c>VkFence</c> the producer's rendering of the image signals; the renderer reads the image only once it has. 0: ready now.</param>
+    /// <param name="Layout">The image's layout once the fence signalled. Sampled in place when <see cref="LiveGpuLayout.General"/> or <see cref="LiveGpuLayout.ShaderReadOnly"/>; otherwise the renderer moves it to <c>SHADER_READ_ONLY_OPTIMAL</c>, its content kept, and it is released in that layout.</param>
+    public readonly record struct LiveGpuFrame(nint Device, ulong Image, int Width, int Height, ulong AcquireFence = 0,
+        LiveGpuFormat Format = LiveGpuFormat.B8G8R8X8, LiveGpuLayout Layout = LiveGpuLayout.ShaderReadOnly);
+
     /// <summary>
     /// One live image (<see cref="LiveImages"/>): the latest frame a producer set, kept in the engine's own buffer, and its
     /// version. Its natural size is its frame's size in device px, so at a device pixel ratio of 2 a 1280 × 800 frame is
@@ -136,8 +173,10 @@ namespace BlazorNative.Images
     /// <para>Setting a frame copies the changed rectangle into the engine's buffer under the image's lock, which a renderer
     /// holds only while it copies the rectangles changed since its upload into its staging; the producer never waits for a
     /// frame, a layout or the GPU. The buffer is allocated when the frame grows past it, never per frame.</para>
-    /// <para>A source that hands the GPU's own image instead of rows (Mirror-Plan.md N8) is planned behind the same name and
-    /// <c>img</c>.</para>
+    /// <para>A frame may instead be an image on the GPU (<see cref="SetFrame(in LiveGpuFrame)"/>, Mirror-Plan.md N8),
+    /// sampled in place and given back through <see cref="Released"/>. The newest wins: a GPU frame no renderer took yet is
+    /// released, unread, when another frame replaces it. A renderer takes the newest once its fence signalled, and releases
+    /// each frame it took once the GPU finished every frame of its own that read it, in whatever order those finish.</para>
     /// </remarks>
     public sealed class LiveImage
     {
@@ -154,6 +193,9 @@ namespace BlazorNative.Images
         private int _changedSince;                                  // the version a reader last took; _changed is what changed after it
         private PixelRect _changed;
         private volatile bool _registered = true;
+        private volatile bool _onGpu;                               // the latest frame is a GPU frame, not _pixels
+        private LiveGpuFrame _pending;                              // the newest GPU frame no renderer took; _pendingVersion 0 for none
+        private int _pendingVersion;
 
         internal LiveImage(LiveImages owner, string name, string url) => (_owner, Name, Url) = (owner, name, url);
 
@@ -204,17 +246,22 @@ namespace BlazorNative.Images
             if (rows.Length < (long)(height - 1) * stride + width * BytesPerPixel)
                 throw new ArgumentException($"{rows.Length} bytes are fewer than a {width} × {height} frame's rows of stride {stride}", nameof(rows));
             int version;
+            LiveGpuFrame replaced;
+            int replacedVersion;
             lock (_lock)
             {
+                (replaced, replacedVersion) = TakePendingLocked();
                 PixelRect whole = new PixelRect(0, 0, width, height);
-                if (width != _width || height != _height)
+                if (width != _width || height != _height || _onGpu)
                 {
                     int bytes = width * height * BytesPerPixel;
                     if (_pixels.Length < bytes)
                         _pixels = new byte[bytes];
                     (_width, _height) = (width, height);
                     Volatile.Write(ref _size, (long)width << 32 | (uint)height);
+                    // After GPU frames the buffer holds an older frame: these rows are taken whole.
                     changed = whole;
+                    _onGpu = false;
                 }
                 else
                     changed = Intersect(changed, whole);
@@ -226,21 +273,127 @@ namespace BlazorNative.Images
                 version = _version + 1;
                 Volatile.Write(ref _version, version);
             }
+            if (replacedVersion != 0)
+                Released?.Invoke(replaced);
             if (_registered)
                 _owner.Changed();
             return version;
         }
 
         /// <summary>
+        /// From any thread: <paramref name="frame"/>, an image on the GPU, is shown from the first frame the page draws once
+        /// its fence signalled, sampled in place. The image is the engine's until <see cref="Released"/> gives it back. A GPU
+        /// frame given before and not yet taken by a renderer is released now; to an image no longer registered,
+        /// <paramref name="frame"/> itself is. Returns its version.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A side outside 1 to <see cref="MaxSide"/>, or a format not of <see cref="LiveGpuFormat"/>.</exception>
+        /// <exception cref="ArgumentException">No device or no image.</exception>
+        public int SetFrame(in LiveGpuFrame frame)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(frame.Width, 1, nameof(frame));
+            ArgumentOutOfRangeException.ThrowIfLessThan(frame.Height, 1, nameof(frame));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(frame.Width, MaxSide, nameof(frame));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(frame.Height, MaxSide, nameof(frame));
+            if (frame.Format is not (LiveGpuFormat.B8G8R8X8 or LiveGpuFormat.R8G8B8X8))
+                throw new ArgumentOutOfRangeException(nameof(frame), frame.Format, "a GPU frame's format is B8G8R8X8 or R8G8B8X8");
+            if (frame.Device == 0 || frame.Image == 0)
+                throw new ArgumentException("a GPU frame names its device and its image", nameof(frame));
+            int version;
+            bool registered;
+            LiveGpuFrame replaced;
+            int replacedVersion;
+            lock (_lock)
+            {
+                // Read under the lock: Unregister clears it, then releases what is pending under the lock.
+                registered = _registered;
+                (replaced, replacedVersion) = TakePendingLocked();
+                (_width, _height) = (frame.Width, frame.Height);
+                Volatile.Write(ref _size, (long)frame.Width << 32 | (uint)frame.Height);
+                _onGpu = true;
+                (_changedSince, _changed) = (0, default);
+                version = _version + 1;
+                if (registered)
+                    (_pending, _pendingVersion) = (frame, version);
+                Volatile.Write(ref _version, version);
+            }
+            if (replacedVersion != 0)
+                Released?.Invoke(replaced);
+            if (registered)
+                _owner.Changed();
+            else
+                Released?.Invoke(frame);
+            return version;
+        }
+
+        /// <summary>
+        /// A GPU frame given back (<see cref="SetFrame(in LiveGpuFrame)"/>): the engine reads it no more, and its producer
+        /// may render into the image again. Raised on the renderer's thread once the GPU finished the last of the renderer's
+        /// frames that read it, which may come after a newer frame's release; on the thread of a <c>SetFrame</c> or
+        /// <c>Unregister</c> that replaced or dropped a frame no renderer took. A handler is quick and never throws.
+        /// </summary>
+        public event Action<LiveGpuFrame> Released;
+
+        /// <summary>Whether the latest frame is a GPU frame (<see cref="SetFrame(in LiveGpuFrame)"/>): a renderer takes it by <see cref="TakeGpuFrame"/>, not by <see cref="Read"/>.</summary>
+        public bool OnGpu => _onGpu;
+
+        /// <summary>For a renderer: the newest GPU frame no renderer took yet, and its version; 0 when there is none.</summary>
+        public int PendingGpuFrame(out LiveGpuFrame frame)
+        {
+            lock (_lock)
+            {
+                frame = _pending;
+                return _pendingVersion;
+            }
+        }
+
+        /// <summary>
+        /// For a renderer, once the frame's fence signalled: takes GPU frame <paramref name="version"/>
+        /// (<see cref="PendingGpuFrame"/>), which the renderer then releases (<see cref="Release"/>). False when a newer frame
+        /// replaced it meanwhile, which released it.
+        /// </summary>
+        public bool TakeGpuFrame(int version)
+        {
+            lock (_lock)
+            {
+                if (version == 0 || version != _pendingVersion)
+                    return false;
+                (_pending, _pendingVersion) = (default, 0);
+                return true;
+            }
+        }
+
+        /// <summary>For a renderer: gives back a GPU frame it took (<see cref="Released"/>).</summary>
+        public void Release(in LiveGpuFrame frame) => Released?.Invoke(frame);
+
+        /// <summary>Releases a GPU frame no renderer took: the image was unregistered.</summary>
+        internal void ReleasePending()
+        {
+            LiveGpuFrame frame;
+            int version;
+            lock (_lock)
+                (frame, version) = TakePendingLocked();
+            if (version != 0)
+                Released?.Invoke(frame);
+        }
+
+        private (LiveGpuFrame Frame, int Version) TakePendingLocked()
+        {
+            (LiveGpuFrame frame, int version) = (_pending, _pendingVersion);
+            (_pending, _pendingVersion) = (default, 0);
+            return (frame, version);
+        }
+
+        /// <summary>
         /// For a renderer, on its thread: when the frame is newer than <paramref name="uploaded"/> (a version this image
         /// gave), copies into <paramref name="target"/> what changed since, the whole frame when <paramref name="uploaded"/>
         /// is not the version last read (another reader's, or none). Returns the latest version; 0 while there is no frame.
+        /// Copies nothing while the latest frame is on the GPU (<see cref="OnGpu"/>).
         /// </summary>
         public int Read(int uploaded, ILiveImageTarget target)
         {
             lock (_lock)
             {
-                if (_version == 0 || _version == uploaded)
+                if (_version == 0 || _version == uploaded || _onGpu)
                     return _version;
                 PixelRect changed = uploaded != 0 && uploaded == _changedSince ? _changed : new PixelRect(0, 0, _width, _height);
                 Span<byte> into = target.Rows(_width, _height, ref changed);

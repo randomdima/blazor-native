@@ -16,6 +16,9 @@ internal interface IPresenter : IDisposable
     double WaitForShown(int timeoutMilliseconds);
     bool MeasureShown();
     void TakeShown(System.Collections.Generic.List<double> into);
+
+    /// <summary>Tells <paramref name="renderer"/> which of its frames the GPU finished, without waiting (<see cref="UiRenderer.Finished"/>).</summary>
+    void CollectFinished(UiRenderer renderer);
 }
 
 /// <summary>
@@ -32,6 +35,8 @@ internal sealed class OffscreenPresenter : IPresenter
     private readonly UiFrameSink _lastFrame;
     private GpuImage _image;
     private bool _submitted;
+    private UiRenderer _renderer;
+    private int _recorded;                              // the renderer's number of the frame submitted
 
     /// <summary>How the last frame left the image; null before the first, and after a new image.</summary>
     private ImageWrite? _written;
@@ -68,8 +73,17 @@ internal sealed class OffscreenPresenter : IPresenter
     private void WaitForFrame()
     {
         if (_submitted)
+        {
             _recorder.Wait();
+            _renderer?.Finished(_recorded);
+        }
         _submitted = false;
+    }
+
+    public void CollectFinished(UiRenderer renderer)
+    {
+        if (_submitted && renderer == _renderer && _recorder.Done)
+            renderer.Finished(_recorded);
     }
 
     public ScreenPresenter.FrameTimes Present(UiRenderer renderer, GpuBuffer readBack = null)
@@ -81,7 +95,8 @@ internal sealed class OffscreenPresenter : IPresenter
         renderer.ReadGpuTime();
         long ready = System.Diagnostics.Stopwatch.GetTimestamp();
         _recorder.Begin();
-        renderer.Record(_recorder.Buffer, _image.Image, _image.View, _framebuffers.For(renderer.RenderPass, 0, 1, _image.View, Extent), Extent);
+        _renderer = renderer;
+        _recorded = renderer.Record(_recorder.Buffer, _image.Image, _image.View, _framebuffers.For(renderer.RenderPass, 0, 1, _image.View, Extent), Extent);
         _written = ImageWrite.ColourAttachment;
         if (readBack != null)
         {

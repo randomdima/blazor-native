@@ -185,14 +185,15 @@ internal sealed class OffscreenTarget : IDisposable
     public VkExtent2D Extent => _image.Extent;
     public GpuBuffer Pixels { get; }
 
-    /// <summary>Records a frame; with <paramref name="readBack"/>, copies it into <see cref="Pixels"/> too.</summary>
+    /// <summary>Records a frame; with <paramref name="readBack"/>, copies it into <see cref="Pixels"/> too. The renderer's number of the frame.</summary>
     /// <remarks>The copy into host-cached memory costs the GPU about 12 ms per 1280×800 frame (RX 9070 XT, also without
     /// Venus), so only a frame that is looked at is read back.</remarks>
-    public void Record(VkCommandBuffer commands, UiRenderer renderer, bool readBack)
+    public int Record(VkCommandBuffer commands, UiRenderer renderer, bool readBack)
     {
-        renderer.Record(commands, _image.Image, _image.View, _framebuffers.For(renderer.RenderPass, 0, 1, _image.View, Extent), Extent);
+        int frame = renderer.Record(commands, _image.Image, _image.View, _framebuffers.For(renderer.RenderPass, 0, 1, _image.View, Extent), Extent);
         if (readBack)
             Barriers.ReadBack(_gpu, commands, _image.Image, ImageWrite.ColourAttachment, Extent, Pixels);
+        return frame;
     }
 
     public void Dispose()
@@ -218,6 +219,7 @@ internal sealed unsafe class ScreenPresenter : IPresenter
     private readonly VkCommandPool _pool;
     private readonly VkCommandBuffer[] _commands = new VkCommandBuffer[FramesInFlight];
     private readonly VkFence[] _inFlight = new VkFence[FramesInFlight];
+    private readonly int[] _recorded = new int[FramesInFlight];     // the renderer's number of each slot's last frame
     private readonly VkSemaphore[] _acquired = new VkSemaphore[FramesInFlight];
     private VkSemaphore[] _rendered = [];
     private VkSwapchainKHR _swapchain;
@@ -569,6 +571,7 @@ internal sealed unsafe class ScreenPresenter : IPresenter
         int slot = _frame++ % FramesInFlight;
         VkFence inFlight = _inFlight[slot];
         Gpu.Check(_gpu.Api.vkWaitForFences(1, &inFlight, true, ulong.MaxValue), "vkWaitForFences");
+        renderer.Finished(_recorded[slot]);
         renderer.ReadGpuTime();
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         uint index;
@@ -587,7 +590,7 @@ internal sealed unsafe class ScreenPresenter : IPresenter
         var begin = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         Gpu.Check(_gpu.Api.vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
         VkImage image = _images[index];
-        renderer.Record(commands, image, _views[index], _framebuffers.For(renderer.RenderPass, (int)index, _views.Length, _views[index], Extent), Extent);
+        _recorded[slot] = renderer.Record(commands, image, _views[index], _framebuffers.For(renderer.RenderPass, (int)index, _views.Length, _views[index], Extent), Extent);
         ImageWrite written = ImageWrite.ColourAttachment;
         if (readBack != null)
         {
@@ -643,6 +646,21 @@ internal sealed unsafe class ScreenPresenter : IPresenter
             CreateSwapchain(_swapchain);
         return new FrameTimes(acquiredAt, Milliseconds(start, acquiredAt), Milliseconds(acquiredAt, recorded), Milliseconds(recorded, submitted), Milliseconds(submitted, done), recreate,
             Shown: presented != VkResult.ErrorOutOfDateKHR);
+    }
+
+    /// <summary>Each slot's last frame whose fence signalled is finished; asked without waiting.</summary>
+    public void CollectFinished(UiRenderer renderer)
+    {
+        for (int i = 0; i < FramesInFlight; i++)
+        {
+            if (_recorded[i] == 0)
+                continue;
+            VkResult status = _gpu.Api.vkGetFenceStatus(_inFlight[i]);
+            if (status == VkResult.NotReady)
+                continue;
+            Gpu.Check(status, "vkGetFenceStatus");
+            renderer.Finished(_recorded[i]);
+        }
     }
 
     /// <summary>Presents carry ids and <see cref="WaitForShown"/> waits (VK_KHR_present_wait, <see cref="Gpu.PresentWait"/>).</summary>
