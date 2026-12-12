@@ -956,40 +956,54 @@ namespace BlazorNative
         /// <summary>
         /// A click and its default action (HTML's activation behaviour), from the target outwards: a checkbox toggles, a radio
         /// button is checked (and the others of its name not), a label passes the click on to its control, a link is followed.
-        /// A disabled control, or what it holds (a disabled button's text), gets no click at all.
+        /// A checkbox or radio button changes before the click's listeners run and back if one cancels it (HTML §4.10.5.1,
+        /// legacy-pre-activation behaviour), then fires <c>input</c> and <c>change</c>. A disabled control, or what it holds
+        /// (a disabled button's text), gets no click at all.
         /// </summary>
         private void Click(Element target, int x, int y)
         {
+            Element activated = null;
             for (Element e = target; e != null; e = e.Parent as Element)
             {
                 if (e.IsDisabled)
                     return;
+                if (activated == null && (FormControl.Of(e) is { Kind: ControlKind.Checkbox or ControlKind.Radio } || e.IsLink
+                    || e.Tag == KnownAtoms.Label && LabelledControl(e) is { } labelled && labelled != target && !IsInside(target, labelled)))
+                    activated = e;
             }
+            FormControl toggled = activated != null && FormControl.Of(activated) is { Kind: ControlKind.Checkbox or ControlKind.Radio } control ? control : null;
+            bool was = toggled?.Checked ?? false;
+            if (toggled != null)
+                toggled.Checked = toggled.Kind == ControlKind.Checkbox ? !was : true;
             if (!Dispatch(UiEventType.Click, target, x, y, PrimaryButton))
-                return;                                                 // no activation: a link not followed, a box not toggled
-            for (Element e = target; e != null; e = e.Parent as Element)
             {
-                if (FormControl.Of(e) is { Kind: ControlKind.Checkbox or ControlKind.Radio } control)
+                if (toggled != null)
+                    toggled.Checked = was;                              // legacy-canceled-activation behaviour
+                return;                                                 // no activation: a link not followed
+            }
+            if (toggled != null)
+            {
+                if (toggled.Checked != was)
                 {
-                    Check(control, control.Kind == ControlKind.Checkbox ? !control.Checked : true);
-                    return;
+                    Dispatch(UiEventType.Input, toggled.Element, 0, 0, -1);
+                    Dispatch(UiEventType.Change, toggled.Element, 0, 0, -1);
                 }
-                if (e.Tag == KnownAtoms.Label && LabelledControl(e) is { } labelled && labelled != target && !IsInside(target, labelled))
-                {
-                    if (IsFocusable(labelled))
-                        Focus(labelled, visible: FormControl.Of(labelled)?.IsText == true);
-                    Click(labelled, x, y);
-                    return;
-                }
-                if (!e.IsLink)
-                    continue;
-                string href = e.GetAttribute(KnownAtoms.Href);
-                if (href.StartsWith('#'))
-                    SetTarget(Uri.UnescapeDataString(href.Substring(1)));
-                else
-                    NavigationRequested?.Invoke(href);
                 return;
             }
+            if (activated == null)
+                return;
+            if (activated.Tag == KnownAtoms.Label && LabelledControl(activated) is { } control2)
+            {
+                if (IsFocusable(control2))
+                    Focus(control2, visible: FormControl.Of(control2)?.IsText == true);
+                Click(control2, x, y);
+                return;
+            }
+            string href = activated.GetAttribute(KnownAtoms.Href);
+            if (href.StartsWith('#'))
+                SetTarget(Uri.UnescapeDataString(href.Substring(1)));
+            else
+                NavigationRequested?.Invoke(href);
         }
 
         private void Check(FormControl control, bool on)
@@ -1626,7 +1640,8 @@ namespace BlazorNative
                 return true;
             double scale = view.DeviceScale, cssX = x / scale, cssY = y / scale;
             Report(new UiEvent(type, target, cssX, cssY, button));
-            if (view.Document.ListenerCount == 0)
+            IDocumentEventHost host = view.Document.EventHost;
+            if (view.Document.ListenerCount == 0 && host == null)
                 return true;
             if (_depth == _events.Count)
             {
@@ -1641,6 +1656,9 @@ namespace BlazorNative
                 e.Reset(type, target);
                 (e.X, e.Y, e.Button, e.Key, e.Modifiers, e.Text, e.DeltaX, e.DeltaY) = (cssX, cssY, button, key, modifiers, text, deltaX, deltaY);
                 e.Touch = Touch;
+                host?.Dispatch(e);
+                if (view.Document.ListenerCount == 0 || e.PropagationStopped)
+                    return !e.DefaultPrevented;
                 path.Clear();
                 for (Element element = target; element != null; element = element.Parent as Element)
                     path.Add(element);

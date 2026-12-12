@@ -122,13 +122,6 @@ namespace BlazorNative.Html.Tests
         private static string Dump(Document document)
         {
             var dump = new StringBuilder();
-            if (document.Doctype is { } doctype)
-            {
-                dump.Append("| <!DOCTYPE ").Append(doctype.Name);
-                if (doctype.PublicId != null || doctype.SystemId != null)
-                    dump.Append(" \"").Append(doctype.PublicId ?? "").Append("\" \"").Append(doctype.SystemId ?? "").Append('"');
-                dump.Append(">\n");
-            }
             for (Node child = document.FirstChild; child != null; child = child.NextSibling)
                 Dump(dump, child, 0);
             return dump.ToString();
@@ -157,6 +150,12 @@ namespace BlazorNative.Html.Tests
                     return;
                 case Comment comment:
                     dump.Append("<!-- ").Append(comment.Data).Append(" -->\n");
+                    return;
+                case DocumentType doctype:
+                    dump.Append("<!DOCTYPE ").Append(doctype.Name);
+                    if (doctype.PublicId != null || doctype.SystemId != null)
+                        dump.Append(" \"").Append(doctype.PublicId ?? "").Append("\" \"").Append(doctype.SystemId ?? "").Append('"');
+                    dump.Append(">\n");
                     return;
                 case Element element:
                     AtomTable atoms = element.Document.Atoms;

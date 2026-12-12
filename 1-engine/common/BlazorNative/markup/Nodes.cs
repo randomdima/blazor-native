@@ -46,13 +46,22 @@ namespace BlazorNative.Dom
         AnyDirty = StyleDirty | SelfStyleDirty | ChildStyleDirty | LayoutDirty | ChildLayoutDirty | PaintDirty | ChildPaintDirty,
     }
 
-    /// <summary>A node of a document: element, text, comment, or the document itself (UI-Engine-Plan.md §4.2).</summary>
+    /// <summary>
+    /// A node of a document: element, text, comment, doctype, document fragment, or the document itself
+    /// (UI-Engine-Plan.md §4.2, DOM §4.4).
+    /// </summary>
     public abstract class Node
     {
         private protected Node(Document document) => Document = document;
 
-        /// <summary>The document that made the node; null for the document itself.</summary>
-        public Document Document { get; }
+        /// <summary>The node's document (DOM's node document): the one that made it, or adopted it since; null for the document itself.</summary>
+        public Document Document { get; internal set; }
+
+        /// <summary>
+        /// The host's object for the node (Browser-Requirements.md WR41): a browser's script wrapper, set the first time
+        /// script sees the node. The engine never reads it, and it does not move with an adopted node's other state.
+        /// </summary>
+        public object HostData;
 
         public ParentNode Parent { get; internal set; }
         public Node PreviousSibling { get; internal set; }
@@ -157,26 +166,53 @@ namespace BlazorNative.Dom
         public Node FirstChild { get; private set; }
         public Node LastChild { get; private set; }
 
-        /// <summary>Counts the links and unlinks of children: the children's <see cref="Element.Positions"/> are valid while it is <see cref="NumberedVersion"/>.</summary>
-        internal int ChildrenVersion { get; private set; }
+        /// <summary>
+        /// Counts the links and unlinks of children: the children's <see cref="Element.Positions"/> are valid while it is
+        /// <see cref="NumberedVersion"/>, and a host's live list of them (a browser's <c>childNodes</c>) while it is what it read.
+        /// </summary>
+        public int ChildrenVersion { get; private set; }
 
         /// <summary>The <see cref="ChildrenVersion"/> the element children were last numbered at; 0, never, which no parent with children has.</summary>
         internal int NumberedVersion;
 
-        private void ChildrenChanged() => ChildrenVersion = ChildrenVersion == int.MaxValue ? 1 : ChildrenVersion + 1;
+        private void ChildrenChanged()
+        {
+            ChildrenVersion = ChildrenVersion == int.MaxValue ? 1 : ChildrenVersion + 1;
+            OwnerDocument.TreeVersion++;
+        }
 
         public Element FirstElementChild => FirstChild as Element ?? FirstChild?.NextElementSibling;
 
         public void AppendChild(Node child) => InsertBefore(child, null);
 
         /// <summary>Inserts <paramref name="child"/> before <paramref name="reference"/> (a child of this node; null: at the end), moving it from wherever it was.</summary>
+        /// <remarks>
+        /// As DOM's insert (§4.2.3): a <see cref="DocumentFragment"/>'s children are inserted in its place, in order, and a
+        /// node of another document is adopted first (<see cref="Document.Adopt"/>). The DOM's other validity checks
+        /// (a doctype only under the document, one root element) are the caller's.
+        /// </remarks>
         public void InsertBefore(Node child, Node reference)
         {
             ArgumentNullException.ThrowIfNull(child);
             if (reference != null && reference.Parent != this)
                 throw new ArgumentException("not a child of this node", nameof(reference));
-            if (child is Document || child.Document != OwnerDocument)
-                throw new ArgumentException("not a node of this document", nameof(child));
+            if (child is Document)
+                throw new ArgumentException("a document cannot be inserted", nameof(child));
+            if (child is DocumentFragment fragment)
+            {
+                if (fragment.Document != OwnerDocument)
+                    OwnerDocument.Adopt(fragment);
+                for (ParentNode ancestor = this; ancestor != null; ancestor = ancestor.Parent)
+                {
+                    if (ancestor == fragment)
+                        throw new ArgumentException("a node cannot be inserted into itself", nameof(child));
+                }
+                while (fragment.FirstChild is { } moved)
+                    InsertBefore(moved, reference);
+                return;
+            }
+            if (child.Document != OwnerDocument)
+                OwnerDocument.Adopt(child);
             for (ParentNode ancestor = this; ancestor != null; ancestor = ancestor.Parent)
             {
                 if (ancestor == child)
@@ -402,11 +438,42 @@ namespace BlazorNative.Dom
         }
     }
 
-    /// <summary>A comment, kept so a document round-trips; it never renders.</summary>
+    /// <summary>A comment, kept so a document round-trips; it never renders, so a change of its data is not reported to the feed.</summary>
     public sealed class Comment : Node
     {
-        internal Comment(Document document, string data) : base(document) => Data = data ?? string.Empty;
+        private string _data;
 
-        public string Data { get; }
+        internal Comment(Document document, string data) : base(document) => _data = data ?? string.Empty;
+
+        public string Data
+        {
+            get => _data;
+            set => _data = value ?? string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// A doctype (DOM §4.6): a child of the document only, before its root element; it never renders. The identifiers are
+    /// null when the doctype had none (the DOM's are then empty), as html5lib-tests tell the two apart.
+    /// </summary>
+    public sealed class DocumentType : Node
+    {
+        internal DocumentType(Document document, string name, string publicId, string systemId) : base(document)
+            => (Name, PublicId, SystemId) = (name ?? string.Empty, publicId, systemId);
+
+        public string Name { get; }
+        public string PublicId { get; }
+        public string SystemId { get; }
+    }
+
+    /// <summary>
+    /// A document fragment (DOM §4.7): a parent with no parent of its own; inserting it inserts its children instead
+    /// (<see cref="ParentNode.InsertBefore"/>). Never styled or laid out.
+    /// </summary>
+    public sealed class DocumentFragment : ParentNode
+    {
+        internal DocumentFragment(Document document) : base(document)
+        {
+        }
     }
 }

@@ -70,6 +70,18 @@ namespace BlazorNative.Dom
         }
     }
 
+    /// <summary>
+    /// A host's own dispatch of a document's events (Browser-Requirements.md WR17–WR20): a browser whose pages listen with
+    /// script runs the DOM's dispatch itself, over its own listeners. Each event the engine raises at the document's
+    /// elements (input, focus, a control's <c>input</c> and <c>change</c>) reaches <see cref="Dispatch"/> before the
+    /// elements' own listeners; the host stops it or prevents its default action through <paramref name="e"/>, which is
+    /// reused by the next dispatch.
+    /// </summary>
+    public interface IDocumentEventHost
+    {
+        void Dispatch(UiEventArgs e);
+    }
+
     /// <summary>A listener: what it listens to, whether in the capture phase, and the handler.</summary>
     internal readonly record struct EventListener(UiEventType Type, Action<UiEventArgs> Handler, bool Capture);
 

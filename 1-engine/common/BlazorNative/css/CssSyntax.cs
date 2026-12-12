@@ -70,6 +70,13 @@ namespace BlazorNative.Css
             return (syntax, syntax.ConsumeDeclarations(0, syntax.Tokens.Length - 1));
         }
 
+        /// <summary>Tokens only, for a grammar read on its own (a selector list given to <c>querySelector</c>): the last token is the end of the file.</summary>
+        public static CssSyntax ParseComponents(string source, string name, Diagnostics diagnostics)
+        {
+            string text = CssTokenizer.Preprocess(source);
+            return new CssSyntax(text, CssTokenizer.Tokenize(text), new LineMap(name, text), diagnostics);
+        }
+
         public SourceLocation Locate(int token) => _lines.Locate(Tokens[token].Start);
 
         public ReadOnlySpan<char> Value(int token) => Tokens[token].Value(Text);

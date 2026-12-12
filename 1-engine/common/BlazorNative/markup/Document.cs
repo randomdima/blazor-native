@@ -11,9 +11,6 @@ namespace BlazorNative.Dom
         Quirks,
     }
 
-    /// <summary>A doctype as the HTML parser read it: its name (empty when missing) and identifiers (null when missing; the DOM's are then empty).</summary>
-    public sealed record DocumentType(string Name, string PublicId, string SystemId);
-
     /// <summary>
     /// A document: its nodes, made through it, and the atom table their names live in (UI-Engine-Plan.md §4.2). The API is
     /// .NET-shaped; U4's authoring layer and U6's script bindings build on it without changing it.
@@ -30,11 +27,19 @@ namespace BlazorNative.Dom
         /// <summary>It began with <c>&lt;!DOCTYPE html&gt;</c>, or the HTML parser found a doctype.</summary>
         public bool HasDoctype { get; internal set; }
 
-        /// <summary>
-        /// The doctype the HTML parser found (WHATWG HTML §13.2.6.4.1), kept on the document rather than as a node, which the
-        /// DOM does not have yet (Browser-Requirements.md WR23); null for none and for the strict parser's.
-        /// </summary>
-        public DocumentType Doctype { get; internal set; }
+        /// <summary>The document's doctype node (DOM's <c>document.doctype</c>): its first <see cref="DocumentType"/> child; null for none and for the strict parser's.</summary>
+        public DocumentType Doctype
+        {
+            get
+            {
+                for (Node child = FirstChild; child != null; child = child.NextSibling)
+                {
+                    if (child is DocumentType doctype)
+                        return doctype;
+                }
+                return null;
+            }
+        }
 
         /// <summary>
         /// The document's mode (the Quirks Mode spec), which the HTML parser sets from its doctype; no-quirks for the strict
@@ -139,6 +144,15 @@ namespace BlazorNative.Dom
             _forgetDisconnectedAt = Math.Max(64, 2 * kept);
         }
 
+        /// <summary>
+        /// Bumped by every change of a child list or an attribute of the document's nodes: a host's live collections over
+        /// the tree (a browser's <c>getElementsByTagName</c>) are valid while it is what they read.
+        /// </summary>
+        public int TreeVersion { get; internal set; }
+
+        /// <summary>The host's dispatch of the document's events (<see cref="IDocumentEventHost"/>); null for none, as in apps.</summary>
+        public IDocumentEventHost EventHost { get; set; }
+
         /// <summary>How many event listeners the document's elements have: dispatch skips the path when there are none.</summary>
         internal int ListenerCount { get; set; }
 
@@ -186,5 +200,39 @@ namespace BlazorNative.Dom
         public TextNode CreateText(string data) => new TextNode(this, data);
 
         public Comment CreateComment(string data) => new Comment(this, data);
+
+        public DocumentType CreateDocumentType(string name, string publicId, string systemId) => new DocumentType(this, name, publicId, systemId);
+
+        public DocumentFragment CreateDocumentFragment() => new DocumentFragment(this);
+
+        /// <summary>
+        /// Adopts <paramref name="node"/> and the nodes under it (DOM §4.5 "adopt"): removed from its parent, then made this
+        /// document's. Between documents with different atom tables the names are interned again here; an element's
+        /// listeners move their count, and its interaction states are forgotten, as for a removed element.
+        /// </summary>
+        public void Adopt(Node node)
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            if (node is Document)
+                throw new ArgumentException("a document cannot be adopted", nameof(node));
+            node.Parent?.RemoveChild(node);
+            Document old = node.Document;
+            if (old == this)
+                return;
+            AdoptTree(node, old);
+        }
+
+        private void AdoptTree(Node node, Document old)
+        {
+            node.Document = this;
+            node.FeedId = 0;
+            if (node is Element element)
+                element.Adopted(old, this);
+            if (node is ParentNode parent)
+            {
+                for (Node child = parent.FirstChild; child != null; child = child.NextSibling)
+                    AdoptTree(child, old);
+            }
+        }
     }
 }

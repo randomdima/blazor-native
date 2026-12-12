@@ -63,7 +63,7 @@ namespace BlazorNative.Dom
 
         internal Element(Document document, int tag) : base(document) => Tag = tag;
 
-        public int Tag { get; }
+        public int Tag { get; private set; }
 
         /// <summary>HTML but for what the HTML parser puts inside <c>svg</c> and <c>math</c>; the tag's atom is its local name.</summary>
         public ElementNamespace Namespace { get; internal set; }
@@ -227,6 +227,7 @@ namespace BlazorNative.Dom
             else if (_values[index] == value)
                 return;
             _values[index] = value;
+            Document.TreeVersion++;
             (int[] classes, int id) = (Classes, Id);
             Reflect(name, value);
             AttributeChanged(name, classes, id);
@@ -256,6 +257,7 @@ namespace BlazorNative.Dom
             Array.Copy(_names, index + 1, _names, index, _count - index);
             Array.Copy(_values, index + 1, _values, index, _count - index);
             _values[_count] = null;
+            Document.TreeVersion++;
             (int[] classes, int id) = (Classes, Id);
             Reflect(name, null);
             AttributeChanged(name, classes, id);
@@ -290,6 +292,36 @@ namespace BlazorNative.Dom
             }
             else if (name == KnownAtoms.Src && Tag == KnownAtoms.Img)
                 MarkDirty(NodeFlags.LayoutDirty);           // its image store loads the new source when layout asks
+        }
+
+        /// <summary>
+        /// The element is now <paramref name="document"/>'s (<see cref="Document.Adopt"/>): its names interned again when the
+        /// atom tables differ, what it computed for <paramref name="old"/> forgotten.
+        /// </summary>
+        internal void Adopted(Document old, Document document)
+        {
+            if (old.Atoms != document.Atoms)
+            {
+                Tag = document.Atoms.Intern(old.Atoms.Name(Tag));
+                for (int i = 0; i < _count; i++)
+                    _names[i] = document.Atoms.Intern(old.Atoms.Name(_names[i]));
+                Id = AtomTable.None;
+                Classes = NoClasses;
+                for (int i = 0; i < _count; i++)
+                    Reflect(_names[i], _values[i]);
+            }
+            old.ListenerCount -= Listeners.Length;
+            document.ListenerCount += Listeners.Length;
+            if (old.InTransientState.Remove(this))
+                ForgetTransientStates();
+            StyleAttributeDeclarations = null;
+            StyleAttributeText = null;
+            StyleAttributeShared = false;
+            SiblingsToCheck = 0;
+            Style = BeforeStyle = AfterStyle = MarkerStyle = null;
+            CustomProperties = null;
+            GeneratedText = null;
+            Flags = NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty;
         }
 
         /// <summary>The class list: names separated by ASCII white space, repeats dropped.</summary>

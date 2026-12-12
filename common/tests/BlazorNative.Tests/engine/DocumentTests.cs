@@ -39,7 +39,9 @@ public class DocumentTests
         Assert.Null(a.Parent);
         Assert.Same(html.LastChild, b.NextSibling);
         Assert.Throws<ArgumentException>(() => b.AppendChild(html));        // into itself
-        Assert.Throws<ArgumentException>(() => html.AppendChild(new Document(new AtomTable()).CreateElement(KnownAtoms.Div)));
+        Element foreign = new Document(new AtomTable()).CreateElement(KnownAtoms.Div);
+        html.AppendChild(foreign);                                          // adopted, as DOM's insert does
+        Assert.Same(document, foreign.Document);
     }
 
     [Fact]

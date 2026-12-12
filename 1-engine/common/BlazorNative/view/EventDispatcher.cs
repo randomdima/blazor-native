@@ -23,7 +23,8 @@ namespace BlazorNative
         public bool Dispatch(UiEventType type, Element target, double x = 0, double y = 0, int button = -1, UiKey key = UiKey.Other,
             UiModifiers modifiers = UiModifiers.None, int text = 0, int deltaX = 0, int deltaY = 0, bool touch = false)
         {
-            if (target == null || target.Document.ListenerCount == 0)
+            IDocumentEventHost host = target?.Document.EventHost;
+            if (target == null || target.Document.ListenerCount == 0 && host == null)
                 return true;
             if (_depth == _events.Count)
             {
@@ -37,6 +38,9 @@ namespace BlazorNative
             {
                 e.Reset(type, target);
                 (e.X, e.Y, e.Button, e.Key, e.Modifiers, e.Text, e.DeltaX, e.DeltaY, e.Touch) = (x, y, button, key, modifiers, text, deltaX, deltaY, touch);
+                host?.Dispatch(e);
+                if (target.Document.ListenerCount == 0 || e.PropagationStopped)
+                    return !e.DefaultPrevented;
                 path.Clear();
                 for (Element element = target; element != null; element = element.Parent as Element)
                     path.Add(element);

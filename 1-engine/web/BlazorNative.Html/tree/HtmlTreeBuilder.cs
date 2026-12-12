@@ -44,9 +44,8 @@ namespace BlazorNative.Html
     /// inserted when another token comes (the standard's pending text), so a run of text is one string.
     /// </para>
     /// <para>
-    /// Not kept: processing instructions and declarative shadow roots, which the DOM lacks; form association; the doctype
-    /// as a node (it is <see cref="Document.Doctype"/>). A <c>template</c>'s contents go into a detached element
-    /// (<see cref="Document.TemplateContent"/>).
+    /// Not kept: processing instructions and declarative shadow roots, which the DOM lacks; form association. A
+    /// <c>template</c>'s contents go into a detached element (<see cref="Document.TemplateContent"/>).
     /// </para>
     /// </remarks>
     internal sealed partial class HtmlTreeBuilder

@@ -301,6 +301,10 @@ namespace BlazorNative.Dom
                 case Comment comment:
                     Add(new Mutation(MutationKind.CreateComment, id, 0, 0, 0, comment.Data, 0, 0));
                     return;
+                case DocumentType:
+                    // Never rendered, as a comment: the records keep their kinds and a replica its node count.
+                    Add(new Mutation(MutationKind.CreateComment, id, 0, 0, 0, string.Empty, 0, 0));
+                    return;
             }
             for (Node child = ((ParentNode)node).FirstChild; child != null; child = child.NextSibling)
             {
@@ -329,6 +333,10 @@ namespace BlazorNative.Dom
                     return;
                 case Comment comment:
                     Add(new Mutation(MutationKind.CreateComment, id, 0, 0, 0, comment.Data, 0, 0));
+                    return;
+                case DocumentType:
+                    // Never rendered, as a comment: the records keep their kinds and a replica its node count.
+                    Add(new Mutation(MutationKind.CreateComment, id, 0, 0, 0, string.Empty, 0, 0));
                     return;
             }
             for (Node child = ((ParentNode)node).FirstChild; child != null; child = child.NextSibling)

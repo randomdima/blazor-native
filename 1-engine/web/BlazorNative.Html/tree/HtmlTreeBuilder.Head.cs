@@ -17,7 +17,7 @@ namespace BlazorNative.Html
                     InsertComment(token, _document);
                     return;
                 case HtmlTokenKind.Doctype:
-                    _document.Doctype = new DocumentType(token.Data ?? string.Empty, token.PublicId, token.SystemId);
+                    Insert(_document, _document.CreateDocumentType(token.Data, token.PublicId, token.SystemId), null);
                     _document.HasDoctype = true;
                     _document.Mode = Quirks.ModeOf(token);
                     _mode = InsertionMode.BeforeHtml;
