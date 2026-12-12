@@ -271,17 +271,33 @@ namespace BlazorNative.Html
         /// </summary>
         public HtmlParseStatus Resume(Action execute = null)
         {
-            if (PendingScript == null)
-                throw new InvalidOperationException("the parser is not paused at a script");
-            PendingScript = null;
-            if (execute != null)
+            BeginScript();
+            try
             {
-                _insertionPoint = _tokenizer.Position;
-                execute();
-                _insertionPoint = -1;
+                execute?.Invoke();
+            }
+            finally
+            {
+                EndScript();
             }
             return Run();
         }
+
+        /// <summary>
+        /// The browser begins running <see cref="PendingScript"/> (returned), which it may do asynchronously: until
+        /// <see cref="EndScript"/>, <see cref="Write"/> inserts at the insertion point after the script and parses there and
+        /// then. Then <see cref="Run"/> goes on. <see cref="Resume"/> is the three in one, for a script run synchronously.
+        /// </summary>
+        public Element BeginScript()
+        {
+            Element script = PendingScript ?? throw new InvalidOperationException("the parser is not paused at a script");
+            PendingScript = null;
+            _insertionPoint = _tokenizer.Position;
+            return script;
+        }
+
+        /// <summary>The script <see cref="BeginScript"/> began has run: the insertion point is undefined again.</summary>
+        public void EndScript() => _insertionPoint = -1;
 
         /// <summary>
         /// <c>document.write</c> while a script runs from a script point (§8.4.3): <paramref name="text"/> inserted at the

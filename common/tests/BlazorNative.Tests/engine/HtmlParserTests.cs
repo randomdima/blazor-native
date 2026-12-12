@@ -153,6 +153,25 @@ public class HtmlParserTests
     }
 
     [Fact]
+    public async Task AScriptRunAsynchronouslyWritesAtItsInsertionPoint()
+    {
+        var parser = new HtmlDocumentParser { Scripting = true };
+        parser.Append("<body><script>s</script><p>after</p>");
+        parser.Close();
+        Assert.Equal(HtmlParseStatus.Script, parser.Run());
+        Element script = parser.BeginScript();
+        await Task.Yield();
+        Assert.True(parser.Write("<div id=w>"));
+        Assert.NotNull(parser.Document.GetElementById("w"));                   // parsed there and then, as a browser's write is
+        parser.EndScript();
+        Assert.False(parser.Write("late"));
+        Assert.Equal(HtmlParseStatus.Done, parser.Run());
+        Assert.Equal("s", Text(script));
+        Assert.Equal(["script", "div"], Tags(Body(parser.Document)));
+        Assert.Equal(["p"], Tags(Body(parser.Document).LastElementChild()!));  // the unclosed div holds what follows
+    }
+
+    [Fact]
     public void ScriptsRunWhereTheParserReachesThemWrittenOnesNested()
     {
         var order = new List<string>();
