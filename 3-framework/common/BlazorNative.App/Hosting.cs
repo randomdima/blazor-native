@@ -81,6 +81,7 @@ public sealed class UiPage
         var style = new StyleEngine(_atoms, sheets.List, 1280, 800, Diagnostics);
         LiveImages = new LiveImages(Wake);
         Images.Live = LiveImages;
+        Images.Arrived = Wake;
         CursorImages = new CursorImages(Wake);
         // The images the document holds are decoded (off this thread) before the first layout; those it gains later as they come.
         Images.LoadAsync(_document, BaseLocation, resources, Diagnostics, follow: true).GetAwaiter().GetResult();
@@ -159,8 +160,8 @@ public sealed class UiPage
         set => _view.Preferences = value;
     }
 
-    /// <summary>Whether images are still being loaded: the host keeps drawing frames until they arrive.</summary>
-    public bool Loading => Images.Pending > 0;
+    /// <summary>Whether images are still being loaded, the page's or a shown frame's: the host keeps drawing frames until they arrive.</summary>
+    public bool Loading => Images.Pending > 0 || _view.Frames.Loading;
 
     /// <summary>
     /// Whether the page's canvas is drawn opaque, as of its last update (Performance-Plan.md P16): its background (the

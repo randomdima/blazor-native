@@ -167,6 +167,20 @@ namespace BlazorNative
             }
         }
 
+        /// <summary>A shown nested document's images are still on their way (<see cref="DocumentView.Loading"/>).</summary>
+        public bool Loading
+        {
+            get
+            {
+                foreach (DocumentView view in _shown)
+                {
+                    if (view != null && view.Loading)
+                        return true;
+                }
+                return false;
+            }
+        }
+
         /// <summary>The soonest any shown nested document can show something new (<see cref="DocumentView.NextFrameMilliseconds"/>).</summary>
         public int NextFrameMilliseconds
         {
@@ -267,6 +281,8 @@ namespace BlazorNative
         {
             view.TransparentCanvas = true;
             view.Frames._depth = _depth + 1;
+            if (view.Layout.Images is { } images && _host.Layout.Images?.Arrived is { } wake)
+                images.Arrived ??= wake;                                // its images' arrivals wake the host's loop (WR12)
             var interaction = new Interaction(view, view.Style);
             interaction.Nest(_host, element);
             interaction.NavigationRequested += href => Follow(element, view, href);

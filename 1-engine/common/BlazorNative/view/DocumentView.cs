@@ -74,6 +74,9 @@ namespace BlazorNative
         /// <summary>Something moves: the viewer should draw again at the display's rate rather than wait for input.</summary>
         public bool NeedsFrames => Animations.NeedsFrames || Frames.NeedsFrames;
 
+        /// <summary>Whether images of the document, or of a shown frame's, are still on their way (<see cref="ImageStore.Pending"/>): the host draws again when they arrive.</summary>
+        public bool Loading => layout.Images is { Pending: > 0 } || Frames.Loading;
+
         /// <summary>How long until a frame can show something new, the shown nested documents' motion included (<see cref="Animation.Animations.NextFrameMilliseconds"/>).</summary>
         public int NextFrameMilliseconds => Math.Min(Animations.NextFrameMilliseconds, Frames.NextFrameMilliseconds);
 
@@ -239,6 +242,8 @@ namespace BlazorNative
                 styledBefore = style.ElementsStyled;
             }
             RefreshSheets();
+            if (layout.Images is { Following: true } images)
+                images.TakeArrived();                   // a page's images and backgrounds as they arrive (WR12)
             bool resized = width != _width || height != _height;
             if (resized)
             {

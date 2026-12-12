@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using BlazorNative.Dom;
 
@@ -23,6 +24,22 @@ namespace BlazorNative.Images
 
         /// <summary>The version of the content at <paramref name="location"/> (a <see cref="Locate"/>'s result): it differs once that content changed.</summary>
         int VersionOf(string location) => 0;
+
+        /// <summary>
+        /// Whether the port loads over time, a network's (Browser-Requirements.md WR11): the engine then fetches through
+        /// <see cref="FetchAsync"/> and shows a document before its images arrive (<see cref="DocumentLoader.LoadAsync"/>).
+        /// False: <see cref="Load"/> is quick (files, an app's assets) and documents load whole, as before.
+        /// </summary>
+        bool Asynchronous => false;
+
+        /// <summary>
+        /// The resource, its response's metadata with it: returns at once, completes when its bytes have arrived, on any
+        /// thread; fails with an <see cref="IOException"/> when there are none (a refused HTTP status included). By default
+        /// <see cref="Load"/> on the thread pool.
+        /// </summary>
+        /// <param name="destination">What the engine wants it for: a port may order its requests by it (WR14).</param>
+        Task<ResourceResponse> FetchAsync(string url, string documentLocation, ResourceDestination destination, CancellationToken cancellation)
+            => Task.Run(() => new ResourceResponse(Locate(url, documentLocation), Load(url, documentLocation)), cancellation);
     }
 
     /// <summary>file: URLs and plain paths, relative to the document's directory.</summary>
@@ -63,6 +80,7 @@ namespace BlazorNative.Images
         private readonly List<(Element Element, string Source, Task<DecodedImage> Decoding)> _loading = new List<(Element, string, Task<DecodedImage>)>();
         private readonly Dictionary<string, Task<DecodedImage>> _decoding = new Dictionary<string, Task<DecodedImage>>();
         private IResourcePort _resources;                   // set while following the document
+        private Document _document;                         // what an arrived background repaints
         private string _location;
         private Diagnostics _diagnostics;
         private int _pruneAt = 64;
@@ -198,7 +216,7 @@ namespace BlazorNative.Images
         }
 
         /// <summary>Images begun since the load and not yet placed (<see cref="TakeArrived"/>).</summary>
-        public int Pending => _loading.Count;
+        public int Pending => _loading.Count + (_backgroundLoads?.Count ?? 0);
 
         /// <summary>
         /// On the UI thread, before an update: places the images begun since the load whose decoding ended, each element
@@ -227,6 +245,32 @@ namespace BlazorNative.Images
                 element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 placed = true;
             }
+            if (_backgroundLoads != null && TakeArrivedBackgrounds())
+                placed = true;
+            return placed;
+        }
+
+        /// <summary>Backgrounds fetched over an asynchronous port that ended: their ids set, the document repainted (a background sizes no box).</summary>
+        private bool TakeArrivedBackgrounds()
+        {
+            bool placed = false;
+            for (int i = _backgroundLoads.Count - 1; i >= 0; i--)
+            {
+                ((string Url, string Base) key, string source, Task<DecodedImage> decoding) = _backgroundLoads[i];
+                if (!decoding.IsCompleted)
+                    continue;
+                _backgroundLoads.RemoveAt(i);
+                if (decoding.IsCompletedSuccessfully)
+                    _backgrounds[key] = Add(source, decoding.Result);
+                else
+                {
+                    _backgrounds[key] = -1;
+                    _backgroundsFrom.Diagnostics?.Warn(new SourceLocation(key.Base ?? _backgroundsFrom.Location ?? "(document)", 0, 0), $"background image {Shorten(key.Url)}: {decoding.Exception?.InnerException?.Message}");
+                }
+                placed = true;
+            }
+            if (placed)
+                _document?.DocumentElement?.MarkDirty(NodeFlags.PaintDirty);
             return placed;
         }
 
@@ -244,12 +288,60 @@ namespace BlazorNative.Images
             else
             {
                 if (!_decoding.TryGetValue(source, out Task<DecodedImage> decoding))
-                {
-                    (IResourcePort resources, string location) = (_resources, _location);
-                    _decoding[source] = decoding = Task.Run(() => Load(source, location, resources));
-                }
+                    _decoding[source] = decoding = Start(source, _location, _resources);
                 _ids[element] = Loading;
                 _loading.Add((element, source, decoding));
+            }
+        }
+
+        /// <summary>
+        /// Loads and decodes <paramref name="source"/> on the thread pool: through <see cref="IResourcePort.FetchAsync"/>
+        /// over an asynchronous port, else <see cref="IResourcePort.Load"/>; <see cref="Arrived"/> is called when it ends.
+        /// </summary>
+        private Task<DecodedImage> Start(string source, string location, IResourcePort resources)
+        {
+            Task<DecodedImage> decoding = resources.Asynchronous && !DataUrl.Is(source)
+                ? FetchAsync(source, location, resources)
+                : Task.Run(() => Load(source, location, resources));
+            decoding.ContinueWith(static (_, store) => ((ImageStore)store).Arrived?.Invoke(), this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return decoding;
+        }
+
+        private static async Task<DecodedImage> FetchAsync(string url, string location, IResourcePort resources)
+        {
+            ResourceResponse response = await resources.FetchAsync(url, location, ResourceDestination.Image, CancellationToken.None).ConfigureAwait(false);
+            return await Task.Run(() => Decode(response.Body)).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Called on the thread pool when an image begun after the load (<see cref="TakeArrived"/>'s) ends, decoded or
+        /// broken: the host draws again soon (Browser-Requirements.md WR12). A frame's document takes its host's.
+        /// </summary>
+        public Action Arrived { get; set; }
+
+        /// <summary>Whether the store follows its document (<see cref="Follow"/>, or <see cref="LoadAsync"/> with <c>follow</c>).</summary>
+        public bool Following => _resources != null;
+
+        /// <summary>
+        /// Follows <paramref name="document"/> without waiting for its images (Browser-Requirements.md WR12): each
+        /// <c>img</c>'s load begins now, through <paramref name="resources"/>, and is placed by <see cref="TakeArrived"/>
+        /// when it ends, as those met later are; a background over an <see cref="IResourcePort.Asynchronous"/> port is
+        /// fetched the first time paint asks for it and drawn once it arrived.
+        /// </summary>
+        public void Follow(Document document, string location, IResourcePort resources, Diagnostics diagnostics)
+        {
+            _backgroundsFrom = (resources, location, diagnostics);
+            (_resources, _location, _diagnostics, _document) = (resources ?? throw new ArgumentNullException(nameof(resources)), location, diagnostics, document);
+            Collect(document.DocumentElement);
+
+            void Collect(Element element)
+            {
+                for (; element != null; element = element.NextElementSibling)
+                {
+                    if (element.Tag == KnownAtoms.Img && !LiveImages.IsLive(element.GetAttribute(KnownAtoms.Src)))
+                        Begin(element);
+                    Collect(element.FirstElementChild);
+                }
             }
         }
 
@@ -295,6 +387,7 @@ namespace BlazorNative.Images
         public async Task LoadAsync(Document document, string location, IResourcePort resources, Diagnostics diagnostics, bool follow = false)
         {
             _backgroundsFrom = (resources, location, diagnostics);
+            _document ??= document;
             var pending = new List<(Element Element, string Source, Task<DecodedImage> Decoding)>();
             var sources = new Dictionary<string, Task<DecodedImage>>();
             Collect(document.DocumentElement);
@@ -340,12 +433,15 @@ namespace BlazorNative.Images
         // LoadAsync was given, and where their problems go.
         private (IResourcePort Resources, string Location, Diagnostics Diagnostics) _backgroundsFrom;
         private Dictionary<(string Url, string Base), int> _backgrounds;
+        private List<((string Url, string Base) Key, string Source, Task<DecodedImage> Decoding)> _backgroundLoads;
 
         /// <summary>
         /// The id of the image a background's <c>url()</c> names (Hosting-Model-Plan.md HM4), relative to
         /// <paramref name="baseLocation"/> (its sheet's), else to the document's: loaded through the resource port
         /// <see cref="LoadAsync"/> was given and decoded the first time it is asked for, on the caller's thread, then kept.
-        /// -1 when it does not load, reported once; a store never given a port loads only <c>data:</c> URLs.
+        /// -1 when it does not load, reported once; a store never given a port loads only <c>data:</c> URLs. Over an
+        /// <see cref="IResourcePort.Asynchronous"/> port, while the store follows its document, it is fetched and decoded on the pool instead, -1 until
+        /// <see cref="TakeArrived"/> places it and repaints the document (Browser-Requirements.md WR12).
         /// </summary>
         public int Background(string url, string baseLocation)
         {
@@ -362,6 +458,11 @@ namespace BlazorNative.Images
                     throw new IOException("no resource port to load it through");
                 string source = DataUrl.Is(url) ? url : resources.Locate(url, location);
                 bool known = _bySource.ContainsKey(source);
+                if (!known && !DataUrl.Is(url) && resources.Asynchronous && Following)
+                {
+                    (_backgroundLoads ??= new List<((string, string), string, Task<DecodedImage>)>()).Add(((url, baseLocation), source, Start(url, location, resources)));
+                    return _backgrounds[(url, baseLocation)] = Loading;
+                }
                 DecodedImage image = known ? null : Load(url, location, resources);
                 foreach (string skipped in image?.Vector?.Skipped ?? [])
                     diagnostics?.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(url)}: SVG {skipped} not drawn (outside the engine's subset)");

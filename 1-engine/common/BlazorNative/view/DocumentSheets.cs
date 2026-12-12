@@ -27,13 +27,17 @@ namespace BlazorNative
         private readonly List<HeadSheet> _head = new List<HeadSheet>();
         private int _version;
 
-        /// <summary>A <c>style</c> or <c>link rel="stylesheet"</c> of the head: its text or URL when read, the sheets it gave (imports first), and their content's versions then.</summary>
-        private sealed class HeadSheet(Element element, string key, CssStyleSheet[] sheets, int[] versions)
+        /// <summary>
+        /// A <c>style</c> or <c>link rel="stylesheet"</c> of the head: its text or URL when read, the sheets it gave (imports
+        /// first), their content's versions then, and the locations it named that were still on their way (<see cref="FetchedResources"/>).
+        /// </summary>
+        private sealed class HeadSheet(Element element, string key, CssStyleSheet[] sheets, int[] versions, string[] pending)
         {
             public readonly Element Element = element;
             public readonly string Key = key;
             public readonly CssStyleSheet[] Sheets = sheets;
             public readonly int[] Versions = versions;
+            public readonly string[] Pending = pending;
         }
 
         /// <summary>
@@ -111,6 +115,11 @@ namespace BlazorNative
                 if (sheet.Sheets[i].Location is { } location && Resources.VersionOf(location) != sheet.Versions[i])
                     return true;
             }
+            foreach (string location in sheet.Pending)
+            {
+                if (Resources.VersionOf(location) != 0)
+                    return true;                                // it arrived, or failed
+            }
             return false;
         }
 
@@ -121,6 +130,7 @@ namespace BlazorNative
             _head.Clear();
             List.RemoveRange(1, List.Count - 1);
             var loaded = new List<CssStyleSheet>();
+            var pending = new List<string>();
             for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
             {
                 if (SheetKey(element) is not { } key)
@@ -129,11 +139,12 @@ namespace BlazorNative
                 if (sheet == null)
                 {
                     loaded.Clear();
+                    pending.Clear();
                     if (element.Tag == KnownAtoms.Style)
-                        DocumentLoader.AddSheet(CssStyleSheet.Parse(key, _sourceName, CssOrigin.Author, _atoms, _diagnostics, BaseLocation), Resources, _atoms, _diagnostics, loaded);
+                        DocumentLoader.AddSheet(CssStyleSheet.Parse(key, _sourceName, CssOrigin.Author, _atoms, _diagnostics, BaseLocation), Resources, _atoms, _diagnostics, loaded, pending);
                     else
-                        DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, _diagnostics, loaded);
-                    sheet = new HeadSheet(element, key, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)]);
+                        DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, _diagnostics, loaded, pending);
+                    sheet = new HeadSheet(element, key, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)], [.. pending]);
                 }
                 _head.Add(sheet);
                 List.AddRange(sheet.Sheets);

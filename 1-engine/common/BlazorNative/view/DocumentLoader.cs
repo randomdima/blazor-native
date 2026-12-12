@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Images;
@@ -40,6 +42,61 @@ namespace BlazorNative
             return view;
         }
 
+        /// <summary>
+        /// <see cref="Load"/> over an asynchronous port (Browser-Requirements.md WR11, WR12), the document shown before its
+        /// images arrive: what blocks rendering in a browser is awaited (the head's sheets, their imports, the TrueType and
+        /// OpenType sources of their <c>@font-face</c>s), then the view is made, its images fetched and placed as they
+        /// arrive (<see cref="ImageStore.Follow"/>), and sheets a later change links read when they arrive. Null, with the
+        /// parser's errors, for markup the strict parser refuses. A port that is not <see cref="IResourcePort.Asynchronous"/>
+        /// loads as <see cref="Load"/> does.
+        /// </summary>
+        /// <remarks>
+        /// The view reads through <paramref name="resources"/> when it is a <see cref="FetchedResources"/>, else through one
+        /// made over it (its <see cref="DocumentSheets.Resources"/>): the host cancels it when the document goes. Its
+        /// <see cref="ImageStore.Arrived"/> and the port's <see cref="FetchedResources.Arrived"/> are the host's to wake on;
+        /// a frame showing the view passes on its host's (<see cref="DocumentFrames"/>).
+        /// </remarks>
+        public static async Task<DocumentView> LoadAsync(string location, string markup, ITextPort text, IResourcePort resources, Diagnostics diagnostics, CancellationToken cancellation = default)
+        {
+            if (!resources.Asynchronous)
+                return Load(location, markup, text, resources, diagnostics);
+            var atoms = new AtomTable();
+            string name = Path.GetFileName(location);
+            Document document = MarkupParser.Parse(markup, name, atoms, diagnostics);
+            if (document == null)
+                return null;
+            FetchedResources fetched = resources as FetchedResources ?? new FetchedResources(resources);
+            var sheets = new DocumentSheets(document, location, name, fetched, diagnostics);
+            while (fetched.Pending > 0)
+            {
+                await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
+                sheets.Refresh();
+            }
+            // A first pass over the faces begins their fetches (a source still on its way counts as one that failed), the second reads them.
+            if (HasFontFaces(sheets.List))
+            {
+                text.ForDocument(sheets.List, location, fetched, new Diagnostics());
+                await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
+            }
+            var images = new ImageStore();
+            var view = new DocumentView(document, new StyleEngine(atoms, sheets.List, DefaultWidth, DefaultHeight, diagnostics),
+                new LayoutEngine(text.ForDocument(sheets.List, location, fetched, diagnostics), diagnostics) { Images = images }) { Sheets = sheets };
+            images.Follow(document, location, fetched, diagnostics);
+            fetched.Arrived = () => images.Arrived?.Invoke();
+            view.Frames.Resolver = Resolver(location, text, fetched, diagnostics);
+            return view;
+        }
+
+        private static bool HasFontFaces(List<CssStyleSheet> sheets)
+        {
+            foreach (CssStyleSheet sheet in sheets)
+            {
+                if (sheet.FontFaces.Length > 0)
+                    return true;
+            }
+            return false;
+        }
+
         // A frame's default object size (HTML §15.4.1): the viewport a nested document is styled at until its first update.
         private const float DefaultWidth = 300, DefaultHeight = 150;
 
@@ -64,7 +121,11 @@ namespace BlazorNative
         /// its <see cref="CssStyleSheet.Location"/> is where it was read. One that cannot be read is reported and left out.
         /// </summary>
         public static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets)
-            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0);
+            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0, null);
+
+        /// <summary><see cref="LoadSheet(string, string, IResourcePort, AtomTable, Diagnostics, List{CssStyleSheet})"/>, the locations still on their way (<see cref="FetchedResources"/>) added to <paramref name="pending"/>.</summary>
+        internal static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, List<string> pending)
+            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0, pending);
 
         /// <summary>
         /// <paramref name="sheet"/> added to <paramref name="sheets"/> after the sheets its <c>@import</c>s name, relative to its
@@ -72,38 +133,46 @@ namespace BlazorNative
         /// scoped CSS bundle of a Blazor app imports its libraries' (Hosting-Model-Plan.md HM3).
         /// </summary>
         public static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets)
-            => AddSheet(sheet, resources, atoms, diagnostics, sheets, 0);
+            => AddSheet(sheet, resources, atoms, diagnostics, sheets, 0, null);
+
+        internal static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, List<string> pending)
+            => AddSheet(sheet, resources, atoms, diagnostics, sheets, 0, pending);
 
         // Imports nested deeper are a cycle, which CSS leaves out: deeper ones are reported and ignored.
         private const int MaxImportDepth = 16;
 
-        private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth)
+        private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth, List<string> pending)
         {
-            if (Text(resources, href, location, diagnostics) is not { } text)
+            if (Text(resources, href, location, diagnostics, pending) is not { } text)
                 return;
             string at = resources.Locate(href, location);
             CssStyleSheet sheet = CssStyleSheet.Parse(text, Path.GetFileName(at), CssOrigin.Author, atoms, diagnostics, at);
-            AddSheet(sheet, resources, atoms, diagnostics, sheets, depth);
+            AddSheet(sheet, resources, atoms, diagnostics, sheets, depth, pending);
         }
 
-        private static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth)
+        private static void AddSheet(CssStyleSheet sheet, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth, List<string> pending)
         {
             foreach (string import in sheet.Imports)
             {
                 if (depth < MaxImportDepth)
-                    LoadSheet(import, sheet.Location, resources, atoms, diagnostics, sheets, depth + 1);
+                    LoadSheet(import, sheet.Location, resources, atoms, diagnostics, sheets, depth + 1, pending);
                 else
                     diagnostics.Warn(new SourceLocation(sheet.Location ?? sheet.Source, 0, 0), $"@import {import}: imports nested {MaxImportDepth} deep (a cycle?); ignored");
             }
             sheets.Add(sheet);
         }
 
-        private static string Text(IResourcePort resources, string url, string location, Diagnostics diagnostics)
+        private static string Text(IResourcePort resources, string url, string location, Diagnostics diagnostics, List<string> pending = null)
         {
             try
             {
                 string text = Encoding.UTF8.GetString(resources.Load(url, location));
                 return text.StartsWith('﻿') ? text[1..] : text;
+            }
+            catch (ResourcePendingException e)
+            {
+                pending?.Add(e.Location);       // not a failure: read again when it arrives
+                return null;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or UriFormatException or ArgumentException or NotSupportedException)
             {
