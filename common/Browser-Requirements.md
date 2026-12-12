@@ -4,7 +4,7 @@ What the engine must provide so that a web browser built on it shows real pages 
 
 This file states what is needed, what exists today and why the browser needs it. It is a list to plan against, not a design: how each row is met is for a plan of this project to decide, and no stage here meets one yet. The browser's own work (JavaScript, the web APIs, the network layer, the event loop, the bindings, the app) is planned in its project, not here.
 
-**Status (2026-12-12): written, not yet approved by the user.** IDs are stable once approved.
+**Status: approved by the user, 2026-12-12.** IDs are stable.
 
 ## 1. Why the engine comes first
 
@@ -31,7 +31,7 @@ The browser decided (its plan's §1.1, the user, 2026-12-12) that HTML and CSS b
 - **The engine runs no script.** The engine gives a C# surface that the browser's bindings call; JavaScript and the web's own APIs stay outside it (Design.md §1).
 - **Chromium is the oracle,** as for every reference page.
 - **Priorities.** Must: needed before the browser's first stage that shows real pages (its BR1, WP1–WP2); without it the browser shows only well-formed, subset pages. Should: needed before its framework SPA targets (WP3–WP5). Could: wanted for large real sites, not blocking.
-- **Open, for the user:** Design.md §1 lists "conformance to the full web platform" as a non-goal and §3.4 makes the CSS an explicit subset that grows by stage. These requirements widen both. Once approved, those sections are amended to say how far the web is in scope (the browser's targets, not the whole platform) and that the subset grows by what those targets use.
+- **The web's scope** (the user, 2026-12-12): real web pages are a goal of the engine as far as the browser's target sites use them, not the whole platform (Design.md §1), and the CSS subset grows by what those targets use (Design.md §3.4).
 
 ## 4. Requirements
 

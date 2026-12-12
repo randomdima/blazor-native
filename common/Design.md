@@ -11,8 +11,9 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 - **No work when nothing changes,** and no allocations per frame once warm. Style, layout and display-list building run on change, never every frame.
 - **Engine logic tested on stock .NET,** the Vulkan backend included, through lavapipe.
 - **A Blazor hosting model, beside Server, WebAssembly and Hybrid** (the user, 2026-12-03; [Hosting-Model-Plan.md](Hosting-Model-Plan.md)). A stock Blazor app builds natively by changing its startup and DI registrations only; its components, pages and services reference nothing of Blazor Native. Components get what a browser gives them, minus JS, plus nothing: Blazor's .NET API and HTML and CSS as Chromium renders them, so what runs natively runs in a browser. The engine's own API serves startup and DI code and apps written against the C# DOM API, never components.
+- **Real web pages, for a browser** (the user, 2026-12-12; [Browser-Requirements.md](Browser-Requirements.md)). A browser built on the engine (its own project, `blazor-native-browser`) shows pages from the network: the spec HTML parser beside the strict one, asynchronous loading, the DOM's events and the surface its bindings call, and the CSS its target sites use. The engine still runs no script; the browser's bindings call its C# DOM. Apps pay nothing for it (Browser-Requirements §3).
 
-**Not goals:** JavaScript and the browser's own APIs, in any form (Blazor's two focus calls apart, Hosting-Model-Plan §3.3); a window system or compositor (an app's page may nest other documents in `iframe`s, [Mirror-Plan.md](Mirror-Plan.md), but the app draws one frame), a fallback renderer without Vulkan, conformance to the full web platform, accessibility trees and screen readers (later), right-to-left and complex-script UI before a stage needs it (§2.3), printing.
+**Not goals:** JavaScript and the browser's own APIs, in any form (Blazor's two focus calls apart, Hosting-Model-Plan §3.3); a window system or compositor (an app's page may nest other documents in `iframe`s, [Mirror-Plan.md](Mirror-Plan.md), but the app draws one frame), a fallback renderer without Vulkan, conformance to the full web platform (the web is in scope as far as the browser's target sites use it, not the whole platform), accessibility trees and screen readers (later), right-to-left and complex-script UI before a stage needs it (§2.3), printing.
 
 ## 2. Options considered
 
@@ -121,7 +122,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 
 ### 3.4 Supported CSS is an explicit subset
 
-- The engine supports a stated list of properties, values, selectors and units, which grows by stage.
+- The engine supports a stated list of properties, values, selectors and units, which grows by stage, and by what the browser's target sites use (Browser-Requirements.md WR9).
 - Anything outside it is reported as a diagnostic, not silently approximated.
 - U1's list covers at least:
   - type, class, id, attribute, descendant and child selectors, and simple pseudo-classes;
