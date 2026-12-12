@@ -19,12 +19,13 @@ Update the doc in the same commit as the change that taught it. A doc that has g
 
 ## How work is done
 
-- **By stages.** Each plan has stages (U1.x, U3.x and U4.x, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P28, H1–H5, T1–T5, R1–R6, Q1–Q8, HM0–HM9, N1–N10, WM1–WM6, WE1). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
+- **By stages.** Each plan has stages (U1.x, U3.x and U4.x, the U phases os.net's UI-Plan left here, U2 being its own; X0–X5, P0–P28, H1–H5, T1–T5, R1–R6, Q1–Q8, HM0–HM9, N1–N10, WM1–WM6, WE1–WE4). Commit on `master` after each completed stage, once its gate is green, without waiting to be asked. The commit body says in full prose what was done and what was found. `.claude/` and `.tmp/` are never committed.
 - **Temporary files** go in `.tmp/` (ignored).
 - **The build** is `BlazorNative.proj` (targets in `common/build/`; README.md, Building): `dotnet build BlazorNative.proj -t:TARGET`. Name the file: `BlazorNative.slnx` beside it, kept for the IDE, makes a bare `dotnet build` fail with MSB1011. Results dated before Tooling-Plan T4 say `make test`, `make pack`, `make perf` and the like: the targets of the same names (`make window` is `dotnet run`).
 - **Before a commit:**
   - always `dotnet build BlazorNative.proj -t:Test`: the tree check (the docs' links, host code apart, the folder, layer and project rules, the samples' components free of Blazor Native's names), `BlazorNative.Tests` (the renderer on lavapipe);
   - pages, CSS or text changed: `-t:UiReferenceCheck` (needs Chromium); new references only through `-t:UiReference`, looked at before committing;
+  - the HTML parser (`1-engine/web`) changed: `-t:Html5Lib`, html5lib-tests against its baseline (needs the network on its first run); a run that only improves is recorded with `-p:Html5LibAccept=true` in the same commit, and a speed change measured with `1-engine/web/tests/bench/parse-bench.cs`;
   - a platform or the UI host changed: run an app headless (`BLAZOR_NATIVE_PLATFORM=Headless dotnet run --project 4-apps/uidemo/UiDemo -c Release -- 5`: no window, its frames drawn off screen through Vulkan; README.md, Building) and say what it printed; in a window only when the Wayland platform itself changed or the user asks, since a window opens on the user's desktop (user, 2026-12-03: app tests are headless);
   - packaging changed: `-t:Pack`, and `-t:Templates` (its generated apps build against the packed packages);
   - `BlazorNative.Sdk` changed: `-t:Templates` (it packs first);

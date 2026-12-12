@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The HTML parser's conformance tier (Web-Pages-Plan.md WE2): html5lib-tests' tokenizer, tree-construction and encoding
+       suites, fetched by the Html5Lib target (common/build/Tests.targets), each file's pass count against
+       ../html5lib-baseline.tsv. Host code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>BlazorNative.Html.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../BlazorNative.Html/BlazorNative.Html.csproj" />
+  </ItemGroup>
+</Project>

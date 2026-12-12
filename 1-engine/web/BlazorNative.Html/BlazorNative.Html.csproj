@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The web's HTML parser (Web-Pages-Plan.md WE2–WE4; Browser-Requirements.md WR1–WR3): WHATWG HTML §13.2's tokenizer and
+       tree builder with its error recovery, building the engine's own Document; bytes fed as they arrive, their encoding
+       sniffed; a pause at each parser-blocking script. A library of its own, so that apps on the strict parser load none of
+       it (Browser-Requirements §3). Its tree builder is ported from AngleSharp's (MIT; THIRD_PARTY_NOTICES.md). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The engine's HTML parser for web pages: WHATWG HTML's tokenizer and tree builder, incremental, with encoding sniffing and script points.</Description>
+    <RootNamespace>BlazorNative.Html</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../common/BlazorNative/BlazorNative.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+    <InternalsVisibleTo Include="Html5LibTests" />
+  </ItemGroup>
+</Project>

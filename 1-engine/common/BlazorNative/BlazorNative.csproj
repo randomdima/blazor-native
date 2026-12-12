@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BlazorNative.Tests" />
+    <InternalsVisibleTo Include="BlazorNative.Html" />
   </ItemGroup>
   <!-- Its tables: CSS properties (with KnownAtoms), named character references and named colours. -->
   <ItemGroup>

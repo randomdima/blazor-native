@@ -26,7 +26,7 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 
 | Layer | Option | How it works | Fit here | Choice |
 |---|---|---|---|---|
-| HTML parsing and DOM | AngleSharp (MIT) | Spec HTML5 tokenizer and tree builder with full error recovery; a W3C DOM behind interfaces, an object per node, events | Every DOM access is an interface call (§3.2); a large footprint per node; error recovery is unneeded for markup apps write | Not in the engine. A host-side test oracle; a candidate parser for a browser (os.net's U6) |
+| HTML parsing and DOM | AngleSharp (MIT) | Spec HTML5 tokenizer and tree builder with full error recovery; a W3C DOM behind interfaces, an object per node, events | Every DOM access is an interface call (§3.2); a large footprint per node; error recovery is unneeded for markup apps write | Its DOM not in the engine. Its tree builder ported onto the engine's DOM for the web's parser (`BlazorNative.Html`, Web-Pages-Plan WE2); a host-side test oracle |
 | CSS | AngleSharp.Css (MIT) | Spec CSS parsing into a CSSOM of boxed, untyped values; computed styles by matching elements against the sheets | Cost grows with elements × rules and allocates per value, which restyling on every hover cannot afford | Our own; AngleSharp.Css as an oracle |
 | Layout | HTML-Renderer and its PeachPDF fork (BSD-3) | A CSS 2.1 subset (block, inline, float, table) over a drawing adapter; properties kept as strings and parsed during layout; text measured word by word; not incremental; no flex or grid | Not a base for a modern, incremental engine | Our own. HTML-Renderer is a reference for CSS 2.1 edge cases. Taffy (Rust, MIT) is a reference for flex and grid; its algorithms port directly, and its tests are generated from fixtures rendered in Chrome |
 | Fonts, shaping, bidi, line breaking | SixLabors.Fonts (Six Labors Split License) | Managed OpenType with GSUB/GPOS shaping, Unicode data, outlines | Its licence is conditional and 3.x needs a licence key: excluded by §4 | Not used |
@@ -145,7 +145,7 @@ The display list stays free of Vulkan types, so the paint layer is testable alon
 ### 3.5 Markup files are strict
 
 - The engine loads markup that apps write. The parser accepts well-formed HTML and rejects the rest with a location, not HTML5's error recovery. Inside `svg` and `math` any element may close itself (`<circle />`), as in HTML's foreign content. An element the engine does not know is kept as a plain element with a warning; a valid custom element name (`nav-menu`: a hyphen, HTML §4.13.3) is accepted silently, as such elements are styled and laid out as any other.
-- A browser would bring the spec parser for the web. Both feed the same DOM.
+- The web's markup goes through the spec parser (`BlazorNative.Html`, Web-Pages-Plan WE2–WE4: WHATWG HTML §13.2 with its error recovery, incremental, with script points), a library of its own that apps on the strict parser never load. Both feed the same DOM.
 
 ### 3.6 Device pixels: the ratio is zoom at style
 

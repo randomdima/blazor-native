@@ -3,6 +3,17 @@ using System.Collections.Generic;
 
 namespace BlazorNative.Dom
 {
+    /// <summary>A document's mode (the Quirks Mode spec, DOM §4.5).</summary>
+    public enum DocumentMode : byte
+    {
+        NoQuirks,
+        LimitedQuirks,
+        Quirks,
+    }
+
+    /// <summary>A doctype as the HTML parser read it: its name (empty when missing) and identifiers (null when missing; the DOM's are then empty).</summary>
+    public sealed record DocumentType(string Name, string PublicId, string SystemId);
+
     /// <summary>
     /// A document: its nodes, made through it, and the atom table their names live in (UI-Engine-Plan.md §4.2). The API is
     /// .NET-shaped; U4's authoring layer and U6's script bindings build on it without changing it.
@@ -16,8 +27,38 @@ namespace BlazorNative.Dom
         /// <summary>Where the document came from, for diagnostics; null for one built in code.</summary>
         public string Source { get; init; }
 
-        /// <summary>It began with <c>&lt;!DOCTYPE html&gt;</c> (no quirks mode: the engine has none).</summary>
+        /// <summary>It began with <c>&lt;!DOCTYPE html&gt;</c>, or the HTML parser found a doctype.</summary>
         public bool HasDoctype { get; internal set; }
+
+        /// <summary>
+        /// The doctype the HTML parser found (WHATWG HTML §13.2.6.4.1), kept on the document rather than as a node, which the
+        /// DOM does not have yet (Browser-Requirements.md WR23); null for none and for the strict parser's.
+        /// </summary>
+        public DocumentType Doctype { get; internal set; }
+
+        /// <summary>
+        /// The document's mode (the Quirks Mode spec), which the HTML parser sets from its doctype; no-quirks for the strict
+        /// parser's and for documents built in code. Style and layout do not read it yet (Browser-Requirements.md WR8).
+        /// </summary>
+        public DocumentMode Mode { get; internal set; }
+
+        /// <summary>
+        /// The contents of <paramref name="template"/>, a <c>template</c> element the HTML parser made: a detached element
+        /// holding them, standing for the template's <c>DocumentFragment</c> until the DOM has fragments (WR23); null for none.
+        /// </summary>
+        public Element TemplateContent(Element template)
+            => _templateContents != null && _templateContents.TryGetValue(template, out Element content) ? content : null;
+
+        /// <summary>The detached element holding <paramref name="template"/>'s contents, made on first use.</summary>
+        internal Element TemplateContentFor(Element template)
+        {
+            _templateContents ??= new Dictionary<Element, Element>();
+            if (!_templateContents.TryGetValue(template, out Element content))
+                _templateContents.Add(template, content = CreateElement(KnownAtoms.Template));
+            return content;
+        }
+
+        private Dictionary<Element, Element> _templateContents;
 
         /// <summary>The root element: the document's one element child.</summary>
         public Element DocumentElement => FirstElementChild;
@@ -138,6 +179,9 @@ namespace BlazorNative.Dom
         public Element CreateElement(int tag) => new Element(this, tag);
 
         public Element CreateElement(ReadOnlySpan<char> tag) => new Element(this, Atoms.Intern(tag));
+
+        /// <summary>An element in <paramref name="ns"/>, its local name <paramref name="tag"/> as given (SVG's names keep their case).</summary>
+        public Element CreateElement(ReadOnlySpan<char> tag, ElementNamespace ns) => new Element(this, Atoms.Intern(tag)) { Namespace = ns };
 
         public TextNode CreateText(string data) => new TextNode(this, data);
 

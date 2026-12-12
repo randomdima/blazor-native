@@ -28,11 +28,19 @@ namespace BlazorNative
         /// <remarks>Its images are decoded and its <c>@font-face</c> faces loaded before it returns, as U1's pages are (UI-Engine-Plan.md §4.10).</remarks>
         public static DocumentView Load(string location, string markup, ITextPort text, IResourcePort resources, Diagnostics diagnostics)
         {
-            var atoms = new AtomTable();
+            Document document = MarkupParser.Parse(markup, Path.GetFileName(location), new AtomTable(), diagnostics);
+            return document == null ? null : Load(location, document, text, resources, diagnostics);
+        }
+
+        /// <summary>
+        /// <see cref="Load(string, string, ITextPort, IResourcePort, Diagnostics)"/> for a document already parsed, by
+        /// whichever parser (a web page by the HTML parser, Browser-Requirements.md WR1).
+        /// </summary>
+        public static DocumentView Load(string location, Document document, ITextPort text, IResourcePort resources, Diagnostics diagnostics)
+        {
+            ArgumentNullException.ThrowIfNull(document);
+            AtomTable atoms = document.Atoms;
             string name = Path.GetFileName(location);
-            Document document = MarkupParser.Parse(markup, name, atoms, diagnostics);
-            if (document == null)
-                return null;
             var sheets = new DocumentSheets(document, location, name, resources, diagnostics);
             var images = new ImageStore();
             images.LoadAsync(document, location, resources, diagnostics).GetAwaiter().GetResult();
@@ -56,15 +64,27 @@ namespace BlazorNative
         /// <see cref="ImageStore.Arrived"/> and the port's <see cref="FetchedResources.Arrived"/> are the host's to wake on;
         /// a frame showing the view passes on its host's (<see cref="DocumentFrames"/>).
         /// </remarks>
-        public static async Task<DocumentView> LoadAsync(string location, string markup, ITextPort text, IResourcePort resources, Diagnostics diagnostics, CancellationToken cancellation = default)
+        public static Task<DocumentView> LoadAsync(string location, string markup, ITextPort text, IResourcePort resources, Diagnostics diagnostics, CancellationToken cancellation = default)
         {
             if (!resources.Asynchronous)
-                return Load(location, markup, text, resources, diagnostics);
-            var atoms = new AtomTable();
+                return Task.FromResult(Load(location, markup, text, resources, diagnostics));
+            Document document = MarkupParser.Parse(markup, Path.GetFileName(location), new AtomTable(), diagnostics);
+            return document == null ? Task.FromResult<DocumentView>(null) : LoadAsync(location, document, text, resources, diagnostics, cancellation);
+        }
+
+        /// <summary>
+        /// <see cref="LoadAsync(string, string, ITextPort, IResourcePort, Diagnostics, CancellationToken)"/> for a document
+        /// already parsed, or being parsed (the HTML parser's, Browser-Requirements.md WR2): the sheets awaited are those
+        /// its head names now; a sheet element the parser adds to the head later is read when it arrives, as any change to
+        /// the head's sheets is (<see cref="DocumentSheets"/>).
+        /// </summary>
+        public static async Task<DocumentView> LoadAsync(string location, Document document, ITextPort text, IResourcePort resources, Diagnostics diagnostics, CancellationToken cancellation = default)
+        {
+            ArgumentNullException.ThrowIfNull(document);
+            if (!resources.Asynchronous)
+                return Load(location, document, text, resources, diagnostics);
+            AtomTable atoms = document.Atoms;
             string name = Path.GetFileName(location);
-            Document document = MarkupParser.Parse(markup, name, atoms, diagnostics);
-            if (document == null)
-                return null;
             FetchedResources fetched = resources as FetchedResources ?? new FetchedResources(resources);
             var sheets = new DocumentSheets(document, location, name, fetched, diagnostics);
             while (fetched.Pending > 0)

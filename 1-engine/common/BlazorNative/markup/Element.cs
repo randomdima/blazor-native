@@ -34,6 +34,17 @@ namespace BlazorNative.Dom
     }
 
     /// <summary>
+    /// The namespace an element is in (DOM §4.9): HTML for every element the strict parser makes, SVG and MathML for those
+    /// the HTML parser makes inside <c>svg</c> and <c>math</c> (WHATWG HTML §13.2.6.5).
+    /// </summary>
+    public enum ElementNamespace : byte
+    {
+        Html,
+        Svg,
+        MathML,
+    }
+
+    /// <summary>
     /// An element: its tag, and its attributes as atom names with string values (UI-Engine-Plan.md §4.2). The id and the
     /// classes are kept as atoms too, since selectors match on them.
     /// </summary>
@@ -53,6 +64,9 @@ namespace BlazorNative.Dom
         internal Element(Document document, int tag) : base(document) => Tag = tag;
 
         public int Tag { get; }
+
+        /// <summary>HTML but for what the HTML parser puts inside <c>svg</c> and <c>math</c>; the tag's atom is its local name.</summary>
+        public ElementNamespace Namespace { get; internal set; }
 
         /// <summary>The computed style, set by the style engine; null before the first style pass.</summary>
         public Style.ComputedStyle Style { get; internal set; }

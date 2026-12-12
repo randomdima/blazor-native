@@ -28,8 +28,23 @@ namespace BlazorNative
         public const int Placeholder = 85, Tabindex = 86, For = 87, Start = 88, Rows = 89, Cols = 90, Size = 91;
         public const int Colspan = 92, Rowspan = 93;
 
+        // The names the HTML parser's tree builder tests (WHATWG HTML §13.2.6), the elements it knows beyond those above and
+        // the attributes it reads, so that it compares constants (Browser-Requirements.md WR43). They are not known elements
+        // to the strict parser (<see cref="IsKnownElement"/>), which warns of them as before.
+        /// <summary>The first of the parser's names.</summary>
+        public const int FirstParserName = 94;
+
+        public const int Address = 94, Applet = 95, Basefont = 96, Bgsound = 97, Big = 98, Center = 99, Dd = 100, Details = 101;
+        public const int Dialog = 102, Dir = 103, Dl = 104, Dt = 105, Fieldset = 106, Font = 107, Form = 108, Frame = 109;
+        public const int Frameset = 110, Hgroup = 111, Image = 112, Keygen = 113, Listing = 114, Marquee = 115, Menu = 116, Nobr = 117;
+        public const int Noembed = 118, Noframes = 119, Noscript = 120, Object = 121, Param = 122, Plaintext = 123, Rb = 124, Rp = 125;
+        public const int Rt = 126, Rtc = 127, Ruby = 128, Search = 129, Strike = 130, Summary = 131, Template = 132, Tt = 133;
+        public const int Var = 134, Xmp = 135, Math = 136, Svg = 137, Mi = 138, Mo = 139, Mn = 140, Ms = 141;
+        public const int Mtext = 142, AnnotationXml = 143, Mglyph = 144, Malignmark = 145, ForeignObject = 146, Desc = 147, Encoding = 148, Color = 149;
+        public const int Face = 150, Charset = 151, HttpEquiv = 152;
+
         /// <summary>How many there are: <see cref="Css.CssKeywords"/> come next.</summary>
-        public const int Count = 94;
+        public const int Count = 153;
 
         public static readonly string[] Names =
         [
@@ -45,6 +60,14 @@ namespace BlazorNative
             "width", "height", "content", "value", "checked", "selected", "disabled",
             "placeholder", "tabindex", "for", "start", "rows", "cols", "size",
             "colspan", "rowspan",
+            "address", "applet", "basefont", "bgsound", "big", "center", "dd", "details",
+            "dialog", "dir", "dl", "dt", "fieldset", "font", "form", "frame",
+            "frameset", "hgroup", "image", "keygen", "listing", "marquee", "menu", "nobr",
+            "noembed", "noframes", "noscript", "object", "param", "plaintext", "rb", "rp",
+            "rt", "rtc", "ruby", "search", "strike", "summary", "template", "tt",
+            "var", "xmp", "math", "svg", "mi", "mo", "mn", "ms",
+            "mtext", "annotation-xml", "mglyph", "malignmark", "foreignObject", "desc", "encoding", "color",
+            "face", "charset", "http-equiv",
         ];
 
         public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute;

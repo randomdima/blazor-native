@@ -5,6 +5,8 @@
     <Project Path="1-engine/mirror/BlazorNative.Mirror/BlazorNative.Mirror.csproj" />
     <Project Path="1-engine/text/BlazorNative.Text/BlazorNative.Text.csproj" />
     <Project Path="1-engine/vulkan/BlazorNative.Vulkan/BlazorNative.Vulkan.csproj" />
+    <Project Path="1-engine/web/BlazorNative.Html/BlazorNative.Html.csproj" />
+    <Project Path="1-engine/web/tests/Html5LibTests/Html5LibTests.csproj" />
   </Folder>
   <Folder Name="/2-platforms/">
     <Project Path="2-platforms/common/BlazorNative.Platform/BlazorNative.Platform.csproj" />

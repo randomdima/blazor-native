@@ -1,5 +1,5 @@
 <Project>
-  <!-- The checks and measurements, as targets of BlazorNative.proj: Test, UiReference, UiReferenceCheck, Templates, Perf. -->
+  <!-- The checks and measurements, as targets of BlazorNative.proj: Test, Html5Lib, UiReference, UiReferenceCheck, Templates, Perf. -->
 
   <!-- The engine's tests on stock .NET (UI-Engine-Plan.md §9): the tree check (links, host code apart, folders, layers,
        projects); BlazorNative.Tests in Configuration (Release, as it ships: the allocation tests measure that build), which
@@ -9,6 +9,51 @@
     <Exec Command="$(RunFile) common/tools/tree-check.cs" StandardOutputImportance="high" />
     <!-- The console logger at minimal: a failed test's message and stack, which -v q alone leaves out. -->
     <Exec Command="&quot;$(Dotnet)&quot; test common/tests/BlazorNative.Tests -c $(Configuration) --nologo -v q --logger &quot;console;verbosity=minimal&quot;" StandardOutputImportance="high" />
+  </Target>
+
+  <!-- The HTML parser's conformance tier (Web-Pages-Plan.md WE2): html5lib-tests' tokenizer, tree-construction and encoding
+       suites, run by 1-engine/web/tests/Html5LibTests, each file's pass count against its baseline (Html5LibTests/baseline.tsv);
+       the run fails when one drops. The tree-construction tests run twice, the second time with the text appended a few
+       characters at a time (WR2). html5lib-tests is test data, never shipped: MIT (its LICENSE). It is fetched at the pinned
+       commit into build/deps/html5lib-tests, a shallow, sparse checkout; the stamp holds the commit. The pin is the suite's
+       last commit with tree-construction tests (since moved to the web-platform-tests). Every failure, with its input,
+       expected and actual trees, is written to build/html5lib/failures.md.
+
+       Properties: Html5LibAccept (true: record this run as the baseline), Html5LibFilter (files whose name contains it;
+       such a run is not compared). Needs the network on its first run. -->
+  <PropertyGroup>
+    <Html5LibCommit>9329e64694e7835d0dcff9811e22856ef6ad16f9</Html5LibCommit>
+    <Html5LibRepository>https://github.com/html5lib/html5lib-tests.git</Html5LibRepository>
+    <Html5LibDir>$(BuildDir)deps/html5lib-tests/</Html5LibDir>
+    <_Html5LibOptions Condition="'$(Html5LibAccept)' == 'true'">--accept</_Html5LibOptions>
+    <_Html5LibOptions Condition="'$(Html5LibFilter)' != ''">$(_Html5LibOptions) --filter &quot;$(Html5LibFilter)&quot;</_Html5LibOptions>
+  </PropertyGroup>
+
+  <Target Name="FetchHtml5Lib">
+    <PropertyGroup>
+      <_Html5LibStamp>$(BuildDir)deps/html5lib-tests.complete</_Html5LibStamp>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_Html5LibStamp)" Condition="Exists('$(_Html5LibStamp)')">
+      <Output TaskParameter="Lines" PropertyName="_Html5LibCurrent" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_Html5LibFetch Condition="'$(_Html5LibCurrent)' != '$(Html5LibCommit)'">true</_Html5LibFetch>
+    </PropertyGroup>
+    <RemoveDir Condition="'$(_Html5LibFetch)' == 'true'" Directories="$(Html5LibDir)" />
+    <MakeDir Condition="'$(_Html5LibFetch)' == 'true'" Directories="$(Html5LibDir)" />
+    <Exec Condition="'$(_Html5LibFetch)' == 'true'" WorkingDirectory="$(Html5LibDir)"
+          Command="git init -q &amp;&amp; git remote add origin $(Html5LibRepository) &amp;&amp; git fetch -q --depth 1 --filter=blob:none origin $(Html5LibCommit) &amp;&amp; git sparse-checkout set tokenizer tree-construction encoding &amp;&amp; git checkout -q FETCH_HEAD" />
+    <Exec Condition="'$(_Html5LibFetch)' == 'true'" Command="git -C $(Html5LibDir) rev-parse HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_Html5LibHead" />
+    </Exec>
+    <Error Condition="'$(_Html5LibFetch)' == 'true' and '$(_Html5LibHead)' != '$(Html5LibCommit)'" Text="html5lib-tests checked out $(_Html5LibHead), expected $(Html5LibCommit)" />
+    <WriteLinesToFile Condition="'$(_Html5LibFetch)' == 'true'" File="$(_Html5LibStamp)" Lines="$(Html5LibCommit)" Overwrite="true" />
+  </Target>
+
+  <Target Name="Html5Lib" DependsOnTargets="FetchHtml5Lib">
+    <Exec Command="&quot;$(Dotnet)&quot; build 1-engine/web/tests/Html5LibTests -c $(Configuration) -v q -nologo" />
+    <Exec Command="&quot;$(Dotnet)&quot; &quot;$(BuildDir)host/Html5LibTests/$(Configuration)/net11.0/Html5LibTests.dll&quot; --suite &quot;$(Html5LibDir)&quot; --baseline 1-engine/web/tests/Html5LibTests/baseline.tsv --report &quot;$(BuildDir)html5lib/failures.md&quot; $(_Html5LibOptions)"
+          StandardOutputImportance="high" />
   </Target>
 
   <!-- The engine's Chromium references (1-engine/common/tests/reference/expected): screenshots and geometry of 1-engine/common/tests/reference/pages,
