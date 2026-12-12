@@ -24,6 +24,18 @@ namespace BlazorNative.Mirror
         /// A browser viewer of a window's document sends it for its Back and Forward (Web-Mirror-Plan.md WM3).
         /// </summary>
         Navigate = 5,
+
+        /// <summary>
+        /// Either way, since version 6: a message of a lane (Mirror-Plan.md N10), wrapped: the lane's number, then the lane's
+        /// message whole, header included; nothing after the number closes the lane.
+        /// </summary>
+        Lane = 6,
+
+        /// <summary>Host to guest, since version 6: which document a frame of the guest's shows for a source (its id, the source); answered by a <c>FrameDocument</c> record.</summary>
+        ResolveFrame = 7,
+
+        /// <summary>Host to guest, since version 6, on a frame document's lane: a resource's bytes asked for by URL; answered by a <c>Resource</c> record.</summary>
+        Fetch = 8,
     }
 
     /// <summary>A record's operation within a message; its fields follow in the order the encoding's summary gives.</summary>
@@ -55,6 +67,8 @@ namespace BlazorNative.Mirror
         Location,
         History,
         Viewport,
+        FrameDocument,
+        Resource,
 
         // Events and Frame.
         Event = 64,
@@ -88,7 +102,10 @@ namespace BlazorNative.Mirror
     /// <c>History</c> index (the entry of the guest's history that <c>Location</c> is at, from 0; after a <c>Location</c>,
     /// written by the web mirror for a browser viewer's history to follow, Web-Mirror-Plan.md WM4), and since version 5
     /// <c>Viewport</c> width height (the document's viewport in CSS px, floats; written by the web mirror for a browser viewer to
-    /// lay the page out at, Web-Mirror-Plan.md §9, viewer viewport; an applier ignores it).
+    /// lay the page out at, Web-Mirror-Plan.md §9, viewer viewport; an applier ignores it), and since version 6
+    /// <c>FrameDocument</c> frame lane source (the lane showing the frame's document for that source, 0 for none: the answer
+    /// to a ResolveFrame, Mirror-Plan.md N10) and <c>Resource</c> url ok (a byte) then the bytes as a string's or the reason
+    /// a load failed (a frame document's resource, pushed or fetched).
     /// </para>
     /// <para>
     /// Events: the last batch sequence the host applied, then <c>Event</c> records: its sequence, the target's id, the DOM
@@ -100,21 +117,22 @@ namespace BlazorNative.Mirror
     /// (the chosen option's id, 0 for none). Frame: the last batch sequence applied, the viewport's width and
     /// height (CSS px, floats); since version 2 the device pixel ratio (a float) and a flags byte (1: the view is shown,
     /// Embedding-Requirements.md ER8); then <c>Rect</c> records: id, x, y, width, height. Close: the reason. Navigate: the
-    /// absolute URL.
+    /// absolute URL. Lane: the lane, then its message. ResolveFrame: the frame's id and the source. Fetch: the absolute URL.
     /// </para>
     /// <para>
     /// Version 1 (Mirror-Plan.md N5) had no ratio and flags: read, its view is shown at ratio 1. Version 2 (N6) had no
     /// <c>Location</c> record and no Navigate message. Version 3 (Web-Mirror-Plan.md WM1) had no <c>History</c> record.
-    /// Version 4 had no target's box in an <c>Event</c>: read, its point is taken as it is.
+    /// Version 4 had no target's box in an <c>Event</c>: read, its point is taken as it is. Version 5 had no lanes, frame
+    /// documents or resources: a host does not ask a guest of version 5 for its frames' documents.
     /// </para>
     /// </remarks>
     public static class MirrorEncoding
     {
         /// <summary>The version this side writes.</summary>
-        public const int Version = 5;
+        public const int Version = 6;
 
         /// <summary>The versions this side reads.</summary>
-        public const int OldestRead = 1, NewestRead = 5;
+        public const int OldestRead = 1, NewestRead = 6;
 
         public const int HeaderLength = 8;
 
@@ -147,7 +165,7 @@ namespace BlazorNative.Mirror
             if (version < OldestRead || version > NewestRead)
                 throw new MirrorFormatException($"a mirror message of encoding version {version}; this side reads versions {OldestRead} to {NewestRead}");
             var kind = (MirrorMessage)message[6];
-            if (kind is < MirrorMessage.Batch or > MirrorMessage.Navigate)
+            if (kind is < MirrorMessage.Batch or > MirrorMessage.Fetch || kind > MirrorMessage.Navigate && version < 6)
                 throw new MirrorFormatException($"a mirror message of unknown kind {message[6]}");
             return kind;
         }
@@ -227,6 +245,14 @@ namespace BlazorNative.Mirror
             Length += bytes;
         }
 
+        /// <summary><paramref name="value"/> as it is, with no length: what runs to the message's end (a lane's message).</summary>
+        public void Raw(ReadOnlySpan<byte> value)
+        {
+            Ensure(value.Length);
+            value.CopyTo(_buffer.AsSpan(Length));
+            Length += value.Length;
+        }
+
         public void Utf8(ReadOnlySpan<byte> value)
         {
             UInt((uint)value.Length + 1);
@@ -261,6 +287,9 @@ namespace BlazorNative.Mirror
         public int Version { get; }
 
         public readonly bool End => _at >= _data.Length;
+
+        /// <summary>What is left of the message, unread.</summary>
+        public readonly ReadOnlySpan<byte> Rest => _data[_at..];
 
         public MirrorOp Op() => (MirrorOp)Byte();
 

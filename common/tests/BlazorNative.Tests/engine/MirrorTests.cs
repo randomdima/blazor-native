@@ -70,9 +70,9 @@ public class MirrorTests
     [Fact]
     public void AVersionOutsideTheRangeIsRefusedWithAClearError()
     {
-        byte[] message = [.. "BNMR"u8, 6, 0, 1, 0, 1, 0];
+        byte[] message = [.. "BNMR"u8, 7, 0, 1, 0, 1, 0];
         var error = Assert.Throws<MirrorFormatException>(() => MirrorEncoding.KindOf(message));
-        Assert.Equal("a mirror message of encoding version 6; this side reads versions 1 to 5", error.Message);
+        Assert.Equal("a mirror message of encoding version 7; this side reads versions 1 to 6", error.Message);
         Assert.Throws<MirrorFormatException>(() => MirrorEncoding.KindOf("<html>"u8));
 
         (MirrorChannel host, MirrorChannel guest) = MirrorChannel.CreatePair();
@@ -83,7 +83,7 @@ public class MirrorTests
         applier.Apply();
         Assert.Equal(MirrorState.Closed, applier.State);
         Assert.Equal([MirrorTrouble.Refused], troubles);
-        Assert.Equal("a batch was refused: a mirror message of encoding version 6; this side reads versions 1 to 5", applier.EndReason);
+        Assert.Equal("a batch was refused: a mirror message of encoding version 7; this side reads versions 1 to 6", applier.EndReason);
         Assert.Null(applier.Document);
     }
 
@@ -539,5 +539,217 @@ public class MirrorTests
         Assert.Equal((0f, 40f), (x, y));
         Assert.True(width > 190, width.ToString());
         Assert.Equal((800f, 600f), (guest.Mirror.ViewportWidth, guest.Mirror.ViewportHeight));
+    }
+
+    // ---- frame documents a guest supplies (Mirror-Plan.md N10, Browser-Requirements.md WR44) ----
+
+    private const string FrameGuest = """
+        <!DOCTYPE html>
+        <html><head><style>
+        html, body { margin: 0; }
+        iframe { display: block; border: 0; width: 400px; height: 300px; }
+        </style></head><body><iframe id="f" src="page:1"></iframe></body></html>
+        """;
+
+    private const string PageAt = "https://pages.test/";
+
+    private static readonly Dictionary<string, string> Pages = new Dictionary<string, string>
+    {
+        [PageAt + "page.css"] = "html, body { margin: 0; } p { margin: 0; height: 30px; } a { display: block; height: 20px; } img { display: block; }",
+        [PageAt + "pic.svg"] = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>""",
+    };
+
+    private const string Page = """
+        <!DOCTYPE html>
+        <html><head><link rel="stylesheet" href="page.css" /></head>
+        <body><p id="t" onclick="">One</p><a id="next" href="next.html">Next</a><img id="pic" src="pic.svg" /></body></html>
+        """;
+
+    /// <summary>A guest whose frame shows documents its resolver gives, each by the source it is asked for; the sources asked, in order.</summary>
+    private sealed class FramingGuest
+    {
+        public readonly Document Document = Parse(FrameGuest);
+        public readonly MirrorGuest Mirror;
+        public readonly List<string> Asked = [];
+        public readonly Dictionary<string, Document> Documents = [];
+        public readonly MemoryResources Resources = new MemoryResources(Pages);
+        public MirrorFrameResolver Nested;
+
+        public FramingGuest(MirrorChannel channel, bool resolves = true)
+        {
+            Mirror = new MirrorGuest(Document, channel);
+            if (resolves)
+                Mirror.FrameResolver = Resolve;
+        }
+
+        /// <summary>The document a source names, made once: <c>page:N</c> the page above, a link's URL the page that link names.</summary>
+        public Document For(string source)
+        {
+            if (!Documents.TryGetValue(source, out Document document))
+                Documents[source] = document = Parse(source.EndsWith("next.html") ? "<!DOCTYPE html><html><head></head><body><p id=\"t\">Next page</p></body></html>" : Page);
+            return document;
+        }
+
+        private MirrorFrameDocument Resolve(Element frame, string source)
+        {
+            Asked.Add(source);
+            string location = source.StartsWith("page:") ? PageAt + "index.html" : source;
+            return new MirrorFrameDocument(For(source), location, Resources) { FrameResolver = Nested };
+        }
+
+        public bool Pump() => Mirror.Receive() > 0 | Mirror.Flush();
+    }
+
+    private static (MirrorHost Host, FramingGuest Guest) OpenFraming(bool resolves = true)
+    {
+        var host = new MirrorHost();
+        var guest = new FramingGuest(host.GuestChannel, resolves);
+        host.Settle(guest.Pump);
+        return (host, guest);
+    }
+
+    /// <summary>Host frames and guest pumps until <paramref name="done"/> (an image decoded on the pool takes its time), then settled.</summary>
+    private static void SettleUntil(MirrorHost host, FramingGuest guest, Func<bool> done, string what)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.ElapsedMilliseconds > 10_000)
+                Assert.Fail($"not within 10 s: {what}");
+            host.FrameUpdate();
+            guest.Pump();
+            Thread.Sleep(1);
+        }
+        host.Settle(guest.Pump);
+    }
+
+    private static MirrorApplier FrameApplier(MirrorHost host) => Assert.Single(host.Applier.FrameDocuments);
+
+    private static int HeightOf(MirrorApplier applier, string id) => applier.View.Layout.BoxOf(applier.Document.GetElementById(id)).Height / 64;
+
+    [Fact]
+    public void AGuestsFrameShowsTheDocumentItsResolverGivesStyledAndWithItsImage()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming();
+        Assert.Equal(["page:1"], guest.Asked);
+        MirrorApplier page = FrameApplier(host);
+        Element frame = host.NestedDocument.GetElementById("f");
+        Assert.Same(page.View, host.Applier.View.Frames.ViewOf(frame));
+        Assert.Equal(Describe(guest.For("page:1")), Describe(page.Document));
+        Assert.Equal(30, HeightOf(page, "t"));                                  // its linked sheet, pushed before its records
+        SettleUntil(host, guest, () => HeightOf(page, "pic") == 20, "the image fetched and laid out");
+        Assert.Equal(40, page.View.Layout.BoxOf(page.Document.GetElementById("pic")).Width / 64);
+        Assert.True(page.Visible);
+
+        // The guest keeps changing the document; the host follows.
+        ((TextNode)guest.For("page:1").GetElementById("t").FirstChild).Data = "Two";
+        host.Settle(guest.Pump);
+        Assert.Equal("Two", page.Document.GetElementById("t").TextContent);
+        Assert.Equal(Describe(guest.For("page:1")), Describe(page.Document));
+        Assert.Equal(["page:1"], guest.Asked);
+    }
+
+    [Fact]
+    public void EventsInAFrameDocumentReachTheGuestsDocument()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming();
+        var seen = new List<string>();
+        guest.For("page:1").GetElementById("t").AddEventListener(UiEventType.Click, e => seen.Add($"click {e.Target.GetAttribute("id")} {e.X},{e.Y}"));
+        host.Interaction.PointerMove(10, 10);
+        host.Interaction.PointerDown(Interaction.PrimaryButton, 10, 10);
+        host.Interaction.PointerUp(Interaction.PrimaryButton, 10, 10);
+        host.Settle(guest.Pump);
+        Assert.Equal(["click t 10,10"], seen);
+    }
+
+    [Fact]
+    public void ALinkFollowedInAFrameReachesTheGuestsResolverWhichShowsTheNextDocument()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming();
+        MirrorApplier first = FrameApplier(host);
+        host.Interaction.PointerMove(10, 40);                                   // the link, under the 30 px paragraph
+        host.Interaction.PointerDown(Interaction.PrimaryButton, 10, 40);
+        host.Interaction.PointerUp(Interaction.PrimaryButton, 10, 40);
+        host.Settle(guest.Pump);
+        Assert.Equal(["page:1", PageAt + "next.html"], guest.Asked);
+        MirrorApplier next = FrameApplier(host);
+        Assert.NotSame(first, next);
+        Assert.Equal(MirrorState.Closed, first.State);
+        Assert.Equal("Next page", next.Document.GetElementById("t").TextContent);
+        Assert.Same(next.View, host.Applier.View.Frames.ViewOf(host.NestedDocument.GetElementById("f")));
+        Assert.Equal("page:1", guest.Document.GetElementById("f").GetAttribute("src"));    // the frame's src stays, as a browser's
+        Assert.Equal(1, guest.Mirror.FrameDocuments);
+        MutationFeed.Subscribe(guest.For("page:1")).Dispose();                 // the first document's mirror let it go
+
+        // A new src: the resolver is asked for it, and the frame shows what it gives.
+        guest.Document.GetElementById("f").SetAttribute("src", "page:2");
+        host.Settle(guest.Pump);
+        Assert.Equal("page:2", guest.Asked[^1]);
+        Assert.Equal(Describe(guest.For("page:2")), Describe(FrameApplier(host).Document));
+        Assert.Equal(MirrorState.Closed, next.State);
+    }
+
+    [Fact]
+    public void AResolverGivingTheSameDocumentKeepsItsLane()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming();
+        MirrorApplier page = FrameApplier(host);
+        guest.Mirror.FrameResolver = (frame, source) => new MirrorFrameDocument(guest.For("page:1"), PageAt + "index.html", guest.Resources);
+        host.Interaction.PointerMove(10, 40);
+        host.Interaction.PointerDown(Interaction.PrimaryButton, 10, 40);
+        host.Interaction.PointerUp(Interaction.PrimaryButton, 10, 40);
+        host.Settle(guest.Pump);
+        Assert.Same(page, FrameApplier(host));
+        Assert.Equal(MirrorState.Open, page.State);
+        Assert.Same(page.View, host.Applier.View.Frames.ViewOf(host.NestedDocument.GetElementById("f")));
+    }
+
+    [Fact]
+    public void AFrameDocumentsOwnFramesNest()
+    {
+        var host = new MirrorHost();
+        var guest = new FramingGuest(host.GuestChannel);
+        Document inner = Parse("<!DOCTYPE html><html><head></head><body><p id=\"deep\">Inner</p></body></html>");
+        guest.Nested = (frame, source) => source == "inner.html" ? new MirrorFrameDocument(inner, PageAt + "inner.html", guest.Resources) : null;
+        Element body = guest.For("page:1").GetElementById("t").Parent as Element;
+        Element nested = guest.For("page:1").CreateElement("iframe");
+        nested.SetAttribute("src", "inner.html");
+        body.AppendChild(nested);
+        host.Settle(guest.Pump);
+        MirrorApplier page = FrameApplier(host);
+        MirrorApplier deep = Assert.Single(page.FrameDocuments);
+        Assert.Equal("Inner", deep.Document.GetElementById("deep").TextContent);
+        Assert.True(deep.Visible);
+    }
+
+    [Fact]
+    public void AGuestWithoutAResolverShowsNothingAndARemovedFrameClosesItsLane()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming(resolves: false);
+        Assert.Empty(host.Applier.FrameDocuments);
+        Assert.Null(host.Applier.View.Frames.ViewOf(host.NestedDocument.GetElementById("f")));
+
+        (host, guest) = OpenFraming();
+        MirrorApplier page = FrameApplier(host);
+        Element frame = guest.Document.GetElementById("f");
+        frame.Parent.RemoveChild(frame);
+        host.Settle(guest.Pump);
+        Assert.Empty(host.Applier.FrameDocuments);
+        Assert.Equal(MirrorState.Closed, page.State);
+        Assert.Equal(0, guest.Mirror.FrameDocuments);
+        MutationFeed.Subscribe(guest.For("page:1")).Dispose();
+    }
+
+    [Fact]
+    public void ClosingTheViewClosesItsFrameDocuments()
+    {
+        (MirrorHost host, FramingGuest guest) = OpenFraming();
+        MirrorApplier page = FrameApplier(host);
+        host.Applier.Close();
+        guest.Pump();
+        Assert.Equal(MirrorState.Closed, page.State);
+        Assert.True(guest.Mirror.Closed);
+        guest.Mirror.Dispose();
+        MutationFeed.Subscribe(guest.For("page:1")).Dispose();
     }
 }

@@ -109,6 +109,22 @@ namespace BlazorNative.Mirror
         private float _sentScale = 1;
         private string _titleText;
 
+        // Frames (Mirror-Plan.md N10): the newest encoding the guest wrote, what each of its frame elements was asked and
+        // answered by id, the frame documents' appliers by lane; for a frame document's own applier, its view's applier and
+        // the resources its guest sent.
+        private int _guestVersion;
+        private Dictionary<int, GuestFrame> _guestFrames;
+        private Dictionary<int, MirrorApplier> _lanes;
+        private readonly MirrorApplier _parent;
+        private readonly MirrorFrameResources _frameResources;
+        private readonly List<string> _fetches = new List<string>();
+
+        private sealed class GuestFrame
+        {
+            public string Asked, Answered;
+            public int Lane;
+        }
+
         /// <summary>A port that reaches nothing: a view without its guest's or the host's resources.</summary>
         private sealed class NoResources : IResourcePort
         {
@@ -135,6 +151,14 @@ namespace BlazorNative.Mirror
             Document = new Document(new AtomTable());
             _nodes[MutationFeed.DocumentId] = Document;
         }
+
+        /// <summary>A frame document's applier over <paramref name="lane"/>: its resources are what its guest sends.</summary>
+        private MirrorApplier(MirrorChannel lane, MirrorApplier parent, MirrorFrameResources resources)
+            : this(lane, parent._text, parent._diagnostics, resources)
+            => (_parent, _frameResources) = (parent, resources);
+
+        /// <summary>The frame documents the view's frames show, by lane, nested ones under theirs: the appliers (Mirror-Plan.md N10).</summary>
+        public IReadOnlyCollection<MirrorApplier> FrameDocuments => _lanes?.Values ?? (IReadOnlyCollection<MirrorApplier>)[];
 
         /// <summary>The base the view's relative URLs resolve against: its guest's (<c>Location</c> records), else the one it was made with.</summary>
         public string Location => _location;
@@ -240,7 +264,18 @@ namespace BlazorNative.Mirror
         /// Something waits to be applied, a frame message to be sent or an image to be placed: the host should draw a frame.
         /// A hidden view's guest waits for a frame without asking the host for one.
         /// </summary>
-        public bool WantsFrame => State == MirrorState.Open && (_queue.Count > 0 || _frameWanted && _visible || _calls.Count > 0 || _images.Pending > 0);
+        public bool WantsFrame => State == MirrorState.Open
+            && (_queue.Count > 0 || _frameWanted && _visible || _calls.Count > 0 || _images.Pending > 0 || _frameResources?.HasRequests == true || FramesWantFrame());
+
+        private bool FramesWantFrame()
+        {
+            foreach (MirrorApplier frame in _lanes?.Values ?? (IEnumerable<MirrorApplier>)[])
+            {
+                if (frame.WantsFrame)
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>The ids the applier maps, the document's own among them.</summary>
         public int KnownNodes => _ids.Count + (Document != null ? 1 : 0) + _texts;
@@ -305,6 +340,9 @@ namespace BlazorNative.Mirror
                 }
             }
             applied |= _images.TakeArrived();
+            foreach (MirrorApplier frame in _lanes?.Values ?? (IEnumerable<MirrorApplier>)[])
+                applied |= frame.Apply();
+            SendFetches();
             if (_queue.Count == 0 && _channel.PeerClosed)
             {
                 End("the guest's end closed");
@@ -334,7 +372,24 @@ namespace BlazorNative.Mirror
                     return false;
                 }
             }
+            foreach (MirrorApplier frame in _lanes?.Values ?? (IEnumerable<MirrorApplier>)[])
+                frame.Take();
             return true;
+        }
+
+        /// <summary>A frame document's resources its host's port asked for, each a <c>Fetch</c> on its lane.</summary>
+        private void SendFetches()
+        {
+            if (_frameResources == null || !_frameResources.HasRequests)
+                return;
+            _fetches.Clear();
+            _frameResources.TakeRequests(_fetches);
+            foreach (string url in _fetches)
+            {
+                _out.Begin(MirrorMessage.Fetch);
+                _out.String(url);
+                _channel.Send(_out.Message);
+            }
         }
 
         /// <summary>Whole batches applied in order up to <see cref="MaxBytesPerFrame"/>, the view made and listened to: whether any was, and whether the head's title or icon changed.</summary>
@@ -451,6 +506,7 @@ namespace BlazorNative.Mirror
             }
             if (kind != MirrorMessage.Batch)
                 throw new MirrorFormatException($"a host does not take {kind} messages");
+            _guestVersion = Math.Max(_guestVersion, reader.Version);
             _applied = (int)reader.UInt();
             if ((reader.Byte() & 1) != 0)
                 _frameWanted = true;
@@ -604,6 +660,26 @@ namespace BlazorNative.Mirror
                 case MirrorOp.Viewport:
                     (_, _) = (reader.Float(), reader.Float());      // a view's viewport is its frame's, laid out here
                     break;
+                case MirrorOp.FrameDocument:
+                {
+                    int id = reader.Id(), lane = reader.Id();
+                    string source = reader.String();
+                    if (Known(id) is not Element frame)
+                        throw new MirrorFormatException($"a batch shows a document in node {id}, which is not an element");
+                    FrameAnswered(id, frame, lane, source ?? "");
+                    break;
+                }
+                case MirrorOp.Resource:
+                {
+                    string url = reader.String();
+                    bool loaded = reader.Byte() != 0;
+                    byte[] bytes = loaded ? reader.Utf8().ToArray() : null;
+                    string error = loaded ? null : reader.String();
+                    if (_frameResources == null || url == null)
+                        throw new MirrorFormatException("a batch carries a resource outside a frame document's lane");
+                    _frameResources.Arrived(url, bytes, error);
+                    break;
+                }
                 default:
                     throw new MirrorFormatException($"a batch holds an unknown record ({(byte)op})");
             }
@@ -645,6 +721,69 @@ namespace BlazorNative.Mirror
             _changed[id] = 0;
             if (_measured.Remove(id))
                 _measuredIds.Remove(id);
+            if (_guestFrames != null && _guestFrames.Remove(id, out GuestFrame gone))
+                CloseLane(gone.Lane);
+        }
+
+        // ---- frames (Mirror-Plan.md N10) ----
+
+        /// <summary>
+        /// The nested view's resolver: what the guest's frame element shows for <paramref name="source"/>, which the guest
+        /// says. Until it answers the frame keeps what it shows (nothing at first); the answer navigates the frame to it.
+        /// </summary>
+        private DocumentView ResolveFrame(Element frame, string source)
+        {
+            if (State != MirrorState.Open || _guestVersion < 6 || IdOf(frame) is not (var id and > 0))
+                return null;
+            _guestFrames ??= new Dictionary<int, GuestFrame>();
+            if (!_guestFrames.TryGetValue(id, out GuestFrame state))
+                _guestFrames.Add(id, state = new GuestFrame());
+            if (state.Answered != source && state.Asked != source)
+            {
+                _out.Begin(MirrorMessage.ResolveFrame);
+                _out.UInt(id);
+                _out.String(source);
+                _channel.Send(_out.Message);
+            }
+            state.Asked = source;
+            return LaneView(state.Lane, frame);
+        }
+
+        /// <summary>Lane <paramref name="lane"/>'s view, shown in <paramref name="frame"/>; null for none, one not made yet, or one stopped.</summary>
+        private DocumentView LaneView(int lane, Element frame)
+        {
+            if (lane == 0 || _lanes == null || !_lanes.TryGetValue(lane, out MirrorApplier applier) || applier.State != MirrorState.Open || Interaction is not { } interaction)
+                return null;
+            return applier.Show(interaction, frame);
+        }
+
+        /// <summary>The guest answered: frame <paramref name="id"/> shows lane <paramref name="lane"/> for <paramref name="source"/>.</summary>
+        private void FrameAnswered(int id, Element frame, int lane, string source)
+        {
+            _guestFrames ??= new Dictionary<int, GuestFrame>();
+            if (!_guestFrames.TryGetValue(id, out GuestFrame state))
+                _guestFrames.Add(id, state = new GuestFrame());
+            int old = state.Lane;
+            if (lane != old)
+            {
+                if (lane != 0 && _lanes?.ContainsKey(lane) == true)
+                    throw new MirrorFormatException($"a batch shows lane {lane} in node {id}, which another frame shows");
+                if (lane != 0)
+                    (_lanes ??= new Dictionary<int, MirrorApplier>()).Add(lane, new MirrorApplier(_channel.Lane(lane), this, new MirrorFrameResources()));
+                CloseLane(old);
+            }
+            (state.Lane, state.Answered) = (lane, source);
+            if (lane != old && state.Asked == source)
+                View?.Frames.Navigate(frame, source);
+        }
+
+        /// <summary>Lane <paramref name="lane"/>'s view closed quietly, its frame left to whoever shows next.</summary>
+        private void CloseLane(int lane)
+        {
+            if (lane == 0 || _lanes == null || !_lanes.Remove(lane, out MirrorApplier applier))
+                return;
+            applier.Frame = null;
+            applier.Close("the guest's frame shows another document");
         }
 
         private FormControl ControlOf(int id) => FormControl.Of((Element)Known(id));
@@ -758,6 +897,7 @@ namespace BlazorNative.Mirror
             // Its own @font-face faces, read as a framed document's are (Hosting-Model-Plan.md HM7); a face in a sheet the guest adds later is not (Tech-Debt S99).
             ITextPort text = _text.ForDocument(sheets.List, _location, _resources, _diagnostics);
             View = new DocumentView(Document, new StyleEngine(Document.Atoms, sheets.List, 300, 150, _diagnostics), new LayoutEngine(text, _diagnostics) { Images = _images }) { Sheets = sheets };
+            View.Frames.Resolver = ResolveFrame;
             if (Frame != null)
                 _host?.Frames.Close(Frame);                          // shown before it had a view: resolved again at the next update
         }
@@ -790,8 +930,10 @@ namespace BlazorNative.Mirror
                 return;
             uint bit = 1u << (int)e.Type;
             bool listened = false;
-            if (e.Type == UiEventType.Click && LinkOf(e.Target) is { } link && !link.GetAttribute(KnownAtoms.Href).StartsWith('#'))
-                e.PreventDefault();                                 // the guest's link handling follows it, not the frame (Tech-Debt S97)
+            // A view's links are its router's, not the frame's (Tech-Debt S97); a frame document's are its frame's, followed
+            // through the guest's resolver (Mirror-Plan.md N10).
+            if (_frameResources == null && e.Type == UiEventType.Click && LinkOf(e.Target) is { } link && !link.GetAttribute(KnownAtoms.Href).StartsWith('#'))
+                e.PreventDefault();
             for (Element element = e.Target; element != null; element = e.Bubbles ? element.Parent as Element : null)
             {
                 if (!_ids.TryGetValue(element, out int id))
@@ -900,6 +1042,9 @@ namespace BlazorNative.Mirror
             if (State != MirrorState.Open || View == null)
                 return;
             _visible = IsPainted();
+            SendFetches();
+            foreach (MirrorApplier frame in _lanes?.Values ?? (IEnumerable<MirrorApplier>)[])
+                frame.Shown();
             if (!_visible)
             {
                 // Hidden (ER8): its edits are applied, but no frame is shown; the guest hears only that it is hidden, once.
@@ -966,7 +1111,7 @@ namespace BlazorNative.Mirror
         /// <summary>Whether the host's last update painted the frame element showing the view.</summary>
         private bool IsPainted()
         {
-            if (Frame == null || _host == null)
+            if (Frame == null || _host == null || _parent is { _visible: false })
                 return false;
             foreach (DisplayFrame frame in _host.List.Frames)
             {
@@ -1011,6 +1156,11 @@ namespace BlazorNative.Mirror
         private void Drop(MirrorState state)
         {
             State = state;
+            foreach (MirrorApplier frame in _lanes?.Values ?? (IEnumerable<MirrorApplier>)[])
+                frame.Close("the view closed");
+            _lanes?.Clear();
+            _guestFrames?.Clear();
+            _frameResources?.Close();
             _channel.Close();
             if (Frame != null && _hostInteraction is { } host && host.Focused == Frame)
                 host.Blur(Frame);

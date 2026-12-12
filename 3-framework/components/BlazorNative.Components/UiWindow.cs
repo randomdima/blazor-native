@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using BlazorNative.App;
 using BlazorNative.Layout;
+using BlazorNative.Mirror;
 
 namespace BlazorNative.Components;
 
@@ -20,6 +21,13 @@ public sealed class UiWindow
 
     /// <summary>The page the renderer's components are in, which the host shows: null when it draws off screen (a test).</summary>
     public UiPage Page { get; internal set; }
+
+    /// <summary>
+    /// The mirror that shows the document in another app's page when the app runs as a view (Mirror-Plan.md N5); null in a
+    /// window. Its <see cref="MirrorGuest.FrameResolver"/> supplies the documents of the document's own frames (N10),
+    /// as <c>Page.View.Frames.Resolver</c> does in a window. Set before the first render.
+    /// </summary>
+    public MirrorGuest Mirror => Renderer?.Mirror;
 
     internal void Attach(DomRenderer renderer)
     {

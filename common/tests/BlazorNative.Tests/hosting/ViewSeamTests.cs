@@ -187,6 +187,35 @@ public class ViewSeamTests
     }
 
     [Fact]
+    public void ABlazorViewSuppliesItsOwnFramesDocumentThroughItsWindowsMirror()
+    {
+        using BlazorNativeHost host = StartShell(builder => builder.Views.Add("framing", _ =>
+        {
+            BlazorNativeHostBuilder guest = BlazorNativeHostBuilder.CreateDefault();
+            guest.HostPageMarkup = "<!DOCTYPE html><html><head></head><body><div id=\"app\"></div></body></html>";
+            guest.RootComponents.Add<FramingView>("#app");
+            using BlazorNativeHost app = guest.Build();
+            return app.Run();
+        }));
+        BlazorNativeViews views = Views(host);
+        Until(host, () => views["framing"]?.Applier.FrameDocuments.Count == 1, "the frame's document");
+        UiView framing = views["framing"];
+        MirrorApplier page = Assert.Single(framing.Applier.FrameDocuments);
+        Until(host, () => page.View != null && framing.Applier.View.Frames.ViewOf(framing.Applier.Document.GetElementById("page")!) == page.View, "the frame showing it");
+        Assert.Equal("Supplied", page.Document.GetElementById("supplied")!.TextContent);
+
+        // A link followed in the frame reaches the view's resolver, on its thread, with the link's absolute URL.
+        Element link = page.Document.GetElementById("link")!;
+        Layout.LayoutRect frame = host.Page.View.Layout.BoxOf(framing.Applier.Frame!), box = page.View!.Layout.BoxOf(link);
+        int x = (frame.X + box.X + box.Width / 2) / 64, y = (frame.Y + box.Y + box.Height / 2) / 64;
+        host.Page.Interaction.PointerMove(x, y);
+        host.Page.Interaction.PointerDown(Interaction.PrimaryButton, x, y);
+        host.Page.Interaction.PointerUp(Interaction.PrimaryButton, x, y);
+        Until(host, () => framing.Applier.Document.GetElementById("asked")?.TextContent == "page:1 https://pages.test/next.html", "the link's URL at the resolver");
+        Assert.Same(page, Assert.Single(framing.Applier.FrameDocuments));     // the same document: its lane kept
+    }
+
+    [Fact]
     public void AViewsFontsImagesAndIconComeFromItsOwnStaticWebAssets()
     {
         string root = Directory.CreateTempSubdirectory("bn-view-assets-").FullName;

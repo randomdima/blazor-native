@@ -27,6 +27,11 @@ namespace BlazorNative.Mirror
     /// scrolling into view, and measuring (ER14). Measurements come back with the host's frames and are a frame late: the
     /// first ask for an element's rect answers nothing and asks the host to send it from then on.
     /// </para>
+    /// <para>
+    /// The guest's frames show what <see cref="FrameResolver"/> gives when the host asks (Mirror-Plan.md N10): each
+    /// document is mirrored by a mirror of its own over a lane of the channel, which this one receives for and flushes
+    /// before its own batch; a frame document's mirror also sends the resources the host reads it with.
+    /// </para>
     /// <para>On the guest's thread only, between renders.</para>
     /// </remarks>
     public sealed class MirrorGuest : IDisposable
@@ -54,6 +59,14 @@ namespace BlazorNative.Mirror
             public bool Known;
         }
 
+        // Frames (Mirror-Plan.md N10): the root mirror of the connection (this one for a view's own), the lanes its frames
+        // show by the frame's id, and for a frame document's mirror, its resources and the sheets the host will read.
+        private readonly MirrorGuest _root;
+        private int _lastLane;
+        private Dictionary<int, MirrorGuest> _frames;
+        private readonly MirrorPushedResources _pushed;
+        private readonly DocumentSheets _sheets;
+
         /// <summary>Starts mirroring <paramref name="document"/> over <paramref name="channel"/>: the first batch describes it as it is.</summary>
         /// <exception cref="InvalidOperationException">The document has a feed already.</exception>
         public MirrorGuest(Document document, MirrorChannel channel)
@@ -61,9 +74,30 @@ namespace BlazorNative.Mirror
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
             _feed = MutationFeed.Subscribe(document);
             _names = new MirrorNameTable(document.Atoms);
+            _root = this;
+        }
+
+        /// <summary>A frame document's mirror over its lane, its sheets and their fonts queued for the host before its first records.</summary>
+        private MirrorGuest(MirrorFrameDocument frame, MirrorChannel lane, MirrorGuest root) : this(frame.Document, lane)
+        {
+            (_root, FrameResolver) = (root, frame.FrameResolver);
+            SetLocation(frame.Location, frame.Location);
+            _pushed = new MirrorPushedResources(frame.Resources, frame.Location);
+            _sheets = new DocumentSheets(frame.Document, frame.Location, "(frame)", _pushed, new Diagnostics());
+            _pushed.LoadFonts(_sheets.List);
         }
 
         public Document Document => _feed.Document;
+
+        /// <summary>
+        /// What the guest's frame elements show (Mirror-Plan.md N10): when the host shows one of them, or a link is followed
+        /// in it, the host asks, and the document this gives is mirrored over a lane of the view's channel and shown in the
+        /// frame. None by default: the guest's frames show nothing.
+        /// </summary>
+        public MirrorFrameResolver FrameResolver { get; set; }
+
+        /// <summary>The frame documents this mirror's frames show, by their frame's mirror; nested ones are theirs.</summary>
+        public int FrameDocuments => _frames?.Count ?? 0;
 
         /// <summary>
         /// Marks <paramref name="element"/> as listening to every event the engine raises, by the <c>on…</c> attributes the
@@ -166,6 +200,9 @@ namespace BlazorNative.Mirror
                 }
                 (_sentUrl, _sentBase) = (_url, _base);
             }
+            if (_sheets != null && _sheets.Refresh())
+                _pushed.LoadFonts(_sheets.List);
+            WriteResources();
             Encode(_feed.Take());
             foreach ((MirrorOp op, Element element, bool flag) in _calls)
             {
@@ -189,9 +226,12 @@ namespace BlazorNative.Mirror
                 }
             }
             _measure.Clear();
+            bool framesSent = false;
+            foreach (MirrorGuest frame in _frames?.Values ?? (IEnumerable<MirrorGuest>)[])
+                framesSent |= frame.Flush();                        // before the batch that names their lanes
             bool askFrame = wantsFrame && !_frameAsked;
             if (!_open && !askFrame)
-                return false;
+                return framesSent;
             Begin();
             if (askFrame)
             {
@@ -201,6 +241,25 @@ namespace BlazorNative.Mirror
             _channel.Send(_batch.Message);
             _open = false;
             return true;
+        }
+
+        /// <summary>A frame document's resources queued since the last batch (pushed or fetched), each a <c>Resource</c> record.</summary>
+        private void WriteResources()
+        {
+            if (_pushed == null || _pushed.Queued.Count == 0)
+                return;
+            foreach ((string url, byte[] bytes, string error) in _pushed.Queued)
+            {
+                Begin();
+                _batch.Op(MirrorOp.Resource);
+                _batch.String(url);
+                _batch.Byte(bytes != null ? (byte)1 : (byte)0);
+                if (bytes != null)
+                    _batch.Utf8(bytes);
+                else
+                    _batch.String(error);
+            }
+            _pushed.Queued.Clear();
         }
 
         private void Begin()
@@ -228,6 +287,8 @@ namespace BlazorNative.Mirror
                     if (record.Node >= _releasedAt.Length)
                         Array.Resize(ref _releasedAt, Math.Max(_releasedAt.Length * 2, record.Node + 1));
                     _releasedAt[record.Node] = _sent;               // the open batch's sequence
+                    if (_frames != null && _frames.Remove(record.Node, out MirrorGuest frame))
+                        frame.Dispose();                            // its frame is gone: so is its lane
                 }
             }
         }
@@ -260,13 +321,88 @@ namespace BlazorNative.Mirror
                     case MirrorMessage.Navigate:
                         NavigationRequested?.Invoke(reader.String());
                         break;
+                    case MirrorMessage.ResolveFrame:
+                        ResolveFrame(reader.Id(), reader.String());
+                        break;
+                    case MirrorMessage.Fetch when _pushed != null:
+                        _pushed.Fetch(reader.String());
+                        break;
                     default:
                         throw new MirrorFormatException($"a guest does not take {kind} messages");
                 }
             }
             if (_channel.PeerClosed && !Closed)
                 (Closed, CloseReason) = (true, "the host's end closed");
+            if (_frames != null)
+                handled += ReceiveFrames();
             return handled;
+        }
+
+        /// <summary>Each frame document's mirror handles what came on its lane, which this end's reading has queued; one the host closed is dropped.</summary>
+        private int ReceiveFrames()
+        {
+            int handled = 0;
+            List<int> closed = null;
+            foreach ((int frame, MirrorGuest mirror) in _frames)
+            {
+                handled += mirror.Receive();
+                if (mirror.Closed)
+                    (closed ??= new List<int>()).Add(frame);
+            }
+            foreach (int frame in closed ?? [])
+            {
+                if (_frames.Remove(frame, out MirrorGuest mirror))
+                    mirror.Dispose();
+            }
+            return handled;
+        }
+
+        /// <summary>
+        /// The host asks what frame <paramref name="id"/> shows for <paramref name="source"/>: <see cref="FrameResolver"/>
+        /// says, and the answer names the lane showing it (0: none). A new document gets a new lane, its mirror's first batch
+        /// sent before the answer, and the lane it replaces is closed; the document the frame shows already keeps its lane.
+        /// </summary>
+        private void ResolveFrame(int id, string source)
+        {
+            MirrorFrameDocument answer = Closed || _feed.NodeOf(id) is not Element frame ? null : FrameResolver?.Invoke(frame, source);
+            MirrorGuest current = null;
+            _frames?.TryGetValue(id, out current);
+            int lane = 0;
+            if (answer != null && current != null && answer.Document == current.Document)
+                lane = current._channel.LaneNumber;
+            else
+            {
+                if (current != null)
+                {
+                    _frames.Remove(id);
+                    current.Dispose();
+                }
+                // A document has one mirror: one another frame shows is not shown here too.
+                if (answer != null && !_root.Mirrors(answer.Document))
+                {
+                    lane = ++_root._lastLane;
+                    var mirror = new MirrorGuest(answer, _channel.Lane(lane), _root);
+                    (_frames ??= new Dictionary<int, MirrorGuest>()).Add(id, mirror);
+                }
+            }
+            Begin();
+            _batch.Op(MirrorOp.FrameDocument);
+            _batch.UInt(id);
+            _batch.UInt(lane);
+            _batch.String(source);
+        }
+
+        /// <summary>Whether this mirror or a frame document's under it follows <paramref name="document"/>.</summary>
+        private bool Mirrors(Document document)
+        {
+            if (Document == document)
+                return true;
+            foreach (MirrorGuest frame in _frames?.Values ?? (IEnumerable<MirrorGuest>)[])
+            {
+                if (frame.Mirrors(document))
+                    return true;
+            }
+            return false;
         }
 
         private void ReceiveEvents(ref MirrorReader reader)
@@ -340,9 +476,17 @@ namespace BlazorNative.Mirror
             if (Closed)
                 return;
             Flush();
+            CloseFrames();
             Close(_channel, reason);
             _feed.Dispose();
             (Closed, CloseReason) = (true, reason);
+        }
+
+        private void CloseFrames()
+        {
+            foreach (MirrorGuest frame in _frames?.Values ?? (IEnumerable<MirrorGuest>)[])
+                frame.Dispose();
+            _frames?.Clear();
         }
 
         /// <summary>
@@ -382,6 +526,7 @@ namespace BlazorNative.Mirror
                 Close();
                 return;
             }
+            CloseFrames();
             _channel.Close();
             _feed.Dispose();
         }

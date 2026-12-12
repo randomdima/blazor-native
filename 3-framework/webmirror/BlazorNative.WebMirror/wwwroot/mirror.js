@@ -11,8 +11,8 @@
 (() => {
     "use strict";
 
-    const OLDEST = 1, NEWEST = 5;                               // the encoding versions read, as MirrorEncoding's
-    const VERSION = 5;                                          // the version written
+    const OLDEST = 1, NEWEST = 6;                               // the encoding versions read, as MirrorEncoding's
+    const VERSION = 6;                                          // the version written
     const BATCH = 1, EVENTS = 2, CLOSE = 4, NAVIGATE = 5;
     const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
     const DOCUMENT = 1;

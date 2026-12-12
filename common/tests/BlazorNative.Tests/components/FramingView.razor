@@ -1,0 +1,27 @@
+@* A view whose own frame shows a document it supplies through its window's mirror (Mirror-Plan.md N10, ViewSeamTests):
+   the sources its resolver was asked for are shown below the frame. *@
+@using BlazorNative.Components
+@using BlazorNative.Dom
+@using BlazorNative.Mirror
+@using BlazorNative.Parsing
+@inject UiWindow Window
+
+<iframe id="page" src="page:1" style="display: block; border: 0; width: 400px; height: 200px;"></iframe>
+<p id="asked">@string.Join(" ", asked)</p>
+
+@code {
+    private readonly List<string> asked = [];
+    private Document page;
+
+    protected override void OnInitialized()
+    {
+        page = MarkupParser.Parse("""<!DOCTYPE html><html><head></head><body><p id="supplied">Supplied</p><a id="link" href="next.html">Next</a></body></html>""",
+            "page.html", new AtomTable(), new Diagnostics());
+        Window.Mirror.FrameResolver = (frame, source) =>
+        {
+            asked.Add(source);
+            StateHasChanged();
+            return new MirrorFrameDocument(page, "https://pages.test/page.html", new MemoryResources([]));
+        };
+    }
+}

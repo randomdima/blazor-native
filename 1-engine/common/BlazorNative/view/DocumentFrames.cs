@@ -118,6 +118,20 @@ namespace BlazorNative
         /// <summary>Forgets <paramref name="frame"/>'s nested document: shown again, its source is resolved anew. False when it had none.</summary>
         public bool Close(Element frame) => frame != null && _frames.Remove(frame);
 
+        /// <summary>
+        /// Has <paramref name="frame"/> show what <paramref name="source"/> names from its next update, through the resolver,
+        /// as a link followed in it does: its <c>src</c> stays, and a new <c>src</c> wins. A resolver that answers later than
+        /// it is asked (a guest's frames, Mirror-Plan.md N10) shows its answer so. False for a frame not resolved yet, which
+        /// resolves its <c>src</c> when first shown.
+        /// </summary>
+        public bool Navigate(Element frame, string source)
+        {
+            if (frame == null || !_frames.TryGetValue(frame, out Frame shown))
+                return false;
+            shown.Navigation = source;
+            return true;
+        }
+
         private readonly Dictionary<Element, MediaPreferences> _preferences = new Dictionary<Element, MediaPreferences>();
 
         /// <summary>
