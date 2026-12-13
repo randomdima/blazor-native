@@ -169,12 +169,11 @@ public class FrameTests(ITestOutputHelper output)
         Assert.NotSame(view.List, view.FrameList);
         Assert.Same(nested, view.Frames.ViewOf(frame));
 
-        frame.Parent!.RemoveChild(frame);                       // detached: as hidden, its document kept
+        frame.Parent!.RemoveChild(frame);                       // removed: its document goes, as HTML discards a removed iframe's (WE7)
         view.Update(400, 300);
         Assert.Same(view.List, view.FrameList);
-        Assert.Same(nested, view.Frames.ViewOf(frame));
-        Assert.True(view.Frames.Close(frame));
         Assert.Null(view.Frames.ViewOf(frame));
+        Assert.False(view.Frames.Close(frame));
     }
 
     /// <summary>Tech-Debt S151: closed while shown, then removed, the frame left no frames to update and its composed list in use.</summary>

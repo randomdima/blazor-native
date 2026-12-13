@@ -22,6 +22,8 @@ namespace BlazorNative.Css
         private int _end;
         private int _i;
         private PseudoElement _pseudoElement;
+        private Selector[] _slotted;
+        private string _part;
 
         private SelectorParser(CssSyntax syntax, AtomTable atoms, Diagnostics diagnostics)
         {
@@ -74,6 +76,7 @@ namespace BlazorNative.Css
             _i = start;
             _end = end;
             _pseudoElement = PseudoElement.None;
+            (_slotted, _part) = (null, null);
             SkipWhitespace();
             var compounds = new List<List<SimpleSelector>>();
             var combinators = new List<Combinator>();         // left to right
@@ -124,10 +127,10 @@ namespace BlazorNative.Css
                     return null;
                 }
             }
-            return Compile(compounds, combinators, _pseudoElement);
+            return Compile(compounds, combinators, _pseudoElement, _slotted, _part);
         }
 
-        private static Selector Compile(List<List<SimpleSelector>> compounds, List<Combinator> leftToRight, PseudoElement pseudoElement)
+        private static Selector Compile(List<List<SimpleSelector>> compounds, List<Combinator> leftToRight, PseudoElement pseudoElement, Selector[] slotted = null, string part = null)
         {
             int count = compounds.Count;
             var simples = new List<SimpleSelector>();
@@ -154,7 +157,7 @@ namespace BlazorNative.Css
                 }
             }
             starts[count] = simples.Count;
-            return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray(), pseudoElement);
+            return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray(), pseudoElement, slotted, part);
         }
 
         /// <summary>A compound: an optional type or '*', then ids, classes, attributes and pseudo-classes with nothing between them.</summary>
@@ -277,6 +280,8 @@ namespace BlazorNative.Css
             if (At(CssTokenKind.Colon))
             {
                 _i++;
+                if (At(CssTokenKind.Function) && _syntax.Value(_i).ToString().ToLowerInvariant() is "slotted" or "part")
+                    return ParseShadowPseudoElement(colon);
                 if (!At(CssTokenKind.Ident) || PseudoElementNamed(_syntax.Value(_i)) is not { } element)
                     return Fail(colon, $"'::{(At(CssTokenKind.Ident) || At(CssTokenKind.Function) ? _syntax.Value(_i).ToString() : "")}' is not a pseudo-element the engine supports (::before, ::after)");
                 _pseudoElement = element;
@@ -307,6 +312,7 @@ namespace BlazorNative.Css
                 "visited" => SimpleSelectorKind.Never,
                 "disabled" => SimpleSelectorKind.Disabled,
                 "enabled" => SimpleSelectorKind.Enabled,
+                "host" => SimpleSelectorKind.Host,
                 _ => null,
             };
             ElementState state = name switch
@@ -380,10 +386,42 @@ namespace BlazorNative.Css
                     };
                     simple = new SimpleSelector(kind, Arguments: filter, Step: step, Offset: offset);
                     break;
+                case "host":
+                    Selector[] host = Parse(_syntax, start, close, _atoms, _diagnostics);
+                    if (host == null)
+                        return false;
+                    simple = new SimpleSelector(SimpleSelectorKind.Host, Arguments: host);
+                    break;
                 default:
                     return Fail(function, $"':{name}()' is not a pseudo-class the engine knows");
             }
             compound.Add(simple);
+            _i = after;
+            return true;
+        }
+
+        /// <summary><c>::slotted(S)</c> or <c>::part(name)</c> at <see cref="_i"/> (CSS Scoping 1 §3.2.2, CSS Shadow Parts 1 §4.1).</summary>
+        private bool ParseShadowPseudoElement(int colon)
+        {
+            int function = _i;
+            string name = _syntax.Value(_i).ToString().ToLowerInvariant();
+            int after = _syntax.SkipComponentValue(_i, _end), close = after - 1;
+            if (close <= function || _tokens[close].Kind != CssTokenKind.RightParenthesis)
+                return Fail(colon, $"'::{name}(' is not closed");
+            if (name == "slotted")
+            {
+                Selector[] slotted = Parse(_syntax, function + 1, close, _atoms, _diagnostics);
+                if (slotted == null)
+                    return false;
+                (_slotted, _pseudoElement) = (slotted, PseudoElement.Slotted);
+            }
+            else
+            {
+                int ident = FirstNonBlank(function + 1, close);
+                if (ident < 0 || _tokens[ident].Kind != CssTokenKind.Ident)
+                    return Fail(colon, "'::part()' needs a part name");
+                (_part, _pseudoElement) = (_syntax.Value(ident).ToString(), PseudoElement.Part);
+            }
             _i = after;
             return true;
         }

@@ -272,6 +272,8 @@ namespace BlazorNative.Dom
         /// </summary>
         private void AttributeChanged(int name, int[] oldClasses, int oldId)
         {
+            if (Document.HasShadowRoots)
+                ShadowAttributeChanged(name);
             if (Document.StyleInvalidation is { } index)
                 index.AttributeChanged(this, name, oldClasses, oldId);
             else

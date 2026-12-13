@@ -963,7 +963,7 @@ namespace BlazorNative
         private void Click(Element target, int x, int y)
         {
             Element activated = null;
-            for (Element e = target; e != null; e = e.Parent as Element)
+            for (Element e = target; e != null; e = FlatTree.ParentElement(e))
             {
                 if (e.IsDisabled)
                     return;
@@ -1036,7 +1036,7 @@ namespace BlazorNative
 
         private static bool IsInside(Element element, Element ancestor)
         {
-            for (Element e = element; e != null; e = e.Parent as Element)
+            for (Element e = element; e != null; e = FlatTree.ParentElement(e))
             {
                 if (e == ancestor)
                     return true;
@@ -1066,7 +1066,7 @@ namespace BlazorNative
 
         private Element FocusableAncestor(Element element)
         {
-            for (Element e = element; e != null; e = e.Parent as Element)
+            for (Element e = element; e != null; e = FlatTree.ParentElement(e))
             {
                 if (IsFocusable(e))
                     return e;
@@ -1166,7 +1166,7 @@ namespace BlazorNative
             HitResult hit = HitTest(x, y);
             if (FrameAt(hit, x, y, out int fx, out int fy) is { } inner)
                 return inner.TouchPans(fx, fy, horizontally);
-            for (Element e = hit.Element ?? view.Document.DocumentElement; e != null; e = e.Parent as Element)
+            for (Element e = hit.Element ?? view.Document.DocumentElement; e != null; e = FlatTree.ParentElement(e))
             {
                 int action = e.Style?.TouchAction.Keyword ?? CssKeywords.Auto;
                 if (action == CssKeywords.None || action == forbidding)
@@ -1185,7 +1185,7 @@ namespace BlazorNative
         private bool ScrollChain(Element from, int dx, int dy)
         {
             ScrollState scroll = view.Scroll;
-            for (Element e = from ?? view.Document.DocumentElement; e != null; e = e.Parent as Element)
+            for (Element e = from ?? view.Document.DocumentElement; e != null; e = FlatTree.ParentElement(e))
             {
                 if (!scroll.IsScroller(e))
                     continue;
@@ -1202,7 +1202,7 @@ namespace BlazorNative
             Element from = _focused ?? _hovered ?? view.Document.DocumentElement;
             Element scroller = from;
             while (scroller != null && !view.Scroll.IsScroller(scroller))
-                scroller = scroller.Parent as Element;
+                scroller = FlatTree.ParentElement(scroller);
             if (scroller == null)
                 return false;
             int step = Device(ArrowStep), page = Math.Max(step, ClientHeight(scroller) - step);
@@ -1258,7 +1258,7 @@ namespace BlazorNative
             Layout.LayoutRect box = view.Layout.BoxOf(element);
             int x = box.X / Layout.LayoutUnits.PerPixel, y = box.Y / Layout.LayoutUnits.PerPixel;
             int width = box.Width / Layout.LayoutUnits.PerPixel, height = box.Height / Layout.LayoutUnits.PerPixel;
-            for (Element a = element.Parent as Element; a != null; a = a.Parent as Element)
+            for (Element a = FlatTree.ParentElement(element); a != null; a = FlatTree.ParentElement(a))
             {
                 if (!view.Scroll.IsScroller(a))
                     continue;
@@ -1574,14 +1574,14 @@ namespace BlazorNative
             if (current == next)
                 return;
             Element common = current != null && next != null ? CommonAncestor(current, next) : null;
-            for (Element e = current; e != null && e != common; e = e.Parent as Element)
+            for (Element e = current; e != null && e != common; e = FlatTree.ParentElement(e))
             {
                 if (e.SetState(state, false))
                     Changed(e, state);
                 if (state == ElementState.Hover)
                     Dispatch(UiEventType.PointerLeave, e, x, y);
             }
-            for (Element e = next; e != null && e != common; e = e.Parent as Element)
+            for (Element e = next; e != null && e != common; e = FlatTree.ParentElement(e))
             {
                 if (e.SetState(state, true))
                     Changed(e, state);
@@ -1608,8 +1608,8 @@ namespace BlazorNative
                 b = (Element)b.Parent;
             while (a != b)
             {
-                a = a.Parent as Element;
-                b = b.Parent as Element;
+                a = FlatTree.ParentElement(a);
+                b = FlatTree.ParentElement(b);
             }
             return a;
         }
@@ -1617,7 +1617,7 @@ namespace BlazorNative
         private static int Depth(Element element)
         {
             int depth = 0;
-            for (ParentNode p = element.Parent; p is Element parent; p = parent.Parent)
+            for (Element parent = FlatTree.ParentElement(element); parent != null; parent = FlatTree.ParentElement(parent))
                 depth++;
             return depth;
         }
@@ -1660,7 +1660,7 @@ namespace BlazorNative
                 if (view.Document.ListenerCount == 0 || e.PropagationStopped)
                     return !e.DefaultPrevented;
                 path.Clear();
-                for (Element element = target; element != null; element = element.Parent as Element)
+                for (Element element = target; element != null; element = FlatTree.ParentElement(element))
                     path.Add(element);
                 e.Phase = EventPhase.Capturing;
                 for (int i = path.Count - 1; i >= 1 && !e.PropagationStopped; i--)

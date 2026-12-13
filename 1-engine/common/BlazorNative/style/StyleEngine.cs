@@ -348,7 +348,93 @@ namespace BlazorNative.Style
             MarkFlipped(document, old);
         }
 
-        private RuleSet NewRules() => new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, Preferences);
+        private RuleSet NewRules()
+        {
+            _shadowRules.Clear();
+            return new RuleSet(_sheets, CssViewportWidth, CssViewportHeight, Preferences);
+        }
+
+        // ---- shadow trees (Web-Pages-Plan.md WE7)
+
+        /// <summary>Each shadow root's rules: the user agent's sheets and the root's own, built for the sheets' version.</summary>
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShadowRoot, Tuple<int, RuleSet>> _shadowRules = new System.Runtime.CompilerServices.ConditionalWeakTable<ShadowRoot, Tuple<int, RuleSet>>();
+        private int _shadowIndexBase = 1 << 20;
+
+        /// <summary>The rules of the tree whose root is <paramref name="scope"/>: the document's, or a shadow root's.</summary>
+        private RuleSet RulesOf(ParentNode scope)
+        {
+            if (scope is not ShadowRoot root)
+                return _rules;
+            if (_shadowRules.TryGetValue(root, out Tuple<int, RuleSet> built) && built.Item1 == root.SheetsVersion)
+                return built.Item2;
+            var sheets = new List<CssStyleSheet>();
+            foreach (CssStyleSheet sheet in _sheets)
+            {
+                if (sheet.Origin == CssOrigin.UserAgent)
+                    sheets.Add(sheet);
+            }
+            sheets.AddRange(root.StyleSheets);
+            var rules = new RuleSet(sheets, CssViewportWidth, CssViewportHeight, Preferences, _shadowIndexBase);
+            _shadowIndexBase += 1 << 20;
+            _shadowRules.AddOrUpdate(root, Tuple.Create(root.SheetsVersion, rules));
+            return rules;
+        }
+
+        /// <summary>The root of the tree <paramref name="node"/> is in: the document or a shadow root.</summary>
+        private static ParentNode ScopeOf(Node node)
+        {
+            while (node.Parent != null)
+                node = node.Parent;
+            return node as ParentNode;
+        }
+
+        /// <summary>The rules of the tree of the element being styled; the document's outside shadow trees.</summary>
+        private RuleSet _scope;
+        private ParentNode _scopeRoot;
+
+        /// <summary>
+        /// The matches crossing a shadow boundary (CSS Scoping 1 §3.2, CSS Shadow Parts 1): a host's own shadow tree's
+        /// <c>:host</c> rules, a slotted element's slot's tree's <c>::slotted()</c> rules, and a part's outer tree's
+        /// <c>::part()</c> rules.
+        /// </summary>
+        private void MatchAcrossShadows(Element element)
+        {
+            if (element.ShadowRoot is { } own)
+            {
+                foreach (RuleEntry entry in RulesOf(own).Hosts)
+                {
+                    if (entry.Selector.MatchesHost(element))
+                        _matched.Add(entry);
+                }
+            }
+            if (element.Parent is Element { ShadowRoot: { } slotting } && slotting.SlotOf(element) is { } slot)
+            {
+                foreach (RuleEntry entry in RulesOf(slotting).Slotted)
+                {
+                    if (AnyMatches(entry.Selector.Slotted, element) && entry.Selector.Matches(slot))
+                        _matched.Add(entry);
+                }
+            }
+            if (_scopeRoot is ShadowRoot inside && element.GetAttribute(element.Document.Atoms.Find("part")) is { Length: > 0 } parts)
+            {
+                foreach (RuleEntry entry in RulesOf(ScopeOf(inside.Host)).Parts)
+                {
+                    if (Array.IndexOf(parts.Split((char[])[' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries), entry.Selector.Part) >= 0
+                        && entry.Selector.Matches(inside.Host))
+                        _matched.Add(entry);
+                }
+            }
+        }
+
+        private static bool AnyMatches(Selector[] selectors, Element element)
+        {
+            foreach (Selector selector in selectors)
+            {
+                if (selector.Matches(element))
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>Marks what the rules and keyframes whose <c>@media</c> matched at <paramref name="old"/> and no longer do, or the reverse, reach.</summary>
         private void MarkFlipped(Document document, MediaPreferences old)
@@ -507,6 +593,9 @@ namespace BlazorNative.Style
         /// </summary>
         public void StateChanged(Element element, ElementState changed)
         {
+            // A shadow tree's rules are not in the document's state index: an element they may reach restyles (Tech-Debt: a scoped index).
+            if (element.Document.HasShadowRoots && (element.ShadowRoot != null || ScopeOf(element) is ShadowRoot || element.Parent is Element { ShadowRoot: not null }))
+                element.MarkDirty(NodeFlags.StyleDirty);
             StateTestBuckets tests = _rules.StateTests;
             StateChanged(element, changed, tests.Universal);
             if (element.Id != AtomTable.None)
@@ -602,6 +691,7 @@ namespace BlazorNative.Style
                 document.SiblingScans.Begin();
             try
             {
+                (_scope, _scopeRoot) = (_rules, document);
                 Visit(root, null, CustomProperties.Empty, ChildRestyle.None, inFlex: false, inFlexBefore: false, Unrendered.None);
             }
             finally
@@ -732,9 +822,31 @@ namespace BlazorNative.Style
             if (!descend)
                 return;
             Enter(element);
-            for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
-                Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore, unrendered);
+            if (element.Document.HasShadowRoots && FlatTree.Redirects(element))
+                VisitFlat(element, toChildren, childrenInFlex, childrenInFlexBefore, unrendered);
+            else
+            {
+                for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
+                    Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore, unrendered);
+            }
             Leave(element);
+        }
+
+        /// <summary>A host's or slot's flat children (its shadow root's, or the nodes assigned to it), each in its own tree's rules.</summary>
+        private void VisitFlat(Element element, ChildRestyle toChildren, bool childrenInFlex, bool childrenInFlexBefore, Unrendered unrendered)
+        {
+            var children = new List<Node>();
+            FlatTree.Children(element, children);
+            (RuleSet scope, ParentNode scopeRoot) = (_scope, _scopeRoot);
+            foreach (Node node in children)
+            {
+                if (node is not Element child)
+                    continue;
+                ParentNode root = child.Parent is ShadowRoot shadow ? shadow : child.Parent == element ? scopeRoot : ScopeOf(child);
+                (_scope, _scopeRoot) = (RulesOf(root), root);
+                Visit(child, element.Style, element.CustomProperties, toChildren, childrenInFlex, childrenInFlexBefore, unrendered);
+            }
+            (_scope, _scopeRoot) = (scope, scopeRoot);
         }
 
         /// <summary>
@@ -801,10 +913,10 @@ namespace BlazorNative.Style
             ComputedStyle before = element.BeforeStyle, after = element.AfterStyle, marker = element.MarkerStyle;
             bool mayKeep = unchangedMatchBefore != null && !inFlexChanged && GeneratedMayBeKept(unchangedMatchBefore, element.Style);
             bool customChanged = !ReferenceEquals(customBefore, element.CustomProperties);
-            element.BeforeStyle = _rules.Before.IsEmpty ? null
-                : mayKeep && GeneratedKept(before, unchangedMatchBefore, element.Style, customChanged) ? before : Generated(element, _rules.Before, before, inFlex);
-            element.AfterStyle = _rules.After.IsEmpty ? null
-                : mayKeep && GeneratedKept(after, unchangedMatchBefore, element.Style, customChanged) ? after : Generated(element, _rules.After, after, inFlex);
+            element.BeforeStyle = _scope.Before.IsEmpty ? null
+                : mayKeep && GeneratedKept(before, unchangedMatchBefore, element.Style, customChanged) ? before : Generated(element, _scope.Before, before, inFlex);
+            element.AfterStyle = _scope.After.IsEmpty ? null
+                : mayKeep && GeneratedKept(after, unchangedMatchBefore, element.Style, customChanged) ? after : Generated(element, _scope.After, after, inFlex);
             element.MarkerStyle = element.Style.Display.Keyword == CssKeywords.ListItem && element.Style.ListStyleType.Keyword != CssKeywords.None
                 ? mayKeep && GeneratedKept(marker, unchangedMatchBefore, element.Style, customChanged) ? marker : InheritedOnly(element, marker, inFlex) : null;
             StyleChange first = Change(before, element.BeforeStyle), second = Change(after, element.AfterStyle), third = Change(marker, element.MarkerStyle);
@@ -966,7 +1078,12 @@ namespace BlazorNative.Style
         private ComputedStyle Compute(Element element, ComputedStyle parent, CustomProperties parentCustom, bool inFlex)
         {
             ElementsStyled++;
-            Match(element, _rules.Elements);
+            Match(element, _scope.Elements);
+            if (element.Document.HasShadowRoots)
+            {
+                MatchAcrossShadows(element);
+                SortMatched();
+            }
             CssDeclaration[] inline = StyleAttribute(element);
             bool isRoot = element.Parent is Document;
             CssValue? ratio = AttributeRatio(element);

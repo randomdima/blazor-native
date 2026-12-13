@@ -202,6 +202,7 @@ namespace BlazorNative
         /// </summary>
         internal ViewChange Update(ViewChange host)
         {
+            ForgetRemoved();
             DisplayList list = _host.List;
             if (list.Frames.Count == 0 && !_composing)
             {
@@ -244,6 +245,27 @@ namespace BlazorNative
                 return Larger(host, ViewChange.Transformed);
             }
             return host;
+        }
+
+        private readonly List<Element> _removed = new List<Element>();
+
+        /// <summary>
+        /// Forgets the frames whose element is no longer in the page (Web-Pages-Plan.md WE7): a removed <c>iframe</c>'s view
+        /// and its document were kept until <see cref="Close"/>, which a host removing frames did not know to call. One kept
+        /// in the page but not painted (hidden) keeps its document.
+        /// </summary>
+        private void ForgetRemoved()
+        {
+            if (_frames.Count == 0)
+                return;
+            foreach (Element element in _frames.Keys)
+            {
+                if (!element.IsConnected)
+                    _removed.Add(element);
+            }
+            foreach (Element element in _removed)
+                _frames.Remove(element);
+            _removed.Clear();
         }
 
         private static ViewChange Larger(ViewChange a, ViewChange b) => a > b ? a : b;

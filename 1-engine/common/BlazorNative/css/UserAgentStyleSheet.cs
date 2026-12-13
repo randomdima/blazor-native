@@ -20,6 +20,7 @@ namespace BlazorNative.Css
             ul ul, ol ul { list-style-type: circle; }
             ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
             head, title, meta, link, style, script, base { display: none; }
+            slot { display: contents; }
             [hidden] { display: none; }
 
             body { margin: 8px; }

@@ -156,6 +156,9 @@ namespace BlazorNative.Dom
         /// </summary>
         public int TreeVersion { get; internal set; }
 
+        /// <summary>Whether an element of the document ever had a shadow root attached: dirty marks and style walk the flat tree from then on.</summary>
+        public bool HasShadowRoots { get; internal set; }
+
         /// <summary>The host's dispatch of the document's events (<see cref="IDocumentEventHost"/>); null for none, as in apps.</summary>
         public IDocumentEventHost EventHost { get; set; }
 

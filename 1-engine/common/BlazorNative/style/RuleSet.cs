@@ -6,7 +6,12 @@ using BlazorNative.Dom;
 namespace BlazorNative.Style
 {
     /// <summary>One selector of one rule, as the cascade sees it.</summary>
-    internal sealed class RuleEntry(Selector selector, CssStyleRule rule, CssOrigin origin, int order, int index)
+    /// <param name="context">
+    /// Its shadow-encapsulation context relative to the elements it matches (CSS Cascade 5 §6.1): 0 a shadow tree's rule
+    /// reaching out (<c>:host</c>, <c>::slotted()</c>), 1 a rule of the element's own tree, 2 an outer tree's (<c>::part()</c>);
+    /// for normal declarations the outer wins, after origin.
+    /// </param>
+    internal sealed class RuleEntry(Selector selector, CssStyleRule rule, CssOrigin origin, int order, int index, int context = 1)
     {
         public Selector Selector { get; } = selector;
         public CssStyleRule Rule { get; } = rule;
@@ -16,7 +21,7 @@ namespace BlazorNative.Style
         public int Index { get; } = index;
 
         /// <summary>Origin, then specificity, then source order across every sheet: the cascade's order for normal declarations.</summary>
-        public long Priority { get; } = (long)origin << 52 | (long)selector.Specificity << 22 | (uint)order;
+        public long Priority { get; } = (long)origin << 54 | (long)context << 52 | (long)selector.Specificity << 22 | (uint)order;
 
         /// <summary>Whether any declaration is !important: the cascade's important passes skip the rule otherwise.</summary>
         public bool HasImportant { get; } = Array.Exists(rule.Declarations, d => d.Important);
@@ -185,9 +190,10 @@ namespace BlazorNative.Style
     /// </summary>
     internal sealed class RuleSet
     {
-        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, MediaPreferences preferences)
+        /// <param name="indexBase">Where its entries' indices start: a shadow tree's rules are numbered apart from the document's, as the matched-properties cache keys on them.</param>
+        public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, MediaPreferences preferences, int indexBase = 0)
         {
-            int entries = 0;
+            int entries = indexBase;
             var states = new List<StateTest>();
             var reaches = new List<Css.SiblingReach>();
             Invalidation = new StyleInvalidation();
@@ -203,6 +209,17 @@ namespace BlazorNative.Style
                     }
                     foreach (Selector selector in rule.Selectors)
                     {
+                        if (selector.PseudoElement is PseudoElement.Slotted or PseudoElement.Part || selector.IsHostSubject)
+                        {
+                            // Rules reaching across a shadow boundary, matched by the style engine where it crosses it (WE7).
+                            if (selector.PseudoElement == PseudoElement.Slotted)
+                                Slotted.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0));
+                            else if (selector.PseudoElement == PseudoElement.Part)
+                                Parts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 2));
+                            else if (selector.PseudoElement == PseudoElement.None)
+                                Hosts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0));
+                            continue;
+                        }
                         var entry = new RuleEntry(selector, rule, sheet.Origin, order, entries++);
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
@@ -224,6 +241,11 @@ namespace BlazorNative.Style
         public RuleBuckets Elements { get; } = new RuleBuckets();
         public RuleBuckets Before { get; } = new RuleBuckets();
         public RuleBuckets After { get; } = new RuleBuckets();
+
+        /// <summary>The <c>:host</c> rules (a shadow tree's, matched on its host), <c>::slotted()</c> rules (on the elements its slots are assigned) and <c>::part()</c> rules (on parts of the shadow trees of the elements they match).</summary>
+        public List<RuleEntry> Hosts { get; } = new List<RuleEntry>();
+        public List<RuleEntry> Slotted { get; } = new List<RuleEntry>();
+        public List<RuleEntry> Parts { get; } = new List<RuleEntry>();
 
         /// <summary>Every compound that tests an element state: the invalidation index for state changes (Interaction-Plan.md §4.2).</summary>
         public StateTestBuckets StateTests { get; }

@@ -146,7 +146,12 @@ namespace BlazorNative.Layout
             int listItems = 0, lastOrdinal = 0;
             if (element.BeforeStyle != null)
                 children.Add(Generated(element, element.BeforeStyle, PseudoElement.Before, flexContainer));
-            for (Node node = element.FirstChild; node != null; node = node.NextSibling)
+            // A host's or a slot's flat children (Web-Pages-Plan.md WE7): its shadow root's, or those assigned to it.
+            List<Node> flat = null;
+            if (element.Document.HasShadowRoots && FlatTree.Redirects(element))
+                FlatTree.Children(element, flat = new List<Node>());
+            int index = 0;
+            for (Node node = flat == null ? element.FirstChild : At(flat, 0); node != null; node = flat == null ? node.NextSibling : At(flat, ++index))
             {
                 if (node is TextNode text)
                 {
@@ -195,6 +200,8 @@ namespace BlazorNative.Layout
             if (element.AfterStyle != null)
                 children.Add(Generated(element, element.AfterStyle, PseudoElement.After, flexContainer));
         }
+
+        private static Node At(List<Node> nodes, int index) => index < nodes.Count ? nodes[index] : null;
 
         /// <summary>
         /// A box's children in place: an inline box takes them as they are, a flex container as items, and a block container

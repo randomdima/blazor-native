@@ -65,6 +65,12 @@ namespace BlazorNative.Css
 
         /// <summary><c>:nth-last-of-type(An+B)</c>: as <see cref="NthOfType"/>, counted from the last.</summary>
         NthLastOfType,
+
+        /// <summary>
+        /// <c>:host</c> and <c>:host(S)</c> (CSS Scoping 1 §3.2.1): the shadow host, seen from its shadow tree's rules, where
+        /// it is featureless: a compound with it matches only the host, and its other tests are <see cref="SimpleSelector.Arguments"/>.
+        /// </summary>
+        Host,
     }
 
     /// <summary>
@@ -88,6 +94,15 @@ namespace BlazorNative.Css
 
         /// <summary>A list item's marker (<c>::marker</c>; no selector names it yet): its bullet or number.</summary>
         Marker,
+
+        /// <summary>
+        /// <c>::slotted(S)</c> (CSS Scoping 1 §3.2.2): an element assigned to the slot the selector's subject matches, which
+        /// passes <see cref="Selector.Slotted"/>; it styles that element itself.
+        /// </summary>
+        Slotted,
+
+        /// <summary><c>::part(name)</c> (CSS Shadow Parts 1): an element of the subject's shadow tree whose <c>part</c> names <see cref="Selector.Part"/>.</summary>
+        Part,
     }
 
     /// <summary>
@@ -112,14 +127,17 @@ namespace BlazorNative.Css
     /// </summary>
     public sealed class Selector
     {
-        internal Selector(SimpleSelector[] simples, int[] compoundStarts, Combinator[] combinators, int[] ancestorAtoms, PseudoElement pseudoElement = PseudoElement.None)
+        internal Selector(SimpleSelector[] simples, int[] compoundStarts, Combinator[] combinators, int[] ancestorAtoms, PseudoElement pseudoElement = PseudoElement.None,
+            Selector[] slotted = null, string part = null)
         {
+            Slotted = slotted;
+            Part = part;
             Simples = simples;
             CompoundStarts = compoundStarts;
             Combinators = combinators;
             AncestorAtoms = ancestorAtoms;
             PseudoElement = pseudoElement;
-            Specificity = ComputeSpecificity(simples) + (pseudoElement != PseudoElement.None ? 1 : 0);     // a pseudo-element counts as a type
+            Specificity = ComputeSpecificity(simples) + (pseudoElement != PseudoElement.None ? 1 : 0) + MostSpecific(slotted);     // a pseudo-element counts as a type
             for (int c = 1; c < Math.Min(CompoundCount, 64); c++)
             {
                 if (combinators[c - 1] == Combinator.SubsequentSibling && NeedsTransientState(Compound(c)))
@@ -132,6 +150,29 @@ namespace BlazorNative.Css
 
         /// <summary>The pseudo-element the selector styles; <see cref="Matches"/> tells whether its originating element matches.</summary>
         public PseudoElement PseudoElement { get; }
+
+        /// <summary><c>::slotted()</c>'s argument: what a slotted element must match; null for another selector.</summary>
+        public Selector[] Slotted { get; }
+
+        /// <summary><c>::part()</c>'s name; null for another selector.</summary>
+        public string Part { get; }
+
+        /// <summary>Whether the subject's compound is a <c>:host</c> one: the selector matches only a host, from its shadow tree's rules.</summary>
+        public bool IsHostSubject
+        {
+            get
+            {
+                foreach (SimpleSelector simple in Compound(0))
+                {
+                    if (simple.Kind == SimpleSelectorKind.Host)
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>Whether <paramref name="host"/>, as its shadow tree's rules see it (featureless but for <c>:host</c>), matches.</summary>
+        public bool MatchesHost(Element host) => MatchesFrom(0, host, viaHost: true);
 
         /// <summary>The compounds' tests, subject first; compound <c>c</c> is <c>Simples[CompoundStarts[c]..CompoundStarts[c + 1]]</c>.</summary>
         public SimpleSelector[] Simples { get; }
@@ -320,22 +361,38 @@ namespace BlazorNative.Css
         /// <summary>Whether <paramref name="element"/> matches: right to left, trying each candidate ancestor or sibling where a combinator allows several.</summary>
         public bool Matches(Element element) => MatchesFrom(0, element);
 
-        private bool MatchesFrom(int compound, Element element)
+        private bool MatchesFrom(int compound, Element element) => MatchesFrom(compound, element, viaHost: false);
+
+        /// <param name="viaHost">
+        /// <paramref name="element"/> is the shadow host, seen from inside its shadow tree (a combinator crossed the shadow
+        /// root, or the subject is matched as the host): only a <c>:host</c> compound matches it, and it has no siblings.
+        /// </param>
+        private bool MatchesFrom(int compound, Element element, bool viaHost)
         {
-            if (!MatchesCompound(Compound(compound), element))
+            if (!MatchesCompound(Compound(compound), element, viaHost))
                 return false;
             if (compound == CompoundCount - 1)
                 return true;
             switch (Combinators[compound])
             {
                 case Combinator.Child:
-                    return element.Parent is Element parent && MatchesFrom(compound + 1, parent);
+                    if (viaHost)
+                        return false;
+                    return element.Parent is Element parent ? MatchesFrom(compound + 1, parent)
+                        : element.Parent is ShadowRoot root && MatchesFrom(compound + 1, root.Host, viaHost: true);
                 case Combinator.Descendant:
-                    for (ParentNode ancestor = element.Parent; ancestor is Element candidate; ancestor = candidate.Parent)
+                    if (viaHost)
+                        return false;
+                    ParentNode ancestor = element.Parent;
+                    for (; ancestor is Element candidate; ancestor = candidate.Parent)
                     {
                         if (MatchesFrom(compound + 1, candidate))
                             return true;
                     }
+                    return ancestor is ShadowRoot shadow && MatchesFrom(compound + 1, shadow.Host, viaHost: true);
+                case Combinator.NextSibling when viaHost:
+                    return false;
+                case Combinator.SubsequentSibling when viaHost:
                     return false;
                 case Combinator.NextSibling:
                     return element.PreviousElementSibling is Element previous && MatchesFrom(compound + 1, previous);
@@ -505,14 +562,23 @@ namespace BlazorNative.Css
             return true;
         }
 
-        private static bool MatchesCompound(ReadOnlySpan<SimpleSelector> compound, Element element)
+        private static bool MatchesCompound(ReadOnlySpan<SimpleSelector> compound, Element element) => MatchesCompound(compound, element, viaHost: false);
+
+        private static bool MatchesCompound(ReadOnlySpan<SimpleSelector> compound, Element element, bool viaHost)
         {
+            bool host = false;
             foreach (SimpleSelector simple in compound)
             {
-                if (!MatchesSimple(simple, element))
-                    return false;
+                if (simple.Kind == SimpleSelectorKind.Host)
+                {
+                    if (!viaHost || element.ShadowRoot == null || simple.Arguments != null && !AnyMatches(simple.Arguments, element))
+                        return false;
+                    host = true;
+                }
+                else if (viaHost || !MatchesSimple(simple, element))
+                    return false;          // the host is featureless from its shadow tree but for :host
             }
-            return true;
+            return !viaHost || host;
         }
 
         private static bool MatchesSimple(in SimpleSelector simple, Element element)
@@ -555,6 +621,8 @@ namespace BlazorNative.Css
                     return AnyMatches(simple.Arguments, element);
                 case SimpleSelectorKind.NthChild or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType:
                     return MatchesNth(simple, element);
+                case SimpleSelectorKind.Host:
+                    return false;          // only through MatchesCompound, as the host from its shadow tree
             }
             string value = element.GetAttribute(simple.Atom);
             if (value == null)

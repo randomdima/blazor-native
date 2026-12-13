@@ -78,9 +78,15 @@ namespace BlazorNative.Dom
             get
             {
                 Node node = this;
-                while (node.Parent != null)
-                    node = node.Parent;
-                return node is Document;
+                while (true)
+                {
+                    if (node.Parent != null)
+                        node = node.Parent;
+                    else if (node is ShadowRoot root)
+                        node = root.Host;          // the shadow-including root (DOM §4.8)
+                    else
+                        return node is Document;
+                }
             }
         }
 
@@ -116,6 +122,13 @@ namespace BlazorNative.Dom
             NodeFlags up = ((flags & (NodeFlags.StyleDirty | NodeFlags.SelfStyleDirty | NodeFlags.ChildStyleDirty)) != 0 ? NodeFlags.ChildStyleDirty : 0)
                            | ((flags & (NodeFlags.LayoutDirty | NodeFlags.ChildLayoutDirty)) != 0 ? NodeFlags.ChildLayoutDirty : 0)
                            | ((flags & (NodeFlags.PaintDirty | NodeFlags.ChildPaintDirty)) != 0 ? NodeFlags.ChildPaintDirty : 0);
+            // Through the flat tree once a shadow root exists (Web-Pages-Plan.md WE7): style and layout walk it.
+            if ((this as Document ?? Document)?.HasShadowRoots == true)
+            {
+                for (ParentNode parent = FlatTree.FlatParent(this); parent != null && (parent.Flags & up) != up; parent = FlatTree.FlatParent(parent))
+                    parent.Flags |= up;
+                return;
+            }
             for (ParentNode parent = Parent; parent != null && (parent.Flags & up) != up; parent = parent.Parent)
                 parent.Flags |= up;
         }
@@ -132,6 +145,8 @@ namespace BlazorNative.Dom
         internal void ClearFlags(NodeFlags flags)
         {
             Flags &= ~flags;
+            if (this is Element { ShadowRoot: { } shadow })
+                shadow.ClearFlags(flags);
             for (Node child = FirstChild; child != null; child = child.NextSibling)
             {
                 if (child is ParentNode parent)
@@ -236,6 +251,8 @@ namespace BlazorNative.Dom
             else
                 LastChild = child;
             ChildrenChanged();
+            if (OwnerDocument.HasShadowRoots)
+                ShadowAssignmentsMayChange(child);
             // The new node is styled from scratch; this node's boxes change; its siblings may match structural selectors differently.
             child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
@@ -385,7 +402,13 @@ namespace BlazorNative.Dom
             bool wasEmpty = IsEmpty;
             bool siblings = TestsSiblingsOf(child);
             (Element after, Element before) = siblings ? (child.NextElementSibling, child.PreviousElementSibling) : (null, null);
+            Element slot = OwnerDocument.HasShadowRoots ? FlatTree.SlotOf(child) : null;
             Unlink(child);
+            if (OwnerDocument.HasShadowRoots)
+            {
+                slot?.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                ShadowAssignmentsMayChange(child);
+            }
             MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if (siblings)
                 SiblingsChanged(after, before);
@@ -411,6 +434,18 @@ namespace BlazorNative.Dom
         }
 
         private Document OwnerDocument => this as Document ?? Document;
+
+        /// <summary>
+        /// A child inserted or removed where shadow trees are (Web-Pages-Plan.md WE7): under a host, or a subtree with a slot
+        /// in a shadow tree, the slots' assignments may change, so the shadow tree's slots are restyled and laid out.
+        /// </summary>
+        private void ShadowAssignmentsMayChange(Node child)
+        {
+            if (this is Element { ShadowRoot: { } shadow })
+                FlatTree.AssignmentsChanged(shadow);
+            else if (FlatTree.RootOf(this) is ShadowRoot root && FlatTree.HasSlot(child))
+                FlatTree.AssignmentsChanged(root);
+        }
     }
 
     /// <summary>A run of text; its characters as the source gave them, references decoded and line breaks normalised.</summary>
@@ -470,7 +505,7 @@ namespace BlazorNative.Dom
     /// A document fragment (DOM §4.7): a parent with no parent of its own; inserting it inserts its children instead
     /// (<see cref="ParentNode.InsertBefore"/>). Never styled or laid out.
     /// </summary>
-    public sealed class DocumentFragment : ParentNode
+    public class DocumentFragment : ParentNode
     {
         internal DocumentFragment(Document document) : base(document)
         {
