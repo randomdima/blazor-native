@@ -206,6 +206,29 @@ public class HtmlParserTests
         Assert.Empty(Tags(Body(scripting).FirstElementChild!));
     }
 
+    /// <summary>Web-Pages-Plan WE6: with scripting on, the user agent sheet hides <c>noscript</c> (HTML §15.3.1), over an author's rule too.</summary>
+    [Fact]
+    public void WithScriptingTheUserAgentSheetHidesNoscript()
+    {
+        Assert.True(TopOfP(scripting: false) > TopOfP(scripting: true));
+        Assert.Equal(8 * 64, TopOfP(scripting: true));
+
+        static int TopOfP(bool scripting)
+        {
+            Document document = HtmlParser.Parse("<body><noscript>a line of text</noscript><p id=p>after</p>", scripting: scripting);
+            Assert.Equal(scripting, document.Scripting);
+            var diagnostics = new Diagnostics();
+            var sheets = new List<Css.CssStyleSheet>
+            {
+                Css.UserAgentStyleSheet.Parse(document.Atoms, diagnostics, document.Scripting),
+                Css.CssStyleSheet.Parse("noscript { display: block; } p { margin: 0; }", "test.html", Css.CssOrigin.Author, document.Atoms, diagnostics),
+            };
+            var view = new DocumentView(document, new Style.StyleEngine(document.Atoms, sheets, 400, 300, diagnostics), new Layout.LayoutEngine(TextPorts.Vendored, diagnostics));
+            view.Update(400, 300);
+            return view.Layout.BoxOf(Tree.ById(document, "p")).Y;
+        }
+    }
+
     [Fact]
     public void AFragmentIsParsedInItsContext()
     {

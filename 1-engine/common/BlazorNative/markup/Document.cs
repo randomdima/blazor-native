@@ -48,6 +48,12 @@ namespace BlazorNative.Dom
         public DocumentMode Mode { get; internal set; }
 
         /// <summary>
+        /// Whether scripting is enabled for the document (HTML §8.1.3.4): the HTML parser sets it with its own; the user
+        /// agent sheet then hides <c>noscript</c> (§15.3.1). Read when the document's sheets are made.
+        /// </summary>
+        public bool Scripting { get; set; }
+
+        /// <summary>
         /// The contents of <paramref name="template"/>, a <c>template</c> element the HTML parser made: a detached element
         /// holding them, standing for the template's <c>DocumentFragment</c> until the DOM has fragments (WR23); null for none.
         /// </summary>

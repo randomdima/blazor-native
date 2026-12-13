@@ -77,6 +77,7 @@ namespace BlazorNative.Html
                 if (_started)
                     throw new InvalidOperationException("set before parsing starts");
                 _builder.Scripting = value;
+                Document.Scripting = value;
             }
         }
 

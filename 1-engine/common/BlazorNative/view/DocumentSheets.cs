@@ -48,7 +48,7 @@ namespace BlazorNative
         {
             (_document, _atoms, _diagnostics, _sourceName) = (document, document.Atoms, diagnostics, sourceName);
             (BaseLocation, Resources) = (baseLocation, resources);
-            List = [UserAgentStyleSheet.Parse(_atoms, diagnostics)];
+            List = [UserAgentStyleSheet.Parse(_atoms, diagnostics, document.Scripting)];
             _version = resources.Version;
             Read();
         }

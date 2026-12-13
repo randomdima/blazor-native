@@ -78,5 +78,12 @@ namespace BlazorNative.Css
             """;
 
         public static CssStyleSheet Parse(AtomTable atoms, Diagnostics diagnostics) => CssStyleSheet.Parse(Text, Source, CssOrigin.UserAgent, atoms, diagnostics);
+
+        /// <summary>The rule §15.3.1 adds for a document with scripting enabled: its <c>noscript</c> content is not rendered.</summary>
+        public const string ScriptingText = "\nnoscript { display: none !important; }";
+
+        /// <summary>The sheet for a document with scripting <paramref name="scripting"/>: <see cref="Text"/>, and <see cref="ScriptingText"/> when on.</summary>
+        public static CssStyleSheet Parse(AtomTable atoms, Diagnostics diagnostics, bool scripting)
+            => scripting ? CssStyleSheet.Parse(Text + ScriptingText, Source, CssOrigin.UserAgent, atoms, diagnostics) : Parse(atoms, diagnostics);
     }
 }
