@@ -179,9 +179,10 @@ namespace BlazorNative.Css
             return new CssRuleSyntax { AtKeyword = keyword, PreludeStart = preludeStart, PreludeEnd = i };
         }
 
-        /// <summary>An at-rule whose block holds rules: <c>@media</c>'s style rules, <c>@keyframes</c>' keyframes.</summary>
+        /// <summary>An at-rule whose block holds rules: <c>@media</c>'s, <c>@layer</c>'s and <c>@supports</c>' style rules, <c>@keyframes</c>' keyframes.</summary>
         private bool HoldsRules(int keyword)
-            => Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "media") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "keyframes");
+            => Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "media") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "keyframes")
+               || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "layer") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "supports");
 
         private CssRuleSyntax ConsumeQualifiedRule(ref int i, int end)
         {

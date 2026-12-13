@@ -20,8 +20,8 @@ namespace BlazorNative.Style
         /// <summary>Its place in the rule set, which the matched-properties cache keys on.</summary>
         public int Index { get; } = index;
 
-        /// <summary>Origin, then specificity, then source order across every sheet: the cascade's order for normal declarations.</summary>
-        public long Priority { get; } = (long)origin << 54 | (long)context << 52 | (long)selector.Specificity << 22 | (uint)order;
+        /// <summary>Origin, then context, then unlayered over layered, then specificity, then source order across every sheet: the cascade's order for normal declarations.</summary>
+        public long Priority { get; } = (long)origin << 55 | (long)context << 53 | (rule.Layered ? 0L : 1L << 52) | (long)selector.Specificity << 22 | (uint)order;
 
         /// <summary>Whether any declaration is !important: the cascade's important passes skip the rule otherwise.</summary>
         public bool HasImportant { get; } = Array.Exists(rule.Declarations, d => d.Important);

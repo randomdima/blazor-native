@@ -21,6 +21,11 @@ namespace BlazorNative.Css
             ColorScheme,
             ReducedMotion,
             Contrast,
+
+            /// <summary>Interaction features (Media Queries 4 §7), as a desktop with a mouse has them: hover, a fine pointer, no forced colours (Tech-Debt E31: a touch screen's).</summary>
+            Hover,
+            Pointer,
+            ForcedColors,
         }
 
         private enum Comparison : byte
@@ -94,6 +99,9 @@ namespace BlazorNative.Css
                 Feature.ColorScheme => (float)preferences.ColorScheme,
                 Feature.ReducedMotion => preferences.ReducedMotion ? 1 : 0,
                 Feature.Contrast => (float)preferences.Contrast,
+                Feature.Hover => 1,
+                Feature.Pointer => 2,
+                Feature.ForcedColors => 0,
                 _ => width > height ? 1 : 0,                    // portrait when height >= width (§4.5)
             };
             return test.Comparison switch
@@ -235,6 +243,9 @@ namespace BlazorNative.Css
             => name.Equals("prefers-color-scheme", StringComparison.OrdinalIgnoreCase) ? Feature.ColorScheme
              : name.Equals("prefers-reduced-motion", StringComparison.OrdinalIgnoreCase) ? Feature.ReducedMotion
              : name.Equals("prefers-contrast", StringComparison.OrdinalIgnoreCase) ? Feature.Contrast
+             : name.Equals("hover", StringComparison.OrdinalIgnoreCase) || name.Equals("any-hover", StringComparison.OrdinalIgnoreCase) ? Feature.Hover
+             : name.Equals("pointer", StringComparison.OrdinalIgnoreCase) || name.Equals("any-pointer", StringComparison.OrdinalIgnoreCase) ? Feature.Pointer
+             : name.Equals("forced-colors", StringComparison.OrdinalIgnoreCase) ? Feature.ForcedColors
              : null;
 
         /// <summary>A preference's keyword as its <see cref="Test"/> value; null for one it does not take.</summary>
@@ -244,6 +255,9 @@ namespace BlazorNative.Css
             {
                 Feature.ColorScheme => ["light", "dark"],
                 Feature.ReducedMotion => ["no-preference", "reduce"],
+                Feature.Hover => ["none", "hover"],
+                Feature.Pointer => ["none", "coarse", "fine"],
+                Feature.ForcedColors => ["none", "active"],
                 _ => ["no-preference", "more", "less", "custom"],
             };
             for (int i = 0; i < values.Length; i++)

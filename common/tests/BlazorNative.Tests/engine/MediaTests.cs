@@ -27,6 +27,9 @@ public class MediaTests
     [InlineData("print, (max-height: 600px)", false, true)]
     [InlineData("all", true, true)]
     [InlineData("print", false, false)]
+    [InlineData("(hover: hover) and (pointer: fine)", true, true)]
+    [InlineData("(any-pointer: coarse)", false, false)]
+    [InlineData("(forced-colors: active)", false, false)]
     public void AQueryMatchesThePhoneOrTheDesktop(string prelude, bool phone, bool desktop)
     {
         (CssMedia media, Diagnostics diagnostics) = Parse(prelude);
@@ -36,7 +39,7 @@ public class MediaTests
     }
 
     [Theory]
-    [InlineData("(hover: hover)")]
+    [InlineData("(scan: interlace)")]
     [InlineData("(min-width: 50%)")]
     [InlineData("screen (min-width: 1px)")]
     [InlineData("(min-width: 1px) or (max-width: 2px)")]

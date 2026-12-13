@@ -22,8 +22,10 @@ namespace BlazorNative.Css
     /// A style rule: its selectors and its declarations in source order; <see cref="Order"/> is its place in its sheet;
     /// <see cref="Media"/> the <c>@media</c> it is in, which applies it only while the viewport matches (null: always).
     /// </summary>
-    public sealed class CssStyleRule(Selector[] selectors, CssDeclaration[] declarations, int order, SourceLocation location, CssMedia media = null)
+    /// <param name="layered">Inside an <c>@layer</c> block: below the unlayered rules of its origin (CSS Cascade 5 §6.4), every layer alike.</param>
+    public sealed class CssStyleRule(Selector[] selectors, CssDeclaration[] declarations, int order, SourceLocation location, CssMedia media = null, bool layered = false)
     {
+        public bool Layered { get; } = layered;
         public Selector[] Selectors { get; } = selectors;
         public CssDeclaration[] Declarations { get; } = declarations;
         public int Order { get; } = order;
@@ -104,7 +106,7 @@ namespace BlazorNative.Css
             var fontFaces = new List<CssFontFace>();
             var imports = new List<string>();
             bool importsEnded = false;
-            void Add(CssRuleSyntax[] list, CssMedia within)
+            void Add(CssRuleSyntax[] list, CssMedia within, bool layered = false)
             {
                 foreach (CssRuleSyntax rule in list)
                 {
@@ -131,7 +133,19 @@ namespace BlazorNative.Css
                         {
                             CssMedia query = CssMedia.Parse(syntax, rule.PreludeStart, rule.PreludeEnd, within, diagnostics);
                             media.Add(query);
-                            Add(rule.Rules, query);
+                            Add(rule.Rules, query, layered);
+                        }
+                        else if (name.Equals("layer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // A layer block's rules are kept, below the unlayered ones; the layers' own order is not (Tech-Debt E31).
+                            // The statement form (@layer a, b;) only names layers.
+                            if (rule.BlockStart >= 0)
+                                Add(rule.Rules, within, layered: true);
+                        }
+                        else if (name.Equals("supports", StringComparison.OrdinalIgnoreCase) && rule.BlockStart >= 0)
+                        {
+                            if (CssSupports.Matches(syntax, values, atoms, rule.PreludeStart, rule.PreludeEnd))
+                                Add(rule.Rules, within, layered);
                         }
                         else if (name.Equals("font-face", StringComparison.OrdinalIgnoreCase) && within == null && rule.BlockStart >= 0)
                         {
@@ -146,7 +160,7 @@ namespace BlazorNative.Css
                     if (selectors == null)
                         continue;
                     CssDeclaration[] declarations = Declarations(syntax, values, rule.Declarations, atoms, diagnostics);
-                    rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within));
+                    rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layered));
                 }
             }
             Add(syntax.Rules, null);

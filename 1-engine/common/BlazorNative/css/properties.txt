@@ -177,6 +177,47 @@ outline = outline-width outline-style outline-color | any-order
 transition = transition-property transition-duration transition-timing-function transition-delay | transition
 animation = animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode | animation
 font = font-style font-weight font-size line-height font-family | font
+# Logical properties (CSS Logical 1) for horizontal-tb, left to right only (Tech-Debt E31): inline is left to right, block top to bottom.
+margin-inline = margin-left margin-right | pair
+margin-block = margin-top margin-bottom | pair
+margin-inline-start = margin-left | any-order
+margin-inline-end = margin-right | any-order
+margin-block-start = margin-top | any-order
+margin-block-end = margin-bottom | any-order
+padding-inline = padding-left padding-right | pair
+padding-block = padding-top padding-bottom | pair
+padding-inline-start = padding-left | any-order
+padding-inline-end = padding-right | any-order
+padding-block-start = padding-top | any-order
+padding-block-end = padding-bottom | any-order
+inset-inline = left right | pair
+inset-block = top bottom | pair
+inset-inline-start = left | any-order
+inset-inline-end = right | any-order
+inset-block-start = top | any-order
+inset-block-end = bottom | any-order
+inline-size = width | any-order
+block-size = height | any-order
+min-inline-size = min-width | any-order
+min-block-size = min-height | any-order
+max-inline-size = max-width | any-order
+max-block-size = max-height | any-order
+border-block-start = border-top-width border-top-style border-top-color | any-order
+border-block-start-width = border-top-width | any-order
+border-block-start-style = border-top-style | any-order
+border-block-start-color = border-top-color | any-order
+border-block-end = border-bottom-width border-bottom-style border-bottom-color | any-order
+border-block-end-width = border-bottom-width | any-order
+border-block-end-style = border-bottom-style | any-order
+border-block-end-color = border-bottom-color | any-order
+border-inline-start = border-left-width border-left-style border-left-color | any-order
+border-inline-start-width = border-left-width | any-order
+border-inline-start-style = border-left-style | any-order
+border-inline-start-color = border-left-color | any-order
+border-inline-end = border-right-width border-right-style border-right-color | any-order
+border-inline-end-width = border-right-width | any-order
+border-inline-end-style = border-right-style | any-order
+border-inline-end-color = border-right-color | any-order
 
 keywords: auto none normal medium thin thick bold bolder lighter smaller larger content currentcolor transparent
 keywords: xx-small x-small small large x-large xx-large xxx-large
