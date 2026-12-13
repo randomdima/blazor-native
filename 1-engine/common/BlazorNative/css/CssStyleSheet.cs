@@ -22,10 +22,11 @@ namespace BlazorNative.Css
     /// A style rule: its selectors and its declarations in source order; <see cref="Order"/> is its place in its sheet;
     /// <see cref="Media"/> the <c>@media</c> it is in, which applies it only while the viewport matches (null: always).
     /// </summary>
-    /// <param name="layered">Inside an <c>@layer</c> block: below the unlayered rules of its origin (CSS Cascade 5 §6.4), every layer alike.</param>
-    public sealed class CssStyleRule(Selector[] selectors, CssDeclaration[] declarations, int order, SourceLocation location, CssMedia media = null, bool layered = false)
+    /// <param name="layer">The cascade layer it is in, an index into its sheet's <see cref="CssStyleSheet.Layers"/>; -1 for none (CSS Cascade 5 §6.4).</param>
+    public sealed class CssStyleRule(Selector[] selectors, CssDeclaration[] declarations, int order, SourceLocation location, CssMedia media = null, int layer = -1)
     {
-        public bool Layered { get; } = layered;
+        public int Layer { get; } = layer;
+        public bool Layered => Layer >= 0;
         public Selector[] Selectors { get; } = selectors;
         public CssDeclaration[] Declarations { get; } = declarations;
         public int Order { get; } = order;
@@ -55,8 +56,9 @@ namespace BlazorNative.Css
     public sealed class CssStyleSheet
     {
         private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, CssFontFace[] fontFaces, string location,
-            string[] imports, bool usesViewportUnits = false)
+            string[] imports, bool usesViewportUnits = false, string[] layers = null)
         {
+            Layers = layers ?? [];
             UsesViewportUnits = usesViewportUnits;
             Source = source;
             Origin = origin;
@@ -67,6 +69,12 @@ namespace BlazorNative.Css
             Location = location;
             Imports = imports;
         }
+
+        /// <summary>
+        /// The cascade layers the sheet names, by full dotted name, in the order it first names them, a layer's enclosing
+        /// layers before it (Web-Pages-Plan.md WE15); an anonymous layer has a name no other sheet can give.
+        /// </summary>
+        public string[] Layers { get; }
 
         public string Source { get; }
 
@@ -106,7 +114,21 @@ namespace BlazorNative.Css
             var fontFaces = new List<CssFontFace>();
             var imports = new List<string>();
             bool importsEnded = false;
-            void Add(CssRuleSyntax[] list, CssMedia within, bool layered = false)
+            var layers = new List<string>();
+            int anonymous = 0;
+            string sheetTag = "\u0001" + System.Threading.Interlocked.Increment(ref s_sheets).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-";
+            int Declare(string name)
+            {
+                int index = layers.IndexOf(name);
+                if (index >= 0)
+                    return index;
+                int dot = name.LastIndexOf('.');
+                if (dot > 0)
+                    Declare(name[..dot]);
+                layers.Add(name);
+                return layers.Count - 1;
+            }
+            void Add(CssRuleSyntax[] list, CssMedia within, int layer = -1)
             {
                 foreach (CssRuleSyntax rule in list)
                 {
@@ -133,19 +155,26 @@ namespace BlazorNative.Css
                         {
                             CssMedia query = CssMedia.Parse(syntax, rule.PreludeStart, rule.PreludeEnd, within, diagnostics);
                             media.Add(query);
-                            Add(rule.Rules, query, layered);
+                            Add(rule.Rules, query, layer);
                         }
                         else if (name.Equals("layer", StringComparison.OrdinalIgnoreCase))
                         {
-                            // A layer block's rules are kept, below the unlayered ones; the layers' own order is not (Tech-Debt E31).
-                            // The statement form (@layer a, b;) only names layers.
+                            // Names inside a layer are its sublayers; a block without a name is a layer of its own, and the
+                            // statement form (@layer a, b;) only declares the names in order.
+                            string prefix = layer >= 0 ? layers[layer] + "." : "";
+                            List<string> names = LayerNames(syntax, rule.PreludeStart, rule.PreludeEnd);
                             if (rule.BlockStart >= 0)
-                                Add(rule.Rules, within, layered: true);
+                                Add(rule.Rules, within, Declare(prefix + (names.Count > 0 ? names[0] : sheetTag + anonymous++)));
+                            else
+                            {
+                                foreach (string declared in names)
+                                    Declare(prefix + declared);
+                            }
                         }
                         else if (name.Equals("supports", StringComparison.OrdinalIgnoreCase) && rule.BlockStart >= 0)
                         {
                             if (CssSupports.Matches(syntax, values, atoms, rule.PreludeStart, rule.PreludeEnd))
-                                Add(rule.Rules, within, layered);
+                                Add(rule.Rules, within, layer);
                         }
                         else if (name.Equals("font-face", StringComparison.OrdinalIgnoreCase) && within == null && rule.BlockStart >= 0)
                         {
@@ -160,12 +189,37 @@ namespace BlazorNative.Css
                     if (selectors == null)
                         continue;
                     CssDeclaration[] declarations = Declarations(syntax, values, rule.Declarations, atoms, diagnostics);
-                    rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layered));
+                    rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layer));
                 }
             }
             Add(syntax.Rules, null);
             return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, imports.ToArray(),
-                syntax.HasViewportUnits());
+                syntax.HasViewportUnits(), layers.ToArray());
+        }
+
+        private static int s_sheets;
+
+        /// <summary>The layer names of an <c>@layer</c> prelude: identifiers joined by dots, separated by commas.</summary>
+        private static List<string> LayerNames(CssSyntax syntax, int start, int end)
+        {
+            var names = new List<string>();
+            var name = new System.Text.StringBuilder();
+            for (int i = start; i < end; i++)
+            {
+                CssToken token = syntax.Tokens[i];
+                if (token.Kind == CssTokenKind.Ident)
+                    name.Append(syntax.Value(i));
+                else if (token.Kind == CssTokenKind.Delim && token.Delim == '.')
+                    name.Append('.');
+                else if (token.Kind == CssTokenKind.Comma && name.Length > 0)
+                {
+                    names.Add(name.ToString());
+                    name.Clear();
+                }
+            }
+            if (name.Length > 0)
+                names.Add(name.ToString());
+            return names;
         }
 
         /// <summary><c>@import</c>'s URL (a string, or <c>url()</c> with or without quotes), when nothing follows it; else null.</summary>

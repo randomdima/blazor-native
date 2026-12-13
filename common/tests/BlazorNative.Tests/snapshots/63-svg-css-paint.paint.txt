@@ -1,0 +1,22 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+clip 16,23 48x48
+  image 16,23 48x48 #0
+end clip
+clip 88,23 48x48
+  image 88,23 48x48 #1
+end clip
+clip 160,16 64x64
+  image 160,16 64x64 #2
+end clip
+clip 248,24 48x48
+  image 248,24 48x48 #3
+end clip
+clip 320,24 48x48
+  image 320,24 48x48 #4
+end clip
+clip 392,24 48x48
+  image 392,24 48x48 #5
+end clip
+glyphs 16,100 134x16 font Liberation Sans 400 14px #1f2328ff baseline 113: 55@16 72@23 91@30.75 87@37.75 3@41.75 68@45.50 73@53.25 87@57.25 72@61.25 85@69 3@73.50 87@77.50 75@81.25 72@89.25 3@97 83@100.75 76@108.50 70@111.75 87@118.75 88@122.50 85@130.50 72@135 86@142.75
+partition 0 html [0,20)

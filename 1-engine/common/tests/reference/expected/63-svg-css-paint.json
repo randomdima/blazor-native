@@ -1,0 +1,23 @@
+{
+  "page": "63-svg-css-paint",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,132]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,100]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[16,16,608,64]},
+    {"path":"html:0>body:0>div:0>span:0","tag":"span","box":[16,22.5,48,51]},
+    {"path":"html:0>body:0>div:0>span:0>svg:0","tag":"svg","box":[16,22.5,48,48]},
+    {"path":"html:0>body:0>div:0>span:1","tag":"span","box":[88,22.5,48,51]},
+    {"path":"html:0>body:0>div:0>span:1>svg:0","tag":"svg","box":[88,22.5,48,48]},
+    {"path":"html:0>body:0>div:0>svg:0","tag":"svg","box":[160,16,64,64]},
+    {"path":"html:0>body:0>div:0>svg:1","tag":"svg","box":[248,24,48,48]},
+    {"path":"html:0>body:0>div:0>svg:2","tag":"svg","box":[320,24,48,48]},
+    {"path":"html:0>body:0>div:0>svg:3","tag":"svg","box":[392,24,48,48]},
+    {"path":"html:0>body:0>p:0","tag":"p","box":[16,100,608,16]},
+    {"path":"html:0>body:0>p:0>#text:0","text":"Text after the pictures","lines":[[16,100,133.84375,16]]}
+  ]
+}

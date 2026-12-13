@@ -11,7 +11,8 @@ namespace BlazorNative.Style
     /// reaching out (<c>:host</c>, <c>::slotted()</c>), 1 a rule of the element's own tree, 2 an outer tree's (<c>::part()</c>);
     /// for normal declarations the outer wins, after origin.
     /// </param>
-    internal sealed class RuleEntry(Selector selector, CssStyleRule rule, CssOrigin origin, int order, int index, int context = 1)
+    /// <param name="layer">Its cascade layer's rank among its set's (<see cref="LayerOrder"/>): later layers higher, the unlayered rules <paramref name="unlayered"/>, the highest.</param>
+    internal sealed class RuleEntry(Selector selector, CssStyleRule rule, CssOrigin origin, int order, int index, int context = 1, int layer = LayerOrder.MaxRank, int unlayered = LayerOrder.MaxRank)
     {
         public Selector Selector { get; } = selector;
         public CssStyleRule Rule { get; } = rule;
@@ -20,8 +21,13 @@ namespace BlazorNative.Style
         /// <summary>Its place in the rule set, which the matched-properties cache keys on.</summary>
         public int Index { get; } = index;
 
-        /// <summary>Origin, then context, then unlayered over layered, then specificity, then source order across every sheet: the cascade's order for normal declarations.</summary>
-        public long Priority { get; } = (long)origin << 55 | (long)context << 53 | (rule.Layered ? 0L : 1L << 52) | (long)selector.Specificity << 22 | (uint)order;
+        /// <summary>Origin, then context, then cascade layer, then specificity, then source order across every sheet: the cascade's order for normal declarations.</summary>
+        public long Priority { get; } = (long)origin << 61 | (long)context << 59 | (long)layer << 52 | (long)selector.Specificity << 22 | (uint)order;
+
+        /// <summary>The same with the layers reversed, the unlayered rules lowest: the order of important declarations (CSS Cascade 5 §6.4).</summary>
+        public long ImportantPriority { get; } = (long)origin << 61 | (long)context << 59 | (long)(unlayered - layer) << 52 | (long)selector.Specificity << 22 | (uint)order;
+
+        public bool Layered { get; } = layer != unlayered;
 
         /// <summary>Whether any declaration is !important: the cascade's important passes skip the rule otherwise.</summary>
         public bool HasImportant { get; } = Array.Exists(rule.Declarations, d => d.Important);
@@ -184,6 +190,69 @@ namespace BlazorNative.Style
     }
 
     /// <summary>
+    /// The cascade layers of a set of sheets ranked (CSS Cascade 5 §6.4, Web-Pages-Plan.md WE15): in the order their names
+    /// are first declared across the sheets, a layer's sublayers before its own rules, the unlayered rules last and highest.
+    /// </summary>
+    internal sealed class LayerOrder
+    {
+        /// <summary>The most ranks a set has: past it, later layers share the last rank below the unlayered rules (Tech-Debt E31).</summary>
+        public const int MaxRank = 127;
+
+        private sealed class Node
+        {
+            public readonly List<Node> Children = new List<Node>();
+            public readonly Dictionary<string, Node> ByName = new Dictionary<string, Node>(StringComparer.Ordinal);
+            public int Rank;
+        }
+
+        private readonly Dictionary<CssStyleSheet, int[]> _ranks = new Dictionary<CssStyleSheet, int[]>();
+
+        public LayerOrder(IReadOnlyList<CssStyleSheet> sheets)
+        {
+            var root = new Node();
+            var nodes = new Dictionary<CssStyleSheet, Node[]>();
+            foreach (CssStyleSheet sheet in sheets)
+            {
+                if (sheet.Layers.Length == 0)
+                    continue;
+                var mine = new Node[sheet.Layers.Length];
+                for (int i = 0; i < mine.Length; i++)
+                {
+                    Node node = root;
+                    foreach (string part in sheet.Layers[i].Split('.'))
+                    {
+                        if (!node.ByName.TryGetValue(part, out Node child))
+                        {
+                            node.ByName[part] = child = new Node();
+                            node.Children.Add(child);
+                        }
+                        node = child;
+                    }
+                    mine[i] = node;
+                }
+                nodes[sheet] = mine;
+            }
+            int next = 0;
+            void Number(Node node)
+            {
+                foreach (Node child in node.Children)
+                    Number(child);
+                node.Rank = Math.Min(next++, MaxRank - 1);
+            }
+            foreach (Node child in root.Children)
+                Number(child);
+            Unlayered = root.Children.Count == 0 ? MaxRank : Math.Min(next, MaxRank);
+            foreach ((CssStyleSheet sheet, Node[] mine) in nodes)
+                _ranks[sheet] = Array.ConvertAll(mine, n => n.Rank);
+        }
+
+        /// <summary>The unlayered rules' rank, above every layer's.</summary>
+        public int Unlayered { get; }
+
+        public int RankOf(CssStyleSheet sheet, CssStyleRule rule) => rule.Layer < 0 ? Unlayered : _ranks[sheet][rule.Layer];
+    }
+
+    /// <summary>
     /// The rules of a set of stylesheets that apply at a viewport size and preferences (their <c>@media</c> matches): the element's own,
     /// its <c>::before</c>'s and its <c>::after</c>'s, each bucketed (<see cref="RuleBuckets"/>); and the invalidation
     /// index of the names and states their selectors test.
@@ -194,6 +263,8 @@ namespace BlazorNative.Style
         public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, MediaPreferences preferences, int indexBase = 0)
         {
             int entries = indexBase;
+            var layers = new LayerOrder(sheets);
+            int unlayered = layers.Unlayered;
             var states = new List<StateTest>();
             var reaches = new List<Css.SiblingReach>();
             Invalidation = new StyleInvalidation();
@@ -213,14 +284,14 @@ namespace BlazorNative.Style
                         {
                             // Rules reaching across a shadow boundary, matched by the style engine where it crosses it (WE7).
                             if (selector.PseudoElement == PseudoElement.Slotted)
-                                Slotted.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0));
+                                Slotted.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0, layers.RankOf(sheet, rule), unlayered));
                             else if (selector.PseudoElement == PseudoElement.Part)
-                                Parts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 2));
+                                Parts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 2, layers.RankOf(sheet, rule), unlayered));
                             else if (selector.PseudoElement == PseudoElement.None)
-                                Hosts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0));
+                                Hosts.Add(new RuleEntry(selector, rule, sheet.Origin, order, entries++, context: 0, layers.RankOf(sheet, rule), unlayered));
                             continue;
                         }
-                        var entry = new RuleEntry(selector, rule, sheet.Origin, order, entries++);
+                        var entry = new RuleEntry(selector, rule, sheet.Origin, order, entries++, layer: layers.RankOf(sheet, rule), unlayered: unlayered);
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
                         StructuralSelectors |= selector.IsStructural;

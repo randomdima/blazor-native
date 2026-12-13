@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG paint from CSS</title>
+<style>
+/* An inline svg's fill and stroke from CSS (Web-Pages-Plan.md WE14): class rules over presentation attributes, fill:
+   currentColor through the text colour, a stroked ring like the WebAssembly template's loader (without its dash
+   array), stroke-width, the opacities, and inheritance from the svg to its shapes. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; color: #1f2328; background: #ffffff; }
+.row { display: flex; gap: 24px; align-items: center; margin-bottom: 20px; }
+.icon { width: 48px; height: 48px; }
+.blue { color: #0969da; }
+.blue .icon { fill: currentColor; }
+.red path { fill: #cf222e; }
+.ring { width: 64px; height: 64px; }
+.ring circle { fill: none; stroke: #e0e0e0; stroke-width: 6px; }
+.ring circle:last-child { stroke: #1b6ec2; stroke-width: 3px; }
+.outline { fill: none; stroke: #8250df; stroke-width: 2; }
+.faded { fill: #1a7f37; fill-opacity: 0.5; stroke: #1a7f37; stroke-opacity: 0.25; stroke-width: 4px; }
+.inherit { stroke: #bf8700; stroke-width: 3px; fill: #fff8c5; }
+</style>
+</head>
+<body>
+<div class="row">
+<span class="blue"><svg class="icon" viewBox="0 0 16 16" fill="black"><path d="M8 1l2 5h5l-4 3 1.5 5L8 11l-4.5 3L5 9 1 6h5z"></path></svg></span>
+<span class="red"><svg class="icon" viewBox="0 0 16 16"><path fill="green" d="M2 2h12v12H2z"></path></svg></span>
+<svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26"></circle><circle cx="32" cy="32" r="18"></circle></svg>
+<svg class="icon outline" viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="6"></rect></svg>
+<svg class="icon faded" viewBox="0 0 48 48"><circle cx="24" cy="24" r="18"></circle></svg>
+<svg class="icon inherit" viewBox="0 0 48 48"><g><rect x="8" y="8" width="32" height="32"></rect></g></svg>
+</div>
+<p>Text after the pictures</p>
+</body>
+</html>

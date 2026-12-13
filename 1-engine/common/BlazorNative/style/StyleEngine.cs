@@ -792,6 +792,8 @@ namespace BlazorNative.Style
                 if (Restyled != null && (change != StyleChange.None || (_keyframesFlipped && NamesAnimation(element.Style))
                                          || (Flipped(unrendered) && ReachesAnimator(element.Style, unrendered))))
                     CallRestyled(element, before, element.Style, unrendered);
+                if (change != StyleChange.None && element.Namespace == ElementNamespace.Svg)
+                    change = StyleChange.Layout;        // an inline svg's picture is made from its styles when the box tree is built (Web-Pages-Plan.md WE14)
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)
@@ -1087,8 +1089,9 @@ namespace BlazorNative.Style
             CssDeclaration[] inline = StyleAttribute(element);
             bool isRoot = element.Parent is Document;
             CssValue? ratio = AttributeRatio(element);
+            CssDeclaration[] hints = SvgHints(element);
             CacheKey key = default;
-            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && ratio == null
+            bool cacheable = UseMatchedPropertiesCache && !isRoot && parent != null && ratio == null && hints == null
                              && (inline.Length == 0 || UseStyleAttributeCache && element.StyleAttributeShared)
                              && !MatchedInheritNonInherited() && !KeyedGroupIsPrivate(parent);
             if (cacheable)
@@ -1110,6 +1113,17 @@ namespace BlazorNative.Style
                 _declared[(int)CssProperty.AspectRatio] = ratio.Value;      // a presentational hint: below every rule
                 _declaredState[(int)CssProperty.AspectRatio] = 1;
                 _declaredGroups |= 1 << (int)CssProperties.Group(CssProperty.AspectRatio);
+            }
+            if (hints != null)
+            {
+                foreach (CssDeclaration hint in hints)
+                {
+                    if (hint.IsCustom || _declaredState[(int)hint.Property] != 0)
+                        continue;
+                    _declared[(int)hint.Property] = hint.Value;     // a presentation attribute: below every rule (SVG 2 §6.6)
+                    _declaredState[(int)hint.Property] = 1;
+                    _declaredGroups |= 1 << (int)CssProperties.Group(hint.Property);
+                }
             }
             ComputedStyle previous = element.Style;
             CustomProperties custom = CascadeCustom(parentCustom, inline, element.CustomProperties);
@@ -1209,6 +1223,34 @@ namespace BlazorNative.Style
             return CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.Auto), CssValue.FromNumber(width), CssValue.FromNumber(height)]));
         }
 
+        /// <summary>The presentation attributes an SVG element's paint takes (SVG 2 §6.6), most of them never present.</summary>
+        private static readonly string[] SvgPresentationAttributes = ["fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity"];
+
+        private readonly Dictionary<string, CssDeclaration[]> _svgHints = new Dictionary<string, CssDeclaration[]>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// An SVG element's presentation attributes as declarations (Web-Pages-Plan.md WE14), applied below every rule; null
+        /// for an element without any. Parsed once per text; a value CSS does not take is dropped without a diagnostic.
+        /// </summary>
+        private CssDeclaration[] SvgHints(Element element)
+        {
+            if (element.Namespace != ElementNamespace.Svg)
+                return null;
+            System.Text.StringBuilder text = null;
+            foreach (string name in SvgPresentationAttributes)
+            {
+                int atom = _atoms.Find(name);
+                if (atom != AtomTable.None && element.GetAttribute(atom) is { } value)
+                    (text ??= new System.Text.StringBuilder()).Append(name).Append(':').Append(value).Append(';');
+            }
+            if (text == null)
+                return null;
+            string key = text.ToString();
+            if (!_svgHints.TryGetValue(key, out CssDeclaration[] hints))
+                _svgHints[key] = hints = CssStyleSheet.ParseStyleAttribute(key, "(presentation attributes)", _atoms, new Diagnostics(), out _);
+            return hints;
+        }
+
         private CssDeclaration[] StyleAttribute(Element element)
         {
             string text = element.GetAttribute(KnownAtoms.Style);
@@ -1279,11 +1321,19 @@ namespace BlazorNative.Style
                     Apply(entry.Rule.Declarations, important: false);
             }
             Apply(inline, important: false);
+            bool layered = false;
             foreach (RuleEntry entry in _matched)
             {
                 if (entry.Origin == CssOrigin.Author && entry.HasImportant)
-                    Apply(entry.Rule.Declarations, important: true);
+                {
+                    if (entry.Layered)
+                        layered = true;
+                    else
+                        Apply(entry.Rule.Declarations, important: true);
+                }
             }
+            if (layered)
+                ApplyLayeredImportant();
             Apply(inline, important: true);
             foreach (RuleEntry entry in _matched)
             {
@@ -1292,6 +1342,28 @@ namespace BlazorNative.Style
             }
             if (PerformanceDiagnostics.Enabled)
                 _cascade = _cascade.Add(start);
+        }
+
+        private readonly List<RuleEntry> _important = new List<RuleEntry>();
+
+        /// <summary>
+        /// Important declarations of layered rules, applied again in the order they win (CSS Cascade 5 §6.4): over the
+        /// unlayered ones applied first, earlier layers last.
+        /// </summary>
+        private void ApplyLayeredImportant()
+        {
+            _important.Clear();
+            foreach (RuleEntry entry in _matched)
+            {
+                if (entry.Origin != CssOrigin.Author || !entry.HasImportant)
+                    continue;
+                int at = _important.Count;
+                while (at > 0 && _important[at - 1].ImportantPriority > entry.ImportantPriority)
+                    at--;
+                _important.Insert(at, entry);
+            }
+            foreach (RuleEntry entry in _important)
+                Apply(entry.Rule.Declarations, important: true);
         }
 
         private void Apply(CssDeclaration[] declarations, bool important)

@@ -97,7 +97,9 @@ public class IncrementalTests
         {
             foreach (Element element in Targets(document))
                 SetStyle(element, "background-color: #12ab34; border-top-color: #fe0000; color: #0000c8; opacity: 0.5; border-top-left-radius: 3px");
-        }, ViewChange.Repainted);
+        }, InlineSvg(page) ? ViewChange.LaidOut : ViewChange.Repainted);       // an inline svg's picture follows its colour through layout
+
+    private static bool InlineSvg(string page) => File.ReadAllText(Repository.ReferencePages(page + ".html")).Contains("<svg", StringComparison.Ordinal);
 
     [Theory]
     [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]

@@ -502,7 +502,10 @@ namespace BlazorNative.Images
             }
         }
 
-        /// <summary>An element as XML: its attributes (the root's <c>color</c> the CSS colour), its elements and text.</summary>
+        /// <summary>Attributes the computed style writes instead (Web-Pages-Plan.md WE14): CSS and presentation attributes have cascaded into it.</summary>
+        private static readonly string[] Cascaded = ["color", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "style"];
+
+        /// <summary>An element as XML: its attributes, its computed colour and paint in place of what cascaded into them, its elements and text.</summary>
         private static void WriteSvg(Element element, System.Text.StringBuilder markup, uint color, bool root)
         {
             AtomTable atoms = element.Document.Atoms;
@@ -510,14 +513,25 @@ namespace BlazorNative.Images
             for (int i = 0; i < element.AttributeCount; i++)
             {
                 string name = atoms.Name(element.AttributeName(i));
-                if (root && name == "color")
+                if (Array.IndexOf(Cascaded, name) >= 0)
                     continue;
+                // The strict markup parser keeps names as written lower-case; SVG's are case-sensitive (HTML §13.2.6.1's adjustments).
+                name = name switch { "viewbox" => "viewBox", "preserveaspectratio" => "preserveAspectRatio", _ => name };
                 markup.Append(' ').Append(name).Append("=\"");
                 Escape(element.AttributeValue(i), markup);
                 markup.Append('"');
             }
-            if (root)
-                markup.Append(" color=\"#").Append((color >> 8).ToString("x6")).Append('"');
+            if (element.Style is { } style)
+            {
+                Hex(markup, "color", style.Color.Rgba);
+                Paint(markup, "fill", style.Fill);
+                Paint(markup, "stroke", style.Stroke);
+                markup.Append(" stroke-width=\"").Append(style.StrokeWidth.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
+                markup.Append(" fill-opacity=\"").Append(style.FillOpacity.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
+                markup.Append(" stroke-opacity=\"").Append(style.StrokeOpacity.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
+            }
+            else if (root)
+                Hex(markup, "color", color);
             markup.Append('>');
             for (Node child = element.FirstChild; child != null; child = child.NextSibling)
             {
@@ -527,6 +541,19 @@ namespace BlazorNative.Images
                     Escape(text.Data, markup);
             }
             markup.Append("</").Append(atoms.Name(element.Tag)).Append('>');
+
+            static void Hex(System.Text.StringBuilder markup, string name, uint rgba)
+                => markup.Append(' ').Append(name).Append("=\"#").Append(rgba.ToString("x8")).Append('"');
+
+            static void Paint(System.Text.StringBuilder markup, string name, Css.CompactValue paint)
+            {
+                if (paint.IsKeyword(Css.CssKeywords.None))
+                    markup.Append(' ').Append(name).Append("=\"none\"");
+                else if (paint.IsKeyword(Css.CssKeywords.Currentcolor))
+                    markup.Append(' ').Append(name).Append("=\"currentColor\"");
+                else
+                    Hex(markup, name, paint.Rgba);
+            }
         }
 
         private static void Escape(string text, System.Text.StringBuilder markup)

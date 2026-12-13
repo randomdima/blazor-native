@@ -255,6 +255,8 @@ namespace BlazorNative.Css
                 CssGrammar.BorderWidth => KeywordOf(start, BorderWidthKeywords, out value) || Length(start, negative: false, out value),
                 CssGrammar.Color => Color(start, end, out value),
                 CssGrammar.Alpha => Alpha(start, out value),
+                CssGrammar.SvgLength => NonNegativeNumber(start, out value) ? (value = CssValue.Length(value.Number, CssUnit.Px)).Kind == CssValueKind.Length : LengthPercentage(start, negative: false, out value),
+                CssGrammar.SvgPaint => KeywordOr(start, CssKeywords.None, out value) || Color(start, end, out value),
                 CssGrammar.FontSize => KeywordOf(start, FontSizeKeywords, out value) || LengthPercentage(start, negative: false, out value),
                 CssGrammar.FontWeight => FontWeight(start, out value),
                 CssGrammar.LineHeight => KeywordOr(start, CssKeywords.Normal, out value) || NonNegativeNumber(start, out value) || LengthPercentage(start, negative: false, out value),

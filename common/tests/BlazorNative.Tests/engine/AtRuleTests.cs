@@ -17,17 +17,24 @@ public class AtRuleTests
         return Tree.ById(document, "a");
     }
 
-    /// <summary>A layered rule loses to an unlayered one whatever its specificity (CSS Cascade 5 §6.4); layers among themselves tie (Tech-Debt E31).</summary>
+    /// <summary>
+    /// Layers in the order first declared, a later one over an earlier one whatever the specificity, a layer's sublayers below
+    /// its own rules, unlayered rules over all, and important declarations in the reverse order (CSS Cascade 5 §6.4).
+    /// </summary>
     [Fact]
-    public void LayeredRulesApplyBelowUnlayeredOnes()
+    public void LayersApplyInTheirDeclaredOrderAndImportantReversesIt()
     {
         Element a = Load("""
             @layer base, theme;
-            @layer base { #a.box { width: 10px } div { height: 10px } }
-            div { width: 20px }
-            @layer theme { @media (min-width: 1px) { #a { height: 30px } } }
+            @layer theme { div { width: 20px; height: 20px !important } }
+            @layer base { #a.box { width: 10px; height: 10px !important } }
+            @layer theme.sub { #a { margin-left: 5px } }
+            @layer theme { div { margin-left: 7px } }
+            div { padding-left: 3px }
+            @layer theme { #a { padding-left: 9px } }
             """, out _);
-        Assert.Equal((20f, 30f), (a.Style!.Width.Number, a.Style!.Height.Number));
+        Assert.Equal((20f, 10f), (a.Style!.Width.Number, a.Style!.Height.Number));
+        Assert.Equal((7f, 3f), (a.Style!.MarginLeft.Number, a.Style!.PaddingLeft.Number));
     }
 
     [Theory]
