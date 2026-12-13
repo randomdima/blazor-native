@@ -167,7 +167,7 @@ public class SvgImageTests
         Assert.Equal(count, images.Count);
     }
 
-    /// <summary>The blazorwasm template's loader: inline svg whose circles close themselves parses, and is laid out as plain elements.</summary>
+    /// <summary>The blazorwasm template's loader: inline svg whose circles close themselves parses, its elements in the SVG namespace.</summary>
     [Fact]
     public void InlineSvgParsesWithoutBreakingThePage()
     {
@@ -187,7 +187,8 @@ public class SvgImageTests
         Element app = Tree.ById(document, "app");
         Assert.Equal(2, Children(app.FirstElementChild!));
         Assert.Equal(2, Children(app));
-        Assert.Contains(Enumerable.Range(0, diagnostics.Count), i => diagnostics[i].Message.StartsWith("inline <svg> is not drawn", StringComparison.Ordinal));
+        Assert.Equal(ElementNamespace.Svg, app.FirstElementChild!.Namespace);
+        Assert.Equal(ElementNamespace.Svg, app.FirstElementChild!.FirstElementChild!.Namespace);
     }
 
     private static int Children(Element parent)

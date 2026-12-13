@@ -233,8 +233,9 @@ namespace BlazorNative.Parsing
             }
             if (foreign)
             {
-                if (!inForeign)
-                    _diagnostics.Warn(Locate(start), $"inline <{_atoms.Name(tag)}> is not drawn (SVG is drawn as an image only); its elements are laid out as plain ones");
+                element.Namespace = inForeign ? ((Element)_current).Namespace : _atoms.Name(tag) == "svg" ? ElementNamespace.Svg : ElementNamespace.MathML;
+                if (!inForeign && element.Namespace == ElementNamespace.MathML)
+                    _diagnostics.Warn(Locate(start), "inline <math> is not drawn; its elements are laid out as plain ones");
             }
             else if (!KnownAtoms.IsKnownElement(tag) && !KnownAtoms.IsCustomElementName(_atoms.Name(tag)))
                 _diagnostics.Warn(Locate(start), $"<{_atoms.Name(tag)}> is not an element the engine knows; it is laid out as a plain element");

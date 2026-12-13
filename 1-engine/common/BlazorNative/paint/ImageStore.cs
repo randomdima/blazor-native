@@ -477,6 +477,72 @@ namespace BlazorNative.Images
             return id;
         }
 
+        /// <summary>
+        /// The id of an inline <c>svg</c> element's picture (Web-Pages-Plan.md WE12: GitHub's octicons): its subtree written as
+        /// markup and read by the SVG parser, as an <c>img</c>'s SVG is, with <paramref name="color"/> (its CSS colour) for
+        /// <c>currentColor</c>. Identical markup shares one image; -1 for markup outside what the parser reads.
+        /// </summary>
+        public int InlineSvg(Element svg, uint color)
+        {
+            var markup = new System.Text.StringBuilder("inline-svg:");
+            WriteSvg(svg, markup, color, root: true);
+            string source = markup.ToString();
+            if (_bySource.TryGetValue(source, out int id))
+                return id;
+            try
+            {
+                SvgDocument vector = SvgDocument.Parse(System.Text.Encoding.UTF8.GetBytes(source, "inline-svg:".Length, source.Length - "inline-svg:".Length));
+                (int width, int height) = vector.NaturalSize;
+                return Add(source, new DecodedImage(width, height, Array.Empty<byte>()) { Vector = vector });
+            }
+            catch (InvalidDataException)
+            {
+                _bySource[source] = -1;
+                return -1;
+            }
+        }
+
+        /// <summary>An element as XML: its attributes (the root's <c>color</c> the CSS colour), its elements and text.</summary>
+        private static void WriteSvg(Element element, System.Text.StringBuilder markup, uint color, bool root)
+        {
+            AtomTable atoms = element.Document.Atoms;
+            markup.Append('<').Append(atoms.Name(element.Tag));
+            for (int i = 0; i < element.AttributeCount; i++)
+            {
+                string name = atoms.Name(element.AttributeName(i));
+                if (root && name == "color")
+                    continue;
+                markup.Append(' ').Append(name).Append("=\"");
+                Escape(element.AttributeValue(i), markup);
+                markup.Append('"');
+            }
+            if (root)
+                markup.Append(" color=\"#").Append((color >> 8).ToString("x6")).Append('"');
+            markup.Append('>');
+            for (Node child = element.FirstChild; child != null; child = child.NextSibling)
+            {
+                if (child is Element e)
+                    WriteSvg(e, markup, color, root: false);
+                else if (child is TextNode text)
+                    Escape(text.Data, markup);
+            }
+            markup.Append("</").Append(atoms.Name(element.Tag)).Append('>');
+        }
+
+        private static void Escape(string text, System.Text.StringBuilder markup)
+        {
+            foreach (char c in text)
+            {
+                _ = c switch
+                {
+                    '&' => markup.Append("&amp;"),
+                    '<' => markup.Append("&lt;"),
+                    '"' => markup.Append("&quot;"),
+                    _ => markup.Append(c),
+                };
+            }
+        }
+
         /// <summary>A source as a diagnostic names it: a data: URL cut short.</summary>
         private static string Shorten(string source) => source.Length > 64 && DataUrl.Is(source) ? source[..64] + "…" : source;
 

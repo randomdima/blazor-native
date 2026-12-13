@@ -181,6 +181,8 @@ namespace BlazorNative.Layout
                 LayoutBox childBox = Rent(kind, child, child.Style);
                 if (child.Tag == KnownAtoms.Img)
                     Replace(childBox, child);
+                else if (child.Namespace == ElementNamespace.Svg)
+                    InlineSvg(childBox, child);
                 else if (child.Tag == KnownAtoms.Iframe)
                     Frame(childBox, child);
                 else if (control != ControlKind.None)
@@ -579,6 +581,27 @@ namespace BlazorNative.Layout
                 box.ImageId = id;
                 box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * zoom);
                 box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * zoom);
+            }
+            box.HintWidth = Dimension(element, "width", DeviceScale);
+            box.HintHeight = Dimension(element, "height", DeviceScale);
+        }
+
+        /// <summary>
+        /// An inline <c>svg</c> (Web-Pages-Plan.md WE12): a replaced box, like an <c>img</c> of the SVG its subtree is, its
+        /// <c>width</c> and <c>height</c> attributes standing in where CSS leaves its size auto; its children make no boxes.
+        /// </summary>
+        private void InlineSvg(LayoutBox box, Element element)
+        {
+            if (box.Kind == BoxKind.Inline)
+                box.Kind = BoxKind.InlineBlock;
+            box.Replaced = true;
+            int id = _images?.InlineSvg(element, element.Style.Color.Rgba) ?? -1;
+            if (id >= 0)
+            {
+                DecodedImage image = _images[id];
+                box.ImageId = id;
+                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * DeviceScale);
+                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * DeviceScale);
             }
             box.HintWidth = Dimension(element, "width", DeviceScale);
             box.HintHeight = Dimension(element, "height", DeviceScale);

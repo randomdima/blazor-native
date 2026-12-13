@@ -7,11 +7,13 @@ internal static class Tree
 {
     /// <summary>
     /// <paramref name="element"/> and its descendants in document order, each with its path as the Chromium references
-    /// write it: <c>html:0&gt;body:0&gt;div:2</c>, the index counting same-tag siblings.
+    /// write it: <c>html:0&gt;body:0&gt;div:2</c>, the index counting same-tag siblings; an inline <c>svg</c>'s descendants are not walked.
     /// </summary>
     public static IEnumerable<(string Path, Element Element)> Elements(Element element, string path)
     {
         yield return (path, element);
+        if (element.Namespace == ElementNamespace.Svg)
+            yield break;                                    // an inline svg is one picture; the references stop there too
         var counts = new Dictionary<int, int>();
         for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
         {

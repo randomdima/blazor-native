@@ -21,6 +21,7 @@ namespace BlazorNative.Css
             ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
             head, title, meta, link, style, script, base { display: none; }
             slot { display: contents; }
+            svg:not(:root) { overflow: hidden; }
             [hidden] { display: none; }
 
             body { margin: 8px; }

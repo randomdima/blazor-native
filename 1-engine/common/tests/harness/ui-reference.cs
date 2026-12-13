@@ -152,6 +152,7 @@ static class UiReference
           function walk(element, path) {
             out.push({ path: path, tag: element.localName, box: box(element.getBoundingClientRect()) });
             styles.push({ path: path, style: computedOf.get(element) });
+            if (element.namespaceURI === "http://www.w3.org/2000/svg") return;   // an inline svg is one picture to the engine
             const counts = {};
             let text = 0;
             for (const child of element.childNodes) {

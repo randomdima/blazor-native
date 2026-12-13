@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Inline SVG</title>
+<style>
+/* Inline svg drawn as a picture of its subtree (Web-Pages-Plan.md WE12), as GitHub's octicons are: fill="currentColor"
+   from the CSS colour, the width and height attributes or CSS sizes, the viewBox scaled, inline in text and as blocks.
+   Left out (Tech-Debt E13): fill and stroke set from CSS, use, text, gradients. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; background: #ffffff; color: #1f2328; }
+p { margin: 0 0 16px; }
+.octicon { vertical-align: text-bottom; }
+.blue { color: #0969da; }
+.green { color: #1a7f37; }
+.big { width: 48px; height: 48px; }
+.block { display: block; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<p><svg class="octicon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z"></path></svg> Code
+<span class="blue"><svg class="octicon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm9.78-2.22-5.5 5.5a.749.749 0 0 1-1.06 0l-2-2a.749.749 0 1 1 1.06-1.06l1.47 1.47 4.97-4.97a.749.749 0 1 1 1.06 1.06Z"></path></svg> Issues</span>
+<span class="green"><svg class="octicon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"></path></svg> Star</span></p>
+<svg class="block big blue" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="8" cy="8" r="7"></circle></svg>
+<svg class="block" width="120" height="40" viewBox="0 0 120 40"><rect x="0" y="0" width="120" height="40" rx="6" fill="#ddf4ff"></rect><line x1="10" y1="20" x2="110" y2="20" stroke="#cf222e" stroke-width="4"></line></svg>
+<p>Text after the pictures</p>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "page": "59-inline-svg",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,192]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,160]},
+    {"path":"html:0>body:0>p:0","tag":"p","box":[16,16,608,16]},
+    {"path":"html:0>body:0>p:0>svg:0","tag":"svg","box":[16,16,16,16]},
+    {"path":"html:0>body:0>p:0>#text:0","text":" Code\n","lines":[[32,16,41.25,16]]},
+    {"path":"html:0>body:0>p:0>span:0","tag":"span","box":[73.25,16,60.359375,16]},
+    {"path":"html:0>body:0>p:0>span:0>svg:0","tag":"svg","box":[73.25,16,16,16]},
+    {"path":"html:0>body:0>p:0>span:0>#text:0","text":" Issues","lines":[[89.25,16,44.359375,16]]},
+    {"path":"html:0>body:0>p:0>span:1","tag":"span","box":[137.5,16,45.578125,16]},
+    {"path":"html:0>body:0>p:0>span:1>svg:0","tag":"svg","box":[137.5,16,16,16]},
+    {"path":"html:0>body:0>p:0>span:1>#text:0","text":" Star","lines":[[153.5,16,29.578125,16]]},
+    {"path":"html:0>body:0>svg:0","tag":"svg","box":[16,48,48,48]},
+    {"path":"html:0>body:0>svg:1","tag":"svg","box":[16,108,120,40]},
+    {"path":"html:0>body:0>p:1","tag":"p","box":[16,160,608,16]},
+    {"path":"html:0>body:0>p:1>#text:0","text":"Text after the pictures","lines":[[16,160,133.84375,16]]}
+  ]
+}

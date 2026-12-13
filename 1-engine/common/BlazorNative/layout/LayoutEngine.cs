@@ -94,7 +94,7 @@ namespace BlazorNative.Layout
                 Counters.Reset();
             Pass = Pass == int.MaxValue ? 1 : Pass + 1;
             long start = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
-            Root = Builder.Build(document.DocumentElement, Images, PoisonRecycledBoxes);
+            Root = Builder.Build(document.DocumentElement, Images ??= new Images.ImageStore(), PoisonRecycledBoxes);
             long built = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             Positioned.Begin();
             Flex.Begin();

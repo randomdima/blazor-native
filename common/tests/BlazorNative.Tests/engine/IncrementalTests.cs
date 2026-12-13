@@ -14,11 +14,12 @@ namespace BlazorNative.Tests;
 public class IncrementalTests
 {
     /// <remarks>
-    /// Background images join the store as they are first painted (Hosting-Model-Plan HM4), so their ids follow what each
-    /// view painted first: a tile's image is named by its size and kind instead.
+    /// Background images join the store as they are first painted (Hosting-Model-Plan HM4), and an inline svg's picture as
+    /// its markup is first laid out (Web-Pages-Plan WE12), so their ids follow what each view met first: such an image is
+    /// named by its size and kind instead.
     /// </remarks>
     private static string Dump(DocumentView view)
-        => System.Text.RegularExpressions.Regex.Replace(DisplayListDump.Write(view.List, TextPorts.Vendored), @"(tiles \S+ \S+) #(\d+)", m =>
+        => System.Text.RegularExpressions.Regex.Replace(DisplayListDump.Write(view.List, TextPorts.Vendored), @"((?:tiles|image) \S+ \S+) #(\d+)", m =>
         {
             Images.DecodedImage image = view.Layout.Images[int.Parse(m.Groups[2].Value)];
             return $"{m.Groups[1].Value} {(image.Vector != null ? "svg" : "png")} {image.Width}x{image.Height}";
@@ -31,8 +32,16 @@ public class IncrementalTests
     private static void AssertSameAsFresh(DocumentView fresh, DocumentView view, string after = "")
     {
         AssertSameText(Dump(fresh), Dump(view), "display list" + after);
-        AssertSameText(BoxTreeDump.Write(fresh.Layout, fresh.Document), BoxTreeDump.Write(view.Layout, view.Document), "box tree" + after);
+        AssertSameText(Boxes(fresh), Boxes(view), "box tree" + after);
     }
+
+    /// <summary>The box tree, an image named as <see cref="Dump"/> names it.</summary>
+    private static string Boxes(DocumentView view)
+        => System.Text.RegularExpressions.Regex.Replace(BoxTreeDump.Write(view.Layout, view.Document), @"ImageId=(\d+)", m =>
+        {
+            Images.DecodedImage image = view.Layout.Images[int.Parse(m.Groups[1].Value)];
+            return $"Image={(image.Vector != null ? "svg" : "png")}:{image.Width}x{image.Height}";
+        });
 
     private static void AssertSameText(string expected, string actual, string what)
     {

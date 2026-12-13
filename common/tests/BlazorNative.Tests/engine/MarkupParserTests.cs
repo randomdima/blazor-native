@@ -130,6 +130,8 @@ public class MarkupParserTests
     private static void Walk(Element element, string path, List<string> nodes)
     {
         nodes.Add(path);
+        if (element.Namespace == ElementNamespace.Svg)
+            return;                                         // the references stop at an inline svg, one picture
         var counts = new Dictionary<int, int>();
         AtomTable atoms = element.Document.Atoms;
         bool textCounts = element.Tag is not (KnownAtoms.Style or KnownAtoms.Script or KnownAtoms.Title);
