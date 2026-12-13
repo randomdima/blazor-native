@@ -919,7 +919,7 @@ namespace BlazorNative.Layout
                     lineAvailable -= intrudeLeft + (floatLeft + available - r);
                 }
                 int end = -1;
-                bool forced = false;
+                bool forced = false, firstTooWide = false;
                 BeginWidth(start);
                 // The opportunities after the start, then the text's end; those white-space does not allow are gone (Prepare).
                 for (int b = breakIndex; b <= _breaks.Count; b++)
@@ -929,6 +929,8 @@ namespace BlazorNative.Layout
                         continue;
                     if (end >= 0 && WidthTo(position, text) > lineAvailable)
                         break;
+                    if (end < 0 && besideFloats)
+                        firstTooWide = WidthTo(position, text) > lineAvailable;     // the running width goes forward only
                     end = position;
                     forced = mandatory;
                     if (mandatory)
@@ -936,7 +938,7 @@ namespace BlazorNative.Layout
                 }
                 if (end < 0)
                     end = text.Length;
-                if (besideFloats && WidthTo(end, text) > lineAvailable && floats.NextBottom(floatTop + y) is var below && below != int.MaxValue)
+                if (firstTooWide && floats.NextBottom(floatTop + y) is var below && below != int.MaxValue)
                 {
                     // Too narrow beside the floats: the line moves down past the nearest of them (§9.5).
                     y = below - floatTop;

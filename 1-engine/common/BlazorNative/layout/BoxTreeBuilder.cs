@@ -16,6 +16,9 @@ namespace BlazorNative.Layout
     {
         private ImageStore _images;
 
+        /// <summary>The floats of the inline box just built, for its parent's list (<see cref="ArrangeFlow"/>).</summary>
+        private readonly List<LayoutBox> _hoisted = new List<LayoutBox>();
+
         /// <summary>The device pixel ratio images' natural sizes and size attributes, in CSS px, are zoomed by (<see cref="LayoutEngine.DeviceScale"/>).</summary>
         public float DeviceScale { get; set; } = 1;
 
@@ -41,6 +44,7 @@ namespace BlazorNative.Layout
         {
             _images = images;
             _depth = 0;
+            _hoisted.Clear();
             if (poison)
             {
                 for (int i = 0; i < _rented; i++)
@@ -198,6 +202,11 @@ namespace BlazorNative.Layout
                     diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported; laid out as if inline");
                 }
                 children.Add(childBox);
+                if (_hoisted.Count > 0)
+                {
+                    children.AddRange(_hoisted);
+                    _hoisted.Clear();
+                }
             }
             if (element.AfterStyle != null)
                 children.Add(Generated(element, element.AfterStyle, PseudoElement.After, flexContainer));
@@ -247,7 +256,14 @@ namespace BlazorNative.Layout
         {
             if (box.Kind == BoxKind.Inline)
             {
-                Adopt(box, children);
+                // A float inside an inline box goes up to the block container around it, after the inline box (Tech-Debt E33).
+                foreach (LayoutBox child in children)
+                {
+                    if (FloatContext.IsFloat(child))
+                        _hoisted.Add(child);
+                    else
+                        Adopt(box, child);
+                }
                 return;
             }
             if (flexContainer)
