@@ -886,11 +886,18 @@ namespace BlazorNative.Layout
         /// </summary>
         private int BreakLines(LayoutBox box, ReadOnlySpan<char> text, int available, int definiteHeight)
         {
+            // Floats beside the lines (Web-Pages-Plan.md WE13): the context and this box's origin in it, read before the atoms'
+            // layouts above changed them.
+            FloatContext current = engine.Floats, floats = current is { Count: > 0 } ? current : null;
+            int floatLeft = engine.FloatX + box.ContentLeft, floatTop = engine.FloatY + box.ContentTop;
+            int estimatedHeight = floats != null ? LineHeight(box.Style) : 0;
+            engine.Floats = null;
             foreach (Item item in _items)
             {
                 if (item.Kind == ItemKind.Atomic)
                     engine.Block.Layout(item.Box, available, definiteHeight, shrinkToFit: true);
             }
+            engine.Floats = current;
             List<Placed> line = _line;
             _lineItem = 0;
             int y = 0, start = SkipSpaces(0, text), breakIndex = 0;
@@ -903,6 +910,14 @@ namespace BlazorNative.Layout
                 while (_lineItem < _items.Count && _items[_lineItem].Start < start && _items[_lineItem].End <= start)
                     _lineItem++;
                 int lineAvailable = first ? available - indent : available;
+                int intrudeLeft = 0;
+                bool besideFloats = false;
+                if (floats != null)
+                {
+                    (int l, int r, besideFloats) = floats.Band(floatTop + y, estimatedHeight, floatLeft, floatLeft + available);
+                    intrudeLeft = l - floatLeft;
+                    lineAvailable -= intrudeLeft + (floatLeft + available - r);
+                }
                 int end = -1;
                 bool forced = false;
                 BeginWidth(start);
@@ -921,6 +936,12 @@ namespace BlazorNative.Layout
                 }
                 if (end < 0)
                     end = text.Length;
+                if (besideFloats && WidthTo(end, text) > lineAvailable && floats.NextBottom(floatTop + y) is var below && below != int.MaxValue)
+                {
+                    // Too narrow beside the floats: the line moves down past the nearest of them (§9.5).
+                    y = below - floatTop;
+                    continue;
+                }
                 if (_containerWraps)
                     end = CutOverflowingWord(box, start, end, lineAvailable, text);
                 while (breakIndex < _breaks.Count && _breaks[breakIndex].Position <= end)
@@ -931,7 +952,7 @@ namespace BlazorNative.Layout
                 if (!forced && end < text.Length)
                     SplitHangingSpaces(line, text);
                 int lineIndent = first ? indent : 0;
-                int height = PlaceLine(box, line, y, lineIndent + Offset(box, lineAvailable, lineWidth));
+                int height = PlaceLine(box, line, y, lineIndent + intrudeLeft + Offset(box, lineAvailable, lineWidth));
                 if (lineWidth > lineAvailable && Ellipsizes(box))
                     Ellipsize(box, line, lineIndent, lineAvailable);
                 y += height;

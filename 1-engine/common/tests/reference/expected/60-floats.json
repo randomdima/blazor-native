@@ -1,0 +1,29 @@
+{
+  "page": "60-floats",
+  "viewport": [640,480],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,224]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,192]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[16,16,600,80]},
+    {"path":"html:0>body:0>div:0>div:0","tag":"div","box":[16,16,60,50]},
+    {"path":"html:0>body:0>div:0>div:1","tag":"div","box":[84,20,80,30]},
+    {"path":"html:0>body:0>div:0>div:2","tag":"div","box":[556,16,60,50]},
+    {"path":"html:0>body:0>div:0>p:0","tag":"p","box":[16,16,600,80]},
+    {"path":"html:0>body:0>div:0>p:0>#text:0","text":"Lines beside floats are shortened by them on each side, and the text wraps in the space left between the floats until it runs past their bottoms, where the lines take the whole width of the box again as they should.","lines":[[172,18,374.359375,16],[172,38,378.21875,16],[76,58,466.171875,16],[16,78,75.5,16]]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[16,112,600,40]},
+    {"path":"html:0>body:0>div:1>div:0","tag":"div","box":[528,116,80,30]},
+    {"path":"html:0>body:0>div:1>div:1","tag":"div","box":[16,112,500,20]},
+    {"path":"html:0>body:0>div:1>p:0","tag":"p","box":[16,112,600,40]},
+    {"path":"html:0>body:0>div:1>p:0>#text:0","text":"Centred text in shortened lines, below a float that did not fit beside the first.","lines":[[36.46875,134,463.046875,16]]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[16,168,600,40]},
+    {"path":"html:0>body:0>div:2>div:0","tag":"div","box":[16,168,60,50]},
+    {"path":"html:0>body:0>div:2>div:1","tag":"div","box":[36,168,580,40]},
+    {"path":"html:0>body:0>div:2>div:1>div:0","tag":"div","box":[556,168,60,50]},
+    {"path":"html:0>body:0>div:2>div:1>p:0","tag":"p","box":[36,168,580,40]},
+    {"path":"html:0>body:0>div:2>div:1>p:0>#text:0","text":"A nested block shares its parent's floats: its lines avoid the left float outside it and the right float inside it.","lines":[[76,170,473.484375,16],[76,190,163.4375,16]]}
+  ]
+}

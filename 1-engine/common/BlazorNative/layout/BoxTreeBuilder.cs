@@ -763,6 +763,8 @@ namespace BlazorNative.Layout
             counters.Adopted();
             child.Parent = parent;
             parent.Children.Add(child);
+            if (child.FloatsInside || FloatContext.IsFloat(child))
+                parent.FloatsInside = true;
         }
 
         /// <summary>

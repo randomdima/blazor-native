@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x480">
+<title>Floats</title>
+<style>
+/* Float placement and lines beside floats (CSS 2.2 §9.5, Web-Pages-Plan.md WE13): left and right floats stacking side
+   by side, a float too wide for what is left moving below, lines shortened beside floats and running under them once
+   past, text-align in a shortened line, floats with margins, and a float in a nested block sharing its parent's context. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.box { width: 600px; margin-bottom: 16px; background: #f6f8fa; }
+.l { float: left; background: #0969da; }
+.r { float: right; background: #cf222e; }
+.a { width: 60px; height: 50px; }
+.b { width: 80px; height: 30px; margin: 4px 8px; }
+.wide { width: 500px; height: 20px; background: #1a7f37; float: left; }
+.center { text-align: center; }
+p { margin: 0; }
+.nested { margin-left: 20px; }
+</style>
+</head>
+<body>
+<div class="box">
+<div class="l a"></div><div class="l b"></div><div class="r a"></div>
+<p>Lines beside floats are shortened by them on each side, and the text wraps in the space left between the floats until it runs past their bottoms, where the lines take the whole width of the box again as they should.</p>
+</div>
+<div class="box">
+<div class="r b"></div><div class="wide"></div>
+<p class="center">Centred text in shortened lines, below a float that did not fit beside the first.</p>
+</div>
+<div class="box">
+<div class="l a"></div>
+<div class="nested"><div class="r a"></div><p>A nested block shares its parent's floats: its lines avoid the left float outside it and the right float inside it.</p></div>
+</div>
+</body>
+</html>

@@ -144,6 +144,7 @@ namespace BlazorNative.Layout
             InlineContent = false;
             StaticX = StaticY = 0;
             CollapsesThrough = false;
+            FloatsInside = false;
             _fragments?.Clear();
             _pieces?.Clear();
             _ellipses?.Clear();
@@ -190,6 +191,7 @@ namespace BlazorNative.Layout
             InlineContent = true;
             StaticX = StaticY = Garbage;
             CollapsesThrough = true;
+            FloatsInside = true;
             var fragment = new TextFragment(new LayoutRect(Garbage, Garbage, -Garbage, -Garbage), 0, 1);
             _fragments?.Add(fragment);
             _pieces?.Add(fragment.Rect);
@@ -273,6 +275,9 @@ namespace BlazorNative.Layout
 
         /// <summary>No border, padding, height or content: its top and bottom margins adjoin and collapse through it.</summary>
         internal bool CollapsesThrough;
+
+        /// <summary>A float among the box's descendants (Web-Pages-Plan.md WE13): its layout places floats, so it is not memoised.</summary>
+        internal bool FloatsInside;
 
         /// <summary>A text run's fragments, or an inline box's pieces, one per line it is on, relative to its container's border box.</summary>
         /// <remarks>Reading makes no list: most boxes have one of the two kinds, or neither (Performance-Plan.md P4).</remarks>

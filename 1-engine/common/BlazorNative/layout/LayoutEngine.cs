@@ -45,6 +45,28 @@ namespace BlazorNative.Layout
         internal TableLayout Table { get; }
         private BoxTreeBuilder Builder { get; }
 
+        /// <summary>
+        /// The float context the box being laid out is in, null outside any (Web-Pages-Plan.md WE13), and that box's border-box
+        /// origin in its root's coordinates: set by a block container around each child's layout.
+        /// </summary>
+        internal FloatContext Floats;
+        internal int FloatX, FloatY;
+
+        private readonly List<FloatContext> _floatPool = new List<FloatContext>();
+        private int _floatsRented;
+
+        /// <summary>An empty context for a formatting-context root with floats inside, given back by <see cref="ReturnFloats"/>.</summary>
+        internal FloatContext RentFloats()
+        {
+            if (_floatsRented == _floatPool.Count)
+                _floatPool.Add(new FloatContext());
+            FloatContext floats = _floatPool[_floatsRented++];
+            floats.Clear();
+            return floats;
+        }
+
+        internal void ReturnFloats() => _floatsRented--;
+
         /// <summary>The box tree's root, valid until the next <see cref="Layout"/>, which recycles its boxes (<see cref="LayoutBox"/>).</summary>
         public LayoutBox Root { get; private set; }
 
@@ -93,6 +115,7 @@ namespace BlazorNative.Layout
             if (measured)
                 Counters.Reset();
             Pass = Pass == int.MaxValue ? 1 : Pass + 1;
+            (Floats, _floatsRented) = (null, 0);
             long start = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             Root = Builder.Build(document.DocumentElement, Images ??= new Images.ImageStore(), PoisonRecycledBoxes);
             long built = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;

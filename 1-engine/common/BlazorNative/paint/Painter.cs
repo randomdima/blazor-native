@@ -388,8 +388,8 @@ namespace BlazorNative.Paint
                     if (style.OverflowX.Keyword != CssKeywords.Visible)
                         flags |= Clipping;
                 }
-                if (box.Kind == BoxKind.InlineBlock || flexItem)
-                    flags |= Atomic;
+                if (box.Kind == BoxKind.InlineBlock || flexItem || Layout.FloatContext.IsFloat(box))
+                    flags |= Atomic;                                // a float paints as an atomic box does (CSS 2.2 Appendix E, step 5)
                 if (MayShow(style.BackgroundColor) || HasImages(style)
                     || style.BoxShadow.Kind == CssValueKind.Shadow
                     || style.BorderTopWidth.Number + style.BorderRightWidth.Number + style.BorderBottomWidth.Number + style.BorderLeftWidth.Number > 0

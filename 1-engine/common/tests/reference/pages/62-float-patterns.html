@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x480">
+<title>Float patterns</title>
+<style>
+/* What pages do with floats (Web-Pages-Plan.md WE13): a menu of floated list items, a media object (a floated picture
+   and text beside it), a footer with a count floated left and a button floated right (TodoMVC's), two columns floated
+   with percentage widths, and a float holding a nested float. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+ul.menu { list-style: none; margin: 0 0 16px; padding: 0; background: #24292f; overflow: hidden; width: 600px; }
+ul.menu li { float: left; }
+ul.menu a { display: block; padding: 8px 12px; color: #ffffff; text-decoration: none; }
+.media { width: 600px; margin-bottom: 16px; overflow: hidden; }
+.media .pic { float: left; width: 64px; height: 64px; margin-right: 12px; background: #8250df; }
+.media p { margin: 0; }
+.footer { width: 570px; padding: 10px 15px; height: 20px; border-top: 1px solid #e6e6e6; text-align: center; position: relative; margin-bottom: 16px; }
+.count { float: left; text-align: left; }
+.filters { position: absolute; left: 0; right: 0; margin: 0; padding: 0; list-style: none; }
+.filters li { display: inline; margin: 0 4px; }
+.clear { float: right; position: relative; line-height: 20px; border: 0; background: none; padding: 0; font: inherit; }
+.cols { width: 600px; }
+.cols::after { content: ""; display: table; clear: both; }
+.col { float: left; width: 50%; height: 40px; }
+.c1 { background: #ddf4ff; }
+.c2 { background: #fff8c5; }
+.outer { float: right; width: 200px; background: #eaeef2; margin-top: 8px; }
+.outer .in { float: left; width: 50px; height: 30px; background: #1a7f37; }
+</style>
+</head>
+<body>
+<ul class="menu"><li><a href="#">Home</a></li><li><a href="#">Docs</a></li><li><a href="#">Blog</a></li></ul>
+<div class="media"><div class="pic"></div><p>A media object: the picture floats left and the text runs beside it, wrapping within the space the float leaves, and the box holds the float.</p></div>
+<div class="footer"><span class="count"><strong>2</strong> items left</span><ul class="filters"><li><a href="#">All</a></li><li><a href="#">Active</a></li></ul><button class="clear">Clear completed</button></div>
+<div class="cols"><div class="col c1"></div><div class="col c2"></div></div>
+<div class="outer"><div class="in"></div>text beside the nested float</div>
+</body>
+</html>

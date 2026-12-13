@@ -362,9 +362,18 @@ namespace BlazorNative.Style
                 computed[(int)CssProperty.OverflowY] = Paired(y);
             }
 
-            // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, and flex items; a table's parts become blocks.
+            // A float (CSS 2.2 §9.7): none for an absolutely positioned box and the root; the logical sides as the physical ones.
             int position = computed[(int)CssProperty.Position].Keyword;
-            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || flexItem)
+            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed)
+                computed[(int)CssProperty.Float] = CssValue.FromKeyword(CssKeywords.None);
+            else if (computed[(int)CssProperty.Float].Keyword is CssKeywords.InlineStart or CssKeywords.InlineEnd)
+                computed[(int)CssProperty.Float] = CssValue.FromKeyword(computed[(int)CssProperty.Float].Keyword == CssKeywords.InlineStart ? CssKeywords.Left : CssKeywords.Right);
+            if (computed[(int)CssProperty.Clear].Keyword is CssKeywords.InlineStart or CssKeywords.InlineEnd)
+                computed[(int)CssProperty.Clear] = CssValue.FromKeyword(computed[(int)CssProperty.Clear].Keyword == CssKeywords.InlineStart ? CssKeywords.Left : CssKeywords.Right);
+            bool floated = computed[(int)CssProperty.Float].Keyword != CssKeywords.None;
+
+            // Blockification (CSS Display §2.7): the root, absolutely positioned boxes, floats and flex items; a table's parts become blocks.
+            if (isRoot || position is CssKeywords.Absolute or CssKeywords.Fixed || flexItem || floated)
             {
                 int display = computed[(int)CssProperty.Display].Keyword;
                 int blockified = display switch

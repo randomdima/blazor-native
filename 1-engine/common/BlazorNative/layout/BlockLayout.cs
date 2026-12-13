@@ -64,7 +64,9 @@ namespace BlazorNative.Layout
                    || ScrollContainer(box, style.OverflowX)
                    || style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed
                    || style.IsFlexContainer
-                   || box.Parent.Style.IsFlexContainer;
+                   || box.Parent.Style.IsFlexContainer
+                   || (box.Element != null && style.Display.Keyword == CssKeywords.FlowRoot)
+                   || FloatContext.IsFloat(box);
         }
 
         /// <summary>
@@ -321,7 +323,8 @@ namespace BlazorNative.Layout
             int seen = kind is ContentKind.Flex or ContentKind.Table || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
             int bottomEdge = box.PaddingBottom + box.BorderBottom;
             ref LayoutMemo memo = ref box.Memo;
-            bool memoise = engine.UseMemoisation;
+            // Floats beside the box, or placed by it in a context it shares, make its layout depend on more than its constraints.
+            bool memoise = engine.UseMemoisation && !(box.FloatsInside || (engine.Floats is { Count: > 0 } && !EstablishesContext(box)));
             if (memoise)
             {
                 int pass = engine.Pass;
@@ -543,6 +546,15 @@ namespace BlazorNative.Layout
             bool bottomAdjoins = !context && box.BorderBottom == 0 && box.PaddingBottom == 0 && heightAuto;
             throughTop = throughBottom = default;
 
+            // The float context (Web-Pages-Plan.md WE13): a formatting-context root starts its own, in its own coordinates;
+            // any other box shares its parent's, placed at the origin the parent gave it.
+            FloatContext outer = engine.Floats;
+            int outerX = engine.FloatX, outerY = engine.FloatY;
+            FloatContext floats = context ? (box.FloatsInside ? engine.RentFloats() : null) : outer ?? (box.FloatsInside ? engine.RentFloats() : null);
+            bool owns = floats != null && floats != outer;
+            int originX = context ? 0 : outerX, originY = context ? 0 : outerY;
+            int left = originX + box.ContentLeft, right = left + contentWidth;
+
             int y = box.ContentTop;
             var pending = default(CollapsedMargin);
             bool first = true;
@@ -556,44 +568,133 @@ namespace BlazorNative.Layout
                     engine.Positioned.Defer(child);
                     continue;
                 }
-                Layout(child, contentWidth, contentHeight);
-                child.X = box.ContentLeft + child.MarginLeft;
-                if (child.CollapsesThrough)
+                if (floats != null && FloatContext.IsFloat(child))
+                {
+                    PlaceFloat(child, floats, contentWidth, contentHeight, originY + y + (first && topAdjoins ? 0 : pending.Value), left, right, originX, originY);
+                    continue;
+                }
+                int hypothetical = y + (first && topAdjoins ? 0 : pending.With(EstimatedMarginTop(child, contentWidth)).Value);
+                int clearance = floats != null && FloatContext.ClearOf(child) != CssKeywords.None ? floats.ClearY(FloatContext.ClearOf(child)) - originY : int.MinValue;
+                bool cleared = clearance > hypothetical;
+                int placedY = cleared ? clearance : hypothetical;
+                int floatsBefore = floats?.Count ?? 0;
+                bool besideFloats = floats != null && floats.Count > 0 && (EstablishesContext(child) || child.Replaced);
+                if (besideFloats)
+                    placedY = LayoutBesideFloats(child, floats, contentWidth, contentHeight, placedY, left, right, originX, originY);
+                else
+                {
+                    (engine.Floats, engine.FloatX, engine.FloatY) = (floats, left + EstimatedMarginLeft(child, contentWidth), originY + placedY);
+                    Layout(child, contentWidth, contentHeight);
+                    child.X = box.ContentLeft + child.MarginLeft;
+                }
+                if (cleared)
+                {
+                    // Clearance (§9.5.2): the border edge goes below the floats, and no margin collapses across it.
+                    child.Y = besideFloats ? placedY : clearance;
+                    InheritBaselines(box, child);
+                    y = child.Y + child.Height;
+                    pending = child.CollapsedBottom;
+                    first = false;
+                }
+                else if (child.CollapsesThrough)
                 {
                     pending = pending.With(child.CollapsedTop);
                     child.Y = y + pending.Value;
                     if (first && topAdjoins)
                         child.Y = y;
-                    continue;
-                }
-                CollapsedMargin before = pending.With(child.CollapsedTop);
-                if (first && topAdjoins)
-                {
-                    throughTop = before;
-                    child.Y = y;
                 }
                 else
-                    child.Y = y + before.Value;
-                InheritBaselines(box, child);
-                y = child.Y + child.Height;
-                pending = child.CollapsedBottom;
-                first = false;
+                {
+                    CollapsedMargin before = pending.With(child.CollapsedTop);
+                    if (first && topAdjoins)
+                    {
+                        throughTop = before;
+                        child.Y = y;
+                    }
+                    else
+                        child.Y = y + before.Value;
+                    if (besideFloats)
+                        child.Y = Math.Max(child.Y, placedY);
+                    InheritBaselines(box, child);
+                    y = child.Y + child.Height;
+                    pending = child.CollapsedBottom;
+                    first = false;
+                }
+                // Floats the child placed at its estimated place move with it to where margin collapsing put it.
+                if (floats != null && !besideFloats)
+                    floats.Shift(floatsBefore, originX + child.X - (left + EstimatedMarginLeft(child, contentWidth)), child.Y - placedY);
             }
+            (engine.Floats, engine.FloatX, engine.FloatY) = (outer, outerX, outerY);
+            // A formatting-context root's auto height holds its floats (§10.6.7).
+            int floatsBottom = owns && heightAuto ? floats.Bottom - box.ContentTop : 0;
+            if (owns)
+                engine.ReturnFloats();
             if (first)
             {
                 // Nothing but boxes margins collapse through: their margins join this box's own, top and bottom.
                 if (topAdjoins)
                     throughTop = pending;
-                box.CollapsesThrough = topAdjoins && bottomAdjoins && box.Element != null
+                box.CollapsesThrough = topAdjoins && bottomAdjoins && box.Element != null && floatsBottom <= 0
                                        && Resolve(box.Style.MinHeight, contentHeight).GetValueOrDefault() == 0;
-                return 0;
+                return Math.Max(0, floatsBottom);
             }
             if (bottomAdjoins)
             {
                 throughBottom = pending;
-                return y - box.ContentTop;
+                return Math.Max(y - box.ContentTop, floatsBottom);
             }
-            return y + pending.Value - box.ContentTop;
+            return Math.Max(y + pending.Value - box.ContentTop, floatsBottom);
+        }
+
+        /// <summary>A child's top margin before its layout resolves it: where its floats are placed until its own place is known.</summary>
+        private static int EstimatedMarginTop(LayoutBox child, int containingWidth)
+            => child.Element != null ? Resolve(child.Style.MarginTop, containingWidth) ?? 0 : 0;
+
+        private static int EstimatedMarginLeft(LayoutBox child, int containingWidth)
+            => child.Element != null ? Resolve(child.Style.MarginLeft, containingWidth) ?? 0 : 0;
+
+        /// <summary>
+        /// A float (§9.5.1): laid out shrink-to-fit in its own formatting context, cleared as it asks, then placed in
+        /// <paramref name="floats"/> no higher than <paramref name="top"/>, within the containing block [left, right).
+        /// </summary>
+        private void PlaceFloat(LayoutBox child, FloatContext floats, int contentWidth, int contentHeight, int top, int left, int right, int originX, int originY)
+        {
+            engine.Floats = null;
+            Layout(child, contentWidth, contentHeight, shrinkToFit: true);
+            engine.Floats = floats;
+            if (FloatContext.ClearOf(child) != CssKeywords.None)
+                top = Math.Max(top, floats.ClearY(FloatContext.ClearOf(child)));
+            int width = child.MarginLeft + child.Width + child.MarginRight, height = child.MarginTop + child.Height + child.MarginBottom;
+            (int x, int y) = floats.Place(child.Style.Float.Keyword == CssKeywords.Left, Math.Max(0, width), Math.Max(0, height), top, left, right);
+            child.X = x - originX + child.MarginLeft;
+            child.Y = y - originY + child.MarginTop;
+        }
+
+        /// <summary>
+        /// A formatting-context root (or a replaced box) beside floats (§9.5): its border box may not overlap them, so it is
+        /// laid out in the space they leave at its place, moved down past them where it does not fit; returns its top.
+        /// </summary>
+        private int LayoutBesideFloats(LayoutBox child, FloatContext floats, int contentWidth, int contentHeight, int top, int left, int right, int originX, int originY)
+        {
+            engine.Floats = null;
+            while (true)
+            {
+                (int l, int r, bool beside) = floats.Band(originY + top, 1, left, right);
+                if (child.Element != null)
+                    BoxModel(child, contentWidth);
+                int content = UsedWidth(child, contentWidth, r - l, contentHeight, shrinkToFit: false, autoMargins: true);
+                int marginBox = child.MarginLeft + child.Width + child.MarginRight;
+                int next = floats.NextBottom(originY + top);
+                if (beside && marginBox > r - l && next != int.MaxValue)
+                {
+                    top = next - originY;
+                    continue;
+                }
+                LayoutAtContentWidth(child, content, contentWidth, contentHeight, forcedHeight: -1);
+                child.X = l - originX + child.MarginLeft;
+                engine.Floats = floats;
+                return top;
+            }
         }
 
         /// <summary>A block container's first baseline is its first in-flow child's that has one, its last the last such child's.</summary>

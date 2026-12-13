@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x600">
+<title>Clearance and formatting contexts</title>
+<style>
+/* Clearance and block formatting contexts (CSS 2.2 §9.5.2, §10.6.7; Web-Pages-Plan.md WE13): clear left, right and both;
+   a clearfix's ::after; overflow: hidden and display: flow-root containing their floats; a formatting context beside a
+   float narrowed to the space it leaves; a float's own content in its own context; a float inside an inline-block. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.row { width: 600px; margin-bottom: 12px; background: #f6f8fa; }
+.l { float: left; width: 80px; height: 40px; background: #0969da; }
+.r { float: right; width: 100px; height: 60px; background: #cf222e; }
+.cl { clear: left; background: #ddf4ff; }
+.cr { clear: right; background: #fff8c5; }
+.cb { clear: both; background: #dafbe1; }
+.fix::after { content: ""; display: table; clear: both; }
+.hidden { overflow: hidden; }
+.root { display: flow-root; }
+.bfc { overflow: hidden; background: #fbefff; height: 30px; }
+.inner { float: left; padding: 4px; background: #ffebe9; }
+.ib { display: inline-block; width: 200px; background: #eaeef2; vertical-align: top; }
+p { margin: 0; }
+</style>
+</head>
+<body>
+<div class="row"><div class="l"></div><div class="r"></div><p class="cl">cleared left</p><p class="cr">cleared right</p></div>
+<div class="row"><div class="l"></div><div class="r"></div><p class="cb">cleared both</p></div>
+<div class="row fix"><div class="l"></div><div class="r"></div></div>
+<div class="row hidden"><div class="r"></div><p>overflow hidden holds its floats</p></div>
+<div class="row root"><div class="l"></div><p>flow-root holds its floats</p></div>
+<div class="row"><div class="l"></div><div class="bfc">a context beside a float</div></div>
+<div class="row"><div class="inner">float with text that shrinks to fit</div><p>after</p><p class="cb">below</p></div>
+<div class="row fix"><div class="ib"><div class="l"></div>inline-block with a float inside it and text</div></div>
+</body>
+</html>

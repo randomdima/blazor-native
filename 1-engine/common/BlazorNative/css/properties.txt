@@ -22,8 +22,11 @@
 
 # ---- box
 # Tables (CSS 2.1 §17, Hosting-Model-Plan HM6): table and inline-table, and the parts a table holds.
-display | not | box | keyword: block inline inline-block flex inline-flex list-item none contents table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
+display | not | box | keyword: block inline inline-block flow-root flex inline-flex list-item none contents table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
 position | not | box | keyword: static relative absolute fixed sticky | static
+# Floats (CSS 2.2 §9.5, Web-Pages-Plan.md WE13): inline-start and inline-end compute to left and right (left to right only).
+float | not | box | keyword: none left right inline-start inline-end | none
+clear | not | box | keyword: none left right both inline-start inline-end | none
 top right bottom left | not | inset | length-percentage-auto | auto
 width height | not | size | size | auto
 min-width min-height | not | size | min-size | auto
