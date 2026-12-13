@@ -52,7 +52,7 @@ namespace BlazorNative
 
         /// <summary>
         /// <see cref="Load"/> over an asynchronous port (Browser-Requirements.md WR11, WR12), the document shown before its
-        /// images arrive: what blocks rendering in a browser is awaited (the head's sheets, their imports, the TrueType and
+        /// images arrive: what blocks rendering in a browser is awaited (the document's sheets, their imports, the TrueType and
         /// OpenType sources of their <c>@font-face</c>s), then the view is made, its images fetched and placed as they
         /// arrive (<see cref="ImageStore.Follow"/>), and sheets a later change links read when they arrive. Null, with the
         /// parser's errors, for markup the strict parser refuses. A port that is not <see cref="IResourcePort.Asynchronous"/>
@@ -75,8 +75,8 @@ namespace BlazorNative
         /// <summary>
         /// <see cref="LoadAsync(string, string, ITextPort, IResourcePort, Diagnostics, CancellationToken)"/> for a document
         /// already parsed, or being parsed (the HTML parser's, Browser-Requirements.md WR2): the sheets awaited are those
-        /// its head names now; a sheet element the parser adds to the head later is read when it arrives, as any change to
-        /// the head's sheets is (<see cref="DocumentSheets"/>).
+        /// it names now; a sheet element the parser adds later is read when it arrives, as any change to the document's
+        /// sheets is (<see cref="DocumentSheets"/>).
         /// </summary>
         public static async Task<DocumentView> LoadAsync(string location, Document document, ITextPort text, IResourcePort resources, Diagnostics diagnostics, CancellationToken cancellation = default)
         {

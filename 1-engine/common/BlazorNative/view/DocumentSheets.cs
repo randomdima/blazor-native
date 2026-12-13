@@ -7,10 +7,11 @@ using BlazorNative.Images;
 namespace BlazorNative
 {
     /// <summary>
-    /// A document's style sheets, followed: the user agent's, then those its head's <c>style</c> and
-    /// <c>link rel="stylesheet"</c> elements give, in order, each with its <c>@import</c>s first (<see cref="DocumentLoader.AddSheet"/>).
-    /// <see cref="Refresh"/> reads them again when the head's sheet elements changed (Tech-Debt E16) or the port's content
-    /// behind a loaded sheet did (<see cref="HostedResources"/>, Mirror-Plan.md N3), loading only what changed.
+    /// A document's style sheets, followed: the user agent's, then those its <c>style</c> and <c>link rel="stylesheet"</c>
+    /// elements give, in tree order, in the head or the body as HTML applies them (Web-Pages-Plan.md WE11), each with its
+    /// <c>@import</c>s first (<see cref="DocumentLoader.AddSheet"/>). <see cref="Refresh"/> reads them again when the sheet
+    /// elements changed (Tech-Debt E16) or the port's content behind a loaded sheet did (<see cref="HostedResources"/>,
+    /// Mirror-Plan.md N3), loading only what changed.
     /// </summary>
     /// <remarks>
     /// <see cref="List"/> is the list a <see cref="Style.StyleEngine"/> is made with; after a <see cref="Refresh"/> that
@@ -24,14 +25,15 @@ namespace BlazorNative
         private readonly AtomTable _atoms;
         private readonly Diagnostics _diagnostics;
         private readonly string _sourceName;
-        private readonly List<HeadSheet> _head = new List<HeadSheet>();
-        private int _version;
+        private readonly List<ElementSheet> _sheets = new List<ElementSheet>();
+        private readonly List<Element> _elements = new List<Element>();
+        private int _version, _elementsVersion = -1;
 
         /// <summary>
-        /// A <c>style</c> or <c>link rel="stylesheet"</c> of the head: its text or URL when read, the sheets it gave (imports
+        /// A <c>style</c> or <c>link rel="stylesheet"</c> of the document: its text or URL when read, the sheets it gave (imports
         /// first), their content's versions then, and the locations it named that were still on their way (<see cref="FetchedResources"/>).
         /// </summary>
-        private sealed class HeadSheet(Element element, string key, CssStyleSheet[] sheets, int[] versions, string[] pending)
+        private sealed class ElementSheet(Element element, string key, CssStyleSheet[] sheets, int[] versions, string[] pending)
         {
             public readonly Element Element = element;
             public readonly string Key = key;
@@ -53,24 +55,40 @@ namespace BlazorNative
             Read();
         }
 
-        /// <summary>The sheets in cascade order: the user agent's, then the head's.</summary>
+        /// <summary>The sheets in cascade order: the user agent's, then the document's.</summary>
         public List<CssStyleSheet> List { get; }
 
         public string BaseLocation { get; }
         public IResourcePort Resources { get; }
 
-        private Element Head => _document.DocumentElement?.FirstElementChild is { Tag: KnownAtoms.Head } head ? head : null;
+        /// <summary>
+        /// The document's <c>style</c> and <c>link</c> elements in tree order, looked for again only when one entered or left
+        /// its tree (<see cref="Document.SheetElementsVersion"/>); a link that is not a sheet yet is kept, as its <c>rel</c> may change.
+        /// </summary>
+        private List<Element> Elements()
+        {
+            if (_elementsVersion == _document.SheetElementsVersion)
+                return _elements;
+            _elementsVersion = _document.SheetElementsVersion;
+            _elements.Clear();
+            for (Node node = _document.FirstChild; node != null; node = FlatTree.NextInShadow(node, _document))
+            {
+                if (node is Element { Tag: KnownAtoms.Style or KnownAtoms.Link } element)
+                    _elements.Add(element);
+            }
+            return _elements;
+        }
 
         /// <summary>
-        /// Reads the sheets again where the head's sheet elements or the content behind a loaded sheet changed; whether
-        /// <see cref="List"/> changed. Allocates nothing while neither did: a look at the head's children and the port's version.
+        /// Reads the sheets again where the sheet elements or the content behind a loaded sheet changed; whether
+        /// <see cref="List"/> changed. Allocates nothing while neither did: a look at the sheet elements and the port's version.
         /// </summary>
         public bool Refresh()
         {
             int version = Resources.Version;
             bool contentChanged = version != _version;
             _version = version;
-            if (!HeadChanged() && !(contentChanged && ContentChanged()))
+            if (!ElementsChanged() && !(contentChanged && ContentChanged()))
                 return false;
             Read();
             return true;
@@ -84,23 +102,23 @@ namespace BlazorNative
             return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
         }
 
-        private bool HeadChanged()
+        private bool ElementsChanged()
         {
             int seen = 0;
-            for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
+            foreach (Element element in Elements())
             {
                 if (SheetKey(element) is not { } key)
                     continue;
-                if (seen >= _head.Count || _head[seen].Element != element || _head[seen].Key != key)
+                if (seen >= _sheets.Count || _sheets[seen].Element != element || _sheets[seen].Key != key)
                     return true;
                 seen++;
             }
-            return seen != _head.Count;
+            return seen != _sheets.Count;
         }
 
         private bool ContentChanged()
         {
-            foreach (HeadSheet sheet in _head)
+            foreach (ElementSheet sheet in _sheets)
             {
                 if (Stale(sheet))
                     return true;
@@ -108,7 +126,7 @@ namespace BlazorNative
             return false;
         }
 
-        private bool Stale(HeadSheet sheet)
+        private bool Stale(ElementSheet sheet)
         {
             for (int i = 0; i < sheet.Sheets.Length; i++)
             {
@@ -123,19 +141,19 @@ namespace BlazorNative
             return false;
         }
 
-        /// <summary>The head's sheets read again: those of elements unchanged since, whose content did not change, kept; the others loaded.</summary>
+        /// <summary>The sheets read again: those of elements unchanged since, whose content did not change, kept; the others loaded.</summary>
         private void Read()
         {
-            HeadSheet[] previous = [.. _head];
-            _head.Clear();
+            ElementSheet[] previous = [.. _sheets];
+            _sheets.Clear();
             List.RemoveRange(1, List.Count - 1);
             var loaded = new List<CssStyleSheet>();
             var pending = new List<string>();
-            for (Element element = Head?.FirstElementChild; element != null; element = element.NextElementSibling)
+            foreach (Element element in Elements())
             {
                 if (SheetKey(element) is not { } key)
                     continue;
-                HeadSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key && !Stale(p));
+                ElementSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key && !Stale(p));
                 if (sheet == null)
                 {
                     loaded.Clear();
@@ -144,9 +162,9 @@ namespace BlazorNative
                         DocumentLoader.AddSheet(CssStyleSheet.Parse(key, _sourceName, CssOrigin.Author, _atoms, _diagnostics, BaseLocation), Resources, _atoms, _diagnostics, loaded, pending);
                     else
                         DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, _diagnostics, loaded, pending);
-                    sheet = new HeadSheet(element, key, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)], [.. pending]);
+                    sheet = new ElementSheet(element, key, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)], [.. pending]);
                 }
-                _head.Add(sheet);
+                _sheets.Add(sheet);
                 List.AddRange(sheet.Sheets);
             }
         }

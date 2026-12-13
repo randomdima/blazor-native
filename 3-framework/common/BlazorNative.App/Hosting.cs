@@ -141,7 +141,7 @@ public sealed class UiPage
     private string SourceName => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path;
 
     /// <summary>
-    /// Before an update (<see cref="Render"/> calls it): the head's stylesheets followed, a sheet added, changed or taken
+    /// Before an update (<see cref="Render"/> calls it): the document's stylesheets followed, a sheet added, changed or taken
     /// out, or one whose hosted content changed, restyling the page (Tech-Debt E16, <see cref="DocumentSheets"/>), and the
     /// images begun since the page was built placed as they arrive, and live images registered, removed or resized
     /// followed (<see cref="ImageStore.FollowLive"/>); whether anything changed. New diagnostics are in

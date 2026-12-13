@@ -61,7 +61,7 @@ namespace BlazorNative.Mirror
     /// Flow control (ER16): each <see cref="Apply"/> applies whole batches up to <see cref="MaxBytesPerFrame"/> (at least
     /// one), so batches that come faster than frames are coalesced into one update and the rest wait; a guest whose
     /// queue stays over <see cref="FloodBytes"/> is reported, and the host may <see cref="Close"/> it. The view is made
-    /// with the first batch and follows its head's sheets as the guest changes them (<see cref="DocumentSheets"/>).
+    /// with the first batch and follows its sheets as the guest changes them (<see cref="DocumentSheets"/>).
     /// </para>
     /// <para>On the host's UI thread only.</para>
     /// </remarks>

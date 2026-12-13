@@ -1,6 +1,7 @@
 using System.Text;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Html;
 using BlazorNative.Images;
 using BlazorNative.Style;
 
@@ -64,6 +65,46 @@ public class StyleSheetImportTests
         DocumentLoader.LoadSheet("loop.css", "https://app.invalid/", resources, atoms, diagnostics, sheets);
         Assert.Equal(17, sheets.Count);                                         // the cycle cut, reported
         Assert.Contains("imports nested 16 deep", diagnostics[diagnostics.Count - 1].Message);
+    }
+
+    /// <summary>
+    /// <c>style</c> and <c>link</c> elements in the body apply as the head's do, in tree order (Web-Pages-Plan.md WE11: GitHub
+    /// links its React sheets in the body); one a script adds or takes out restyles at the next update, while one in a
+    /// shadow tree or a detached subtree is not the document's, and a refresh with nothing changed allocates nothing.
+    /// </summary>
+    [Fact]
+    public void SheetsInTheBodyApplyInTreeOrderAndFollowTheTree()
+    {
+        var resources = new MemoryResources(new() { ["https://app.invalid/late.css"] = "#a { width: 30px; }" });
+        Document document = HtmlParser.Parse("""
+            <!DOCTYPE html><html><head><style>#a { width: 10px; height: 10px; }</style></head>
+            <body><div id="a"></div><div id="host"></div><link rel="stylesheet" href="late.css"><style>#a { height: 20px; }</style></body></html>
+            """);
+        DocumentView view = DocumentLoader.Load("https://app.invalid/index.html", document, TextPorts.Vendored, resources, new Diagnostics());
+        view.Update(800, 600);
+        Element a = document.GetElementById("a")!, body = (Element)a.Parent!;
+        Assert.Equal((30f, 20f), (a.Style!.Width.Number, a.Style!.Height.Number));
+
+        Element style = document.CreateElement("style");
+        style.AppendChild(document.CreateText("#a { width: 40px; }"));
+        Element detached = document.CreateElement("div");
+        detached.AppendChild(style);
+        Assert.False(view.RefreshSheets());
+        body.AppendChild(detached);
+        Assert.True(view.RefreshSheets());
+        view.Update(800, 600);
+        Assert.Equal(40f, a.Style!.Width.Number);
+        body.RemoveChild(detached);
+        Assert.True(view.RefreshSheets());
+        view.Update(800, 600);
+        Assert.Equal(30f, a.Style!.Width.Number);
+
+        document.GetElementById("host")!.AttachShadow(ShadowRootMode.Open).AppendChild(style);
+        Assert.False(view.RefreshSheets());
+        view.RefreshSheets();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(view.RefreshSheets());
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact]

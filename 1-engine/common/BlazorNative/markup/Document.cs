@@ -156,6 +156,12 @@ namespace BlazorNative.Dom
         /// </summary>
         public int TreeVersion { get; internal set; }
 
+        /// <summary>
+        /// Bumped when a <c>style</c> or <c>link</c> element enters or leaves the document's tree: <see cref="DocumentSheets"/>
+        /// looks for its sheet elements again only then.
+        /// </summary>
+        internal int SheetElementsVersion { get; set; }
+
         /// <summary>Whether an element of the document ever had a shadow root attached: dirty marks and style walk the flat tree from then on.</summary>
         public bool HasShadowRoots { get; internal set; }
 

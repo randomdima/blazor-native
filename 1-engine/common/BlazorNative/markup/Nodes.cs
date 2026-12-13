@@ -251,6 +251,7 @@ namespace BlazorNative.Dom
             else
                 LastChild = child;
             ChildrenChanged();
+            SheetElementsMayChange(child);
             if (OwnerDocument.HasShadowRoots)
                 ShadowAssignmentsMayChange(child);
             // The new node is styled from scratch; this node's boxes change; its siblings may match structural selectors differently.
@@ -390,6 +391,8 @@ namespace BlazorNative.Dom
                 FirstChild = child;
             LastChild = child;
             ChildrenChanged();
+            if (child is Element { Tag: KnownAtoms.Style or KnownAtoms.Link })
+                OwnerDocument.SheetElementsVersion++;
             child.Flags = NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty;
             Flags |= NodeFlags.ChildStyleDirty | NodeFlags.ChildLayoutDirty;
         }
@@ -403,6 +406,7 @@ namespace BlazorNative.Dom
             bool siblings = TestsSiblingsOf(child);
             (Element after, Element before) = siblings ? (child.NextElementSibling, child.PreviousElementSibling) : (null, null);
             Element slot = OwnerDocument.HasShadowRoots ? FlatTree.SlotOf(child) : null;
+            SheetElementsMayChange(child);
             Unlink(child);
             if (OwnerDocument.HasShadowRoots)
             {
@@ -434,6 +438,33 @@ namespace BlazorNative.Dom
         }
 
         private Document OwnerDocument => this as Document ?? Document;
+
+        /// <summary>
+        /// Counts a change of the document's sheet elements (<see cref="Document.SheetElementsVersion"/>) when
+        /// <paramref name="child"/>, linked into or out of the document's own tree (not a shadow tree's or a detached one's),
+        /// is or holds a <c>style</c> or <c>link</c> element.
+        /// </summary>
+        private void SheetElementsMayChange(Node child)
+        {
+            if (child is not Element element || !InDocumentTree())
+                return;
+            for (Node node = element; node != null; node = FlatTree.NextInShadow(node, element))
+            {
+                if (node is Element { Tag: KnownAtoms.Style or KnownAtoms.Link })
+                {
+                    OwnerDocument.SheetElementsVersion++;
+                    return;
+                }
+            }
+        }
+
+        private bool InDocumentTree()
+        {
+            ParentNode root = this;
+            while (root.Parent != null)
+                root = root.Parent;
+            return root is Document;
+        }
 
         /// <summary>
         /// A child inserted or removed where shadow trees are (Web-Pages-Plan.md WE7): under a host, or a subtree with a slot
