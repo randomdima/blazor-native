@@ -71,6 +71,9 @@ namespace BlazorNative.Css
         /// it is featureless: a compound with it matches only the host, and its other tests are <see cref="SimpleSelector.Arguments"/>.
         /// </summary>
         Host,
+
+        /// <summary><c>:defined</c> (HTML §4.16.3): an element that is not a custom element waiting for its definition (<see cref="Element.IsDefined"/>).</summary>
+        Defined,
     }
 
     /// <summary>
@@ -623,6 +626,8 @@ namespace BlazorNative.Css
                     return MatchesNth(simple, element);
                 case SimpleSelectorKind.Host:
                     return false;          // only through MatchesCompound, as the host from its shadow tree
+                case SimpleSelectorKind.Defined:
+                    return element.IsDefined;
             }
             string value = element.GetAttribute(simple.Atom);
             if (value == null)

@@ -142,4 +142,25 @@ public class ShadowTreeTests
         view.Update(400, 300);
         Assert.Equal(0, view.Frames.Count);
     }
+    /// <summary>WE8: <c>:defined</c> matches every element but a custom one until the host application says it is defined.</summary>
+    [Fact]
+    public void DefinedMatchesCustomElementsOnceTheHostSaysSo()
+    {
+        Document document = HtmlParser.Parse("<body><x-card id=card>card</x-card><p id=p>p</p></body>");
+        var diagnostics = new Diagnostics();
+        var sheets = new List<CssStyleSheet>
+        {
+            UserAgentStyleSheet.Parse(document.Atoms, diagnostics),
+            CssStyleSheet.Parse(":not(:defined) { display: none; } p:defined { height: 10px; }", "page", CssOrigin.Author, document.Atoms, diagnostics),
+        };
+        var view = new DocumentView(document, new StyleEngine(document.Atoms, sheets, 800, 600, diagnostics), new LayoutEngine(TextPorts.Vendored, diagnostics));
+        view.Update(800, 600);
+        Element card = document.GetElementById("card")!;
+        Assert.False(card.IsDefined);
+        Assert.False(view.Layout.HasBox(card));
+        Assert.Equal(10, view.Layout.BoxOf(document.GetElementById("p")!).Height / 64);
+        card.IsDefined = true;
+        view.Update(800, 600);
+        Assert.True(view.Layout.HasBox(card));
+    }
 }

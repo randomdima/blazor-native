@@ -71,6 +71,7 @@ The engine's only parser was strict (Design.md §3.5): `MarkupParser.Parse` refu
 | WE4 | Script points (WR3): a pause at each script's end tag, resumed by the browser; `document.write` at the insertion point, nested scripts in written text | Unit tests: the tree stops at the script, a write lands after it, scripts run in document order with written ones nested, a blocking script pauses. **Done 2026-12-12** |
 | WE6 | `noscript` hidden while scripting is on (the browser's WP5): the document says whether scripting is enabled, and the user agent sheet adds HTML §15.3.1's rule for it | A scripting document's `noscript` takes no space, over an author's rule too; a document without scripting renders it as before |
 | WE7 | Shadow trees (WR32, the browser's WP6): shadow roots on elements, named slots, the flat tree for style, layout and dirty marks, each tree's own rules with `:host`, `::slotted()` and `::part()` crossing the boundary in the cascade's context order; and a removed frame's document released | Unit tests: a host renders its shadow tree with its children where slots assign them; each tree's rules style it alone and the outer wins at the boundary; changes in either tree restyle and lay out again; a removed `iframe`'s view is forgotten |
+| WE8 | `:defined` (the browser's WP6 investigation: GitHub's `querySelectorAll(':not(:defined),…')` threw eight times) | A custom element is not `:defined` until the host application says it is defined; every other element is |
 
 **WE1 (2026-12-12).** Asked for by the browser's NET1 (its network layer over `HttpClient`), to close its Tech-Debt B1.
 
@@ -115,4 +116,11 @@ The engine's only parser was strict (Design.md §3.5): `MarkupParser.Parse` refu
 - **Proof:** `ShadowTreeTests` (4).
 - **Gate:** `Test`: tree checks clean, `BlazorNative.Tests` 2,617 passing. `UiReferenceCheck`: unchanged. `Templates -p:TemplatesRun=true`: the three templates pass. The HTML parser is unchanged.
 - **For a consumer:** new API; `DocumentFragment` can be derived from within the engine only (its constructor stays internal); a removed `iframe`'s document no longer survives to be shown again by reinserting the element.
+
+**WE8 (2026-12-13).** Asked for by the browser's page-load investigation: GitHub's scripts call `querySelectorAll(':not(:defined),react-partial,.js-sub-dependencies')`, which the selector parser refused, eight uncaught `SyntaxError`s a load; sites also hide custom elements until defined with `:not(:defined)` in their sheets.
+
+- **API** (new): `SimpleSelectorKind.Defined` (`:defined`), `Element.IsDefined`: by default true but for an HTML element whose name has a hyphen; the host application sets it when it upgrades a custom element, which restyles the element's subtree.
+- **Proof:** `ShadowTreeTests.DefinedMatchesCustomElementsOnceTheHostSaysSo`.
+- **Gate:** `Test`: 2,617 of 2,618, the one failure S129 (`WebMirrorTests`' stalled viewer, failing at WE7's commit too, the machine at a load average of 20–22; its trap recorded). Packages repacked.
+- **For a consumer:** new API only.
 

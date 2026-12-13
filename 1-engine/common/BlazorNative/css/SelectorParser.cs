@@ -313,6 +313,7 @@ namespace BlazorNative.Css
                 "disabled" => SimpleSelectorKind.Disabled,
                 "enabled" => SimpleSelectorKind.Enabled,
                 "host" => SimpleSelectorKind.Host,
+                "defined" => SimpleSelectorKind.Defined,
                 _ => null,
             };
             ElementState state = name switch

@@ -126,6 +126,25 @@ namespace BlazorNative.Dom
             return ShadowRoot;
         }
 
+        private byte _defined;
+
+        /// <summary>
+        /// Whether <c>:defined</c> matches (HTML §4.16.3): by default, unless the element is an HTML element whose name has a
+        /// hyphen (a custom element waiting for its definition); the host application sets it once it upgrades the element.
+        /// Setting it restyles the element's subtree.
+        /// </summary>
+        public bool IsDefined
+        {
+            get => _defined == 0 ? Namespace != ElementNamespace.Html || !Document.Atoms.Name(Tag).Contains('-') : _defined == 1;
+            set
+            {
+                if (IsDefined == value && _defined != 0)
+                    return;
+                _defined = value ? (byte)1 : (byte)2;
+                MarkDirty(NodeFlags.StyleDirty);
+            }
+        }
+
         /// <summary>The slot this element or text's parent's shadow root assigns it to; null when its parent is no host or assigns it nowhere.</summary>
         public Element AssignedSlot => FlatTree.SlotOf(this);
 
