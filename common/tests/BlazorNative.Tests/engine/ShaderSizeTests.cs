@@ -53,10 +53,10 @@ public sealed class ShaderSizeTests(ITestOutputHelper output)
         ["Glyph, tests RoundedClips"] = 408,
         ["Glyph, tests Transforms"] = 321,
         ["Glyph, tests RoundedClips, Transforms"] = 553,
-        ["Image, tests None"] = 301,
-        ["Image, tests RoundedClips"] = 559,
-        ["Image, tests Transforms"] = 381,
-        ["Image, tests RoundedClips, Transforms"] = 617,
+        ["Image, tests None"] = 316,                                 // a mask's tint 15 (Web-Pages-Plan WE10)
+        ["Image, tests RoundedClips"] = 573,
+        ["Image, tests Transforms"] = 396,
+        ["Image, tests RoundedClips, Transforms"] = 631,
     };
 
     [Fact]

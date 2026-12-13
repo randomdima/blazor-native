@@ -96,6 +96,8 @@ namespace BlazorNative.Paint
                         ImageTiling t = list.Tilings[command.Index];
                         dump.Append("tiles ").Append(Rect(command.Rect)).Append(" #").Append(t.Image).Append(" tile ").Append(Number(t.X)).Append(',').Append(Number(t.Y))
                             .Append(' ').Append(Number(t.Width)).Append('x').Append(Number(t.Height)).Append(" step ").Append(Number(t.StepX)).Append(',').Append(Number(t.StepY));
+                        if (t.Tint != 0)
+                            dump.Append(" tint #").Append(t.Tint.ToString("x8"));
                         break;
                     }
                     case DisplayCommandKind.PushClip:

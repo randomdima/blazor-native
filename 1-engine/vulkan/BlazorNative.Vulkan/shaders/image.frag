@@ -71,5 +71,7 @@ void main()
     vec2 uv = within / picture.tile.zw;
     // Where tiles touch, filtering wraps into the next tile as Skia's repeating shader does; the sampler clamps.
     bvec2 wraps = bvec2(step.x > 0.0 && step.x <= picture.tile.z + 1e-3, step.y > 0.0 && step.y <= picture.tile.w + 1e-3);
-    colour = (any(wraps) ? wrapped(uv, wraps) : texture(image, uv)) * opacity;
+    vec4 texel = any(wraps) ? wrapped(uv, wraps) : texture(image, uv);
+    // A mask's tint (premultiplied RGBA): that colour through the image's alpha (Web-Pages-Plan.md WE10).
+    colour = (picture.paint.w != 0u ? unpackUnorm4x8(picture.paint.w).wzyx * texel.a : texel) * opacity;
 }

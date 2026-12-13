@@ -16,6 +16,8 @@
 #   transition, animation: comma-separated items, each any-order, into the longhands' lists (CSS Transitions §2.5, Animations §3.10);
 #   background: comma-separated layers, the last with the colour, into the layer lists (CSS Backgrounds 3 §3.10);
 #   background-position: comma-separated positions of one to four values, into the x and y lists.
+#   mask: background's layer syntax without a colour, into image, position, size and repeat (CSS Masking 1 §6.13);
+#   alias: one longhand under another name, its whole value in the longhand's grammar.
 # Keywords:    keywords: K...   (atoms that grammars use besides the keyword lists)
 
 # ---- box
@@ -64,6 +66,13 @@ content | not | visual | content | normal
 # How a replaced element's image fits its content box (CSS Images 3 §5.5, §5.6): painting only.
 object-fit | not | visual | keyword: fill contain cover none scale-down | fill | paint
 object-position | not | visual | origin | 50% 50% | paint
+# Masks (CSS Masking 1 §6) as icons use them (Web-Pages-Plan.md WE10): one image layer whose alpha the background colour
+# is painted through, over the border box (Tech-Debt E32).
+mask-image | not | background | image | none | paint
+mask-position-x | not | background | position-x-list | 0% | paint
+mask-position-y | not | background | position-y-list | 0% | paint
+mask-size | not | background | size-list | auto | paint
+mask-repeat | not | background | repeat-list | repeat | paint
 # Shadows (CSS Backgrounds 3 §7): outer ones painted under the background, inset ones over it; they take no layout space.
 box-shadow | not | visual | shadow | none | paint
 visibility | inherited | visual | keyword: visible hidden | visible | paint
@@ -172,6 +181,13 @@ flex-flow = flex-direction flex-wrap | any-order
 flex = flex-grow flex-shrink flex-basis | flex
 background = background-color background-image background-position-x background-position-y background-size background-repeat background-attachment background-origin background-clip | background
 background-position = background-position-x background-position-y | background-position
+mask = mask-image mask-position-x mask-position-y mask-size mask-repeat | mask
+mask-position = mask-position-x mask-position-y | background-position
+-webkit-mask = mask-image mask-position-x mask-position-y mask-size mask-repeat | mask
+-webkit-mask-image = mask-image | alias
+-webkit-mask-position = mask-position-x mask-position-y | background-position
+-webkit-mask-size = mask-size | alias
+-webkit-mask-repeat = mask-repeat | alias
 text-decoration = text-decoration-line text-decoration-color | any-order
 outline = outline-width outline-style outline-color | any-order
 transition = transition-property transition-duration transition-timing-function transition-delay | transition

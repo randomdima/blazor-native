@@ -105,17 +105,20 @@ internal static class ChromiumFormat
                 // Property ids as their names.
                 return string.Join(", ", ((ValueList)value.Data!).Items.Select(i => i.Kind == CssValueKind.Number ? CssProperties.Name((CssProperty)(int)i.Number) : atoms.Name(i.Keyword)));
             // Background layer lists: one item per image, repeated or cut to their count (CSS Backgrounds 3 §3.1).
-            case CssProperty.BackgroundImage:
+            case CssProperty.BackgroundImage or CssProperty.MaskImage:
                 return string.Join(", ", Layers(value).Select(i => i.Kind == CssValueKind.Url ? Url((CssUrl)i.Data!) : Value(i, style, atoms)));
             case CssProperty.BackgroundPositionX or CssProperty.BackgroundPositionY or CssProperty.BackgroundAttachment or CssProperty.BackgroundOrigin
                 or CssProperty.BackgroundClip:
                 return string.Join(", ", PerLayer(value, style, 1).Select(i => Value(i[0], style, atoms)));
-            case CssProperty.BackgroundSize:
-                return string.Join(", ", PerLayer(value, style, 2).Select(i =>
+            // Chromium 158 gives no computed mask-position-x or -y.
+            case CssProperty.MaskPositionX or CssProperty.MaskPositionY:
+                return null;
+            case CssProperty.BackgroundSize or CssProperty.MaskSize:
+                return string.Join(", ", PerLayer(value, style, 2, property == CssProperty.MaskSize).Select(i =>
                     i[0].Keyword is CssKeywords.Cover or CssKeywords.Contain || (i[0].IsKeyword(CssKeywords.Auto) && i[1].IsKeyword(CssKeywords.Auto))
                         ? atoms.Name(i[0].Keyword) : $"{Value(i[0], style, atoms)} {Value(i[1], style, atoms)}"));
-            case CssProperty.BackgroundRepeat:
-                return string.Join(", ", PerLayer(value, style, 2).Select(i =>
+            case CssProperty.BackgroundRepeat or CssProperty.MaskRepeat:
+                return string.Join(", ", PerLayer(value, style, 2, property == CssProperty.MaskRepeat).Select(i =>
                     i[0].Keyword == i[1].Keyword ? atoms.Name(i[0].Keyword)
                     : i[0].IsKeyword(CssKeywords.Repeat) && i[1].IsKeyword(CssKeywords.NoRepeat) ? "repeat-x"
                     : i[0].IsKeyword(CssKeywords.NoRepeat) && i[1].IsKeyword(CssKeywords.Repeat) ? "repeat-y"
@@ -132,11 +135,11 @@ internal static class ChromiumFormat
 
     private static CssValue[] Layers(CssValue images) => images.Kind == CssValueKind.List ? ((ValueList)images.Data!).Items : [images];
 
-    /// <summary>A layer list's items, <paramref name="stride"/> a layer, for as many layers as the style has images.</summary>
-    private static IEnumerable<CssValue[]> PerLayer(CssValue list, ComputedStyle style, int stride)
+    /// <summary>A layer list's items, <paramref name="stride"/> a layer, for as many layers as the style has background (or mask) images.</summary>
+    private static IEnumerable<CssValue[]> PerLayer(CssValue list, ComputedStyle style, int stride, bool mask = false)
     {
         CssValue[] items = ((ValueList)list.Data!).Items;
-        int layers = Layers(style[CssProperty.BackgroundImage]).Length, given = items.Length / stride;
+        int layers = Layers(style[mask ? CssProperty.MaskImage : CssProperty.BackgroundImage]).Length, given = items.Length / stride;
         return Enumerable.Range(0, layers).Select(l => items.Skip(l % given * stride).Take(stride).ToArray());
     }
 

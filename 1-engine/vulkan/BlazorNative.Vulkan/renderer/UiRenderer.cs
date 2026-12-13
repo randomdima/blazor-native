@@ -50,7 +50,8 @@ namespace BlazorNative.Vulkan
         public float X, Y, Width, Height;
         public int ClipX0, ClipY0, ClipX1, ClipY1;
         public float Opacity;
-        public int Transform, RoundedClip, Unused;
+        public int Transform, RoundedClip;
+        public uint Tint;
         public float TileX, TileY, TileWidth, TileHeight;
         public float StepX, StepY, Unused1, Unused2;
     }
@@ -810,7 +811,7 @@ namespace BlazorNative.Vulkan
                             X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
                             ClipX0 = clip.X0, ClipY0 = clip.Y0, ClipX1 = clip.X1, ClipY1 = clip.Y1,
                             Opacity = opacity, Transform = transform, RoundedClip = clip.Rounded,
-                            TileX = t.X, TileY = t.Y, TileWidth = t.Width, TileHeight = t.Height, StepX = t.StepX, StepY = t.StepY,
+                            TileX = t.X, TileY = t.Y, TileWidth = t.Width, TileHeight = t.Height, StepX = t.StepX, StepY = t.StepY, Tint = Premultiplied(t.Tint),
                         });
                         Extend(Kind.Image, _imageInstances.Count - 1, clip.Rounded, transform, texture);
                         break;
@@ -1081,6 +1082,14 @@ namespace BlazorNative.Vulkan
             }
             recorder.End();
             recorder.SubmitAndWait();
+        }
+
+        /// <summary>A straight RGBA colour (0xRRGGBBAA) premultiplied, rounded as <see cref="Premultiply"/> rounds texels.</summary>
+        private static uint Premultiplied(uint rgba)
+        {
+            uint alpha = rgba & 0xFF;
+            uint Channel(int shift) => ((rgba >> shift & 0xFF) * alpha + 127) / 255 << shift;
+            return Channel(24) | Channel(16) | Channel(8) | alpha;
         }
 
         /// <summary>Straight RGBA to premultiplied, rounded as Skia rounds it.</summary>

@@ -1,0 +1,11 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+tiles 16,16 48x48 #0 tile 16,16 48x48 step 0,0 tint #2563ebff
+tiles 124,16 48x48 #0 tile 124,16 48x48 step 0,0 tint #2563ebff
+tiles 244,28 24x24 #0 tile 244,28 24x24 step 0,0 tint #2563ebff
+tiles 304,16 120x48 #0 tile 352,28 24x24 step 24,24 tint #16a34aff
+tiles 24,92 32x32 #1 tile 24,92 32x32 step 0,0 tint #dc2626ff
+tiles 88,84 48x48 #2 tile 88,84 48x48 step 0,0 tint #7c3aedff
+tiles 160,84 48x48 #0 tile 160,84 48x48 step 0,0 tint #2563eb80
+glyphs 232,101 98x14 font Liberation Sans 400 12px #111827ff baseline 112: 87@232 72@235.25 91@242 87@248 3@251.25 68@254.75 73@261.25 87@264.75 72@268 85@274.75 3@278.75 87@282 75@285.25 72@292 3@298.75 76@302 70@304.75 82@310.75 81@317.50 86@324
+partition 0 html [0,9)

@@ -1718,6 +1718,15 @@ namespace BlazorNative.Paint
             CssValue images = style.BackgroundImage;
             ReadOnlySpan<CssValue> layers = images.Kind == CssValueKind.List ? ((ValueList)images.Data).Items : new ReadOnlySpan<CssValue>(in images);
             uint color = ColorOf(style, style.BackgroundColor);
+            if (canvas == null && Alpha(color) != 0 && style.MaskImage.Kind == CssValueKind.Url && !HasImages(style))
+            {
+                // An icon's mask over its background colour: the colour through the mask image's alpha, over the border box
+                // (mask-origin and mask-clip's initial border-box); the element's border and content stay unmasked (Tech-Debt E32).
+                var masks = new LayerLists(style.MaskSize, style.MaskRepeat, style.MaskPositionX, style.MaskPositionY);
+                PixelRect box = painted.Box(CssKeywords.BorderBox);
+                ImageLayer(style, style.MaskImage, 0, placed.Box(CssKeywords.BorderBox), box, radii, masks, color);
+                return;
+            }
             if (canvas == null && Alpha(color) != 0)
             {
                 int clip = Item(style.BackgroundClip, layers.Length - 1).Keyword;
@@ -1731,7 +1740,7 @@ namespace BlazorNative.Paint
                 (PixelRect paint, CornerRadii paintRadii) = canvas is { } whole ? (whole, default) : (painted.Box(clip), painted.Radii(clip, radii));
                 PixelRect area = Item(style.BackgroundAttachment, i).IsKeyword(CssKeywords.Fixed)
                     ? new PixelRect(0, 0, _list.Width, _list.Height) : placed.Box(Item(style.BackgroundOrigin, i).Keyword);
-                ImageLayer(style, layers[i], i, area, paint, paintRadii);
+                ImageLayer(style, layers[i], i, area, paint, paintRadii, new LayerLists(style.BackgroundSize, style.BackgroundRepeat, style.BackgroundPositionX, style.BackgroundPositionY));
             }
         }
 
@@ -1746,12 +1755,16 @@ namespace BlazorNative.Paint
             return items[layer % Math.Max(1, items.Length / stride) * stride + part];
         }
 
+        /// <summary>The lists that size, repeat and place a layer: a background's, or a mask's (CSS Masking 1 §6, the same grammars).</summary>
+        private readonly record struct LayerLists(CssValue Size, CssValue Repeat, CssValue PositionX, CssValue PositionY);
+
         /// <summary>
         /// One image layer in its positioning <paramref name="area"/>: sized (§3.9), rounded (§3.4), positioned (§3.6) and
-        /// repeated over <paramref name="paint"/>, rounded by <paramref name="paintRadii"/>. An image is one command however
-        /// many tiles it has (the renderer repeats it); a gradient is a fill per tile.
+        /// repeated over <paramref name="paint"/>, rounded by <paramref name="paintRadii"/>, by <paramref name="lists"/>. An
+        /// image is one command however many tiles it has (the renderer repeats it); a gradient is a fill per tile. A
+        /// <paramref name="tint"/> paints that colour through an image's alpha.
         /// </summary>
-        private void ImageLayer(ComputedStyle style, CssValue image, int layer, PixelRect area, PixelRect paint, CornerRadii paintRadii)
+        private void ImageLayer(ComputedStyle style, CssValue image, int layer, PixelRect area, PixelRect paint, CornerRadii paintRadii, LayerLists lists, uint tint = 0)
         {
             if (paint.Width <= 0 || paint.Height <= 0)
                 return;
@@ -1768,8 +1781,8 @@ namespace BlazorNative.Paint
                     : (decoded.Width, decoded.Height, decoded.Height > 0 ? (float)decoded.Width / decoded.Height : float.NaN);
                 (naturalWidth, naturalHeight) = (naturalWidth * layout.DeviceScale, naturalHeight * layout.DeviceScale);
             }
-            CssValue sizeX = Item(style.BackgroundSize, layer, 2, 0), sizeY = Item(style.BackgroundSize, layer, 2, 1);
-            int repeatX = Item(style.BackgroundRepeat, layer, 2, 0).Keyword, repeatY = Item(style.BackgroundRepeat, layer, 2, 1).Keyword;
+            CssValue sizeX = Item(lists.Size, layer, 2, 0), sizeY = Item(lists.Size, layer, 2, 1);
+            int repeatX = Item(lists.Repeat, layer, 2, 0).Keyword, repeatY = Item(lists.Repeat, layer, 2, 1).Keyword;
             (float width, float height) = TileSize(sizeX, sizeY, naturalWidth, naturalHeight, ratio, area.Width, area.Height);
             bool fitted = sizeX.Keyword is CssKeywords.Cover or CssKeywords.Contain;
             if (repeatX == CssKeywords.Round && width > 0)
@@ -1788,7 +1801,7 @@ namespace BlazorNative.Paint
             }
             if (!(width > 0 && height > 0))
                 return;                                             // §3.9: a size of zero shows nothing
-            CssValue positionX = Item(style.BackgroundPositionX, layer), positionY = Item(style.BackgroundPositionY, layer);
+            CssValue positionX = Item(lists.PositionX, layer), positionY = Item(lists.PositionY, layer);
             if (!Tiling(repeatX, area.X, area.Width, ref width, Pixels(positionX.Kind, positionX.Number, positionX.Percent, area.Width - width), paint.X, paint.Right,
                     out float x, out float stepX, out int left, out int right)
                 || !Tiling(repeatY, area.Y, area.Height, ref height, Pixels(positionY.Kind, positionY.Number, positionY.Percent, area.Height - height), paint.Y, paint.Bottom,
@@ -1803,7 +1816,7 @@ namespace BlazorNative.Paint
             bool clipped = !paintRadii.IsZero;
             if (clipped)
                 _list.PushClip(paint, paintRadii);
-            _list.DrawTiles(cover, new ImageTiling(id, x, y, width, height, stepX, stepY));
+            _list.DrawTiles(cover, new ImageTiling(id, x, y, width, height, stepX, stepY, tint));
             if (clipped)
                 _list.PopClip();
         }

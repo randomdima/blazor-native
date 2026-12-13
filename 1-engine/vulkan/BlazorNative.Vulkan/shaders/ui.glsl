@@ -44,7 +44,7 @@ struct Picture
 {
     vec4 dest;      // x, y, width, height: what it covers
     ivec4 clip;
-    uvec4 paint;    // opacity (float bits), transform, rounded clip
+    uvec4 paint;    // opacity (float bits), transform, rounded clip, tint (premultiplied RGBA; 0: the image's own colours)
     vec4 tile;      // one tile, x, y, width, height: the dest for an image, a background's tile for its tiles
     vec4 step;      // from a tile to the next in x and y, 0 along an axis that does not repeat; z, w unused
 };

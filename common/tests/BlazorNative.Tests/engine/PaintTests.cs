@@ -70,6 +70,8 @@ public class PaintTests
             CssValue background = box.Style[CssProperty.BackgroundColor];
             if (background.Kind != CssValueKind.Color || (background.Rgba & 0xFF) == 0)
                 continue;
+            if (box.Style[CssProperty.MaskImage].Kind == CssValueKind.Url)
+                continue;                                   // painted through its mask (58-masks; the frames check it)
             // The colour fills the bottom layer's clip box (CSS Backgrounds 3 §3.10): only a border box is Chromium's box.
             if (!((ValueList)box.Style[CssProperty.BackgroundClip].Data!).Items[^1].IsKeyword(CssKeywords.BorderBox))
                 continue;
@@ -81,7 +83,7 @@ public class PaintTests
                 missing.Add($"{path}: no fill {expected} #{background.Rgba:x8}");
         }
         Assert.True(missing.Count == 0, string.Join("\n", missing));
-        Assert.True(checkedCount > 0 || page == "02-text", "the page has backgrounds to check");
+        Assert.True(checkedCount > 0 || page is "02-text" or "58-masks", "the page has backgrounds to check");
     }
 
     /// <summary>
@@ -108,6 +110,31 @@ public class PaintTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         painter.Paint(list);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>
+    /// An icon's mask paints its background colour through the mask image, sized and placed by the mask's longhands, the
+    /// shorthand and the -webkit- spellings alike, and no plain fill; a mask over an image layer is ignored (Web-Pages-Plan.md WE10).
+    /// </summary>
+    [Fact]
+    public void AMaskPaintsTheBackgroundColourThroughItsImage()
+    {
+        const string Svg = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3C/svg%3E\")";
+        (_, DocumentView view) = MarkupPage.Load($$"""
+            <!DOCTYPE html><html><head><style>body { margin: 0; } div { width: 48px; height: 32px; background-color: #0000ff; }
+            #a { mask-image: {{Svg}}; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+            #b { -webkit-mask: {{Svg}} no-repeat right / 8px 8px; }                       /* right, centred */
+            #c { -webkit-mask-image: {{Svg}}; -webkit-mask-size: 16px 16px; }
+            #d { mask-image: {{Svg}}; background-image: {{Svg}}; }
+            </style></head><body><div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div></body></html>
+            """);
+        ImageTiling[] tiles = [.. view.List.Commands.Where(c => c.Kind == DisplayCommandKind.Tiles).Select(c => view.List.Tilings[c.Index])];
+        Assert.Equal(4, tiles.Length);
+        Assert.Equal((8f, 0f, 32f, 32f, 0f, 0f, 0x0000FFFFu), (tiles[0].X, tiles[0].Y, tiles[0].Width, tiles[0].Height, tiles[0].StepX, tiles[0].StepY, tiles[0].Tint));
+        Assert.Equal((40f, 44f, 8f, 8f, 0x0000FFFFu), (tiles[1].X, tiles[1].Y, tiles[1].Width, tiles[1].Height, tiles[1].Tint));
+        Assert.Equal((16f, 16f, 16f, 0x0000FFFFu), (tiles[2].Width, tiles[2].StepX, tiles[2].StepY, tiles[2].Tint));
+        Assert.Equal(0u, tiles[3].Tint);
+        Assert.DoesNotContain(view.List.Commands, c => c.Kind == DisplayCommandKind.Rect && c.Color == 0x0000FFFFu && c.Rect.Y < 96);
     }
 
     /// <summary>

@@ -138,6 +138,8 @@ namespace BlazorNative.Css
                 CssExpansion.Transition or CssExpansion.Animation => Motion(CssProperties.Expansion(shorthand) == CssExpansion.Animation, components, values),
                 CssExpansion.Background => Background(components, values),
                 CssExpansion.BackgroundPosition => BackgroundPositions(components, values),
+                CssExpansion.Mask => Mask(components, values),
+                CssExpansion.Alias => ParseGrammar(longhands[0], components, out values[0]),
                 _ => Font(components, values),
             };
             if (!ok)
@@ -2007,6 +2009,21 @@ namespace BlazorNative.Css
             values[1] = lists[Image].Count == 1 ? lists[Image][0] : CssValue.List(new ValueList(lists[Image].ToArray()));
             for (int i = 1; i < lists.Length; i++)
                 values[i + 1] = CssValue.List(new ValueList(lists[i].ToArray()));
+            return true;
+        }
+
+        /// <summary>
+        /// mask (CSS Masking 1 §6.13) as far as an icon's mask needs it: background's layer syntax without a colour or an
+        /// attachment, into image, position, size and repeat; mask-mode, mask-composite and two boxes are not read (Tech-Debt E32).
+        /// </summary>
+        private bool Mask(List<(int Start, int End)> components, CssValue[] values)
+        {
+            var background = new CssValue[9];
+            if (!Background(components, background))
+                return false;
+            if (background[0].Kind != CssValueKind.None)
+                return Fail(components[^1].Start, "a mask has no colour");
+            Array.Copy(background, 1, values, 0, 5);
             return true;
         }
 

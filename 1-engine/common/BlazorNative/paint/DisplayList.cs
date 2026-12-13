@@ -49,9 +49,10 @@ namespace BlazorNative.Paint
     /// <summary>
     /// An image as a background's tiles (CSS Backgrounds 3 §3.4, Hosting-Model-Plan.md HM4): its <see cref="Images.ImageStore"/>
     /// id, one tile's place and size in px (fractional), and the step from a tile to the next along each axis, the tile and
-    /// the space after it; 0 along an axis it does not repeat on.
+    /// the space after it; 0 along an axis it does not repeat on. A <see cref="Tint"/> (RGBA) paints that colour through the
+    /// image's alpha instead of the image: a mask over a background colour (Web-Pages-Plan.md WE10); 0 paints the image.
     /// </summary>
-    public readonly record struct ImageTiling(int Image, float X, float Y, float Width, float Height, float StepX, float StepY);
+    public readonly record struct ImageTiling(int Image, float X, float Y, float Width, float Height, float StepX, float StepY, uint Tint = 0);
 
     /// <summary>A linear gradient's line in page px and its stops (CSS Images 3 §3.1.1), resolved for the box it fills.</summary>
     public readonly record struct GradientFill(float StartX, float StartY, float EndX, float EndY, int FirstStop, int StopCount);
