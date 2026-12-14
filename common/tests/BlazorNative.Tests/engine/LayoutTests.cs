@@ -66,6 +66,7 @@ public class LayoutTests(ITestOutputHelper output)
     [InlineData("66-grid-placement")]
     [InlineData("67-grid-align")]
     [InlineData("68-grid-intrinsic")]
+    [InlineData("69-has")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

@@ -593,6 +593,7 @@ namespace BlazorNative.Style
         /// </summary>
         public void StateChanged(Element element, ElementState changed)
         {
+            element.HasMayChange();
             // A shadow tree's rules are not in the document's state index: an element they may reach restyles (Tech-Debt: a scoped index).
             if (element.Document.HasShadowRoots && (element.ShadowRoot != null || ScopeOf(element) is ShadowRoot || element.Parent is Element { ShadowRoot: not null }))
                 element.MarkDirty(NodeFlags.StyleDirty);
@@ -706,6 +707,7 @@ namespace BlazorNative.Style
         private void Attach(Document document)
         {
             document.StructuralSelectors = _rules.StructuralSelectors;
+            (document.HasSelectors, document.HasSiblingSelectors) = (_rules.HasSelectors, _rules.HasSiblingSelectors);
             document.SiblingReaches = _rules.SiblingReaches;
             document.StyleInvalidation = _rules.Invalidation;
             _rules.Invalidation.Narrow = UseNarrowInvalidation;

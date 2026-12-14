@@ -295,6 +295,7 @@ namespace BlazorNative.Style
                         Invalidation.Add(selector, states);
                         (selector.PseudoElement switch { PseudoElement.Before => Before, PseudoElement.After => After, _ => Elements }).Add(entry);
                         StructuralSelectors |= selector.IsStructural;
+                        UsesHas(selector);
                         selector.AddSiblingReaches(reaches);
                     }
                     order++;
@@ -306,6 +307,27 @@ namespace BlazorNative.Style
             Invalidation.Complete();
             StateTests = new StateTestBuckets(states);
             SiblingReaches = new SiblingReaches(reaches);
+        }
+
+        /// <summary>Whether a selector uses <c>:has()</c> (Web-Pages-Plan.md WE17), and with a sibling combinator.</summary>
+        public bool HasSelectors { get; private set; }
+        public bool HasSiblingSelectors { get; private set; }
+
+        private void UsesHas(Selector selector)
+        {
+            for (int c = 0; c < selector.CompoundCount; c++)
+            {
+                foreach (SimpleSelector simple in selector.Compound(c))
+                {
+                    if (simple.Kind == SimpleSelectorKind.Has)
+                    {
+                        HasSelectors = true;
+                        HasSiblingSelectors |= simple.Value.Contains('+') || simple.Value.Contains('~');
+                    }
+                    foreach (Selector argument in simple.Arguments ?? [])
+                        UsesHas(argument);
+                }
+            }
         }
 
         /// <summary>The rules for elements, and those for their <c>::before</c> and <c>::after</c>, matched against the originating element.</summary>

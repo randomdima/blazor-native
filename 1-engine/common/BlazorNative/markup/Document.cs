@@ -102,7 +102,10 @@ namespace BlazorNative.Dom
             if (StateObserver != null)
                 StateObserver(element, changed);
             else
+            {
                 element.MarkDirty(NodeFlags.StyleDirty);
+                element.HasMayChange();
+            }
         }
 
         internal Action<Element, ElementState> StateObserver { get; set; }
@@ -177,6 +180,10 @@ namespace BlazorNative.Dom
         /// and a change of emptiness the parent's siblings. The style engine sets it.
         /// </summary>
         internal bool StructuralSelectors { get; set; }
+
+        /// <summary>Whether the rules use <c>:has()</c>, and one with a sibling combinator (Web-Pages-Plan.md WE17): a change restyles the ancestors, and the earlier siblings.</summary>
+        internal bool HasSelectors { get; set; }
+        internal bool HasSiblingSelectors { get; set; }
 
         /// <summary>Which siblings of an inserted or removed element the rules can see change; set by the style engine.</summary>
         internal Style.SiblingReaches SiblingReaches { get; set; } = Style.SiblingReaches.None;

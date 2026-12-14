@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>:has()</title>
+<style>
+/* :has() (Selectors 4 §4.5, Web-Pages-Plan.md WE17): a descendant, a child (>), the next sibling (+) and a later one
+   (~), :not(:has()), and :has() in a compound with a class; its specificity is its most specific
+   argument's. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.card { width: 300px; padding: 6px; margin-bottom: 8px; background: #f6f8fa; border: 2px solid #d0d7de; }
+.card:has(.badge) { border-color: #cf222e; }
+.card:has(> strong) { background: #ddf4ff; }
+.card:has(+ .after) { border-style: dashed; }
+.card:has(~ .last) { padding-left: 20px; }
+.card:has(em) { background: #dafbe1; }
+.card:not(:has(span)) { color: #8250df; }
+div.card:has(#target) { border-width: 4px; }
+.card:has(.badge) .badge { color: #cf222e; }
+</style>
+</head>
+<body>
+<div class="card"><p>has a <span class="badge">badge</span> deep inside</p></div>
+<div class="card"><strong>a strong child</strong> <em><strong>and a nested one</strong></em></div>
+<div class="card">followed by .after</div>
+<div class="card after">the .after one</div>
+<div class="card">an <em>emphasis</em> inside <span>here</span></div>
+<div class="card"><span id="target">an id inside</span></div>
+<div class="last">last</div>
+</body>
+</html>

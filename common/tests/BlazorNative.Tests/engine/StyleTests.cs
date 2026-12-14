@@ -446,7 +446,8 @@ public class CascadeTests
     {
         (Document document, StyleEngine engine, _, _) = ReferencePages.Style(page);
         (long bytes, int restyled) = RestyleCost(document, engine, narrow: true);
-        Assert.Equal(1, restyled);
+        // With :has() the change may reach what body's ancestors and earlier siblings match: html and head restyle too (WE17).
+        Assert.Equal(document.HasSelectors ? 3 : 1, restyled);
         Assert.True(bytes <= PaintOnlyChangeBytes, $"{bytes} B per change");
     }
 

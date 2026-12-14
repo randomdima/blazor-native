@@ -157,7 +157,8 @@ namespace BlazorNative.Style
                         tested |= (ElementState)simple.Atom;
                         break;
                 }
-                if (simple.Arguments == null)
+                // :has()'s arguments are tested on other elements: a change there restyles the elements around it (Element.HasMayChange).
+                if (simple.Arguments == null || simple.Kind == SimpleSelectorKind.Has)
                     continue;
                 bool nth = simple.Kind is SimpleSelectorKind.NthChild or SimpleSelectorKind.NthLastChild or SimpleSelectorKind.NthOfType or SimpleSelectorKind.NthLastOfType;
                 foreach (Selector argument in simple.Arguments)

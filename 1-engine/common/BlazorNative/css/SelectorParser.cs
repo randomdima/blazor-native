@@ -368,6 +368,11 @@ namespace BlazorNative.Css
                 case "is" or "where" or "matches" or "any":
                     simple = new SimpleSelector(name == "where" ? SimpleSelectorKind.Where : SimpleSelectorKind.Is, Arguments: ParseForgiving(name, start, close));
                     break;
+                case "has":
+                    if (!ParseRelative(start, close, out Selector[] relative, out string combinators))
+                        return false;
+                    simple = new SimpleSelector(SimpleSelectorKind.Has, Value: combinators, Arguments: relative);
+                    break;
                 case "nth-child" or "nth-last-child" or "nth-of-type" or "nth-last-of-type":
                     bool children = name is "nth-child" or "nth-last-child";
                     int of = children ? FindOf(start, close) : -1;
@@ -431,6 +436,49 @@ namespace BlazorNative.Css
         /// A forgiving selector list (<c>:is()</c>, <c>:where()</c>; Selectors 4 §4.2): each argument that does not parse is
         /// dropped with a warning, and the rest are kept; an empty list matches nothing.
         /// </summary>
+        /// <summary>
+        /// <c>:has()</c>'s relative selectors (Selectors 4 §3.6.2): each its leading combinator (none for a descendant) and
+        /// the selector after it. Unforgiving: one argument it cannot read fails the whole.
+        /// </summary>
+        private bool ParseRelative(int start, int end, out Selector[] selectors, out string combinators)
+        {
+            var list = new List<Selector>();
+            var leading = new System.Text.StringBuilder();
+            selectors = null;
+            combinators = null;
+            int from = start;
+            for (int i = start; i <= end; i++)
+            {
+                if (i < end && _tokens[i].Kind != CssTokenKind.Comma)
+                {
+                    i = _syntax.SkipComponentValue(i, end) - 1;
+                    continue;
+                }
+                int first = FirstNonBlank(from, i);
+                if (first < 0)
+                    return Fail(from, "':has()' needs a selector");
+                char combinator = ' ';
+                if (_tokens[first].Kind == CssTokenKind.Delim && _tokens[first].Delim is '>' or '+' or '~')
+                {
+                    combinator = _tokens[first].Delim;
+                    first++;
+                }
+                Selector[] one = Parse(_syntax, first, i, _atoms, _diagnostics);
+                if (one == null)
+                    return false;
+                if (Array.Exists(one, s => s.PseudoElement != PseudoElement.None))
+                    return Fail(first, "a pseudo-element cannot be an argument");
+                foreach (Selector selector in one)
+                {
+                    list.Add(selector);
+                    leading.Append(combinator);
+                }
+                from = i + 1;
+            }
+            (selectors, combinators) = (list.ToArray(), leading.ToString());
+            return true;
+        }
+
         private Selector[] ParseForgiving(string name, int start, int end)
         {
             var selectors = new List<Selector>();

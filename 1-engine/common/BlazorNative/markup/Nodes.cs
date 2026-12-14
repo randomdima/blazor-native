@@ -252,6 +252,7 @@ namespace BlazorNative.Dom
                 LastChild = child;
             ChildrenChanged();
             SheetElementsMayChange(child);
+            (child as Element)?.HasMayChange();
             if (OwnerDocument.HasShadowRoots)
                 ShadowAssignmentsMayChange(child);
             // The new node is styled from scratch; this node's boxes change; its siblings may match structural selectors differently.
@@ -407,6 +408,7 @@ namespace BlazorNative.Dom
             (Element after, Element before) = siblings ? (child.NextElementSibling, child.PreviousElementSibling) : (null, null);
             Element slot = OwnerDocument.HasShadowRoots ? FlatTree.SlotOf(child) : null;
             SheetElementsMayChange(child);
+            (child as Element)?.HasMayChange();
             Unlink(child);
             if (OwnerDocument.HasShadowRoots)
             {

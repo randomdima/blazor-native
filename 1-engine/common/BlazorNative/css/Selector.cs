@@ -74,6 +74,13 @@ namespace BlazorNative.Css
 
         /// <summary><c>:defined</c> (HTML §4.16.3): an element that is not a custom element waiting for its definition (<see cref="Element.IsDefined"/>).</summary>
         Defined,
+
+        /// <summary>
+        /// <c>:has(R)</c> (Selectors 4 §4.5, Web-Pages-Plan.md WE17): an element one of <see cref="SimpleSelector.Arguments"/>
+        /// matches relative to; <see cref="SimpleSelector.Value"/> holds each argument's leading combinator, ' ' (a descendant),
+        /// '>', '+' or '~'.
+        /// </summary>
+        Has,
     }
 
     /// <summary>
@@ -321,7 +328,7 @@ namespace BlazorNative.Css
                         break;
                     case SimpleSelectorKind.Where:
                         break;
-                    case SimpleSelectorKind.Not or SimpleSelectorKind.Is:
+                    case SimpleSelectorKind.Not or SimpleSelectorKind.Is or SimpleSelectorKind.Has:
                         Add(MostSpecific(simple.Arguments));
                         break;
                     default:
@@ -349,6 +356,60 @@ namespace BlazorNative.Css
                     most = Math.Max(most, selector.Specificity);
             }
             return most;
+        }
+
+        /// <summary>
+        /// Whether an argument of <c>:has()</c> matches an element in its relation to <paramref name="element"/>: a descendant,
+        /// a child, the next sibling or a later one; an argument of several compounds matches its subject there, the rest of it
+        /// anywhere above (not anchored at <paramref name="element"/>, Tech-Debt E35).
+        /// </summary>
+        private static bool MatchesHas(SimpleSelector has, Element element)
+        {
+            for (int i = 0; i < has.Arguments.Length; i++)
+            {
+                Selector argument = has.Arguments[i];
+                switch (has.Value[i])
+                {
+                    case '>':
+                        for (Element child = element.FirstElementChild; child != null; child = child.NextElementSibling)
+                        {
+                            if (argument.Matches(child))
+                                return true;
+                        }
+                        break;
+                    case '+':
+                        if (element.NextElementSibling is { } next && argument.Matches(next))
+                            return true;
+                        break;
+                    case '~':
+                        for (Element later = element.NextElementSibling; later != null; later = later.NextElementSibling)
+                        {
+                            if (argument.Matches(later))
+                                return true;
+                        }
+                        break;
+                    default:
+                        for (Node node = element.FirstChild; node != null; node = Next(node, element))
+                        {
+                            if (node is Element descendant && argument.Matches(descendant))
+                                return true;
+                        }
+                        break;
+                }
+            }
+            return false;
+
+            static Node Next(Node node, Element root)
+            {
+                if (node is ParentNode { FirstChild: { } first })
+                    return first;
+                for (; node != null && node != root; node = node.Parent)
+                {
+                    if (node.NextSibling is { } next)
+                        return next;
+                }
+                return null;
+            }
         }
 
         private static bool AnyMatches(Selector[] selectors, Element element)
@@ -628,6 +689,8 @@ namespace BlazorNative.Css
                     return false;          // only through MatchesCompound, as the host from its shadow tree
                 case SimpleSelectorKind.Defined:
                     return element.IsDefined;
+                case SimpleSelectorKind.Has:
+                    return MatchesHas(simple, element);
             }
             string value = element.GetAttribute(simple.Atom);
             if (value == null)

@@ -272,12 +272,31 @@ namespace BlazorNative.Dom
         /// </summary>
         private void AttributeChanged(int name, int[] oldClasses, int oldId)
         {
+            HasMayChange();
             if (Document.HasShadowRoots)
                 ShadowAttributeChanged(name);
             if (Document.StyleInvalidation is { } index)
                 index.AttributeChanged(this, name, oldClasses, oldId);
             else
                 MarkDirty(NodeFlags.StyleDirty);
+        }
+
+        /// <summary>
+        /// Where rules use <c>:has()</c> (Web-Pages-Plan.md WE17), a change of this element (its attributes, its state, its
+        /// insertion or removal) may change what its ancestors, and with a sibling combinator its earlier siblings, match:
+        /// each is restyled alone. Coarse, as the index does not know which <c>:has()</c> a change reaches (Tech-Debt E35).
+        /// </summary>
+        internal void HasMayChange()
+        {
+            if (!Document.HasSelectors)
+                return;
+            for (Element ancestor = Parent as Element; ancestor != null; ancestor = ancestor.Parent as Element)
+                ancestor.MarkDirty(NodeFlags.SelfStyleDirty);
+            if (Document.HasSiblingSelectors)
+            {
+                for (Element earlier = PreviousElementSibling; earlier != null; earlier = earlier.PreviousElementSibling)
+                    earlier.MarkDirty(NodeFlags.SelfStyleDirty);
+            }
         }
 
         /// <summary>Keeps the id and class atoms in step with their attributes.</summary>

@@ -169,7 +169,7 @@ public class SelectorTests
     [InlineData("a:nth-of-type(2 of b)", "test.css:1:15: warning: ':nth-of-type()' needs An+B, odd or even; the rule is dropped")]
     [InlineData("a:not()", "test.css:1:7: warning: a selector is missing; the rule is dropped")]
     [InlineData("a:not(::before)", "test.css:1:7: warning: a pseudo-element cannot be an argument; the rule is dropped")]
-    [InlineData("a:has(b)", "test.css:1:3: warning: ':has()' is not a pseudo-class the engine knows; the rule is dropped")]
+    [InlineData("a:nope(b)", "test.css:1:3: warning: ':nope()' is not a pseudo-class the engine knows; the rule is dropped")]
     [InlineData("a, , b", "test.css:1:4: warning: a selector is missing; the rule is dropped")]
     [InlineData("a $ b", "test.css:1:3: warning: a selector was expected here; the rule is dropped")]
     [InlineData("a >", "test.css:1:3: warning: a combinator with no selector after it; the rule is dropped")]
@@ -304,5 +304,33 @@ public class SelectorTests
         Assert.Equal(1 + 30, _document.InTransientState.Count);              // the one put back and the new; the other 38 dropped at 64
         Assert.Equal(ElementState.Hover | ElementState.Focus | ElementState.Checked, made[1].State);
         Assert.All(made.Skip(2), element => Assert.Equal(ElementState.Checked, element.State));
+    }
+
+    /// <summary>
+    /// A change inside an element restyles the ancestors a <c>:has()</c> rule may now match, and a change after it its
+    /// earlier siblings (Web-Pages-Plan.md WE17): a class added deep inside, an element removed, a sibling inserted.
+    /// </summary>
+    [Fact]
+    public void HasFollowsChangesInsideAndAfterTheElement()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            .card { width: 10px; } .card:has(.on) { width: 20px; } .card:has(+ .next) { height: 30px; }
+            </style></head>
+            <body><div class="card" id="c"><p><span id="s">x</span></p></div><div id="after"></div></body></html>
+            """);
+        view.Update(800, 600);
+        Element card = document.GetElementById("c")!, span = document.GetElementById("s")!;
+        Assert.Equal(10f, card.Style!.Width.Number);
+        span.SetAttribute("class", "on");
+        view.Update(800, 600);
+        Assert.Equal(20f, card.Style!.Width.Number);
+        span.Parent!.RemoveChild(span);
+        view.Update(800, 600);
+        Assert.Equal(10f, card.Style!.Width.Number);
+        document.GetElementById("after")!.SetAttribute("class", "next");
+        view.Update(800, 600);
+        Assert.Equal(30f, card.Style!.Height.Number);
     }
 }
