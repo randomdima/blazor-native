@@ -8,7 +8,7 @@ namespace BlazorNative.Style
     /// What lengths resolve against: the element's font size, the root's and the viewport, all in device px, and the zoom
     /// absolute lengths are multiplied by to reach device px (the device pixel ratio, HiDPI-Plan.md §3.1 C).
     /// </summary>
-    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight, float Zoom, ZoomedValues Zoomed = null);
+    internal readonly record struct ValueContext(float FontSize, float RootFontSize, float ViewportWidth, float ViewportHeight, float Zoom, ZoomedValues Zoomed = null, FontUnits Units = null);
 
     /// <summary>
     /// Transforms, origins and shadows whose lengths are all px, zoomed, kept by the identity of the object they were
@@ -76,6 +76,8 @@ namespace BlazorNative.Style
             CssUnit.Rem => length.Number * context.RootFontSize,
             CssUnit.Vw => length.Number * context.ViewportWidth / 100,
             CssUnit.Vh => length.Number * context.ViewportHeight / 100,
+            CssUnit.Ch => length.Number * (context.Units?.Ch ?? emBase / 2),
+            CssUnit.Ex => length.Number * (context.Units?.Ex ?? emBase / 2),
             _ => length.Number * context.Zoom,
         };
 
@@ -93,7 +95,7 @@ namespace BlazorNative.Style
 
         /// <summary>A math function's value, its relative lengths resolved against <paramref name="emBase"/> and the context.</summary>
         private static CalcResult? Evaluate(CssValue value, ValueContext context, float emBase)
-            => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight, context.Zoom));
+            => ((CalcNode)value.Data).Evaluate(new CalcBasis(emBase, context.RootFontSize, context.ViewportWidth, context.ViewportHeight, context.Zoom, context.Units));
 
         /// <remarks>currentcolor stays a keyword (CSS Color 4 §6.4: it computes to itself), resolved against color where it is used.</remarks>
         public static CssValue Compute(CssProperty property, CssValue value, ValueContext context, ComputedStyle parent)
@@ -340,7 +342,7 @@ namespace BlazorNative.Style
             : parent switch { CssKeywords.Start => CssKeywords.Left, CssKeywords.End => CssKeywords.Right, _ => parent };
 
         /// <summary>bolder and lighter step from the parent's weight (CSS Fonts §2.2's table).</summary>
-        private static float Weight(CssValue value, float parent)
+        internal static float Weight(CssValue value, float parent)
         {
             if (value.Kind == CssValueKind.Number)
                 return value.Number;

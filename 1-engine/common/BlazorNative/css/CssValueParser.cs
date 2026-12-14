@@ -1128,7 +1128,7 @@ namespace BlazorNative.Css
                 case CssTokenKind.Dimension:
                     ReadOnlySpan<char> unit = t.Value(_syntax.Text);
                     if (CssUnits.Length(unit) is not { } known)
-                        return Fail(token, $"the unit '{unit}' is not supported (px, em, rem, vw, vh)");
+                        return Fail(token, $"the unit '{unit}' is not supported (px, em, rem, vw, vh, ch, ex)");
                     value = CssValue.Length((float)t.Number, known);
                     return true;
                 default:

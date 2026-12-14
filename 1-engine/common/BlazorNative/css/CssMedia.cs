@@ -304,6 +304,7 @@ namespace BlazorNative.Css
             {
                 CssUnit.Px => (float)t.Number,
                 CssUnit.Em or CssUnit.Rem => (float)t.Number * InitialFontSize,
+                CssUnit.Ch or CssUnit.Ex => (float)t.Number * InitialFontSize / 2,
                 _ => null,
             };
         }

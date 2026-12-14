@@ -184,7 +184,7 @@ public class CssValueTests
 
     [Theory]
     [InlineData("width: -4px", "style:1:8: warning: invalid value for 'width': a negative value is not allowed here; ignored")]
-    [InlineData("width: 10pt", "style:1:8: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh); ignored")]
+    [InlineData("width: 10pt", "style:1:8: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh, ch, ex); ignored")]
     [InlineData("display: ruby", "style:1:10: warning: invalid value for 'display': 'ruby' is not a valid keyword here; ignored")]
     [InlineData("box-shadow: 1px 2px -3px red", "style:1:21: warning: invalid value for 'box-shadow': a shadow's blur cannot be negative; ignored")]
     [InlineData("box-shadow: 1px red 2px", "style:1:21: warning: invalid value for 'box-shadow': a shadow's lengths are written together; ignored")]
@@ -356,7 +356,7 @@ public class CssValueTests
         Assert.Equal([CssProperty.Opacity], k.Frames[0].Declarations.Select(d => d.Property));
         Assert.Equal([CssProperty.Color], k.Frames[1].Declarations.Select(d => d.Property));
         Assert.Equal(
-            ["page.css:3:29: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh); ignored",
+            ["page.css:3:29: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh, ch, ex); ignored",
              "page.css:4:3: warning: '150%' is not a keyframe selector (from, to or a percentage from 0% to 100%); the keyframe is dropped",
              "page.css:5:3: warning: 'foo' is not a keyframe selector (from, to or a percentage from 0% to 100%); the keyframe is dropped",
              "page.css:6:20: warning: !important in a keyframe: 'opacity' ignored",

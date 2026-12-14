@@ -49,6 +49,9 @@ public class StyleTests
                 // made of them (U1.6 and HM6 check those against Chromium's geometry).
                 if (ours == null || (LayoutResolved.Contains(name) && (!ours.EndsWith("px", StringComparison.Ordinal) || ((flexItem || tablePart) && name is "width" or "height"))))
                     continue;
+                // A width or height resolves to the used value, in Chromium's layout units: truncated to 1/64 px.
+                if (name is "width" or "height" && ours.EndsWith("px", StringComparison.Ordinal) && float.TryParse(ours[..^2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float px))
+                    ours = ChromiumFormat.Px(MathF.Truncate(px * 64 + 0.01f) / 64);
                 compared++;
                 string expected = theirs.GetProperty(name).GetString()!;
                 if (ours != expected && !(property == CssProperty.Transform && SameMatrix(ours, expected)))

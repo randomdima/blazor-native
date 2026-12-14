@@ -16,6 +16,9 @@ namespace BlazorNative.Tests;
 internal static class ReferencePages
 {
     /// <summary>Every reference page, from the folder: a page added is tested at once.</summary>
+    /// <summary>A text port per thread for ch and ex: the shared one belongs to one thread at a time, and these tests run beside others.</summary>
+    private static readonly ThreadLocal<ITextPort> MetricsPort = new(() => BlazorNative.Text.TextPort.Load(Repository.Fonts()));
+
     public static TheoryData<string> All => new(Names());
 
     /// <summary>The reference pages' names: the folder's NN-name.html files; its other HTML files are documents pages show in frames.</summary>
@@ -24,7 +27,7 @@ internal static class ReferencePages
             .Where(n => n!.Length > 3 && char.IsAsciiDigit(n[0]) && char.IsAsciiDigit(n[1]) && n[2] == '-').Order()!;
 
     /// <summary>The pages the paint, render and change-path tests take, listed: a page joins them once its display-list snapshot is reviewed.</summary>
-    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha", "39-frames", "40-font-face", "41-fallback", "42-svg-images", "47-color-scheme", "44-tables", "45-table-widths", "46-table-collapse", "48-bootstrap-tables", "49-backgrounds", "50-background-tiles", "51-background-gradients", "52-template-layout", "53-display-contents", "54-inline-white-space", "55-control-heights", "56-stretched-controls", "57-large-radii", "58-masks", "59-inline-svg", "60-floats", "61-float-clear", "62-float-patterns", "63-svg-css-paint", "64-cascade-layers", "65-grid-tracks", "66-grid-placement", "67-grid-align", "68-grid-intrinsic", "69-has" };
+    public static TheoryData<string> Painted => new() { "01-boxes", "02-text", "03-flex", "04-panel", "05-flex-cases", "06-baselines", "07-images", "08-states", "09-scroll", "10-forms", "11-transforms", "12-selectors", "13-shadows", "14-text-overflow", "15-border-styles", "16-select", "17-generated", "18-calc", "19-text", "20-wrap", "21-lists", "22-fit", "23-sticky", "24-positioned", "25-triangles", "26-trig", "27-rounded-clips", "28-decoration", "29-inline-margins", "30-atomic-baselines", "31-flex-order-baselines", "32-inline-radii", "33-anisotropic", "34-inline-slice", "35-value-forms", "36-layout-fixes", "37-canvas-gradient", "38-gradient-alpha", "39-frames", "40-font-face", "41-fallback", "42-svg-images", "47-color-scheme", "44-tables", "45-table-widths", "46-table-collapse", "48-bootstrap-tables", "49-backgrounds", "50-background-tiles", "51-background-gradients", "52-template-layout", "53-display-contents", "54-inline-white-space", "55-control-heights", "56-stretched-controls", "57-large-radii", "58-masks", "59-inline-svg", "60-floats", "61-float-clear", "62-float-patterns", "63-svg-css-paint", "64-cascade-layers", "65-grid-tracks", "66-grid-placement", "67-grid-align", "68-grid-intrinsic", "69-has", "70-font-units" };
 
     /// <summary>The pages with references at a device pixel ratio, from the files 1-engine/common/tests/harness/ui-reference.cs wrote.</summary>
     public static TheoryData<string, float> AtRatios()
@@ -59,6 +62,7 @@ internal static class ReferencePages
             UseMatchedPropertiesCache = cache,
             UseStyleAttributeCache = attributes,
             UseTypedSubstitution = typed,
+            FontMetrics = StyleEngine.FontMetricsOf(MetricsPort.Value!),      // ch and ex as the views resolve them
         };
         engine.SetDeviceScale(ratio, document);
         engine.SetPreferences(Preferences(html), document);

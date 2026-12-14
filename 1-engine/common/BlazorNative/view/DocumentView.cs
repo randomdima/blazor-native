@@ -54,6 +54,7 @@ namespace BlazorNative
             _painter = new Painter(layout, Scroll);
             layout.DeviceScale = style.DeviceScale;
             Frames = new DocumentFrames(this);
+            style.FontMetrics = StyleEngine.FontMetricsOf(layout.Text);
         }
 
         /// <summary>The nested documents the document's frame elements show (Mirror-Plan.md N1).</summary>

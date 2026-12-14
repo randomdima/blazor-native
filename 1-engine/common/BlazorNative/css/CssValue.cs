@@ -186,6 +186,20 @@ namespace BlazorNative.Css
         Rem,
         Vw,
         Vh,
+
+        /// <summary>The primary font's "0" advance and x-height (CSS Values 4 §6.1.1; Web-Pages-Plan.md WE18), from <see cref="FontUnits"/>, else half an em.</summary>
+        Ch,
+        Ex,
+    }
+
+    /// <summary>
+    /// The font-relative units' bases for one element (CSS Values 4 §6.1.1): its primary font's "0" advance and x-height
+    /// in px, looked up when a ch or ex length is first met (Web-Pages-Plan.md WE18).
+    /// </summary>
+    public abstract class FontUnits
+    {
+        public abstract float Ch { get; }
+        public abstract float Ex { get; }
     }
 
     /// <summary>The units' names: the one place a unit is spelled.</summary>
@@ -198,6 +212,8 @@ namespace BlazorNative.Css
                 : name.Equals("rem", StringComparison.OrdinalIgnoreCase) ? CssUnit.Rem
                 : name.Equals("vw", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vw
                 : name.Equals("vh", StringComparison.OrdinalIgnoreCase) ? CssUnit.Vh
+                : name.Equals("ch", StringComparison.OrdinalIgnoreCase) ? CssUnit.Ch
+                : name.Equals("ex", StringComparison.OrdinalIgnoreCase) ? CssUnit.Ex
                 : null;
 
         /// <summary>Degrees in one <paramref name="name"/> of angle; NaN for a unit that is not one.</summary>

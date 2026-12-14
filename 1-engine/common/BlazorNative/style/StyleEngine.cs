@@ -1518,6 +1518,87 @@ namespace BlazorNative.Style
         /// (<see cref="ComputedStyle.ReadsCustom"/>), so that one reading none is kept when only its element's change (Tech-Debt S60).
         /// </param>
         /// <param name="inFlex">Whether the box is a flex item, which blockifies it: its box parent, not always <paramref name="parent"/>'s element, is a flex container (<see cref="ChildrenInFlex"/>).</param>
+        /// <summary>
+        /// The primary font's "0" advance and x-height in px for a family list, weight, slant and size (Web-Pages-Plan.md
+        /// WE18): what ch and ex resolve against, given by the view from its layout's text port, so style resolves fonts as
+        /// text layout matches them without depending on layout. Unset (an engine on its own), ch and ex are half an em.
+        /// </summary>
+        public Func<FontFamily[], int, bool, float, (float Zero, float XHeight)> FontMetrics
+        {
+            get => _fontMetrics;
+            set
+            {
+                _fontMetrics = value;
+                _fontMetricsCache.Clear();
+            }
+        }
+
+        private Func<FontFamily[], int, bool, float, (float Zero, float XHeight)> _fontMetrics;
+
+        /// <summary>ch and ex as text layout would draw them through <paramref name="text"/>: the font it matches, "0" shaped, the face's x-height.</summary>
+        public static Func<FontFamily[], int, bool, float, (float Zero, float XHeight)> FontMetricsOf(Layout.ITextPort text)
+        {
+            var zero = new List<Layout.TextGlyph>();
+            return (families, weight, italic, size) =>
+            {
+                int font = text.MatchFont(families, weight, italic);
+                text.Shape(font, size, "0", zero);
+                return (zero.Count > 0 ? zero[0].Advance : size / 2, text.Metrics(font, size).XHeight);
+            };
+        }
+        private readonly Dictionary<(FontFamily[] Families, int Weight, bool Italic, float Size), (float Zero, float XHeight)> _fontMetricsCache = new();
+        private ElementFontUnits _fontUnitsField;
+        private ElementFontUnits _fontUnits => _fontUnitsField ??= new ElementFontUnits(this);
+
+        /// <summary>The element being computed's font-relative bases, looked up only when a ch or ex length asks (<see cref="FontMetrics"/>).</summary>
+        private sealed class ElementFontUnits(StyleEngine engine) : FontUnits
+        {
+            private ComputedStyle _parent;
+            private int _compute;
+            private float _size, _ch, _ex;
+            private bool _known;
+
+            public void Reset(ComputedStyle parent, int compute, float size) => (_parent, _compute, _size, _known) = (parent, compute, size, false);
+
+            public override float Ch => Resolve().Ch;
+            public override float Ex => Resolve().Ex;
+
+            private (float Ch, float Ex) Resolve()
+            {
+                if (_known)
+                    return (_ch, _ex);
+                _known = true;
+                (_ch, _ex) = (_size / 2, _size / 2);
+                if (engine._fontMetrics == null)
+                    return (_ch, _ex);
+                bool own = (_compute & 1 << (int)CssGroup.Font) != 0;
+                var families = Value(CssProperty.FontFamily, own).Data as FontFamily[];
+                CssValue weightValue = Value(CssProperty.FontWeight, own);
+                float parentWeight = _parent?[CssProperty.FontWeight].Number ?? 400;
+                int weight = (int)(weightValue.Kind == CssValueKind.Number ? weightValue.Number : ValueComputer.Weight(weightValue, parentWeight));
+                bool italic = Value(CssProperty.FontStyle, own).Keyword is not CssKeywords.Normal;
+                if (families == null)
+                    return (_ch, _ex);
+                var key = (families, weight, italic, _size);
+                if (!engine._fontMetricsCache.TryGetValue(key, out var metrics))
+                    engine._fontMetricsCache[key] = metrics = engine._fontMetrics(families, weight, italic, _size);
+                (_ch, _ex) = (metrics.Zero, metrics.XHeight);
+                return (_ch, _ex);
+            }
+
+            /// <summary>A font property as the element has it: its own declared or computed value, else the parent's, else initial.</summary>
+            private CssValue Value(CssProperty property, bool own)
+            {
+                CssValue value = own ? engine._computed[(int)property] : CssValue.Inherit;
+                return value.Kind switch
+                {
+                    CssValueKind.Inherit => _parent != null ? _parent[property] : engine._initialComputed[(int)property],
+                    CssValueKind.Initial => engine._initialComputed[(int)property],
+                    _ => value,
+                };
+            }
+        }
+
         private ComputedStyle ComputeValues(ComputedStyle parent, CustomProperties custom, bool isRoot, ComputedStyle previous, bool generated, bool inFlex)
         {
             PhaseStart start = PhaseStart.Now();
@@ -1570,7 +1651,8 @@ namespace BlazorNative.Style
             }
             if ((compute & 1 << (int)CssGroup.Text) != 0)
                 _computed[(int)CssProperty.Color] = CssValue.Color(ComputeColor(parent));
-            var context = new ValueContext(fontSize, isRoot ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed);
+            _fontUnits.Reset(parent, compute, fontSize);
+            var context = new ValueContext(fontSize, isRoot ? _mediumFontSize : _rootFontSize, ViewportWidth, ViewportHeight, DeviceScale, _zoomed, _fontUnits);
 
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
