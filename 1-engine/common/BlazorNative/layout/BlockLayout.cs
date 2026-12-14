@@ -63,8 +63,8 @@ namespace BlazorNative.Layout
                    || box.TablePart is TablePart.Table or TablePart.Cell or TablePart.Caption
                    || ScrollContainer(box, style.OverflowX)
                    || style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed
-                   || style.IsFlexContainer
-                   || box.Parent.Style.IsFlexContainer
+                   || style.MakesItems
+                   || box.Parent.Style.MakesItems
                    || (box.Element != null && style.Display.Keyword == CssKeywords.FlowRoot)
                    || FloatContext.IsFloat(box);
         }
@@ -297,6 +297,7 @@ namespace BlazorNative.Layout
             Replaced,
             Table,
             Flex,
+            Grid,
             Inline,
             Blocks,
         }
@@ -316,11 +317,12 @@ namespace BlazorNative.Layout
             ContentKind kind = box.Replaced ? ContentKind.Replaced
                 : box.Grid != null ? ContentKind.Table
                 : box.Element != null && box.Style.IsFlexContainer ? ContentKind.Flex
+                : box.Element != null && box.Style.IsGridContainer ? ContentKind.Grid
                 : box.Kind == BoxKind.InlineContainer || box.InlineContent ? ContentKind.Inline
                 : ContentKind.Blocks;
             // The height as the content sees it: a replaced box sees none; blocks and inline content only if one of them, or
             // the box's min-height, resolves against it.
-            int seen = kind is ContentKind.Flex or ContentKind.Table || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
+            int seen = kind is ContentKind.Flex or ContentKind.Grid or ContentKind.Table || (kind == ContentKind.Blocks && BlocksSeeHeight(box)) || (kind == ContentKind.Inline && AtomsSeeHeight(box)) ? definite : -1;
             int bottomEdge = box.PaddingBottom + box.BorderBottom;
             ref LayoutMemo memo = ref box.Memo;
             // Floats beside the box, or placed by it in a context it shares, make its layout depend on more than its constraints.
@@ -341,6 +343,7 @@ namespace BlazorNative.Layout
                 ContentKind.Replaced => ReplacedHeight(box, content),
                 ContentKind.Table => engine.Table.Layout(box, content, definite),
                 ContentKind.Flex => engine.Flex.Layout(box, content, definite),
+                ContentKind.Grid => engine.GridItems.Layout(box, content, definite),
                 ContentKind.Inline => engine.Inline.Layout(box, content, seen),
                 _ => LayoutChildren(box, content, definite, out top, out bottom),
             };
@@ -715,7 +718,7 @@ namespace BlazorNative.Layout
         /// </summary>
         public static int LastBaselineOf(LayoutBox box)
         {
-            bool scrolls = !box.Replaced && ScrollContainer(box, box.Style.OverflowX) && !box.Style.IsFlexContainer
+            bool scrolls = !box.Replaced && ScrollContainer(box, box.Style.OverflowX) && !box.Style.MakesItems
                            && box.Control is not (ControlKind.TextField or ControlKind.Select);
             return scrolls ? box.Height + box.MarginBottom : box.LastBaseline;
         }
@@ -758,6 +761,8 @@ namespace BlazorNative.Layout
                 return engine.Table.IntrinsicWidths(box);
             if (box.Element != null && box.Style.IsFlexContainer)
                 return engine.Flex.IntrinsicWidths(box);
+            if (box.Element != null && box.Style.IsGridContainer)
+                return engine.GridItems.IntrinsicWidths(box);
             if (box.Kind == BoxKind.InlineContainer || box.InlineContent)
                 return engine.Inline.IntrinsicWidths(box);
             int min = 0, max = 0;

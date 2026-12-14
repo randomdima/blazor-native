@@ -18,11 +18,13 @@
 #   background-position: comma-separated positions of one to four values, into the x and y lists.
 #   mask: background's layer syntax without a colour, into image, position, size and repeat (CSS Masking 1 §6.13);
 #   alias: one longhand under another name, its whole value in the longhand's grammar.
+#   grid-lines: lines separated by '/', a missing end auto (or the start's name when it is one) (CSS Grid 2 §8.4);
+#   grid-template: none, or rows '/' columns (its areas form is not read).
 # Keywords:    keywords: K...   (atoms that grammars use besides the keyword lists)
 
 # ---- box
 # Tables (CSS 2.1 §17, Hosting-Model-Plan HM6): table and inline-table, and the parts a table holds.
-display | not | box | keyword: block inline inline-block flow-root flex inline-flex list-item none contents table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
+display | not | box | keyword: block inline inline-block flow-root flex inline-flex grid inline-grid list-item none contents table inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column table-column-group table-caption | inline
 position | not | box | keyword: static relative absolute fixed sticky | static
 # Floats (CSS 2.2 §9.5, Web-Pages-Plan.md WE13): inline-start and inline-end compute to left and right (left to right only).
 float | not | box | keyword: none left right inline-start inline-end | none
@@ -149,6 +151,18 @@ flex-basis | not | flex | flex-basis | auto
 order | not | flex | integer | 0
 row-gap column-gap | not | flex | gap | normal
 
+# ---- grid (CSS Grid 2, Web-Pages-Plan.md WE16): a track list is a list of sizes (a length-percentage, a number for fr,
+# auto, min-content, max-content) and functions as lists led by their keyword: minmax(a, b), fit-content(x), repeat(n
+# or auto-fill or auto-fit, tracks); line names are not kept. A line is auto, a number, span n, or an area's name.
+grid-template-columns grid-template-rows | not | flex | track-list | none
+grid-auto-columns grid-auto-rows | not | flex | track-list | auto
+grid-auto-flow | not | flex | grid-auto-flow | row
+grid-template-areas | not | flex | grid-areas | none
+grid-row-start grid-row-end grid-column-start grid-column-end | not | flex | grid-line | auto
+justify-items | not | flex | keyword: normal stretch start end center left right flex-start flex-end self-start self-end baseline legacy | normal
+justify-self | not | flex | keyword: auto normal stretch start end center left right flex-start flex-end self-start self-end baseline | auto
+keywords: minmax fit-content min-content max-content auto-fill auto-fit span dense column
+
 # ---- transforms (Interaction-Plan.md §4.8): 2D only; a transform makes a stacking context and moves paint, never layout
 transform | not | transform | transform | none | paint
 transform-origin | not | transform | origin | 50% 50% | paint
@@ -185,6 +199,16 @@ border-left = border-left-width border-left-style border-left-color | any-order
 border = border-top-width border-top-style border-top-color border-right-width border-right-style border-right-color border-bottom-width border-bottom-style border-bottom-color border-left-width border-left-style border-left-color | border
 overflow = overflow-x overflow-y | pair
 gap = row-gap column-gap | pair
+grid-gap = row-gap column-gap | pair
+grid-row-gap = row-gap | alias
+grid-column-gap = column-gap | alias
+grid-row = grid-row-start grid-row-end | grid-lines
+grid-column = grid-column-start grid-column-end | grid-lines
+grid-area = grid-row-start grid-column-start grid-row-end grid-column-end | grid-lines
+grid-template = grid-template-rows grid-template-columns grid-template-areas | grid-template
+place-items = align-items justify-items | pair
+place-self = align-self justify-self | pair
+place-content = align-content justify-content | pair
 border-spacing = -webkit-border-horizontal-spacing -webkit-border-vertical-spacing | pair
 flex-flow = flex-direction flex-wrap | any-order
 flex = flex-grow flex-shrink flex-basis | flex

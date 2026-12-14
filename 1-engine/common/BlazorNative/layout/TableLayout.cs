@@ -112,7 +112,7 @@ namespace BlazorNative.Layout
         {
             for (LayoutBox box = table.Parent; box != null; box = box.Parent)
             {
-                if (box.TablePart == TablePart.Cell || (box.Element != null && box.Style.IsFlexContainer))
+                if (box.TablePart == TablePart.Cell || (box.Element != null && box.Style.MakesItems))
                     return false;
             }
             return true;

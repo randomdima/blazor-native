@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x700">
+<title>Grid placement</title>
+<style>
+/* Grid placement (CSS Grid 2 §8; Web-Pages-Plan.md WE16): line numbers, spans, negative lines, named areas with
+   grid-area, auto-placement in rows and columns, dense packing, implicit tracks from grid-auto-rows and -columns. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.g { display: grid; width: 600px; margin-bottom: 16px; background: #f6f8fa; gap: 4px; }
+.g > div { background: #ddf4ff; border: 1px solid #0969da; }
+.lines { grid-template-columns: repeat(4, 1fr); grid-auto-rows: 30px; }
+.x1 { grid-column: 2 / 4; }
+.x2 { grid-column: 1 / -1; grid-row: 3; }
+.x3 { grid-column: span 2; grid-row: span 2; }
+.areas { grid-template-columns: 120px 1fr 100px; grid-template-areas: "head head head" "nav main side" "foot foot foot"; }
+.h { grid-area: head; } .n { grid-area: nav; } .m { grid-area: main; } .s { grid-area: side; } .f { grid-area: foot; }
+.col { grid-auto-flow: column; grid-template-rows: 30px 30px; grid-auto-columns: 100px; }
+.dense { grid-template-columns: repeat(4, 1fr); grid-auto-flow: row dense; grid-auto-rows: 24px; }
+.w2 { grid-column: span 2; }
+.w3 { grid-column: span 3; }
+.implicit { grid-template-columns: 100px 100px; grid-auto-rows: 20px 40px; }
+.far { grid-column: 4; grid-row: 2; }
+</style>
+</head>
+<body>
+<div class="g lines"><div>a</div><div class="x1">2 / 4</div><div>b</div><div class="x2">1 / -1</div><div class="x3">span 2</div><div>c</div><div>d</div></div>
+<div class="g areas"><div class="h">head</div><div class="n">nav</div><div class="m">main content of the page</div><div class="s">side</div><div class="f">foot</div></div>
+<div class="g col"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div></div>
+<div class="g dense"><div class="w3">span 3</div><div class="w2">span 2</div><div>one</div><div class="w2">span 2</div><div>two</div></div>
+<div class="g implicit"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div class="far">4 / 2</div></div>
+</body>
+</html>

@@ -140,6 +140,8 @@ namespace BlazorNative.Css
                 CssExpansion.BackgroundPosition => BackgroundPositions(components, values),
                 CssExpansion.Mask => Mask(components, values),
                 CssExpansion.Alias => ParseGrammar(longhands[0], components, out values[0]),
+                CssExpansion.GridLines => GridLines(longhands, components, values),
+                CssExpansion.GridTemplate => GridTemplate(longhands, components, values),
                 _ => Font(components, values),
             };
             if (!ok)
@@ -233,6 +235,14 @@ namespace BlazorNative.Css
                 return Ratio(components, out value);
             if (grammar == CssGrammar.Origin)
                 return Origin(components, out value);
+            if (grammar == CssGrammar.TrackList)
+                return TrackList(components, out value);
+            if (grammar == CssGrammar.GridAreas)
+                return GridAreas(components, out value);
+            if (grammar == CssGrammar.GridLine)
+                return GridLine(components, out value);
+            if (grammar == CssGrammar.GridAutoFlow)
+                return GridAutoFlow(components, out value);
             if (grammar is CssGrammar.PropertyList or CssGrammar.TimeList or CssGrammar.DelayList or CssGrammar.TimingList or CssGrammar.NameList
                 or CssGrammar.CountList or CssGrammar.DirectionList or CssGrammar.FillList)
                 return ListOf(grammar, components, out value);
@@ -269,6 +279,225 @@ namespace BlazorNative.Css
                 CssGrammar.NonNegativeLength => Length(start, negative: false, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
+        }
+
+        // ---- grid (CSS Grid 2 §7, §8; Web-Pages-Plan.md WE16) ----
+
+        /// <summary>none, or track sizes and repeat()s, line names ([…]) skipped: see properties.txt for the list's shape.</summary>
+        private bool TrackList(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            components = new List<(int Start, int End)>(components);
+            if (components.Count == 1 && KeywordOr(components[0].Start, CssKeywords.None, out value))
+                return true;
+            var tracks = new List<CssValue>();
+            foreach ((int start, int end) in components)
+            {
+                if (_tokens[start].Kind == CssTokenKind.LeftSquare)
+                    continue;
+                if (!Track(start, end, repeat: true, out CssValue track))
+                    return false;
+                tracks.Add(track);
+            }
+            if (tracks.Count == 0)
+                return Fail(components[0].Start, "a track list was expected");
+            value = CssValue.List(new ValueList(tracks.ToArray()));
+            return true;
+        }
+
+        /// <summary>One track size, or (where <paramref name="repeat"/>) a repeat().</summary>
+        private bool Track(int start, int end, bool repeat, out CssValue value)
+        {
+            value = default;
+            CssToken t = _tokens[start];
+            if (t.Kind == CssTokenKind.Dimension && t.Value(_syntax.Text).Equals("fr", StringComparison.OrdinalIgnoreCase))
+            {
+                if (t.Number < 0)
+                    return Fail(start, "a negative value is not allowed here");
+                value = CssValue.FromNumber((float)t.Number);
+                return true;
+            }
+            int keyword = Keyword(start);
+            if (keyword is CssKeywords.Auto or CssKeywords.MinContent or CssKeywords.MaxContent)
+            {
+                value = CssValue.FromKeyword(keyword);
+                return true;
+            }
+            if (t.Kind == CssTokenKind.Function && !IsMathFunction(start))
+            {
+                string name = _syntax.Value(start).ToString().ToLowerInvariant();
+                Split(start + 1, end - 1);
+                var arguments = new List<(int Start, int End)>(_components);
+                if (name == "minmax")
+                {
+                    if (arguments.Count != 3 || _tokens[arguments[1].Start].Kind != CssTokenKind.Comma)
+                        return Fail(start, "minmax() takes two sizes separated by a comma");
+                    if (!Track(arguments[0].Start, arguments[0].End, false, out CssValue min) || !Track(arguments[2].Start, arguments[2].End, false, out CssValue max))
+                        return false;
+                    if (min.Kind == CssValueKind.Number)
+                        return Fail(arguments[0].Start, "a flexible size is not a minimum");
+                    value = CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.Minmax), min, max]));
+                    return true;
+                }
+                if (name == "fit-content")
+                {
+                    if (arguments.Count != 1 || !LengthPercentage(arguments[0].Start, negative: false, out CssValue limit))
+                        return Fail(start, "fit-content() takes a length or percentage");
+                    value = CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.FitContent), limit]));
+                    return true;
+                }
+                if (name == "repeat" && repeat)
+                {
+                    if (arguments.Count < 3 || _tokens[arguments[1].Start].Kind != CssTokenKind.Comma)
+                        return Fail(start, "repeat() takes a count, a comma and tracks");
+                    CssValue count;
+                    int countKeyword = Keyword(arguments[0].Start);
+                    if (countKeyword is CssKeywords.AutoFill or CssKeywords.AutoFit)
+                        count = CssValue.FromKeyword(countKeyword);
+                    else if (!Integer(arguments[0].Start, out count) || count.Number < 1)
+                        return Fail(arguments[0].Start, "repeat()'s count is a positive integer, auto-fill or auto-fit");
+                    var items = new List<CssValue> { CssValue.FromKeyword(CssKeywords.Repeat), count };
+                    for (int i = 2; i < arguments.Count; i++)
+                    {
+                        if (_tokens[arguments[i].Start].Kind == CssTokenKind.LeftSquare)
+                            continue;
+                        if (!Track(arguments[i].Start, arguments[i].End, false, out CssValue track))
+                            return false;
+                        items.Add(track);
+                    }
+                    if (items.Count == 2)
+                        return Fail(start, "repeat() repeats at least one track");
+                    value = CssValue.List(new ValueList(items.ToArray()));
+                    return true;
+                }
+                return Fail(start, $"'{name}()' is not a track function the engine reads (minmax, fit-content, repeat)");
+            }
+            return LengthPercentage(start, negative: false, out value);
+        }
+
+        /// <summary>none, or strings of names, one row each: the column count, then each cell's name ('.' for none).</summary>
+        private bool GridAreas(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1 && KeywordOr(components[0].Start, CssKeywords.None, out value))
+                return true;
+            var cells = new List<CssValue>();
+            int columns = -1;
+            foreach ((int start, _) in components)
+            {
+                if (_tokens[start].Kind != CssTokenKind.String)
+                    return Fail(start, "grid-template-areas is none or strings");
+                string[] names = _syntax.Value(start).ToString().Split([' ', '\t', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                if (columns >= 0 && names.Length != columns)
+                    return Fail(start, "each row of grid-template-areas names as many columns");
+                columns = names.Length;
+                foreach (string name in names)
+                    cells.Add(CssValue.FromKeyword(name.Trim('.').Length == 0 ? CssKeywords.None : _atoms.Intern(name)));
+            }
+            if (columns <= 0)
+                return Fail(components[0].Start, "grid-template-areas names at least one column");
+            cells.Insert(0, CssValue.FromNumber(columns));
+            value = CssValue.List(new ValueList(cells.ToArray()));
+            return true;
+        }
+
+        /// <summary>auto, an integer line, span with a count, or an area's name.</summary>
+        private bool GridLine(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1)
+            {
+                int start = components[0].Start;
+                if (KeywordOr(start, CssKeywords.Auto, out value))
+                    return true;
+                if (_tokens[start].Kind == CssTokenKind.Number)
+                {
+                    if (!Integer(start, out value) || value.Number == 0)
+                        return Fail(start, "a grid line is a non-zero integer");
+                    return true;
+                }
+                if (_tokens[start].Kind == CssTokenKind.Ident && Keyword(start) != CssKeywords.Span)
+                {
+                    value = CssValue.FromKeyword(_atoms.Intern(_syntax.Value(start)));
+                    return true;
+                }
+            }
+            if (components.Count == 2 && Keyword(components[0].Start) == CssKeywords.Span)
+            {
+                if (_tokens[components[1].Start].Kind == CssTokenKind.Number)
+                {
+                    if (!Integer(components[1].Start, out CssValue span) || span.Number < 1)
+                        return Fail(components[1].Start, "a span is a positive integer");
+                    value = CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.Span), span]));
+                    return true;
+                }
+            }
+            return Fail(components[0].Start, "a grid line is auto, an integer, span and a count, or an area's name");
+        }
+
+        /// <summary>row or column, and dense: a keyword, or a list of the keyword and dense.</summary>
+        private bool GridAutoFlow(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            int direction = CssKeywords.Row;
+            bool dense = false;
+            foreach ((int start, _) in components)
+            {
+                int keyword = Keyword(start);
+                if (keyword is CssKeywords.Row or CssKeywords.Column)
+                    direction = keyword;
+                else if (keyword == CssKeywords.Dense)
+                    dense = true;
+                else
+                    return Fail(start, "grid-auto-flow is row or column, and dense");
+            }
+            value = dense ? CssValue.List(new ValueList([CssValue.FromKeyword(direction), CssValue.FromKeyword(CssKeywords.Dense)])) : CssValue.FromKeyword(direction);
+            return true;
+        }
+
+        /// <summary>grid-row, grid-column, grid-area: lines separated by '/', those left out auto, or the first line's when it names an area (§8.4).</summary>
+        private bool GridLines(ReadOnlySpan<CssProperty> longhands, List<(int Start, int End)> components, CssValue[] values)
+        {
+            components = new List<(int Start, int End)>(components);
+            var parts = new List<List<(int Start, int End)>> { new List<(int Start, int End)>() };
+            foreach (var component in components)
+            {
+                if (_tokens[component.Start].Kind == CssTokenKind.Delim && _tokens[component.Start].Delim == '/')
+                    parts.Add(new List<(int Start, int End)>());
+                else
+                    parts[^1].Add(component);
+            }
+            if (parts.Count > longhands.Length || parts.Exists(p => p.Count == 0))
+                return Fail(components[0].Start, "lines separated by '/', none of them empty");
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (!ParseGrammar(longhands[i], parts[i], out values[i]))
+                    return false;
+            }
+            for (int i = parts.Count; i < longhands.Length; i++)
+            {
+                // A name stands for the line it names on the other side too: grid-area's column start copies the row start.
+                int from = longhands.Length == 4 ? (i == 1 ? 0 : i - 2) : 0;
+                CssValue copied = values[from];
+                values[i] = copied.Kind == CssValueKind.Keyword && copied.Keyword != CssKeywords.Auto ? copied : CssValue.FromKeyword(CssKeywords.Auto);
+            }
+            return true;
+        }
+
+        /// <summary>grid-template: none, or rows '/' columns; its areas are none either way.</summary>
+        private bool GridTemplate(ReadOnlySpan<CssProperty> longhands, List<(int Start, int End)> components, CssValue[] values)
+        {
+            components = new List<(int Start, int End)>(components);
+            values[2] = CssValue.FromKeyword(CssKeywords.None);
+            if (components.Count == 1 && KeywordOr(components[0].Start, CssKeywords.None, out values[0]))
+            {
+                values[1] = values[0];
+                return true;
+            }
+            int slash = components.FindIndex(c => _tokens[c.Start].Kind == CssTokenKind.Delim && _tokens[c.Start].Delim == '/');
+            if (slash <= 0 || slash == components.Count - 1)
+                return Fail(components[0].Start, "grid-template is none or rows / columns (its areas form is not read)");
+            return TrackList(components.GetRange(0, slash), out values[0]) && TrackList(components.GetRange(slash + 1, components.Count - slash - 1), out values[1]);
         }
 
         // ---- aspect-ratio (CSS Sizing 4 §5.1) ----

@@ -257,6 +257,12 @@ namespace BlazorNative.Style
         /// <summary>display: flex or inline-flex, which blockifies its children (CSS Display §2.7).</summary>
         public bool IsFlexContainer => Display.Keyword is CssKeywords.Flex or CssKeywords.InlineFlex;
 
+        /// <summary>display: grid or inline-grid (CSS Grid 2, Web-Pages-Plan.md WE16).</summary>
+        public bool IsGridContainer => Display.Keyword is CssKeywords.Grid or CssKeywords.InlineGrid;
+
+        /// <summary>A flex or grid container: its children are items, blockified, each its own formatting context.</summary>
+        public bool MakesItems => IsFlexContainer || IsGridContainer;
+
         /// <summary>
         /// A copy whose groups in <paramref name="groups"/> (a bit per <see cref="CssGroup"/>) are its own, for an animation
         /// to write its values into each frame without touching the shared ones (Interaction-Plan.md U3.6).

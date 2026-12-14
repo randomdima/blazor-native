@@ -1,0 +1,46 @@
+size 640x600
+rect 0,0 640x600 #ffffffff
+rect 16,16 600x126 #f6f8faff
+rect 16,158 600x120 #f6f8faff
+rect 16,294 600x30 #f6f8faff
+rect 16,340 600x60 #f6f8faff
+rect 76,54 76x22 #ddf4ffff
+border 76,54 76x22 1 #0969daff solid
+glyphs 77,57 74x16 font Liberation Sans 400 14px #1f2328ff baseline 70: 70@77 72@84 81@91.75 87@99.50 85@103.50 72@108.25 71@116 3@123.75 72@127.50 81@135.50 71@143.25
+rect 358,16 56x22 #ddf4ffff
+border 358,16 56x22 1 #0969daff solid
+glyphs 359,19 54x16 font Liberation Sans 400 14px #1f2328ff baseline 32: 72@358.50 81@366.25 71@374 3@381.75 86@385.75 87@392.75 68@396.75 85@404.50 87@409
+rect 420,16 196x60 #ddf4ffff
+border 420,16 196x60 1 #0969daff solid
+glyphs 421,19 42x16 font Liberation Sans 400 14px #1f2328ff baseline 32: 86@421 87@428 85@432 72@436.50 87@444.25 70@448.25 75@455.25
+rect 73,101 82x22 #ddf4ffff
+border 73,101 82x22 1 #0969daff solid
+glyphs 74,104 80x16 font Liberation Sans 400 14px #1f2328ff baseline 117: 68@73.50 88@81.25 87@89 82@93 3@100.75 80@104.75 68@116.25 85@124 74@128.75 76@136.50 81@139.75 86@147.50
+rect 16,185 100x30 #ddf4ffff
+border 16,185 100x30 1 #0969daff solid
+glyphs 17,188 8x16 font Liberation Sans 400 14px #1f2328ff baseline 201: 68@17
+rect 516,185 100x30 #ddf4ffff
+border 516,185 100x30 1 #0969daff solid
+glyphs 517,188 8x16 font Liberation Sans 400 14px #1f2328ff baseline 201: 69@517
+rect 16,221 100x30 #ddf4ffff
+border 16,221 100x30 1 #0969daff solid
+glyphs 17,224 7x16 font Liberation Sans 400 14px #1f2328ff baseline 237: 70@17
+rect 516,221 100x30 #ddf4ffff
+border 516,221 100x30 1 #0969daff solid
+glyphs 517,224 8x16 font Liberation Sans 400 14px #1f2328ff baseline 237: 71@517
+rect 147,294 100x30 #ddf4ffff
+border 147,294 100x30 1 #0969daff solid
+glyphs 148,297 8x16 font Liberation Sans 400 14px #1f2328ff baseline 310: 68@148.25
+rect 385,294 100x30 #ddf4ffff
+border 385,294 100x30 1 #0969daff solid
+glyphs 386,297 7x16 font Liberation Sans 400 14px #1f2328ff baseline 310: 69@385.75
+rect 16,359 35x22 #ddf4ffff
+border 16,359 35x22 1 #0969daff solid
+glyphs 17,362 33x16 font Liberation Sans 400 14px #1f2328ff baseline 375: 83@17 79@24.75 68@28 70@35.75 72@42.75
+rect 218,359 35x22 #ddf4ffff
+border 218,359 35x22 1 #0969daff solid
+glyphs 219,362 33x16 font Liberation Sans 400 14px #1f2328ff baseline 375: 76@219 87@222 72@226 80@233.75 86@245.50
+rect 420,359 30x22 #ddf4ffff
+border 420,359 30x22 1 #0969daff solid
+glyphs 421,362 28x16 font Liberation Sans 400 14px #1f2328ff baseline 375: 75@421 72@428.75 85@436.50 72@441.25
+partition 0 html [0,44)

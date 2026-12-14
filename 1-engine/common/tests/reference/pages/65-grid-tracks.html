@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x600">
+<title>Grid tracks</title>
+<style>
+/* Grid track sizing (CSS Grid 2 §7.2, §12; Web-Pages-Plan.md WE16): fixed, percentage and fr tracks, minmax(), repeat()
+   with a count, auto-fill and auto-fit, gap, rows sized by their content, and a definite height shared by fr rows. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.g { display: grid; width: 600px; margin-bottom: 16px; background: #f6f8fa; }
+.g > div { background: #ddf4ff; border: 1px solid #0969da; }
+.a { grid-template-columns: 100px 1fr 2fr; gap: 8px; }
+.b { grid-template-columns: 25% 50% auto; column-gap: 10px; row-gap: 4px; }
+.c { grid-template-columns: repeat(3, minmax(50px, 1fr)); gap: 6px 12px; }
+.d { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.e { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.f { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 3fr; height: 120px; gap: 10px; }
+.h { grid-template-columns: 150px minmax(100px, 200px) 1fr; }
+</style>
+</head>
+<body>
+<div class="g a"><div>100px</div><div>1fr</div><div>2fr with longer text that wraps onto more lines</div><div>row two</div></div>
+<div class="g b"><div>25%</div><div>50%</div><div>auto</div></div>
+<div class="g c"><div>one</div><div>two</div><div>three</div><div>four</div><div>five</div></div>
+<div class="g d"><div>fill</div><div>fill</div></div>
+<div class="g e"><div>fit</div><div>fit</div></div>
+<div class="g f"><div>1fr</div><div>1fr</div><div>3fr</div><div>3fr</div></div>
+<div class="g h"><div>150px</div><div>minmax</div><div>rest</div></div>
+</body>
+</html>

@@ -117,6 +117,9 @@ namespace BlazorNative.Style
                     return Absolute(value, context);
                 case CssValueKind.List when property == CssProperty.BackgroundImage:
                     return Layers(value, context);
+                case CssValueKind.List when property is CssProperty.GridTemplateColumns or CssProperty.GridTemplateRows
+                    or CssProperty.GridAutoColumns or CssProperty.GridAutoRows:
+                    return Tracks(value, context);
             }
             switch (property)
             {
@@ -175,6 +178,28 @@ namespace BlazorNative.Style
             if (zoomedOnly)
                 context.Zoomed.Add(value.Data, result);
             return result;
+        }
+
+        /// <summary>A grid track list's lengths in px, its functions' too: the list itself when it holds none to resolve (Web-Pages-Plan.md WE16).</summary>
+        private static CssValue Tracks(CssValue value, ValueContext context)
+        {
+            CssValue[] items = ((ValueList)value.Data).Items;
+            CssValue[] resolved = null;
+            for (int i = 0; i < items.Length; i++)
+            {
+                CssValue item = items[i];
+                CssValue computed = item.Kind switch
+                {
+                    CssValueKind.Length => CssValue.Length(Pixels(item, context, context.FontSize), CssUnit.Px),
+                    CssValueKind.Sum when context.Zoom != 1 => CssValue.Sum(item.Number * context.Zoom, item.Percent),
+                    CssValueKind.Calc => Evaluate(item, context, context.FontSize) is { } result ? CssValue.Of(result) : CssValue.Length(0, CssUnit.Px),
+                    CssValueKind.List => Tracks(item, context),
+                    _ => item,
+                };
+                if (!computed.Equals(item))
+                    (resolved ??= (CssValue[])items.Clone())[i] = computed;
+            }
+            return resolved == null ? value : CssValue.List(new ValueList(resolved));
         }
 
         /// <summary>Whether the zoom changes the value and nothing else of the context does: its lengths are px, and it has one.</summary>

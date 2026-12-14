@@ -185,7 +185,7 @@ public class CssValueTests
     [Theory]
     [InlineData("width: -4px", "style:1:8: warning: invalid value for 'width': a negative value is not allowed here; ignored")]
     [InlineData("width: 10pt", "style:1:8: warning: invalid value for 'width': the unit 'pt' is not supported (px, em, rem, vw, vh); ignored")]
-    [InlineData("display: grid", "style:1:10: warning: invalid value for 'display': 'grid' is not a valid keyword here; ignored")]
+    [InlineData("display: ruby", "style:1:10: warning: invalid value for 'display': 'ruby' is not a valid keyword here; ignored")]
     [InlineData("box-shadow: 1px 2px -3px red", "style:1:21: warning: invalid value for 'box-shadow': a shadow's blur cannot be negative; ignored")]
     [InlineData("box-shadow: 1px red 2px", "style:1:21: warning: invalid value for 'box-shadow': a shadow's lengths are written together; ignored")]
     [InlineData("box-shadow: 1px", "style:1:13: warning: invalid value for 'box-shadow': a shadow needs at least its two offsets; ignored")]

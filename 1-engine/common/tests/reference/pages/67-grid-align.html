@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x600">
+<title>Grid alignment</title>
+<style>
+/* Grid alignment (CSS Grid 2 §10, §11; Web-Pages-Plan.md WE16): justify-items and align-items, -self overrides, auto
+   margins centring an item, justify-content and align-content distributing fixed tracks, place-items and an img. */
+body { margin: 16px; font-family: sans-serif; font-size: 14px; line-height: 20px; color: #1f2328; background: #ffffff; }
+.g { display: grid; width: 600px; margin-bottom: 16px; background: #f6f8fa; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 60px; gap: 6px; }
+.g > div { background: #ddf4ff; border: 1px solid #0969da; }
+.items { justify-items: center; align-items: end; }
+.s1 { justify-self: end; align-self: start; }
+.s2 { justify-self: stretch; align-self: stretch; }
+.s3 { margin: auto; }
+.content { grid-template-columns: 100px 100px; grid-auto-rows: 30px; height: 120px; justify-content: space-between; align-content: center; }
+.content2 { grid-template-columns: 100px 100px; grid-auto-rows: 30px; justify-content: space-evenly; }
+.place { place-items: center start; }
+</style>
+</head>
+<body>
+<div class="g items"><div>centred end</div><div class="s1">end start</div><div class="s2">stretch</div><div class="s3">auto margins</div></div>
+<div class="g content"><div>a</div><div>b</div><div>c</div><div>d</div></div>
+<div class="g content2"><div>a</div><div>b</div></div>
+<div class="g place"><div>place</div><div>items</div><div>here</div></div>
+</body>
+</html>

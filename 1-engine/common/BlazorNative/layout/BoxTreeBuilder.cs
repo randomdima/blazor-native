@@ -111,7 +111,7 @@ namespace BlazorNative.Layout
         private static BoxKind KindOf(int display, bool flexItem) => display switch
         {
             CssKeywords.Inline when !flexItem => BoxKind.Inline,
-            CssKeywords.InlineBlock or CssKeywords.InlineFlex or CssKeywords.InlineTable => BoxKind.InlineBlock,
+            CssKeywords.InlineBlock or CssKeywords.InlineFlex or CssKeywords.InlineGrid or CssKeywords.InlineTable => BoxKind.InlineBlock,
             _ => BoxKind.Block,
         };
 
@@ -131,7 +131,7 @@ namespace BlazorNative.Layout
         /// <param name="ordinal">The element's number in its list, when it is a list item.</param>
         private void AddChildren(LayoutBox box, Element element, int ordinal)
         {
-            bool flexContainer = element.Style.IsFlexContainer;
+            bool flexContainer = element.Style.MakesItems;
             List<LayoutBox> children = RentChildren();
             if (element.MarkerStyle != null)
                 children.Add(Marker(element, ordinal));
@@ -549,7 +549,7 @@ namespace BlazorNative.Layout
             List<LayoutBox> children = RentChildren();
             if (text.Data.Length > 0)
                 children.Add(Rent(BoxKind.Text, null, style, text));
-            Arrange(box, children, style.IsFlexContainer);
+            Arrange(box, children, style.MakesItems);
             _depth--;
             return box;
         }

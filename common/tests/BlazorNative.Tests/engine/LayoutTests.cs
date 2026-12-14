@@ -62,6 +62,10 @@ public class LayoutTests(ITestOutputHelper output)
     [InlineData("62-float-patterns")]
     [InlineData("63-svg-css-paint")]
     [InlineData("64-cascade-layers")]
+    [InlineData("65-grid-tracks")]
+    [InlineData("66-grid-placement")]
+    [InlineData("67-grid-align")]
+    [InlineData("68-grid-intrinsic")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

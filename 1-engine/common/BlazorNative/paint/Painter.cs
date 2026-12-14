@@ -405,7 +405,7 @@ namespace BlazorNative.Paint
             static bool MayShow(CompactValue color) => color.IsKeyword(CssKeywords.Currentcolor) || (color.Kind == CssValueKind.Color && Alpha(color.Rgba) != 0);
         }
 
-        private static bool IsFlexItem(LayoutBox box) => box.Parent?.Element != null && box.Parent.Style.IsFlexContainer;
+        private static bool IsFlexItem(LayoutBox box) => box.Parent?.Element != null && box.Parent.Style.MakesItems;
 
         // ---- ink: what a box can paint, for culling ----
 

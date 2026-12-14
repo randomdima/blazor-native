@@ -35,7 +35,7 @@ public class StyleTests
             Element parent = element.Parent as Element;
             while (parent != null && parent.Style![CssProperty.Display].Keyword == CssKeywords.Contents)
                 parent = parent.Parent as Element;          // the box parent
-            bool flexItem = parent != null && parent.Style![CssProperty.Display].Keyword is CssKeywords.Flex or CssKeywords.InlineFlex
+            bool flexItem = parent != null && parent.Style![CssProperty.Display].Keyword is CssKeywords.Flex or CssKeywords.InlineFlex or CssKeywords.Grid or CssKeywords.InlineGrid
                             && element.Style![CssProperty.Display].Keyword != CssKeywords.Contents;
             bool tablePart = element.Style![CssProperty.Display].Keyword is CssKeywords.Table or CssKeywords.InlineTable or CssKeywords.TableCell
                 or CssKeywords.TableRow or CssKeywords.TableRowGroup or CssKeywords.TableHeaderGroup or CssKeywords.TableFooterGroup
@@ -123,6 +123,15 @@ internal static class ChromiumFormat
                     : i[0].IsKeyword(CssKeywords.Repeat) && i[1].IsKeyword(CssKeywords.NoRepeat) ? "repeat-x"
                     : i[0].IsKeyword(CssKeywords.NoRepeat) && i[1].IsKeyword(CssKeywords.Repeat) ? "repeat-y"
                     : $"{atoms.Name(i[0].Keyword)} {atoms.Name(i[1].Keyword)}"));
+            // Chromium writes a grid container's tracks as their used sizes, and its areas as strings: not compared.
+            case CssProperty.GridTemplateColumns or CssProperty.GridTemplateRows or CssProperty.GridAutoColumns or CssProperty.GridAutoRows
+                or CssProperty.GridTemplateAreas:
+                return null;
+            case CssProperty.GridRowStart or CssProperty.GridRowEnd or CssProperty.GridColumnStart or CssProperty.GridColumnEnd:
+                return value.Data is ValueList span ? $"span {Number(span.Items[1].Number)}"
+                    : value.Kind == CssValueKind.Number ? Number(value.Number) : atoms.Name(value.Keyword);
+            case CssProperty.GridAutoFlow:
+                return value.Data is ValueList flow ? (flow.Items[0].IsKeyword(CssKeywords.Row) ? "dense" : "column dense") : atoms.Name(value.Keyword);
             case CssProperty.TextDecorationLine:
                 if (value.Kind == CssValueKind.Keyword)
                     return "none";

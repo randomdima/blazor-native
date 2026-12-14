@@ -856,7 +856,7 @@ namespace BlazorNative.Style
         /// or for <c>display: contents</c> its own box parent (<paramref name="inFlex"/>), is a flex container (CSS Display 3 §2.5, §2.7).
         /// </summary>
         private static bool ChildrenInFlex(ComputedStyle style, bool inFlex)
-            => style.Display.Keyword == CssKeywords.Contents ? inFlex : style.IsFlexContainer;
+            => style.Display.Keyword == CssKeywords.Contents ? inFlex : style.MakesItems;
 
         /// <summary>
         /// Whether an element whose rendering flipped has anything for the animator: what may run on it to end, or an
@@ -884,7 +884,7 @@ namespace BlazorNative.Style
             }
             if (ReferenceEquals(before, after))
                 return ChildRestyle.None;
-            if (before == null || before.IsFlexContainer != after.IsFlexContainer)
+            if (before == null || before.MakesItems != after.MakesItems)
                 return ChildRestyle.All;
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {

@@ -29,6 +29,7 @@ namespace BlazorNative.Layout
             Inline = new InlineLayout(this);
             Positioned = new PositionedLayout(this);
             Flex = new FlexLayout(this);
+            GridItems = new GridLayout(this);
             Table = new TableLayout(this);
             Builder = new BoxTreeBuilder(diagnostics, Counters);
         }
@@ -42,6 +43,7 @@ namespace BlazorNative.Layout
         internal InlineLayout Inline { get; }
         internal PositionedLayout Positioned { get; }
         internal FlexLayout Flex { get; }
+        internal GridLayout GridItems { get; }
         internal TableLayout Table { get; }
         private BoxTreeBuilder Builder { get; }
 
