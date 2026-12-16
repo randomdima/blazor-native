@@ -69,6 +69,38 @@ public class StyleSheetImportTests
     }
 
     /// <summary>
+    /// A sheet element's <c>media</c> attribute (HTML §2.4.10): a <c>print</c> link never applies (w3.org's print sheet
+    /// wrote each link's URL after it), a query list applies while the viewport matches, and a script changing it (the
+    /// <c>media="print" onload="this.media='all'"</c> loading pattern) restyles at the next update.
+    /// </summary>
+    [Fact]
+    public void TheMediaAttributeLimitsASheet()
+    {
+        var resources = new MemoryResources(new()
+        {
+            ["https://app.invalid/print.css"] = "@font-face { font-family: X; src: url(x.woff2); } #a { width: 50px; }",
+            ["https://app.invalid/screen.css"] = "#a { height: 15px; }",
+        });
+        Document document = HtmlParser.Parse("""
+            <!DOCTYPE html><html><head><style>#a { width: 10px; height: 10px; }</style>
+            <link id="pl" rel="stylesheet" href="print.css" media="print"><link rel="stylesheet" href="screen.css" media="screen, print">
+            <style media="(max-width: 500px)">#a { width: 20px; }</style></head><body><div id="a"></div></body></html>
+            """);
+        DocumentView view = DocumentLoader.Load("https://app.invalid/index.html", document, TextPorts.Vendored, resources, new Diagnostics());
+        view.Update(800, 600);
+        Element a = document.GetElementById("a")!;
+        Assert.Equal((10f, 15f), (a.Style!.Width.Number, a.Style!.Height.Number));
+        view.Update(400, 600);
+        Assert.Equal(20f, a.Style!.Width.Number);
+
+        Element print = document.GetElementById("pl")!;
+        print.SetAttribute("media", "all");
+        Assert.True(view.RefreshSheets());
+        view.Update(800, 600);
+        Assert.Equal(50f, a.Style!.Width.Number);
+    }
+
+    /// <summary>
     /// <c>style</c> and <c>link</c> elements in the body apply as the head's do, in tree order (Web-Pages-Plan.md WE11: GitHub
     /// links its React sheets in the body); one a script adds or takes out restyles at the next update, while one in a
     /// shadow tree or a detached subtree is not the document's, and a refresh with nothing changed allocates nothing.

@@ -143,9 +143,13 @@ namespace BlazorNative
         public static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets)
             => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0, null);
 
-        /// <summary><see cref="LoadSheet(string, string, IResourcePort, AtomTable, Diagnostics, List{CssStyleSheet})"/>, the locations still on their way (<see cref="FetchedResources"/>) added to <paramref name="pending"/>.</summary>
-        internal static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, List<string> pending)
-            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0, pending);
+        /// <summary>
+        /// <see cref="LoadSheet(string, string, IResourcePort, AtomTable, Diagnostics, List{CssStyleSheet})"/>, the locations
+        /// still on their way (<see cref="FetchedResources"/>) added to <paramref name="pending"/>; the sheet's own rules
+        /// apply under <paramref name="media"/> (its link's <c>media</c>), its imports' as they are (Tech-Debt E37).
+        /// </summary>
+        internal static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, List<string> pending, CssMedia media = null)
+            => LoadSheet(href, location, resources, atoms, diagnostics, sheets, 0, pending, media);
 
         /// <summary>
         /// <paramref name="sheet"/> added to <paramref name="sheets"/> after the sheets its <c>@import</c>s name, relative to its
@@ -161,12 +165,12 @@ namespace BlazorNative
         // Imports nested deeper are a cycle, which CSS leaves out: deeper ones are reported and ignored.
         private const int MaxImportDepth = 16;
 
-        private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth, List<string> pending)
+        private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth, List<string> pending, CssMedia media = null)
         {
             if (Text(resources, href, location, diagnostics, pending) is not { } text)
                 return;
             string at = resources.Locate(href, location);
-            CssStyleSheet sheet = CssStyleSheet.Parse(text, Path.GetFileName(at), CssOrigin.Author, atoms, diagnostics, at);
+            CssStyleSheet sheet = CssStyleSheet.Parse(text, Path.GetFileName(at), CssOrigin.Author, atoms, diagnostics, at, media);
             AddSheet(sheet, resources, atoms, diagnostics, sheets, depth, pending);
         }
 

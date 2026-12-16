@@ -8,7 +8,7 @@ namespace BlazorNative
 {
     /// <summary>
     /// A document's style sheets, followed: the user agent's, then those its <c>style</c> and <c>link rel="stylesheet"</c>
-    /// elements give, in tree order, in the head or the body as HTML applies them (Web-Pages-Plan.md WE11), each with its
+    /// elements give (each under its <c>media</c> attribute), in tree order, in the head or the body as HTML applies them (Web-Pages-Plan.md WE11), each with its
     /// <c>@import</c>s first (<see cref="DocumentLoader.AddSheet"/>). <see cref="Refresh"/> reads them again when the sheet
     /// elements changed (Tech-Debt E16) or the port's content behind a loaded sheet did (<see cref="HostedResources"/>,
     /// Mirror-Plan.md N3), loading only what changed.
@@ -33,10 +33,11 @@ namespace BlazorNative
         /// A <c>style</c> or <c>link rel="stylesheet"</c> of the document: its text or URL when read, the sheets it gave (imports
         /// first), their content's versions then, and the locations it named that were still on their way (<see cref="FetchedResources"/>).
         /// </summary>
-        private sealed class ElementSheet(Element element, string key, CssStyleSheet[] sheets, int[] versions, string[] pending)
+        private sealed class ElementSheet(Element element, string key, string media, CssStyleSheet[] sheets, int[] versions, string[] pending)
         {
             public readonly Element Element = element;
             public readonly string Key = key;
+            public readonly string Media = media;
             public readonly CssStyleSheet[] Sheets = sheets;
             public readonly int[] Versions = versions;
             public readonly string[] Pending = pending;
@@ -102,6 +103,9 @@ namespace BlazorNative
             return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
         }
 
+        /// <summary>A sheet element's <c>media</c> attribute: its sheet applies only while it matches (a <c>print</c> sheet never).</summary>
+        private static string MediaOf(Element element) => element.GetAttribute("media");
+
         private bool ElementsChanged()
         {
             int seen = 0;
@@ -109,7 +113,7 @@ namespace BlazorNative
             {
                 if (SheetKey(element) is not { } key)
                     continue;
-                if (seen >= _sheets.Count || _sheets[seen].Element != element || _sheets[seen].Key != key)
+                if (seen >= _sheets.Count || _sheets[seen].Element != element || _sheets[seen].Key != key || _sheets[seen].Media != MediaOf(element))
                     return true;
                 seen++;
             }
@@ -153,16 +157,18 @@ namespace BlazorNative
             {
                 if (SheetKey(element) is not { } key)
                     continue;
-                ElementSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key && !Stale(p));
+                string mediaText = MediaOf(element);
+                ElementSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key && p.Media == mediaText && !Stale(p));
                 if (sheet == null)
                 {
                     loaded.Clear();
                     pending.Clear();
+                    CssMedia media = CssMedia.ParseList(mediaText, _sourceName, _diagnostics);
                     if (element.Tag == KnownAtoms.Style)
-                        DocumentLoader.AddSheet(CssStyleSheet.Parse(key, _sourceName, CssOrigin.Author, _atoms, _diagnostics, BaseLocation), Resources, _atoms, _diagnostics, loaded, pending);
+                        DocumentLoader.AddSheet(CssStyleSheet.Parse(key, _sourceName, CssOrigin.Author, _atoms, _diagnostics, BaseLocation, media), Resources, _atoms, _diagnostics, loaded, pending);
                     else
-                        DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, _diagnostics, loaded, pending);
-                    sheet = new ElementSheet(element, key, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)], [.. pending]);
+                        DocumentLoader.LoadSheet(key, BaseLocation, Resources, _atoms, _diagnostics, loaded, pending, media);
+                    sheet = new ElementSheet(element, key, mediaText, [.. loaded], [.. loaded.ConvertAll(s => s.Location is { } at ? Resources.VersionOf(at) : 0)], [.. pending]);
                 }
                 _sheets.Add(sheet);
                 List.AddRange(sheet.Sheets);

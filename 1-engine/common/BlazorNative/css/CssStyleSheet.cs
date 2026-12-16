@@ -104,7 +104,8 @@ namespace BlazorNative.Css
         public Keyframes[] Keyframes { get; }
 
         /// <param name="location">The sheet's <see cref="Location"/>.</param>
-        public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics, string location = null)
+        /// <param name="sheetMedia">The query list the whole sheet applies under (its element's <c>media</c> attribute); null for always.</param>
+        public static CssStyleSheet Parse(string text, string source, CssOrigin origin, AtomTable atoms, Diagnostics diagnostics, string location = null, CssMedia sheetMedia = null)
         {
             CssSyntax syntax = CssSyntax.ParseStyleSheet(text, source, diagnostics);
             var values = new CssValueParser(syntax, atoms) { Location = location };
@@ -135,7 +136,7 @@ namespace BlazorNative.Css
                     ReadOnlySpan<char> name = rule.IsAtRule ? syntax.Value(rule.AtKeyword) : default;
                     if (name.Equals("import", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (importsEnded || within != null)
+                        if (importsEnded || within != sheetMedia)
                             diagnostics.Warn(syntax.Locate(rule.AtKeyword), "@import after other rules is ignored, as CSS ignores it");
                         else if (ImportUrl(syntax, rule) is { } url)
                             imports.Add(url);
@@ -176,7 +177,7 @@ namespace BlazorNative.Css
                             if (CssSupports.Matches(syntax, values, atoms, rule.PreludeStart, rule.PreludeEnd))
                                 Add(rule.Rules, within, layer);
                         }
-                        else if (name.Equals("font-face", StringComparison.OrdinalIgnoreCase) && within == null && rule.BlockStart >= 0)
+                        else if (name.Equals("font-face", StringComparison.OrdinalIgnoreCase) && within == sheetMedia && rule.BlockStart >= 0)
                         {
                             if (CssFontFace.Parse(syntax, rule, diagnostics) is { } face)
                                 fontFaces.Add(face);
@@ -192,7 +193,9 @@ namespace BlazorNative.Css
                     rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layer));
                 }
             }
-            Add(syntax.Rules, null);
+            if (sheetMedia != null)
+                media.Add(sheetMedia);
+            Add(syntax.Rules, sheetMedia);
             return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, imports.ToArray(),
                 syntax.HasViewportUnits(), layers.ToArray());
         }

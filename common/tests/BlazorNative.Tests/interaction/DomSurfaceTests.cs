@@ -9,6 +9,7 @@ namespace BlazorNative.Tests;
 /// What a browser's bindings call beyond apps' API (Web-Pages-Plan WE5, Browser-Requirements WR4, WR23–WR27, WR41):
 /// node kinds, adoption, selector queries, serialization, inline style, computed values and a host's dispatch.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class DomSurfaceTests
 {
     [Fact]

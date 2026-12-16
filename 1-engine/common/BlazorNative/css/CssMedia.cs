@@ -114,6 +114,18 @@ namespace BlazorNative.Css
             };
         }
 
+        /// <summary>
+        /// A <c>media</c> attribute's query list (HTML §2.4.10, a <c>link</c>'s or a <c>style</c>'s); null for none or an
+        /// empty one, which is "all".
+        /// </summary>
+        public static CssMedia ParseList(string text, string source, Diagnostics diagnostics)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return null;
+            CssSyntax syntax = CssSyntax.ParseStyleSheet("@media " + text + " {}", source, diagnostics);
+            return syntax.Rules.Length == 1 && syntax.Rules[0].IsAtRule ? Parse(syntax, syntax.Rules[0].PreludeStart, syntax.Rules[0].PreludeEnd, null, diagnostics) : null;
+        }
+
         /// <summary>The query list in the prelude tokens [<paramref name="start"/>, <paramref name="end"/>).</summary>
         public static CssMedia Parse(CssSyntax syntax, int start, int end, CssMedia outer, Diagnostics diagnostics)
         {

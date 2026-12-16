@@ -10,6 +10,7 @@ namespace BlazorNative.Tests;
 /// each present labelled with the next id of its swapchain and waited for once, and the host's choice between the
 /// platform's own pacing, present wait and none.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class PresentWaitTests(ITestOutputHelper output)
 {
     [Fact]
