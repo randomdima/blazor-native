@@ -87,6 +87,16 @@ public class DomSurfaceTests
         Assert.Null(SelectorQuery.Parse("li >", document.Atoms));
         Assert.Null(SelectorQuery.Parse("  ", document.Atoms));
         Assert.Null(SelectorQuery.First(document, SelectorQuery.Parse("li::before", document.Atoms)!));
+
+        // :scope is the element a query runs from (learn.microsoft.com's ':scope > button[…]'); from the document, the root.
+        Element todo = SelectorQuery.First(document, SelectorQuery.Parse(".todo-list", document.Atoms)!)!;
+        found.Clear();
+        SelectorQuery.All(todo, SelectorQuery.Parse(":scope > li", document.Atoms)!, found);
+        Assert.Equal(2, found.Count);
+        Assert.Null(SelectorQuery.First(todo, SelectorQuery.Parse(":scope > input", document.Atoms)!));
+        Assert.True(SelectorQuery.Matches(todo, SelectorQuery.Parse("ul:scope", document.Atoms)!));
+        Assert.Same(document.DocumentElement, SelectorQuery.First(document, SelectorQuery.Parse(":scope", document.Atoms)!));
+        Assert.False(SelectorQuery.Matches(second, SelectorQuery.Parse(":scope > li", document.Atoms)!));
     }
 
     [Fact]

@@ -302,6 +302,7 @@ namespace BlazorNative.Css
             SimpleSelectorKind? kind = name switch
             {
                 "root" => SimpleSelectorKind.Root,
+                "scope" => SimpleSelectorKind.Scope,
                 "first-child" => SimpleSelectorKind.FirstChild,
                 "last-child" => SimpleSelectorKind.LastChild,
                 "only-child" => SimpleSelectorKind.OnlyChild,

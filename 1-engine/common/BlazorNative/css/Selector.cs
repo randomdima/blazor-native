@@ -81,6 +81,12 @@ namespace BlazorNative.Css
         /// '>', '+' or '~'.
         /// </summary>
         Has,
+
+        /// <summary>
+        /// <c>:scope</c> (Selectors 4 §14.1): the scoping root, the element a query runs from (<see cref="Selector.QueryScope"/>);
+        /// with none (a style sheet, a query from the document), the root element, as <c>:root</c>.
+        /// </summary>
+        Scope,
     }
 
     /// <summary>
@@ -193,6 +199,9 @@ namespace BlazorNative.Css
 
         /// <summary>(ids, classes and attributes and pseudo-classes, types) as <c>a &lt;&lt; 20 | b &lt;&lt; 10 | c</c>.</summary>
         public int Specificity { get; }
+
+        /// <summary>The scoping root <c>:scope</c> matches while a query runs on this thread (<see cref="SelectorQuery"/>); null outside one.</summary>
+        [ThreadStatic] internal static Element QueryScope;
 
         /// <summary>Atoms (tags, ids, classes) some ancestor of a matching element must have: what the ancestor filter checks first (§4.5).</summary>
         public int[] AncestorAtoms { get; }
@@ -667,6 +676,8 @@ namespace BlazorNative.Css
                     return element.HasClass(simple.Atom);
                 case SimpleSelectorKind.Root:
                     return element.Parent is Document;
+                case SimpleSelectorKind.Scope:
+                    return QueryScope is { } scope ? element == scope : element.Parent is Document;
                 case SimpleSelectorKind.FirstChild:
                     return element.PreviousElementSibling == null;
                 case SimpleSelectorKind.LastChild:

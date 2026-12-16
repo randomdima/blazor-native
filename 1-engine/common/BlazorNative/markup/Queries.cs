@@ -25,8 +25,22 @@ namespace BlazorNative.Dom
             return start == end ? null : SelectorParser.Parse(syntax, start, end, atoms, diagnostics);
         }
 
-        /// <summary>Whether <paramref name="element"/> matches one of <paramref name="selectors"/>.</summary>
+        /// <summary>Whether <paramref name="element"/> matches one of <paramref name="selectors"/>, <c>:scope</c> being the element itself.</summary>
         public static bool Matches(Element element, Selector[] selectors)
+        {
+            Element previous = Selector.QueryScope;
+            Selector.QueryScope = element;
+            try
+            {
+                return MatchesInScope(element, selectors);
+            }
+            finally
+            {
+                Selector.QueryScope = previous;
+            }
+        }
+
+        private static bool MatchesInScope(Element element, Selector[] selectors)
         {
             foreach (Selector selector in selectors)
             {
@@ -36,36 +50,63 @@ namespace BlazorNative.Dom
             return false;
         }
 
-        /// <summary>The first element under <paramref name="root"/> in tree order that matches; null for none.</summary>
+        /// <summary>The first element under <paramref name="root"/> in tree order that matches (<c>:scope</c> the root); null for none.</summary>
         public static Element First(ParentNode root, Selector[] selectors)
         {
-            for (Element e = Next(root, root); e != null; e = Next(e, root))
+            Element previous = Selector.QueryScope;
+            Selector.QueryScope = root as Element;
+            try
             {
-                if (Matches(e, selectors))
-                    return e;
+                for (Element e = Next(root, root); e != null; e = Next(e, root))
+                {
+                    if (MatchesInScope(e, selectors))
+                        return e;
+                }
+                return null;
             }
-            return null;
+            finally
+            {
+                Selector.QueryScope = previous;
+            }
         }
 
-        /// <summary>Every element under <paramref name="root"/> that matches, in tree order, added to <paramref name="found"/>.</summary>
+        /// <summary>Every element under <paramref name="root"/> that matches (<c>:scope</c> the root), in tree order, added to <paramref name="found"/>.</summary>
         public static void All(ParentNode root, Selector[] selectors, List<Element> found)
         {
-            for (Element e = Next(root, root); e != null; e = Next(e, root))
+            Element previous = Selector.QueryScope;
+            Selector.QueryScope = root as Element;
+            try
             {
-                if (Matches(e, selectors))
-                    found.Add(e);
+                for (Element e = Next(root, root); e != null; e = Next(e, root))
+                {
+                    if (MatchesInScope(e, selectors))
+                        found.Add(e);
+                }
+            }
+            finally
+            {
+                Selector.QueryScope = previous;
             }
         }
 
-        /// <summary><paramref name="element"/> or its nearest ancestor that matches; null for none.</summary>
+        /// <summary><paramref name="element"/> or its nearest ancestor that matches (<c>:scope</c> the element); null for none.</summary>
         public static Element Closest(Element element, Selector[] selectors)
         {
-            for (Element e = element; e != null; e = e.Parent as Element)
+            Element previous = Selector.QueryScope;
+            Selector.QueryScope = element;
+            try
             {
-                if (Matches(e, selectors))
-                    return e;
+                for (Element e = element; e != null; e = e.Parent as Element)
+                {
+                    if (MatchesInScope(e, selectors))
+                        return e;
+                }
+                return null;
             }
-            return null;
+            finally
+            {
+                Selector.QueryScope = previous;
+            }
         }
 
         /// <summary>The element after <paramref name="node"/> in tree order within <paramref name="root"/>: preorder over elements.</summary>
