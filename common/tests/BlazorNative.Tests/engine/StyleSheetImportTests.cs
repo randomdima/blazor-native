@@ -12,6 +12,7 @@ namespace BlazorNative.Tests;
 /// the imported sheets before the importing one, URLs relative to each sheet, and a sheet list changed after the style
 /// engine was made.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class StyleSheetImportTests
 {
     private sealed class MemoryResources(Dictionary<string, string> files) : IResourcePort

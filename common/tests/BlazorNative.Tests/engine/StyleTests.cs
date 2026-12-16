@@ -147,12 +147,13 @@ internal static class ChromiumFormat
 
     private static CssValue[] Layers(CssValue images) => images.Kind == CssValueKind.List ? ((ValueList)images.Data!).Items : [images];
 
-    /// <summary>A layer list's items, <paramref name="stride"/> a layer, for as many layers as the style has background (or mask) images.</summary>
+    /// <summary>A layer list's items, <paramref name="stride"/> a layer, as given, up to as many layers as the style has background (or mask) images.</summary>
     private static IEnumerable<CssValue[]> PerLayer(CssValue list, ComputedStyle style, int stride, bool mask = false)
     {
         CssValue[] items = ((ValueList)list.Data!).Items;
         int layers = Layers(style[mask ? CssProperty.MaskImage : CssProperty.BackgroundImage]).Length, given = items.Length / stride;
-        return Enumerable.Range(0, layers).Select(l => items.Skip(l % given * stride).Take(stride).ToArray());
+        // Chromium 159 writes the list as given, not repeated to the images' count (as 158 did), cut where it is longer.
+        return Enumerable.Range(0, Math.Min(layers, given)).Select(l => items.Skip(l * stride).Take(stride).ToArray());
     }
 
     /// <summary>A URL as written, quoted: the reference tool makes the pages' own files relative again, as the pages write them.</summary>

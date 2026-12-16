@@ -1,5 +1,5 @@
 {
-  "chromium": "Chromium 158.0.8127.107 Built from source for Fedora release 45 (Forty Five)",
+  "chromium": "Chromium 159.0.8154.58 Built from source for Fedora release 45 (Forty Five)",
   "flags": [
     "--headless=new",
     "--no-sandbox",
@@ -586,7 +586,7 @@
       "geometry_sha256": "f4446524590d9776849f9917b59c411acd27c8acfa39b06cad57a43f082aa637",
       "nodes": 33,
       "png_sha256": "044485e8e7bf28d1a8763583cbb38c137d4562a42c7477357282332599a63243",
-      "style_sha256": "fdcbcc58eef0adbd2a5ee658d94d85e31b34f1bd7778f4fd857d4500ba8d75d9",
+      "style_sha256": "323d5759a6a3cb76b586f48b2e3ab2ca465e1b8a7e010812f735f9393a155fcf",
       "viewport": [640,400]
     },
     "49-backgrounds@1.5": {
@@ -628,7 +628,7 @@
       "geometry_sha256": "4680c7c923e26256ab3780b2d745e3479d583256e98ae761d193d86bb56bbc38",
       "nodes": 15,
       "png_sha256": "2fa71e104ed25b24425657ecedf4fb7c01070b8988fae3c530256aad36806e85",
-      "style_sha256": "d2040d4353b0fd53cbeb6120d932dfa5a80a2218a46ccc7ac4ced196be2db9ff",
+      "style_sha256": "6016653fdddb54dad7d3bef9e92192081b2a2a04bfe719ef6227e5a71113c033",
       "viewport": [640,400]
     },
     "51-background-gradients@1.5": {

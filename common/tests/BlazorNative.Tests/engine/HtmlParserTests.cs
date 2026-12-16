@@ -9,6 +9,7 @@ namespace BlazorNative.Tests;
 /// does not see: input in pieces with the tree usable between them, the encoding sniffed from bytes, script points and
 /// <c>document.write</c>, and what a shown document needs marked.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class HtmlParserTests
 {
     private static Element Body(Document document) => document.DocumentElement!.FirstElementChild!.NextElementSibling!;
