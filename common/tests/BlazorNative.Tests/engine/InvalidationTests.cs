@@ -693,6 +693,41 @@ public class InvalidationTests
         }
     }
 
+    /// <summary>
+    /// A state inside <c>:is()</c> in an ancestor position reaches only the elements one of its arguments could match
+    /// (Web-Pages-Plan.md WE19): GitHub's <c>:is(.x:hover, …) .y</c> had restyled every hovered element's subtree, the
+    /// root's too, at the first pointer move over the page.
+    /// </summary>
+    [Fact]
+    public void AStateInsideIsReachesOnlyWhatItsArgumentsCouldMatch()
+    {
+        (Document document, StyleEngine engine, _) = Load("""
+            <!DOCTYPE html><html><head><style>
+            :is(.card:hover, .tile:focus) .label { color: #c00000; }
+            </style></head><body><div id="outer"><div id="card" class="card"><span class="label" id="label">a</span><span>b</span></div></div></body></html>
+            """, "is.html", 800, 600);
+        Element outer = Tree.ById(document, "outer"), card = Tree.ById(document, "card"), label = Tree.ById(document, "label");
+        Assert.Equal(0, Restyled(() => SetState(outer, ElementState.Hover, true)));          // neither .card nor .tile: nothing
+        Assert.Equal(3, Restyled(() => SetState(card, ElementState.Hover, true)));           // the card's subtree
+        Assert.Equal(0xC00000FFu, label.Style!.Color.Rgba);
+        Assert.Equal(3, Restyled(() => SetState(card, ElementState.Hover, false)));
+        Assert.NotEqual(0xC00000FFu, label.Style!.Color.Rgba);
+
+        int Restyled(Action change)
+        {
+            int styled = engine.ElementsStyled;
+            change();
+            engine.Style(document);
+            return engine.ElementsStyled - styled;
+        }
+
+        void SetState(Element element, ElementState state, bool on)
+        {
+            if (element.SetState(state, on))
+                engine.StateChanged(element, state);
+        }
+    }
+
     [Fact]
     public void ASubjectOnlyChangeRestylesOneElementAndAnUntestedAttributeNone()
     {

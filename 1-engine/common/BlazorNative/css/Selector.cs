@@ -611,12 +611,22 @@ namespace BlazorNative.Css
 
         /// <summary>
         /// Whether <paramref name="element"/> matches compound <paramref name="compound"/> with its state tests taken as true:
-        /// whether a state change can make it match. A functional pseudo-class that tests a state is taken as true too.
+        /// whether a state change can make it match. A functional pseudo-class that tests a state is taken as true, but for
+        /// <c>:is()</c> and <c>:where()</c>, which need one argument whose own compound could match the same way: GitHub's
+        /// <c>:is(.x:hover, …) .y</c> otherwise restyled every hovered element's subtree, the root's too (Web-Pages-Plan.md WE19).
         /// </summary>
         internal bool MatchesCompoundIgnoringState(int compound, Element element)
         {
             foreach (SimpleSelector simple in Compound(compound))
             {
+                if (simple.Kind is SimpleSelectorKind.Is or SimpleSelectorKind.Where && simple.Arguments != null
+                    && StatesIn(new ReadOnlySpan<SimpleSelector>(in simple)) != ElementState.None)
+                {
+                    // An argument of several compounds relates other elements: it may match whatever this one is.
+                    if (!Array.Exists(simple.Arguments, a => a.CompoundCount > 1 || a.MatchesCompoundIgnoringState(0, element)))
+                        return false;
+                    continue;
+                }
                 if (simple.Kind == SimpleSelectorKind.State
                     || (simple.Arguments != null && StatesIn(new ReadOnlySpan<SimpleSelector>(in simple)) != ElementState.None))
                     continue;
