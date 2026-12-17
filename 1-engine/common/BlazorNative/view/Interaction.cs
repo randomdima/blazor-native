@@ -636,52 +636,7 @@ namespace BlazorNative
             _caretSince = Clock();
         }
 
-        /// <summary>The position in the control's value nearest the point; a masked field's bullets mapped back to its characters.</summary>
-        private int PositionAt(FormControl control, int x, int y)
-        {
-            Layout.LayoutBox box = view.Layout.BoxFor(control.Element);
-            PixelRect? painted = null;
-            foreach (HitRegion region in view.List.HitRegions)
-            {
-                if (region.Element == control.Element && region.Part == HitPart.Box)
-                    painted = region.Rect;
-            }
-            // Scrolled out of the viewport since the press, so not painted: where it would be.
-            if (painted == null && view.TryGetClientRect(control.Element, out Layout.LayoutRect client))
-                painted = PixelRect.Snap(client.X, client.Y, client.Width, client.Height);
-            if (box == null || painted == null || box.Children.Count == 0 || box.Children[0].Placeholder)
-                return control.Value.Length;
-            (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? view.Scroll.Offset(control.Element) : (control.ScrollX, 0);
-            int lx = (x - painted.Value.X + scrollX) * Layout.LayoutUnits.PerPixel, ly = (y - painted.Value.Y + scrollY) * Layout.LayoutUnits.PerPixel;
-            ReadOnlySpan<Layout.TextFragment> fragments = box.Children[0].Fragments;
-            if (fragments.Length == 0)
-                return 0;
-            int line = 0;
-            while (line < fragments.Length - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
-                line++;
-            int lineY = fragments[line].Rect.Y;
-            int best = control.ShownText.Length, bestDistance = int.MaxValue;
-            foreach (Layout.TextFragment fragment in fragments)
-            {
-                if (fragment.Rect.Y != lineY)
-                    continue;
-                // Each boundary of the fragment, measured as the caret would be drawn there.
-                float pen = 0;
-                int first = fragment.Glyphs.Count > 0 ? fragment.Glyphs[0].Cluster : 0;
-                for (int i = 0; ; i++)
-                {
-                    int boundaryX = fragment.Rect.X + Layout.LayoutUnits.FromPixels(pen);
-                    int position = fragment.Start + (i < fragment.Glyphs.Count ? fragment.Glyphs[i].Cluster - first : fragment.End - fragment.Start);
-                    int distance = Math.Abs(lx - boundaryX);
-                    if (distance < bestDistance && position <= fragment.End)
-                        (best, bestDistance) = (position, distance);
-                    if (i >= fragment.Glyphs.Count)
-                        break;
-                    pen += fragment.Glyphs[i].Advance;
-                }
-            }
-            return control.FromShown(best);
-        }
+        private int PositionAt(FormControl control, int x, int y) => view.ControlPositionAt(control, x, y);
 
         /// <summary>Whether <paramref name="element"/> is or is in a form control or button, whose text a press does not select.</summary>
         private static bool InControl(Element element)
@@ -719,52 +674,7 @@ namespace BlazorNative
             view.Selection.Select(new TextPosition(at.Node, start), new TextPosition(at.Node, end));
         }
 
-        /// <summary>
-        /// The text boundary nearest the point among the text painted last outside controls: in the fragment holding the point,
-        /// else the one nearest it, lines first (the nearest line, then along it), past the half of the character it is over.
-        /// Null when no text is painted. Points are as painted, transforms not undone.
-        /// </summary>
-        private TextPosition? TextPositionAt(int x, int y)
-        {
-            List<Painter.TextHit> hits = view.TextHits;
-            List<HitRegion> regions = view.List.HitRegions;
-            int best = -1;
-            long bestDistance = long.MaxValue;
-            for (int i = 0; i < hits.Count; i++)
-            {
-                if (hits[i].Region >= regions.Count)
-                    continue;
-                PixelRect r = regions[hits[i].Region].Rect;
-                long dy = y < r.Y ? r.Y - y : y >= r.Y + r.Height ? y - (r.Y + r.Height) + 1 : 0;
-                long dx = x < r.X ? r.X - x : x >= r.X + r.Width ? x - (r.X + r.Width) + 1 : 0;
-                long distance = (dy << 32) + dx;
-                if (distance <= bestDistance)                           // a tie goes to the later: painted over the earlier
-                    (best, bestDistance) = (i, distance);
-            }
-            if (best < 0)
-                return null;
-            Painter.TextHit hit = hits[best];
-            Layout.LayoutBox box = hit.Box;
-            if (box.Text is not { } node || hit.Fragment >= box.Fragments.Length)
-                return null;
-            Layout.TextFragment fragment = box.Fragments[hit.Fragment];
-            int lx = x * Layout.LayoutUnits.PerPixel - hit.X;
-            ReadOnlySpan<Layout.TextGlyph> glyphs = fragment.Glyphs;
-            int first = glyphs.Length > 0 ? glyphs[0].Cluster : 0, shown = DocumentSelection.CollapsedLength(node.Data, box.WhiteSpace, fragment.Start, fragment.End);
-            int nearest = 0, nearestDistance = int.MaxValue;
-            float pen = 0;
-            for (int i = 0; ; i++)
-            {
-                int boundary = i < glyphs.Length ? glyphs[i].Cluster - first : shown;
-                int distance = Math.Abs(lx - (fragment.Rect.X + Layout.LayoutUnits.FromPixels(pen)));
-                if (distance < nearestDistance && boundary <= shown)
-                    (nearest, nearestDistance) = (boundary, distance);
-                if (i >= glyphs.Length)
-                    break;
-                pen += glyphs[i].Advance;
-            }
-            return new TextPosition(node, DocumentSelection.Uncollapsed(node.Data, box.WhiteSpace, fragment.Start, fragment.End, nearest));
-        }
+        private TextPosition? TextPositionAt(int x, int y) => view.TextPositionAt(x, y);
 
         /// <summary>Ctrl+A and Ctrl+C with no text control focused: select the body's text, copy the document's selection.</summary>
         private void SelectionKey(int text)
@@ -952,24 +862,25 @@ namespace BlazorNative
             return elapsed >= BlinkMilliseconds ? -1 : (int)(BlinkPhaseMilliseconds - elapsed % BlinkPhaseMilliseconds);
         }
 
-        public void KeyUp(UiKey key, UiModifiers modifiers)
+        /// <summary>A key went up; <paramref name="text"/> is what it typed going down, 0 for none, for the page's <c>keyup</c> (its <c>key</c>).</summary>
+        public void KeyUp(UiKey key, UiModifiers modifiers, int text = 0)
         {
             ForgetRemoved();
             uint bit = 1u << (int)key;
             bool taken = (_takenKeys & bit) != 0;
             _takenKeys &= ~bit;
-            if (Filtered(key, modifiers, 0, down: false) || taken)
+            if (Filtered(key, modifiers, text, down: false) || taken)
                 return;
             if (_focusFrame != null)
             {
-                _focusFrame.KeyUp(key, modifiers);
+                _focusFrame.KeyUp(key, modifiers, text);
                 return;
             }
             Element pressed = key == UiKey.Space ? _spacePressed : null;
             if (key == UiKey.Space)
                 _spacePressed = null;
             Element target = _focused ?? KeyTarget();
-            if (!Dispatch(UiEventType.KeyUp, target, button: (int)key, key: key, modifiers: modifiers))
+            if (!Dispatch(UiEventType.KeyUp, target, button: (int)key, key: key, modifiers: modifiers, text: text))
                 return;
             if (pressed != null && pressed == _focused)
                 Click(_focused, 0, 0);
@@ -1218,11 +1129,9 @@ namespace BlazorNative
         private bool IsFocusable(Element e)
             => (e.IsLink || e.CanBeDisabled || TabIndex(e) != null || e.Tag == KnownAtoms.Iframe) && !e.IsDisabled && IsRendered(e);
 
+        /// <summary>HTML's "being rendered" for the focusing steps: a box, of any size (an editor's 1 × 1 or 0 × 0 text area too, as in Chromium), not hidden.</summary>
         private bool IsRendered(Element e)
-        {
-            Layout.LayoutRect box = view.Layout.BoxOf(e);
-            return box.Width > 0 || box.Height > 0;
-        }
+            => view.Layout.HasBox(e) && e.Style is { } style && style.Visibility.Keyword is not (Css.CssKeywords.Hidden or Css.CssKeywords.Collapse);
 
         private Element FocusableAncestor(Element element)
         {

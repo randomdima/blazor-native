@@ -819,7 +819,7 @@ public sealed class UiInput : IUiInputSink
             if (key == _historyKeyUp)
                 _historyKeyUp = null;
             else
-                _interaction.KeyUp(key, modifiers);
+                _interaction.KeyUp(key, modifiers, text);
             return;
         }
         // The viewer's own keys (Interaction-Plan.md §4.5): back and forward through the history, where there is a step that way.

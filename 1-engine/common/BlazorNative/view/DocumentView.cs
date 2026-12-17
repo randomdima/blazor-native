@@ -66,8 +66,11 @@ namespace BlazorNative
         /// <summary>The text fragments painted last with hit regions in <see cref="List"/>: where the pointer finds text positions.</summary>
         internal List<Painter.TextHit> TextHits => _painter.TextHits;
 
-        /// <summary>The interaction made last for this view: the one its frames' interactions hand input and focus back to (Mirror-Plan.md N2).</summary>
-        internal Interaction Interaction { get; set; }
+        /// <summary>
+        /// The interaction made last for this view: the one its frames' interactions hand input and focus back to (Mirror-Plan.md
+        /// N2), and the one a page's script asks for the pointer through (the DOM's <c>setPointerCapture</c>); null before one is made.
+        /// </summary>
+        public Interaction Interaction { get; internal set; }
 
         /// <summary>
         /// What a renderer draws: <see cref="List"/> with every shown frame's nested document composed into it
@@ -226,6 +229,9 @@ namespace BlazorNative
         public ViewChange Update(float width, float height)
         {
             ViewChange change = Run(width, height);
+            if (_changedBetween > change)
+                change = _changedBetween;
+            _changedBetween = ViewChange.None;
             FramesMilliseconds = ComposeMilliseconds = 0;
             if (List.Frames.Count > 0 || Frames.Count > 0 || Frames.Composing)      // composing alone: a frame closed and removed while shown (Tech-Debt S151)
             {
@@ -327,6 +333,169 @@ namespace BlazorNative
             if (measured)
                 PaintBytes = GC.GetAllocatedBytesForCurrentThread() - laidOutAllocated;
             return change;
+        }
+
+        /// <summary>
+        /// Brings <see cref="List"/> up to date between frames, at the last frame's size, so that hit tests see what script has
+        /// just changed (CSSOM View's <c>elementFromPoint</c>, Browser-Requirements.md WR28); the next <see cref="Update"/>
+        /// reports what was redone here, so the renderer takes the new list. Nothing before the first frame.
+        /// </summary>
+        public void EnsurePainted()
+        {
+            if (_width < 0)
+                return;
+            ViewChange change = Run(_width, _height);
+            if (change > _changedBetween)
+                _changedBetween = change;
+        }
+
+        /// <summary>What <see cref="EnsurePainted"/> redid since the last <see cref="Update"/>, which reports it.</summary>
+        private ViewChange _changedBetween;
+
+        /// <summary>
+        /// The elements whose painted boxes or text hold the point in device px, topmost first, each once, added to
+        /// <paramref name="into"/> (CSSOM View's <c>elementsFromPoint</c>, WR28): what <see cref="List"/> holds, so call
+        /// <see cref="EnsurePainted"/> first for what script has changed. Nested documents' elements are not included: a
+        /// frame is its frame element.
+        /// </summary>
+        public void ElementsAt(int x, int y, List<Element> into)
+        {
+            if (x >= 0 && y >= 0 && x < List.Width && y < List.Height)
+                List.HitTestAll(x, y, into);
+        }
+
+        /// <summary>
+        /// The position in <paramref name="control"/>'s value nearest the point in device px, through where the control was
+        /// painted and its scrolled text; a masked field's bullets mapped back to its characters.
+        /// </summary>
+        public int ControlPositionAt(FormControl control, int x, int y)
+        {
+            LayoutBox box = Layout.BoxFor(control.Element);
+            PixelRect? painted = null;
+            foreach (HitRegion region in List.HitRegions)
+            {
+                if (region.Element == control.Element && region.Part == HitPart.Box)
+                    painted = region.Rect;
+            }
+            // Scrolled out of the viewport since the press, so not painted: where it would be.
+            if (painted == null && TryGetClientRect(control.Element, out LayoutRect client))
+                painted = PixelRect.Snap(client.X, client.Y, client.Width, client.Height);
+            if (box == null || painted == null || box.Children.Count == 0 || box.Children[0].Placeholder)
+                return control.Value.Length;
+            (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? Scroll.Offset(control.Element) : (control.ScrollX, 0);
+            int lx = (x - painted.Value.X + scrollX) * LayoutUnits.PerPixel, ly = (y - painted.Value.Y + scrollY) * LayoutUnits.PerPixel;
+            ReadOnlySpan<TextFragment> fragments = box.Children[0].Fragments;
+            if (fragments.Length == 0)
+                return 0;
+            int line = 0;
+            while (line < fragments.Length - 1 && ly >= fragments[line].Rect.Y + fragments[line].Rect.Height)
+                line++;
+            int lineY = fragments[line].Rect.Y;
+            string shown = control.ShownText;
+            int best = shown.Length, bestDistance = int.MaxValue;
+            foreach (TextFragment fragment in fragments)
+            {
+                if (fragment.Rect.Y != lineY)
+                    continue;
+                // Each boundary of the fragment, measured as the caret would be drawn there.
+                float pen = 0;
+                int first = fragment.Glyphs.Count > 0 ? fragment.Glyphs[0].Cluster : 0;
+                for (int i = 0; ; i++)
+                {
+                    int boundaryX = fragment.Rect.X + LayoutUnits.FromPixels(pen);
+                    int position = fragment.Start + (i < fragment.Glyphs.Count ? fragment.Glyphs[i].Cluster - first : fragment.End - fragment.Start);
+                    int distance = Math.Abs(lx - boundaryX);
+                    // Past a line's break is the next line's start, not this line's end.
+                    bool afterBreak = position > fragment.Start && position <= shown.Length && shown[position - 1] == '\n';
+                    if (distance < bestDistance && position <= fragment.End && !afterBreak)
+                        (best, bestDistance) = (position, distance);
+                    if (i >= fragment.Glyphs.Count)
+                        break;
+                    pen += fragment.Glyphs[i].Advance;
+                }
+            }
+            return control.FromShown(best);
+        }
+
+        /// <summary>
+        /// The text boundary nearest the point among the text painted last outside controls: in the fragment holding the point,
+        /// else the one nearest it, lines first (the nearest line, then along it), past the half of the character it is over.
+        /// Null when no text is painted. Points are as painted, transforms not undone. With <paramref name="within"/>, only the
+        /// text inside that node counts (CSSOM View's caret position in the element hit).
+        /// </summary>
+        public TextPosition? TextPositionAt(int x, int y, Node within = null)
+        {
+            List<Painter.TextHit> hits = TextHits;
+            List<HitRegion> regions = List.HitRegions;
+            int best = -1;
+            long bestDistance = long.MaxValue;
+            for (int i = 0; i < hits.Count; i++)
+            {
+                if (hits[i].Region >= regions.Count || within != null && !Inside(hits[i].Box.Text, within))
+                    continue;
+                PixelRect r = regions[hits[i].Region].Rect;
+                long dy = y < r.Y ? r.Y - y : y >= r.Y + r.Height ? y - (r.Y + r.Height) + 1 : 0;
+                long dx = x < r.X ? r.X - x : x >= r.X + r.Width ? x - (r.X + r.Width) + 1 : 0;
+                long distance = (dy << 32) + dx;
+                if (distance <= bestDistance)                           // a tie goes to the later: painted over the earlier
+                    (best, bestDistance) = (i, distance);
+            }
+            if (best < 0)
+                return null;
+            Painter.TextHit hit = hits[best];
+            LayoutBox box = hit.Box;
+            if (box.Text is not { } node || hit.Fragment >= box.Fragments.Length)
+                return null;
+            TextFragment fragment = box.Fragments[hit.Fragment];
+            int lx = x * LayoutUnits.PerPixel - hit.X;
+            ReadOnlySpan<TextGlyph> glyphs = fragment.Glyphs;
+            int first = glyphs.Length > 0 ? glyphs[0].Cluster : 0, shown = DocumentSelection.CollapsedLength(node.Data, box.WhiteSpace, fragment.Start, fragment.End);
+            int nearest = 0, nearestDistance = int.MaxValue;
+            float pen = 0;
+            for (int i = 0; ; i++)
+            {
+                int boundary = i < glyphs.Length ? glyphs[i].Cluster - first : shown;
+                int distance = Math.Abs(lx - (fragment.Rect.X + LayoutUnits.FromPixels(pen)));
+                if (distance < nearestDistance && boundary <= shown)
+                    (nearest, nearestDistance) = (boundary, distance);
+                if (i >= glyphs.Length)
+                    break;
+                pen += glyphs[i].Advance;
+            }
+            return new TextPosition(node, DocumentSelection.Uncollapsed(node.Data, box.WhiteSpace, fragment.Start, fragment.End, nearest));
+        }
+
+        /// <summary>
+        /// The rectangles of <paramref name="node"/>'s text data [<paramref name="from"/>, <paramref name="to"/>) as last
+        /// painted, one per line fragment it crosses, in device px relative to the viewport, added to <paramref name="into"/>:
+        /// CSSOM View's <c>Range.getClientRects</c> for text (WR28, WR29); a caret's place, with no width, when the two are
+        /// equal. Text not painted (culled, hidden, in a text control) has none: call <see cref="EnsurePainted"/> first.
+        /// </summary>
+        public void TextRects(TextNode node, int from, int to, List<(float X, float Y, float Width, float Height)> into)
+        {
+            const float unit = LayoutUnits.PerPixel;
+            foreach (Painter.TextHit hit in TextHits)
+            {
+                LayoutBox box = hit.Box;
+                if (box.Text != node || hit.Fragment >= box.Fragments.Length)
+                    continue;
+                TextFragment fragment = box.Fragments[hit.Fragment];
+                if (!Painter.TextSpan(box, fragment, from, to, out int left, out int right))
+                    continue;
+                into.Add(((hit.X + left) / unit, (hit.Y + fragment.Rect.Y) / unit, (right - left) / unit, fragment.Rect.Height / unit));
+                if (from == to)
+                    return;                                             // a caret is in one place
+            }
+        }
+
+        private static bool Inside(Node node, Node ancestor)
+        {
+            for (; node != null; node = node.Parent)
+            {
+                if (node == ancestor)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

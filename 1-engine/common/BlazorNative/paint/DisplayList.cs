@@ -270,23 +270,40 @@ namespace BlazorNative.Paint
         /// </remarks>
         public HitResult HitTest(int x, int y)
         {
-            float targetX = x + 0.5f, targetY = y + 0.5f;
             for (int i = HitRegions.Count - 1; i >= 0; i--)
             {
-                HitRegion region = HitRegions[i];
-                float px = targetX, py = targetY;
-                if (region.Transform >= 0)
-                {
-                    // A transformed region: tested in its own coordinates, inside the clip its transform was pushed under.
-                    DisplayTransform transform = Transforms[region.Transform];
-                    if (!Contains(transform.Outer, px, py))
-                        continue;
-                    (px, py) = transform.Matrix.Inverse().Apply(px, py);
-                }
-                if (Contains(region.Rect, px, py) && Contains(region.Clip, px, py) && InsideRoundedClips(region.RoundedClip, targetX, targetY))
-                    return new HitResult(region.Element, region.Part, region.Rect);
+                if (Hits(HitRegions[i], x, y))
+                    return new HitResult(HitRegions[i].Element, HitRegions[i].Part, HitRegions[i].Rect);
             }
             return default;
+        }
+
+        /// <summary>
+        /// Every element with a region holding pixel (<paramref name="x"/>, <paramref name="y"/>), topmost first, each once,
+        /// added to <paramref name="into"/>: CSSOM View's <c>elementsFromPoint</c> over what was painted.
+        /// </summary>
+        public void HitTestAll(int x, int y, List<Element> into)
+        {
+            int first = into.Count;
+            for (int i = HitRegions.Count - 1; i >= 0; i--)
+            {
+                if (Hits(HitRegions[i], x, y) && into.IndexOf(HitRegions[i].Element, first) < 0)
+                    into.Add(HitRegions[i].Element);
+            }
+        }
+
+        private bool Hits(HitRegion region, int x, int y)
+        {
+            float targetX = x + 0.5f, targetY = y + 0.5f, px = targetX, py = targetY;
+            if (region.Transform >= 0)
+            {
+                // A transformed region: tested in its own coordinates, inside the clip its transform was pushed under.
+                DisplayTransform transform = Transforms[region.Transform];
+                if (!Contains(transform.Outer, px, py))
+                    return false;
+                (px, py) = transform.Matrix.Inverse().Apply(px, py);
+            }
+            return Contains(region.Rect, px, py) && Contains(region.Clip, px, py) && InsideRoundedClips(region.RoundedClip, targetX, targetY);
         }
 
         private static bool Contains(PixelRect r, float x, float y) => x >= r.X && y >= r.Y && x < (long)r.X + r.Width && y < (long)r.Y + r.Height;

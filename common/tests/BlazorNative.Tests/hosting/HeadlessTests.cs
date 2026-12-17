@@ -105,7 +105,8 @@ public class HeadlessTests
     [InlineData("click 10,20 5", false)]
     [InlineData("key Alt+Other", false)]
     [InlineData("key Hyper+ArrowLeft", false)]
-    [InlineData("key 7", false)]
+    [InlineData("key 7", true)]
+    [InlineData("key Control+ab", false)]
     [InlineData("wheel 640,400 -3", true)]
     [InlineData("wheel 640,400 0", false)]
     [InlineData("wheel 640,400", false)]
@@ -122,8 +123,25 @@ public class HeadlessTests
             Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20)], steps);
         else if (script.StartsWith("click 10,20 3", StringComparison.Ordinal))
             Assert.Equal([new HeadlessStep(HeadlessStepKind.Click, 0, 10, 20, Button: 3), new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Key: UiKey.ArrowLeft, Modifiers: UiModifiers.Alt)], steps);
+        else if (script == "key 7")
+            Assert.Equal([new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Character: '7')], steps);
         else if (valid)
             Assert.Equal([new HeadlessStep(HeadlessStepKind.Wait, 0, 0, 0), new HeadlessStep(HeadlessStepKind.Click, 0, 10.5f, 20.25f), new HeadlessStep(HeadlessStepKind.Wait, 500, 0, 0)], steps);
+    }
+
+    /// <summary>A key names a character it types, upper case with Shift, beside its modifiers; a drag is a press, moves and a release apart.</summary>
+    [Fact]
+    public void AnInputScriptTypesCharactersWithModifiersAndDrags()
+    {
+        Assert.True(HeadlessStep.TryParse("key Control+a; key Shift+a; key Control++; down 10,20; move 30,20; up 30,20 2", out HeadlessStep[] steps));
+        Assert.Equal([
+            new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Modifiers: UiModifiers.Control, Character: 'a'),
+            new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Modifiers: UiModifiers.Shift, Character: 'A'),
+            new HeadlessStep(HeadlessStepKind.Key, 0, 0, 0, Modifiers: UiModifiers.Control, Character: '+'),
+            new HeadlessStep(HeadlessStepKind.Down, 0, 10, 20),
+            new HeadlessStep(HeadlessStepKind.Move, 0, 30, 20),
+            new HeadlessStep(HeadlessStepKind.Up, 0, 30, 20, Button: 2)], steps);
+        Assert.False(HeadlessStep.TryParse("move 1,2 0", out _));
     }
 
     /// <summary>

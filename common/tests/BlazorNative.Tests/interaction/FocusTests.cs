@@ -274,4 +274,37 @@ public class FocusTests
         interaction.Blur(removed);
         Assert.Equal(["Focus zero True", "Focus never False", "Blur zero False", "ScrollIntoView fragment True"], calls);
     }
+
+    /// <summary>
+    /// Focus from code reaches an element with a box of no size (an editor's hidden text area, as Chromium focuses it) but not
+    /// a hidden one; a key's release carries the character it typed, for the page's <c>keyup</c> (Web-Pages-Plan WE25).
+    /// </summary>
+    [Fact]
+    public void AnEmptyBoxTakesTheFocusAHiddenOneDoesNotAndKeyUpCarriesItsText()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; } #area { width: 0; height: 0; padding: 0; border: 0; } #ghost { visibility: hidden; }</style></head>
+            <body><textarea id="area"></textarea><button id="ghost">ghost</button><button id="gone" style="display: none">gone</button></body></html>
+            """);
+        var interaction = new Interaction(view, view.Style);
+        Assert.True(interaction.RequestFocus(Id(document, "area")));
+        Assert.False(interaction.RequestFocus(Id(document, "ghost")));
+        Assert.False(interaction.RequestFocus(Id(document, "gone")));
+        Assert.Same(Id(document, "area"), interaction.Focused);
+
+        var keys = new KeyHost();
+        document.EventHost = keys;
+        interaction.KeyDown(UiKey.Other, UiModifiers.None, 'q');
+        interaction.KeyUp(UiKey.Other, UiModifiers.None, 'q');
+        Assert.Equal(["KeyDown q", "Input \\0", "KeyUp q"], keys.Seen);
+        Assert.Equal("q", FormControl.Of(Id(document, "area"))!.Value);
+    }
+
+    private sealed class KeyHost : IDocumentEventHost
+    {
+        public readonly List<string> Seen = new List<string>();
+
+        public void Dispatch(UiEventArgs e) => Seen.Add($"{e.Type} {(e.Text == 0 ? "\\0" : char.ConvertFromUtf32(e.Text))}");
+    }
 }

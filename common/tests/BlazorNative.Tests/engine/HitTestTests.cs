@@ -260,4 +260,103 @@ public class HitTestTests
         Assert.Same(wrap, list.HitTest(6, 233).Element);
         Assert.Same(wrap, list.HitTest(28, 266).Element);
     }
+
+    /// <summary>CSSOM View's <c>elementsFromPoint</c> (Web-Pages-Plan WE25): every element painted at the point, topmost first, each once.</summary>
+    [Fact]
+    public void EveryElementAtAPointIsListedTopmostFirst()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; }
+            #outer { width: 200px; height: 100px; }
+            #inner { width: 100px; height: 50px; }
+            #over { position: absolute; left: 50px; top: 10px; width: 20px; height: 20px; }
+            #glass { position: absolute; left: 50px; top: 10px; width: 20px; height: 20px; pointer-events: none; }
+            </style></head>
+            <body><div id="outer"><div id="inner">text</div></div><div id="over"></div><div id="glass"></div></body></html>
+            """);
+        var hits = new List<Element>();
+        view.ElementsAt(60, 20, hits);
+        Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+        Assert.Equal([Tree.ById(document, "over"), Tree.ById(document, "inner"), Tree.ById(document, "outer"), body, document.DocumentElement], hits);
+        hits.Clear();
+        view.ElementsAt(-1, 20, hits);
+        Assert.Empty(hits);
+    }
+
+    /// <summary>A hit test between frames sees what changed since the last one, and the next update still reports the repaint, so the renderer takes the new list.</summary>
+    [Fact]
+    public void EnsurePaintedLetsAHitTestSeeAChangeBeforeTheNextFrame()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; } div { width: 100px; height: 50px; }</style></head>
+            <body><div id="a"></div><div id="b"></div></body></html>
+            """);
+        Element a = Tree.ById(document, "a"), b = Tree.ById(document, "b");
+        a.SetAttribute(document.Atoms.Intern("style"), "height: 0");
+        Assert.Same(a, view.List.HitTest(10, 10).Element);                       // the list as last painted
+        view.EnsurePainted();
+        Assert.Same(b, view.List.HitTest(10, 10).Element);
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        Assert.Equal(ViewChange.None, view.Update(400, 300));
+    }
+
+    /// <summary>CSSOM View's caret position from a point (WE25): the nearest boundary in the text of the element hit, or in a text control's value.</summary>
+    [Fact]
+    public void ATextPositionIsFoundAtAPointInTextAndInAControl()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; font: 16px monospace; } p { margin: 0; width: 300px; height: 20px; } textarea { display: block; width: 200px; height: 60px; font: 16px monospace; padding: 0; border: 0; }</style></head>
+            <body><p id="one">abcdef</p><p id="two">ghijkl</p><textarea id="t">xyz
+            second</textarea></body></html>
+            """);
+        TextNode one = (TextNode)Tree.ById(document, "one").FirstChild!, two = (TextNode)Tree.ById(document, "two").FirstChild!;
+        LayoutRect first = view.Layout.BoxOf(Tree.ById(document, "one"));
+        TextPosition? atStart = view.TextPositionAt(1, first.Y / 64 + 5);
+        Assert.Equal(new TextPosition(one, 0), atStart);
+        TextPosition? pastEnd = view.TextPositionAt(250, first.Y / 64 + 5);
+        Assert.Equal(new TextPosition(one, 6), pastEnd);
+        // Within the second paragraph, the point over the first one finds the second's text.
+        Assert.Equal(two, view.TextPositionAt(250, first.Y / 64 + 5, Tree.ById(document, "two"))?.Node);
+        Assert.Null(view.TextPositionAt(5, 5, Tree.ById(document, "t")));
+
+        FormControl control = FormControl.Of(Tree.ById(document, "t"))!;
+        LayoutRect area = view.Layout.BoxOf(control.Element);
+        Assert.Equal(0, view.ControlPositionAt(control, area.X / 64 + 1, area.Y / 64 + 5));
+        Assert.Equal(3, view.ControlPositionAt(control, area.X / 64 + 150, area.Y / 64 + 5));      // past the first line's end
+        Assert.Equal(control.Value.Length, view.ControlPositionAt(control, area.X / 64 + 190, area.Y / 64 + 55));
+    }
+
+    /// <summary>Text's rectangles as painted (WE25, the DOM's <c>Range.getClientRects</c>): one per line a span crosses, and a caret's place with no width.</summary>
+    [Fact]
+    public void TextRectanglesFollowTheGlyphsOnEachLine()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0; font: 16px monospace; } p { margin: 0; width: 60px; }</style></head>
+            <body><p id="p">aaaa bbbb</p></body></html>
+            """);
+        TextNode text = (TextNode)Tree.ById(document, "p").FirstChild!;
+        var rects = new List<(float X, float Y, float Width, float Height)>();
+        view.TextRects(text, 1, 3, rects);
+        (float x, float y, float width, float height) = Assert.Single(rects);
+        float advance = width / 2;
+        Assert.True(advance > 5 && advance < 15, $"{advance}");
+        Assert.Equal(advance, x, 0.05);
+        Assert.Equal(0, y);
+        Assert.True(height > 10);
+
+        rects.Clear();
+        view.TextRects(text, 2, 7, rects);                                           // over the wrap: two lines
+        Assert.Equal(2, rects.Count);
+        Assert.True(rects[1].Y >= height);
+
+        rects.Clear();
+        view.TextRects(text, 4, 4, rects);
+        Assert.Equal(0, Assert.Single(rects).Width);
+        Assert.Equal(4 * advance, rects[0].X, 0.05);
+    }
 }

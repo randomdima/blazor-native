@@ -1147,6 +1147,30 @@ namespace BlazorNative.Paint
                 _list.FillRect(PixelRect.Snap(x + left, y + fragment.Rect.Y, right - left, fragment.Rect.Height), default, SelectionColor);
         }
 
+        /// <summary>
+        /// The horizontal extent, in layout units in the fragment's container, of <paramref name="box"/>'s text data
+        /// [<paramref name="from"/>, <paramref name="to"/>) within <paramref name="fragment"/>, collapsed white space mapped
+        /// to the glyphs; an empty extent at the caret's place for <paramref name="from"/> equal to <paramref name="to"/>.
+        /// False when the span does not touch the fragment.
+        /// </summary>
+        internal static bool TextSpan(LayoutBox box, TextFragment fragment, int from, int to, out int left, out int right)
+        {
+            (left, right) = (0, 0);
+            bool collapsed = from == to;
+            from = Math.Max(from, fragment.Start);
+            to = Math.Min(to, fragment.End);
+            if (collapsed ? from != to : from >= to)
+                return false;
+            string data = box.Text.Data;
+            int whiteSpace = box.WhiteSpace;
+            int shown = DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, fragment.End);
+            int start = fragment.Start + DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, from);
+            int end = fragment.Start + DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, to);
+            left = start >= fragment.Start + shown ? fragment.Rect.X + fragment.Rect.Width : CaretX(fragment, start);
+            right = end >= fragment.Start + shown ? fragment.Rect.X + fragment.Rect.Width : CaretX(fragment, end);
+            return true;
+        }
+
         /// <summary>The fragment the caret at <paramref name="index"/> is drawn in: the one holding it, else the last one ending there; -1 when none.</summary>
         private static int CaretFragment(ReadOnlySpan<TextFragment> fragments, int index)
         {
