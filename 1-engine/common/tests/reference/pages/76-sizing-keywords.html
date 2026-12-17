@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x720">
+<title>Sizing keywords</title>
+<style>
+/* The intrinsic sizing keywords (CSS Sizing 3 §3.1): min-content, max-content and fit-content as width, min-width and
+   max-width of blocks, absolutely positioned boxes, inline-blocks, flex and grid items; their sizes are the content's,
+   whatever box-sizing says. An absolutely positioned box in a containing block of no width shrinks to its min-content
+   unless its width is max-content (a code editor's overlay, clamped by its max-width). As height they are auto. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.box { background: #bfdbfe; margin: 0 0 4px; }
+.pad { padding: 0 6px; border: 2px solid #1e3a8a; box-sizing: border-box; }
+.zero { position: relative; height: 60px; background: #f1f5f9; margin-bottom: 4px; }
+.anchor { position: absolute; top: 0; }
+.over { position: absolute; top: 0; left: 0; background: #fde68a; }
+.over pre { margin: 0; font-family: monospace; white-space: pre-wrap; }
+.row { display: flex; width: 400px; gap: 4px; background: #f8fafc; margin-bottom: 4px; }
+.row > div { background: #bbf7d0; flex: none; }
+.col { display: flex; flex-direction: column; width: 300px; background: #f8fafc; margin-bottom: 4px; }
+.col > div { background: #fecaca; }
+.grid { display: grid; grid-template-columns: 300px; background: #f8fafc; margin-bottom: 4px; }
+.grid > div { background: #ddd6fe; }
+.ib { display: inline-block; background: #fed7aa; vertical-align: top; }
+</style>
+</head>
+<body>
+<div class="box" id="max" style="width: max-content">max-content: the whole line on one row</div>
+<div class="box" id="min" style="width: min-content">min-content: one word a row</div>
+<div class="box" id="fit" style="width: fit-content">fit-content within the body</div>
+<div class="box" id="fit-long" style="width: fit-content">fit-content wraps at the body's width when its text is longer than the line this page has room for, as this one is</div>
+<div class="box pad" id="padded" style="width: max-content">border-box, max-content</div>
+<div class="box" id="min-width" style="max-width: 20px; min-width: max-content">min-width max-content over max-width</div>
+<div class="box" id="max-width" style="max-width: min-content">max-width min-content</div>
+<div class="box" id="height" style="height: max-content">height max-content is auto</div>
+<div class="zero" id="zero">
+ <div class="anchor" id="anchor">
+  <div class="over" id="wide" style="width: max-content; max-width: 466px"><pre id="wide-text"># A title line
+
+Text long enough to wrap at the overlay's maximum width of four hundred and sixty-six pixels.</pre></div>
+ </div>
+</div>
+<div class="zero" id="zero-auto" style="height: 110px">
+ <div class="anchor">
+  <div class="over" id="narrow" style="max-width: 466px"><pre>Without a width it wraps word by word.</pre></div>
+ </div>
+</div>
+<div class="row" id="row"><div id="row-max" style="width: max-content">row max-content</div><div id="row-min" style="width: min-content">row min-content</div><div id="row-minw" style="flex: 0 1 0; min-width: max-content">min-width</div></div>
+<div class="col" id="col"><div id="col-fit" style="width: fit-content">column fit-content</div><div id="col-max" style="width: max-content">column max-content wider than its container's three hundred</div></div>
+<div class="grid" id="grid"><div id="grid-max" style="width: max-content">grid item at max-content</div><div id="grid-min" style="width: min-content">grid item at min-content</div></div>
+<div style="width: 300px"><span class="ib" id="ib-min" style="width: min-content">inline-block min-content</span> <span class="ib" id="ib-max" style="width: max-content">inline-block max-content</span></div>
+</body>
+</html>

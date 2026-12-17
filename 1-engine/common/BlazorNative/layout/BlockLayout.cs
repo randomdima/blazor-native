@@ -97,6 +97,8 @@ namespace BlazorNative.Layout
             int? width = box.Element != null ? Resolve(style.Width, containingWidth) : null;
             if (width != null && BorderBox(style))
                 width = Math.Max(0, width.Value - horizontal);
+            else if (box.Element != null && IsIntrinsic(style.Width))
+                width = IntrinsicWidth(box, style.Width, available - box.MarginLeft - box.MarginRight - horizontal);
             if (box.Replaced && width == null)
                 width = ReplacedWidth(box, containingHeight);
             if (width == null && box.Control is ControlKind.TextField or ControlKind.TextArea or ControlKind.Select)
@@ -111,7 +113,7 @@ namespace BlazorNative.Layout
                 (int min, int max) = IntrinsicContentWidths(box);
                 content = Math.Min(Math.Max(min, content), max);
             }
-            content = ClampWidth(box, content, containingWidth, horizontal);
+            content = ClampWidth(box, content, containingWidth, horizontal, available - box.MarginLeft - box.MarginRight - horizontal);
             if (width != null || content != available - box.MarginLeft - box.MarginRight - horizontal)
             {
                 // Over-constrained or with auto margins: the auto margins take the rest (centred when both are auto).
@@ -508,18 +510,52 @@ namespace BlazorNative.Layout
             return BorderBox(box.Style) ? Math.Max(0, height.Value - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom) : height.Value;
         }
 
-        public static int ClampWidth(LayoutBox box, int content, int containingWidth, int horizontal)
+        /// <summary>
+        /// Clamps a content width by min-width and max-width. An intrinsic keyword there is the content's size, whatever
+        /// box-sizing says; fit-content fits <paramref name="available"/>, the content width the box could take (-1: unknown).
+        /// </summary>
+        public int ClampWidth(LayoutBox box, int content, int containingWidth, int horizontal, int available = -1)
         {
             if (box.Element == null)
                 return content;
-            int? max = Resolve(box.Style.MaxWidth, containingWidth);
-            int? min = Resolve(box.Style.MinWidth, containingWidth);
-            bool borderBox = BorderBox(box.Style);
+            ComputedStyle style = box.Style;
+            bool borderBox = BorderBox(style);
+            int? max = Resolve(style.MaxWidth, containingWidth);
             if (max != null)
                 content = Math.Min(content, borderBox ? max.Value - horizontal : max.Value);
+            else if (IsIntrinsic(style.MaxWidth))
+                content = Math.Min(content, IntrinsicWidth(box, style.MaxWidth, available));
+            int? min = Resolve(style.MinWidth, containingWidth);
             if (min != null)
                 content = Math.Max(content, borderBox ? min.Value - horizontal : min.Value);
+            else if (IsIntrinsic(style.MinWidth))
+                content = Math.Max(content, IntrinsicWidth(box, style.MinWidth, available));
             return Math.Max(0, content);
+        }
+
+        /// <summary>Whether a size is one of the intrinsic sizing keywords: min-content, max-content, fit-content (CSS Sizing 3 §3.1).</summary>
+        public static bool IsIntrinsic(CompactValue size)
+            => size.Kind == CssValueKind.Keyword && size.Keyword is CssKeywords.MinContent or CssKeywords.MaxContent or CssKeywords.FitContent;
+
+        /// <summary>
+        /// Whether a height leaves the box its automatic height: auto, or an intrinsic keyword, which in the block axis is
+        /// the automatic size (CSS Sizing 3 §3.1).
+        /// </summary>
+        public static bool AutoHeight(CompactValue height) => height.IsKeyword(CssKeywords.Auto) || IsIntrinsic(height);
+
+        /// <summary>
+        /// The content width an intrinsic keyword gives the box (CSS Sizing 3 §3.1): its min-content or max-content width,
+        /// or fit-content, <paramref name="available"/> clamped between the two (max-content when it is negative, unknown).
+        /// </summary>
+        public int IntrinsicWidth(LayoutBox box, CompactValue keyword, int available)
+        {
+            (int min, int max) = IntrinsicContentWidths(box);
+            return keyword.Keyword switch
+            {
+                CssKeywords.MinContent => min,
+                CssKeywords.MaxContent => max,
+                _ => available < 0 ? max : Math.Min(Math.Max(min, available), max),
+            };
         }
 
         public static int ClampHeight(LayoutBox box, int content, int containingHeight, int vertical)
@@ -545,7 +581,7 @@ namespace BlazorNative.Layout
         {
             bool context = EstablishesContext(box);
             bool topAdjoins = !context && box.BorderTop == 0 && box.PaddingTop == 0;
-            bool heightAuto = box.Element == null || box.Style.Height.IsKeyword(CssKeywords.Auto);
+            bool heightAuto = box.Element == null || AutoHeight(box.Style.Height);
             bool bottomAdjoins = !context && box.BorderBottom == 0 && box.PaddingBottom == 0 && heightAuto;
             throughTop = throughBottom = default;
 
@@ -799,7 +835,13 @@ namespace BlazorNative.Layout
             if (fixedWidth != null)
                 min = max = BorderBox(box.Style) ? fixedWidth.Value - horizontal : fixedWidth.Value;
             else
+            {
                 (min, max) = IntrinsicContentWidths(box);
+                if (box.Element != null && box.Style.Width.IsKeyword(CssKeywords.MinContent))
+                    max = min;
+                else if (box.Element != null && box.Style.Width.IsKeyword(CssKeywords.MaxContent))
+                    min = max;
+            }
             return (ClampWidth(box, min, -1, horizontal) + edges, ClampWidth(box, max, -1, horizontal) + edges);
         }
 

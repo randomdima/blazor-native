@@ -745,7 +745,7 @@ namespace BlazorNative.Layout
             if (box.Element == null)
                 return true;
             ComputedStyle style = box.Style;
-            return (vertical ? style.Height : style.Width).IsKeyword(CssKeywords.Auto)
+            return (vertical ? BlockLayout.AutoHeight(style.Height) : style.Width.IsKeyword(CssKeywords.Auto))
                    && !(vertical ? style.MarginTop.IsKeyword(CssKeywords.Auto) || style.MarginBottom.IsKeyword(CssKeywords.Auto)
                                  : style.MarginLeft.IsKeyword(CssKeywords.Auto) || style.MarginRight.IsKeyword(CssKeywords.Auto));
         }
@@ -758,7 +758,7 @@ namespace BlazorNative.Layout
             int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
             int available = Math.Max(0, areaWidth - box.MarginLeft - box.MarginRight);
             if (Stretches(box, container, vertical: false))
-                return BlockLayout.ClampWidth(box, Math.Max(0, available - horizontal), areaWidth, horizontal) + horizontal;
+                return engine.Block.ClampWidth(box, Math.Max(0, available - horizontal), areaWidth, horizontal) + horizontal;
             int content = engine.Block.UsedWidth(box, areaWidth, areaWidth, -1, shrinkToFit: true, autoMargins: false);
             return content + horizontal;
         }

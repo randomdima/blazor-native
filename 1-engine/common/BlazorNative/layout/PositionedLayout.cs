@@ -76,7 +76,7 @@ namespace BlazorNative.Layout
         private static int StretchedHeight(LayoutBox box, int between, int cbHeight)
         {
             ComputedStyle style = box.Style;
-            if (box.Replaced || !style.Height.IsKeyword(CssKeywords.Auto) || BlockLayout.RatioOf(style) != null)
+            if (box.Replaced || !BlockLayout.AutoHeight(style.Height) || BlockLayout.RatioOf(style) != null)
                 return -1;
             int vertical = box.BorderTop + box.PaddingTop + box.PaddingBottom + box.BorderBottom;
             return BlockLayout.ClampHeight(box, between - box.MarginTop - box.MarginBottom - vertical, cbHeight, vertical) + vertical;

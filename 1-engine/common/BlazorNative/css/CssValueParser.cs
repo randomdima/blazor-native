@@ -256,8 +256,8 @@ namespace BlazorNative.Css
             {
                 CssGrammar.Keyword => KeywordOf(start, CssProperties.Keywords(property), out value),
                 CssGrammar.LengthPercentageAuto => KeywordOr(start, CssKeywords.Auto, out value) || LengthPercentage(start, negative: true, out value),
-                CssGrammar.Size or CssGrammar.MinSize => KeywordOr(start, CssKeywords.Auto, out value) || LengthPercentage(start, negative: false, out value),
-                CssGrammar.MaxSize => KeywordOr(start, CssKeywords.None, out value) || LengthPercentage(start, negative: false, out value),
+                CssGrammar.Size or CssGrammar.MinSize => KeywordOr(start, CssKeywords.Auto, out value) || KeywordOf(start, SizingKeywords, out value) || LengthPercentage(start, negative: false, out value),
+                CssGrammar.MaxSize => KeywordOr(start, CssKeywords.None, out value) || KeywordOf(start, SizingKeywords, out value) || LengthPercentage(start, negative: false, out value),
                 CssGrammar.NonNegativeLengthPercentage => LengthPercentage(start, negative: false, out value),
                 CssGrammar.IntegerOrAuto => KeywordOr(start, CssKeywords.Auto, out value) || Integer(start, out value),
                 CssGrammar.Integer => Integer(start, out value),
@@ -827,6 +827,9 @@ namespace BlazorNative.Css
 
         private static readonly int[] TimingKeywords =
             [CssKeywords.Ease, CssKeywords.Linear, CssKeywords.EaseIn, CssKeywords.EaseOut, CssKeywords.EaseInOut, CssKeywords.StepStart, CssKeywords.StepEnd];
+
+        /// <summary>The intrinsic sizing keywords of width, height and their minimums and maximums (CSS Sizing 3 §3.1).</summary>
+        private static readonly int[] SizingKeywords = [CssKeywords.MinContent, CssKeywords.MaxContent, CssKeywords.FitContent];
 
         private static readonly int[] DirectionKeywords = [CssKeywords.Normal, CssKeywords.Reverse, CssKeywords.Alternate, CssKeywords.AlternateReverse];
 

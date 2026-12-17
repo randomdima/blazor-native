@@ -377,6 +377,8 @@ namespace BlazorNative.Layout
             {
                 if (anonymous)
                     return null;
+                if (row && BlockLayout.IsIntrinsic(value))
+                    return engine.Block.IntrinsicWidth(box, value, mainBasis < 0 ? -1 : Math.Max(0, mainBasis - item.MainEdges));
                 int? size = BlockLayout.Resolve(value, mainBasis);
                 return size == null ? null : borderBox ? Math.Max(0, size.Value - item.MainBorderPadding) : size;
             }
@@ -407,7 +409,7 @@ namespace BlazorNative.Layout
             if (row)
                 return engine.Block.IntrinsicContentWidths(box).Max;
             int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
-            int width = BlockLayout.ClampWidth(box, contentWidth - box.MarginLeft - box.MarginRight - horizontal, contentWidth, horizontal) + horizontal;
+            int width = engine.Block.ClampWidth(box, contentWidth - box.MarginLeft - box.MarginRight - horizontal, contentWidth, horizontal) + horizontal;
             engine.Block.LayoutAt(box, width, -1, contentWidth, -1, sizing: true);           // LayoutItem lays it out again
             return box.Height - box.BorderTop - box.PaddingTop - box.PaddingBottom - box.BorderBottom;
         }
@@ -483,7 +485,7 @@ namespace BlazorNative.Layout
         }
 
         private static bool CrossSizeAuto(LayoutBox box, bool row)
-            => box.Element == null || (row ? box.Style.Height : box.Style.Width).IsKeyword(CssKeywords.Auto);
+            => box.Element == null || (row ? BlockLayout.AutoHeight(box.Style.Height) : box.Style.Width.IsKeyword(CssKeywords.Auto));
 
         private static bool Stretches(FlexItem item, bool row)
             => item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal && CrossSizeAuto(item.Box, row) && !AutoCrossMargins(item.Box, row);
@@ -515,7 +517,7 @@ namespace BlazorNative.Layout
                 int width = stretched >= 0 ? stretched
                     : CrossSizeAuto(box, row) && item.AlignSelf is CssKeywords.Stretch or CssKeywords.Normal ? contentWidth - box.MarginLeft - box.MarginRight
                     : FitContentWidth(box, contentWidth);
-                width = BlockLayout.ClampWidth(box, width - edges, contentWidth, edges) + edges;
+                width = engine.Block.ClampWidth(box, width - edges, contentWidth, edges, contentWidth - box.MarginLeft - box.MarginRight - edges) + edges;
                 engine.Block.LayoutAt(box, width, main, contentWidth, definiteHeight, sizing);
                 item.Cross = box.Width;
             }
@@ -528,8 +530,10 @@ namespace BlazorNative.Layout
             int? width = box.Element != null ? BlockLayout.Resolve(box.Style.Width, contentWidth) : null;
             if (width != null)
                 return BlockLayout.BorderBox(box.Style) ? width.Value : width.Value + edges;
-            (int min, int max) = engine.Block.IntrinsicContentWidths(box);
             int available = contentWidth - box.MarginLeft - box.MarginRight - edges;
+            if (box.Element != null && BlockLayout.IsIntrinsic(box.Style.Width))
+                return engine.Block.IntrinsicWidth(box, box.Style.Width, available) + edges;
+            (int min, int max) = engine.Block.IntrinsicContentWidths(box);
             return Math.Min(Math.Max(min, available), max) + edges;
         }
 
