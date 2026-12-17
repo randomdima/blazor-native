@@ -34,8 +34,10 @@ namespace BlazorNative.Style
         private readonly CssValue[] _initial = new CssValue[CssProperties.Count];
         private readonly CssValue[] _initialComputed = new CssValue[CssProperties.Count];
         private readonly StyleGroup[] _initialGroups = new StyleGroup[CssProperties.GroupCount];
-        private readonly Dictionary<(UnresolvedValue, string, CssProperty), CssValue> _substituted = new Dictionary<(UnresolvedValue, string, CssProperty), CssValue>();
+        private readonly Dictionary<(UnresolvedValue, string, CssProperty, bool), CssValue> _substituted = new Dictionary<(UnresolvedValue, string, CssProperty, bool), CssValue>();
         private readonly Dictionary<SubstitutionKey, CssValue> _resolved = new Dictionary<SubstitutionKey, CssValue>();
+        /// <summary>The used colour scheme of the element whose values are being computed is dark (<see cref="UsedSchemeIsDark"/>).</summary>
+        private bool _dark;
         private readonly Dictionary<string, CalcResult?> _operands = new Dictionary<string, CalcResult?>(StringComparer.Ordinal);
         private CalcResult[] _slotValues = new CalcResult[16];
         private string[] _slotTexts = new string[16];       // what each slot's value was read from: elements in a row share most texts
@@ -339,6 +341,8 @@ namespace BlazorNative.Style
             if (preferences == old)
                 return;
             Preferences = preferences;
+            if (preferences.ColorScheme != old.ColorScheme && MarkSchemeChoosers(document))
+                ClearCache();                           // its styles chose light-dark() colours by the old preference
             if (!MediaFlipped())
                 return;
             _rules = NewRules();
@@ -434,6 +438,27 @@ namespace BlazorNative.Style
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Restyles, with their subtrees, the elements whose <c>color-scheme</c> lists both light and dark, as the person's
+        /// preference chooses their used scheme and so their <c>light-dark()</c> colours and their descendants'; false when
+        /// there is none.
+        /// </summary>
+        private static bool MarkSchemeChoosers(Document document)
+        {
+            const int Both = CssValueParser.SchemeLight | CssValueParser.SchemeDark;
+            bool any = false;
+            for (Element element = document.DocumentElement; element != null; element = NextInTree(element))
+            {
+                if (element.Style != null && ((int)element.Style[CssProperty.ColorScheme].Number & Both) == Both
+                    && (element.Parent is not Element parent || parent.Style == null || ((int)parent.Style[CssProperty.ColorScheme].Number & Both) != Both))
+                {
+                    element.MarkDirty(NodeFlags.StyleDirty);
+                    any = true;
+                }
+            }
+            return any;
         }
 
         /// <summary>Marks what the rules and keyframes whose <c>@media</c> matched at <paramref name="old"/> and no longer do, or the reverse, reach.</summary>
@@ -659,7 +684,10 @@ namespace BlazorNative.Style
             ComputedStyle style = element.Style;
             ComputedStyle parent = (element.Parent as Element)?.Style;
             if (value.Kind == CssValueKind.Unresolved)
+            {
+                _dark = style != null && IsDark((int)style[CssProperty.ColorScheme].Number);
                 value = Substitute(property, (UnresolvedValue)value.Data, element.CustomProperties ?? CustomProperties.Empty, previous: null);
+            }
             if (value.Kind is CssValueKind.Initial or CssValueKind.Unset && !CssProperties.IsInherited(property))
                 return _initialComputed[(int)property];
             if (value.Kind is CssValueKind.Inherit or CssValueKind.Unset)
@@ -1624,6 +1652,7 @@ namespace BlazorNative.Style
             }
 
             bool takesParentsNonInherited = false;
+            _dark = UsedSchemeIsDark(parent, custom, previous);
             for (int g = 0; g < CssProperties.GroupCount; g++)
             {
                 if ((compute & 1 << g) == 0)
@@ -1687,6 +1716,32 @@ namespace BlazorNative.Style
             }
             return sameGroups ? previous : new ComputedStyle((StyleGroup[])_groups.Clone(), takesParentsNonInherited, readsCustom: readsCustom);
         }
+
+        /// <summary>
+        /// Whether the element's used colour scheme (CSS Color Adjust 1 §2.1) is dark, for <c>light-dark()</c>: dark where its
+        /// <c>color-scheme</c> lists dark and either not light or the person prefers dark (<see cref="Preferences"/>).
+        /// </summary>
+        private bool UsedSchemeIsDark(ComputedStyle parent, CustomProperties custom, ComputedStyle previous)
+        {
+            int i = (int)CssProperty.ColorScheme;
+            CssValue value = _declaredState[i] != 0 ? _declared[i] : CssValue.Inherit;
+            if (value.Kind == CssValueKind.Unresolved)
+                value = Substitute(CssProperty.ColorScheme, (UnresolvedValue)value.Data, custom, previous);
+            int schemes = value.Kind switch
+            {
+                CssValueKind.Number => (int)value.Number,
+                CssValueKind.Inherit or CssValueKind.Unset when parent != null => (int)parent[CssProperty.ColorScheme].Number,
+                _ => 0,
+            };
+            return IsDark(schemes);
+        }
+
+        /// <summary>Whether <paramref name="style"/>'s used colour scheme is dark (<see cref="UsedSchemeIsDark"/>).</summary>
+        internal bool IsDark(ComputedStyle style) => IsDark((int)style[CssProperty.ColorScheme].Number);
+
+        private bool IsDark(int schemes)
+            => (schemes & CssValueParser.SchemeDark) != 0
+               && ((schemes & CssValueParser.SchemeLight) == 0 || Preferences.ColorScheme == PreferredColorScheme.Dark);
 
         /// <summary>A mixed group's inherited properties have their initial values in the parent, so the initial group fits.</summary>
         private bool InheritedPartIsInitial(int group, ComputedStyle parent)
@@ -1869,18 +1924,18 @@ namespace BlazorNative.Style
 
         private CssValue Substituted(CssProperty property, UnresolvedValue unresolved, CustomProperties custom)
         {
-            var key = new SubstitutionKey(unresolved, custom, property);
+            var key = new SubstitutionKey(unresolved, custom, property, _dark);
             if (_resolved.TryGetValue(key, out CssValue value))
                 return value;
             string text = Resolve(unresolved.Text, custom, depth: 0);
             if (text == null)
                 value = CssValue.Unset;
-            else if (!_substituted.TryGetValue((unresolved, text, property), out value))
+            else if (!_substituted.TryGetValue((unresolved, text, property, _dark), out value))
             {
                 value = Parse(property, unresolved, text);
                 if (_substituted.Count >= CacheCapacity)
                     _substituted.Clear();
-                _substituted[(unresolved, text, property)] = value;
+                _substituted[(unresolved, text, property, _dark)] = value;
             }
             if (_resolved.Count >= CacheCapacity)
                 _resolved.Clear();
@@ -1888,20 +1943,21 @@ namespace BlazorNative.Style
             return value;
         }
 
-        /// <summary>A var() substitution's inputs by identity: the declared value, the custom properties in effect, the longhand.</summary>
-        private readonly struct SubstitutionKey(UnresolvedValue unresolved, CustomProperties custom, CssProperty property) : IEquatable<SubstitutionKey>
+        /// <summary>A var() substitution's inputs by identity: the declared value, the custom properties in effect, the longhand, the colour scheme.</summary>
+        private readonly struct SubstitutionKey(UnresolvedValue unresolved, CustomProperties custom, CssProperty property, bool dark) : IEquatable<SubstitutionKey>
         {
             private readonly UnresolvedValue _unresolved = unresolved;
             private readonly CustomProperties _custom = custom;
             private readonly CssProperty _property = property;
+            private readonly bool _dark = dark;
 
             public bool Equals(SubstitutionKey other)
-                => ReferenceEquals(_unresolved, other._unresolved) && ReferenceEquals(_custom, other._custom) && _property == other._property;
+                => ReferenceEquals(_unresolved, other._unresolved) && ReferenceEquals(_custom, other._custom) && _property == other._property && _dark == other._dark;
 
             public override bool Equals(object obj) => obj is SubstitutionKey other && Equals(other);
 
             public override int GetHashCode()
-                => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_unresolved), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_custom), _property);
+                => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_unresolved), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_custom), _property, _dark);
         }
 
         private CssValue Parse(CssProperty property, UnresolvedValue unresolved, string text)
@@ -1911,7 +1967,7 @@ namespace BlazorNative.Style
             (CssSyntax syntax, CssDeclarationSyntax[] declarations) = CssSyntax.ParseDeclarations(name + ": " + text, "(var)", diagnostics);
             if (declarations.Length != 1)
                 return CssValue.Unset;
-            var parser = new CssValueParser(syntax, _atoms);
+            var parser = new CssValueParser(syntax, _atoms) { ForElement = true, Dark = _dark };
             if (unresolved.Shorthand < 0)
                 return parser.ParseLonghand(property, declarations[0].ValueStart, declarations[0].ValueEnd, out CssValue value) && value.Kind != CssValueKind.Unresolved
                     ? value : CssValue.Unset;

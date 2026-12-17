@@ -179,6 +179,10 @@ internal static class ChromiumFormat
                 int lines = (int)value.Number;
                 return string.Join(" ", new[] { (CssValueParser.Underline, "underline"), (CssValueParser.Overline, "overline"), (CssValueParser.LineThrough, "line-through") }
                     .Where(l => (lines & l.Item1) != 0).Select(l => l.Item2));
+            case CssProperty.ColorScheme:
+                int schemes = (int)value.Number;
+                return schemes == 0 ? "normal" : string.Join(" ", new[] { (CssValueParser.SchemeLight, "light"), (CssValueParser.SchemeDark, "dark"), (CssValueParser.SchemeOnly, "only") }
+                    .Where(s => (schemes & s.Item1) != 0).Select(s => s.Item2));
         }
         return Value(value, style, atoms);
     }

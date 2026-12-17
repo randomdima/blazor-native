@@ -236,6 +236,42 @@ public class FrameTests(ITestOutputHelper output)
         Assert.Same(view.List, view.FrameList);
     }
 
+    /// <summary>
+    /// A frame with no <c>src</c> navigated before the page's first update (the browser's <c>srcdoc</c> frame, whose document
+    /// it made at once) shows that navigation; one never navigated shows nothing.
+    /// </summary>
+    [Fact]
+    public void AFrameWithNoSourceNavigatedBeforeItIsFirstShownShowsTheNavigation()
+    {
+        var resources = new MemoryResources(new Dictionary<string, string> { ["nested.html"] = Nested });
+        (Document document, DocumentView view) = MarkupPage.Load(Host("""<iframe srcdoc="made by the host"></iframe><iframe></iframe>"""), v =>
+        {
+            v.Frames.Resolver = DocumentLoader.Resolver("host.html", TextPorts.Vendored, resources, new Diagnostics());
+            Assert.True(v.Frames.Navigate(Frame(v.Document, 0), "nested.html"));
+        });
+        Assert.NotNull(view.Frames.ViewOf(Frame(document, 0)));
+        Assert.Null(view.Frames.ViewOf(Frame(document, 1)));
+    }
+
+    /// <summary>
+    /// A nested document without a background is transparent over its page, but opaque where its frame element's used
+    /// colour scheme differs from its root's (CSS Color Adjust 1 §2.2): a light page in a dark page's frame, as Chromium.
+    /// </summary>
+    [Fact]
+    public void ANestedCanvasIsOpaqueWhereTheFramesSchemeDiffersFromItsRoots()
+    {
+        var files = new Dictionary<string, string> { ["plain.html"] = "<!DOCTYPE html><html><body><p>light</p></body></html>" };
+        (Document document, DocumentView view, _) = Load(Host("""<iframe src="plain.html"></iframe><iframe src="plain.html" style="color-scheme: dark"></iframe>"""), files);
+        static bool Opaque(DocumentView nested) => nested.List.Commands is [{ Kind: DisplayCommandKind.Rect, Rect.X: 0, Rect.Y: 0, Color: 0xFFFFFFFFu } first, ..]
+                                                   && first.Rect.Width == nested.List.Width && first.Rect.Height == nested.List.Height;
+        Assert.False(Opaque(view.Frames.ViewOf(Frame(document, 0))!));
+        Assert.True(Opaque(view.Frames.ViewOf(Frame(document, 1))!));
+
+        Frame(document, 1).SetAttribute("style", "color-scheme: light");
+        view.Update(400, 300);
+        Assert.False(Opaque(view.Frames.ViewOf(Frame(document, 1))!));
+    }
+
     [Fact]
     public void ADocumentThatFramesItselfStopsAtTheDepthLimit()
     {

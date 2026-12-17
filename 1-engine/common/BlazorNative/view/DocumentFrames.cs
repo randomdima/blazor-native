@@ -121,13 +121,16 @@ namespace BlazorNative
         /// <summary>
         /// Has <paramref name="frame"/> show what <paramref name="source"/> names from its next update, through the resolver,
         /// as a link followed in it does: its <c>src</c> stays, and a new <c>src</c> wins. A resolver that answers later than
-        /// it is asked (a guest's frames, Mirror-Plan.md N10) shows its answer so. False for a frame not resolved yet, which
-        /// resolves its <c>src</c> when first shown.
+        /// it is asked (a guest's frames, Mirror-Plan.md N10) shows its answer so. A frame not shown yet resolves its <c>src</c>
+        /// when first shown, or this navigation where it has none (a <c>srcdoc</c> frame whose document a host made before
+        /// the page's first update). False for no frame.
         /// </summary>
         public bool Navigate(Element frame, string source)
         {
-            if (frame == null || !_frames.TryGetValue(frame, out Frame shown))
+            if (frame == null)
                 return false;
+            if (!_frames.TryGetValue(frame, out Frame shown))
+                _frames.Add(frame, shown = new Frame());
             shown.Navigation = source;
             return true;
         }
@@ -219,6 +222,7 @@ namespace BlazorNative
                 {
                     view.DeviceScale = _host.DeviceScale;
                     view.Preferences = PreferencesOf(shown.Element);
+                    view.EmbedderDark = shown.Element.Style is { } embedder && _host.Style.IsDark(embedder);
                     view.Update(shown.Content.Width, shown.Content.Height);
                     if (frame.Fragment != null)
                     {
@@ -282,7 +286,8 @@ namespace BlazorNative
             if (!sourceChanged && frame.Navigation == null)
                 return frame;
             changed = true;
-            string shown = sourceChanged ? source : frame.Navigation;      // a new src wins over a link followed before it
+            // A new src wins over a link followed before it; a frame first shown with no src takes a navigation given before.
+            string shown = sourceChanged && (frame.Resolved || !string.IsNullOrEmpty(source) || frame.Navigation == null) ? source : frame.Navigation;
             (DocumentView before, Interaction interaction) = (frame.View, frame.Interaction);
             (frame.Resolved, frame.Source, frame.Navigation, frame.Interaction, frame.Fragment) = (true, source, null, null, null);
             frame.View = string.IsNullOrEmpty(shown) || _resolver == null || _depth >= MaxDepth ? null : _resolver(element, shown);

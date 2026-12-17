@@ -70,6 +70,12 @@ namespace BlazorNative.Paint
         public bool TransparentCanvas { get; set; }
 
         /// <summary>
+        /// The canvas is painted opaque even where <see cref="TransparentCanvas"/> asks otherwise: a nested document whose
+        /// root's used colour scheme differs from its frame element's (<see cref="DocumentView.EmbedderDark"/>).
+        /// </summary>
+        public bool OpaqueCanvas { get; set; }
+
+        /// <summary>
         /// Leaves out what the viewport and the overflow clips around it cannot show (Performance-Plan.md P15): a subtree
         /// whose ink (<see cref="LayoutBox.InkLeft"/>) misses them, a text fragment or an inline box's piece that does. The
         /// renderer culls the same way, so the frame is the same; hit regions are kept for every point of the viewport.
@@ -131,7 +137,7 @@ namespace BlazorNative.Paint
             _culls.Clear();
             _cull = Culls ? new Cull(0, 0, list.Width * LayoutUnits.PerPixel, list.Height * LayoutUnits.PerPixel) : Cull.Everything;
             int partition = list.BeginPartition(root.Element, -1);
-            if (Alpha(canvas) != 0 || !TransparentCanvas)
+            if (Alpha(canvas) != 0 || !TransparentCanvas || OpaqueCanvas)
                 list.FillRect(new PixelRect(0, 0, list.Width, list.Height), default, Alpha(canvas) == 0 ? 0xFFFFFFFF : canvas);
             (int viewportX, int viewportY) = scroll?.Offset(root.Element) ?? default;
             int rootX = root.X + root.RelativeX - viewportX * LayoutUnits.PerPixel, rootY = root.Y + root.RelativeY - viewportY * LayoutUnits.PerPixel;

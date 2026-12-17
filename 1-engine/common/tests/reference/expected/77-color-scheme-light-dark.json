@@ -1,0 +1,30 @@
+{
+  "page": "77-color-scheme-light-dark",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,350]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,318]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[16,16,216,32]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"light by default","lines":[[24,25,77.390625,14]]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[16,54,216,32]},
+    {"path":"html:0>body:0>div:1>#text:0","text":"dark","lines":[[24,63,23.34375,14]]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[16,92,608,70]},
+    {"path":"html:0>body:0>div:2>div:0","tag":"div","box":[16,92,216,70]},
+    {"path":"html:0>body:0>div:2>div:0>#text:0","text":"dark, inherited","lines":[[24,101,76.046875,14]]},
+    {"path":"html:0>body:0>div:2>div:0>div:0","tag":"div","box":[24,116,216,32]},
+    {"path":"html:0>body:0>div:2>div:0>div:0>#text:0","text":"light inside dark","lines":[[32,125,83.390625,14]]},
+    {"path":"html:0>body:0>div:3","tag":"div","box":[16,168,216,32]},
+    {"path":"html:0>body:0>div:3>#text:0","text":"light dark, light preferred","lines":[[24,177,129.40625,14]]},
+    {"path":"html:0>body:0>div:4","tag":"div","box":[16,206,608,70]},
+    {"path":"html:0>body:0>div:4>div:0","tag":"div","box":[16,206,216,32]},
+    {"path":"html:0>body:0>div:4>div:0>#text:0","text":"mixed","lines":[[24,215,32.015625,14]]},
+    {"path":"html:0>body:0>div:4>div:1","tag":"div","box":[16,244,216,32]},
+    {"path":"html:0>body:0>div:4>div:1>#text:0","text":"a shorthand","lines":[[24,253,63.390625,14]]},
+    {"path":"html:0>body:0>div:5","tag":"div","box":[16,282,232,52]},
+    {"path":"html:0>body:0>div:5>iframe:0","tag":"iframe","box":[22,288,200,40]}
+  ]
+}

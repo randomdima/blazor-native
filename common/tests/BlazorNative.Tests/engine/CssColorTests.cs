@@ -55,8 +55,13 @@ public class CssColorTests
         Assert.True((mixed >> 24) > 0x80 && (mixed >> 8 & 0xFF) > 0x80 && (mixed >> 16 & 0xFF) < 0x40, $"{mixed:X8}");
     }
 
+    /// <summary>A declaration with <c>light-dark()</c> is checked when its sheet is read and chosen per element, as var() is (<c>ThemeTests</c>).</summary>
     [Fact]
-    public void LightDarkTakesTheLightColour() => Near(0xFF0000FFu, "light-dark(red, color-mix(in srgb, blue, white))");
+    public void LightDarkIsCheckedThenKeptForTheElement()
+    {
+        CssDeclaration[] declarations = CssStyleSheet.ParseStyleAttribute("color: light-dark(red, color-mix(in srgb, blue, white))", "test", new AtomTable(), new Diagnostics());
+        Assert.Equal(CssValueKind.Unresolved, Assert.Single(declarations).Value.Kind);
+    }
 
     [Theory]
     [InlineData("oklch(from red l c h)")]
@@ -64,6 +69,7 @@ public class CssColorTests
     [InlineData("color-mix(in hsl longer hue, red, blue)")]
     [InlineData("color-mix(in srgb, red -10%, blue)")]
     [InlineData("light-dark(red)")]
+    [InlineData("light-dark(red, 10px)")]
     public void WhatIsNotReadIsRefused(string color)
     {
         CssDeclaration[] declarations = CssStyleSheet.ParseStyleAttribute("color: " + color, "test", new AtomTable(), new Diagnostics());

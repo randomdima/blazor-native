@@ -12,6 +12,9 @@ namespace BlazorNative.Css
         /// <summary>text-decoration-line's values, as bits of a number (none is 0).</summary>
         public const int Underline = 1, Overline = 2, LineThrough = 4;
 
+        /// <summary>color-scheme's values, as bits of a number (normal is 0).</summary>
+        public const int SchemeLight = 1, SchemeDark = 2, SchemeOnly = 4;
+
         private readonly CssSyntax _syntax;
         private readonly CssToken[] _tokens;
         private readonly AtomTable _atoms;
@@ -34,6 +37,15 @@ namespace BlazorNative.Css
 
         /// <summary>Where the <c>url()</c>s parsed resolve from: the sheet's location; null for the document's.</summary>
         public string Location { get; init; }
+
+        /// <summary>
+        /// The value is parsed for one element (var() substituted): <c>light-dark()</c> is chosen by <see cref="Dark"/>, not
+        /// kept as text for each element to choose.
+        /// </summary>
+        public bool ForElement { get; init; }
+
+        /// <summary>The element's used colour scheme is dark, so <c>light-dark()</c> takes its second colour.</summary>
+        public bool Dark { get; init; }
 
         /// <summary>Why the last parse failed, and at which token.</summary>
         public string Error { get; private set; }
@@ -61,7 +73,12 @@ namespace BlazorNative.Css
             if (WideKeyword(start, end, out value))
                 return true;
             Split(start, end);
-            return ParseGrammar(property, _components, out value);
+            if (!ParseGrammar(property, _components, out value))
+                return false;
+            // Checked now, chosen per element by its colour scheme as var() is substituted.
+            if (!ForElement && ContainsLightDark(start, end))
+                value = CssValue.Pending(new UnresolvedValue(Text(start, end)));
+            return true;
         }
 
         /// <summary>
@@ -125,6 +142,22 @@ namespace BlazorNative.Css
                     output.Add((longhand, wide));
                 return true;
             }
+            if (!ForElement && ContainsLightDark(start, end))
+            {
+                int checkedFrom = output.Count;
+                if (!ParseShorthandGrammar(shorthand, start, end, output))
+                    return false;
+                var pending = CssValue.Pending(new UnresolvedValue(Text(start, end), shorthand));
+                for (int i = checkedFrom; i < output.Count; i++)
+                    output[i] = (output[i].Property, pending);
+                return true;
+            }
+            return ParseShorthandGrammar(shorthand, start, end, output);
+        }
+
+        private bool ParseShorthandGrammar(int shorthand, int start, int end, List<(CssProperty Property, CssValue Value)> output)
+        {
+            ReadOnlySpan<CssProperty> longhands = CssProperties.Longhands(shorthand);
             Split(start, end);
             var components = new List<(int, int)>(_components);
             var values = new CssValue[longhands.Length];
@@ -160,6 +193,16 @@ namespace BlazorNative.Css
             for (int i = start; i < end; i++)
             {
                 if (_tokens[i].Is(CssTokenKind.Function, _syntax.Text, "var"))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool ContainsLightDark(int start, int end)
+        {
+            for (int i = start; i < end; i++)
+            {
+                if (_tokens[i].Is(CssTokenKind.Function, _syntax.Text, "light-dark"))
                     return true;
             }
             return false;
@@ -223,6 +266,8 @@ namespace BlazorNative.Css
                 return FontFamilies(components, 0, components.Count, out value);
             if (grammar == CssGrammar.DecorationLine)
                 return DecorationLine(components, out value);
+            if (grammar == CssGrammar.ColorScheme)
+                return ColorScheme(components, out value);
             if (grammar == CssGrammar.Transform)
                 return Transform(components, out value);
             if (grammar == CssGrammar.Shadow)
@@ -1517,6 +1562,41 @@ namespace BlazorNative.Css
             return true;
         }
 
+        /// <summary>
+        /// <c>normal | [ light | dark | &lt;custom-ident&gt; ]+ &amp;&amp; only?</c> (CSS Color Adjust 1 §2.1): the schemes
+        /// as bits, a custom ident (a scheme the engine does not know) kept out; <c>only</c> alone is invalid.
+        /// </summary>
+        private bool ColorScheme(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1 && Keyword(components[0].Start) == CssKeywords.Normal)
+            {
+                value = CssValue.FromNumber(0);
+                return true;
+            }
+            int schemes = 0, named = 0;
+            foreach ((int start, int end) in components)
+            {
+                int atom = Keyword(start);
+                if (end - start != 1 || _tokens[start].Kind != CssTokenKind.Ident || atom is CssKeywords.Normal or CssKeywords.None
+                    || atom is CssKeywords.Initial or CssKeywords.Inherit or CssKeywords.Unset or CssKeywords.Revert)
+                    return Fail(start, "color-scheme takes normal, or scheme names and only");
+                if (atom == CssKeywords.Only)
+                {
+                    if ((schemes & SchemeOnly) != 0)
+                        return Fail(start, "only is given once in color-scheme");
+                    schemes |= SchemeOnly;
+                    continue;
+                }
+                named++;
+                schemes |= atom == CssKeywords.Light ? SchemeLight : atom == CssKeywords.Dark ? SchemeDark : 0;
+            }
+            if (named == 0)
+                return Fail(components[0].Start, "color-scheme names a scheme besides only");
+            value = CssValue.FromNumber(schemes);
+            return true;
+        }
+
         /// <summary>The text-decoration-line bit a keyword names; 0 for any other component.</summary>
         private int DecorationLineOf(int start)
         {
@@ -1895,8 +1975,8 @@ namespace BlazorNative.Css
         }
 
         /// <summary>
-        /// <c>light-dark(LIGHT, DARK)</c> (CSS Color 5 §4): the light colour, the engine having no <c>color-scheme</c> to choose
-        /// the dark one by (Tech-Debt S99); both must be colours.
+        /// <c>light-dark(LIGHT, DARK)</c> (CSS Color 5 §4): the colour for the element's used colour scheme (<see cref="Dark"/>);
+        /// both must be colours. A declaration holding one is kept as text and parsed again per element, as var() is.
         /// </summary>
         private bool LightDark(int function, int end, out CssValue value)
         {
@@ -1905,7 +1985,8 @@ namespace BlazorNative.Css
             var parts = new List<(int Start, int End)>(_components);
             if (parts.Count != 3 || _tokens[parts[1].Start].Kind != CssTokenKind.Comma)
                 return Fail(function, "light-dark() takes two colours separated by a comma");
-            return Color(parts[2].Start, parts[2].End, out _) && Color(parts[0].Start, parts[0].End, out value);
+            (int Start, int End) chosen = Dark ? parts[2] : parts[0], other = Dark ? parts[0] : parts[2];
+            return Color(other.Start, other.End, out _) && Color(chosen.Start, chosen.End, out value);
         }
 
         /// <summary>An rgb() channel, 0..255 or a percentage, as 0..1.</summary>

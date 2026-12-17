@@ -108,6 +108,10 @@ outline-offset | not | outline | length | 0 | paint
 
 # ---- text and fonts
 color | inherited | text | color | black | paint
+# The colour schemes an element can be shown in (CSS Color Adjust 1 §2.1), as bits (light 1, dark 2, only 4; normal 0):
+# what light-dark() chooses by, its used scheme dark where dark is listed and light is not, or the person prefers dark.
+color-scheme | inherited | text | color-scheme | normal | paint
+keywords: light dark only
 # -webkit-center centres as center does (Chromium's caption default); match-parent computes to the parent's value with
 # start and end made physical; -internal-center (the th default, HTML §15.3.8) to center under a parent left at start.
 text-align | inherited | text | keyword: start end left right center justify -webkit-center -webkit-match-parent match-parent -internal-center | start

@@ -162,6 +162,26 @@ namespace BlazorNative
         public LayoutEngine Layout => layout;
         public DisplayList List { get; } = new DisplayList();
 
+        /// <summary>
+        /// For a nested document, whether the element embedding it (its <c>iframe</c>) has a dark used colour scheme; null for
+        /// a document that is not nested. Where it differs from the used scheme of the document's root, the canvas is painted
+        /// opaque (CSS Color Adjust 1 §2.2, as Chromium does), so a light page in a dark page's frame is not drawn over the
+        /// dark page; set by <see cref="DocumentFrames"/> at each update.
+        /// </summary>
+        public bool? EmbedderDark
+        {
+            get => _embedderDark;
+            set
+            {
+                if (_embedderDark == value)
+                    return;
+                _embedderDark = value;
+                document.DocumentElement?.MarkDirty(NodeFlags.PaintDirty);
+            }
+        }
+
+        private bool? _embedderDark;
+
         /// <summary>The canvas stays transparent where the document has no background (<see cref="Painter.TransparentCanvas"/>).</summary>
         public bool TransparentCanvas
         {
@@ -244,6 +264,16 @@ namespace BlazorNative
             return change;
         }
 
+        /// <summary>The canvas opaque where the root's used scheme and the embedder's differ (<see cref="EmbedderDark"/>); a change repaints.</summary>
+        private void UpdateCanvasOpacity()
+        {
+            bool opaque = _embedderDark is bool dark && document.DocumentElement?.Style is { } root && dark != style.IsDark(root);
+            if (opaque == _painter.OpaqueCanvas)
+                return;
+            _painter.OpaqueCanvas = opaque;
+            document.DocumentElement!.MarkDirty(NodeFlags.PaintDirty);
+        }
+
         private ViewChange Run(float width, float height)
         {
             StyleMilliseconds = LayoutMilliseconds = PaintMilliseconds = 0;
@@ -275,6 +305,8 @@ namespace BlazorNative
             if ((document.Flags & (NodeFlags.StyleDirty | NodeFlags.ChildStyleDirty)) != 0)
                 style.Style(document);                  // descendants of an element whose inherited values animate
             Animations.Rescaling = false;
+            if (_embedderDark != null)
+                UpdateCanvasOpacity();
             long styled = Stopwatch.GetTimestamp(), styledAllocated = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             StyleMilliseconds = Milliseconds(start, styled);
             if (measured)

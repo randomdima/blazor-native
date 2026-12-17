@@ -703,7 +703,7 @@ namespace BlazorNative.Animation
 
         /// <summary>Whether <paramref name="property"/>'s values <paramref name="a"/> and <paramref name="b"/> interpolate; a text-decoration-line, a set of lines, does not.</summary>
         private static bool Interpolable(CssProperty property, CssValue a, CssValue b)
-            => CssProperties.Grammar(property) != CssGrammar.DecorationLine && Interpolable(a, b);
+            => CssProperties.Grammar(property) is not (CssGrammar.DecorationLine or CssGrammar.ColorScheme) && Interpolable(a, b);
 
         /// <summary>Two interpolable values mixed, number by number.</summary>
         private static CssValue Between(CssValue a, CssValue b, float t)

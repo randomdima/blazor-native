@@ -60,6 +60,42 @@ public class ThemeTests(ITestOutputHelper output)
         Assert.Null(accent.BeforeStyle);
     }
 
+    /// <summary>
+    /// <c>color-scheme</c> and <c>light-dark()</c> (CSS Color Adjust 1 §2.1, CSS Color 5 §4): each element's colour by its
+    /// used scheme, inherited, set by script on the root as a page's theme switch does, through custom properties too, and
+    /// for <c>light dark</c> by the person's preference.
+    /// </summary>
+    [Fact]
+    public void LightDarkFollowsTheElementsColorScheme()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            :root { --fg: light-dark(#111111, #eeeeee); }
+            p { color: light-dark(#000001, #ffffff); background: light-dark(#ffffff, #202020); }
+            span { color: var(--fg); }
+            .light { color-scheme: light; }
+            .both { color-scheme: light dark; }
+            .bad { color-scheme: only; }
+            </style></head>
+            <body><p id="a">a <span id="s">s</span></p><div class="light"><p id="l">l</p></div><div class="both"><p id="b">b</p></div><div class="bad"><p id="x">x</p></div></body></html>
+            """);
+        Element a = Tree.ById(document, "a"), s = Tree.ById(document, "s"), l = Tree.ById(document, "l"), b = Tree.ById(document, "b"), x = Tree.ById(document, "x");
+        Assert.Equal((0x000001FFu, 0xFFFFFFFFu, 0x111111FFu), (Color(a), Background(a), Color(s)));
+
+        document.DocumentElement!.SetAttribute("style", "color-scheme: dark");
+        view.Update(400, 300);
+        Assert.Equal((0xFFFFFFFFu, 0x202020FFu, 0xEEEEEEFFu), (Color(a), Background(a), Color(s)));
+        Assert.Equal((0x000001FFu, 0x000001FFu, 0xFFFFFFFFu), (Color(l), Color(b), Color(x)));      // light; light dark under a light preference; only refused
+
+        view.Preferences = Dark;
+        view.Update(400, 300);
+        Assert.Equal((0x000001FFu, 0xFFFFFFFFu), (Color(l), Color(b)));
+        view.Preferences = default;
+        view.Update(400, 300);
+        Assert.Equal(0x000001FFu, Color(b));
+    }
+
     /// <summary>What a flip costs on 2,000 rows: a rule on a few elements, and root custom properties every row reads (printed; Mirror-Plan.md §9, N3).</summary>
     [Fact]
     public void AFlipsCostOnALargePage()
