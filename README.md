@@ -17,7 +17,7 @@ Pages are drawn at the display's native resolution, a CSS px as large as the des
 
 The UI host finds the platform at startup, by name (`UiHost.PlatformName`): os.net where its kernel sets the AppContext data `OsNet.System`, else Windows, Android, Wayland (`WAYLAND_DISPLAY`) or X11 (`DISPLAY`); `BLAZOR_NATIVE_PLATFORM` names one instead (`Headless` for none). A platform is an assembly beside the app; a runtime brings its own the same way os.net does.
 
-The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([common/Design.md](common/Design.md)). os.net consumes it as packages.
+The engine started as os.net's UI (os.net's UI-Plan.md, phases U1–U4) and was moved here to stand on its own, with its design ([common/Design.md](common/Design.md)). os.net consumes it as packages. Where it stands, with the last milestone's gate results: [Status.md](Status.md).
 
 ## Ways to run an app
 
