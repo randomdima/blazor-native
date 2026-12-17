@@ -75,7 +75,8 @@ namespace BlazorNative.Canvas
         {
             if (text.Contains(';') || text.Contains('!'))
                 return null;
-            CssDeclaration[] declarations = CssStyleSheet.ParseStyleAttribute("color:" + text, "canvas", ColorAtoms, new Diagnostics());
+            // light-dark() takes the light colour: the context does not know its element's colour scheme (Tech-Debt E41).
+            CssDeclaration[] declarations = CssStyleSheet.ParseForElement("color:" + text, "canvas", ColorAtoms, dark: false);
             if (declarations.Length != 1)
                 return null;
             CssValue value = declarations[0].Value;

@@ -256,6 +256,8 @@ public class CanvasTests
         Assert.Equal("rgba(0, 0, 0, 0)", CanvasNames.Serialize(none));
         Assert.False(CanvasNames.TryParseColor("nonsense", out _));
         Assert.False(CanvasNames.TryParseColor("red; color: blue", out _));
+        Assert.True(CanvasNames.TryParseColor("light-dark(#00ff00, #ff0000)", out uint light));     // WE26: chosen, not kept for an element
+        Assert.Equal("#00ff00", CanvasNames.Serialize(light));
         Assert.True(CanvasNames.TryParse("destination-out", out CanvasComposite op));
         Assert.Equal(CanvasComposite.DestinationOut, op);
         Assert.False(CanvasNames.TryParse("Destination-Out", out _));

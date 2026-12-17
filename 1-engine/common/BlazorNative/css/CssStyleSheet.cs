@@ -419,6 +419,17 @@ namespace BlazorNative.Css
             return Declarations(syntax, new CssValueParser(syntax, atoms), declarations, atoms, diagnostics);
         }
 
+        /// <summary>
+        /// Declarations as one element computes them: <c>light-dark()</c> chosen by <paramref name="dark"/> rather than kept as
+        /// text for the cascade (a canvas's fill and stroke colours, which are never cascaded).
+        /// </summary>
+        internal static CssDeclaration[] ParseForElement(string text, string source, AtomTable atoms, bool dark)
+        {
+            var diagnostics = new Diagnostics();
+            (CssSyntax syntax, CssDeclarationSyntax[] declarations) = CssSyntax.ParseDeclarations(text, source, diagnostics);
+            return Declarations(syntax, new CssValueParser(syntax, atoms) { ForElement = true, Dark = dark }, declarations, atoms, diagnostics);
+        }
+
         private static CssDeclaration[] Declarations(CssSyntax syntax, CssValueParser values, CssDeclarationSyntax[] declarations, AtomTable atoms, Diagnostics diagnostics)
         {
             var result = new List<CssDeclaration>(declarations.Length);
