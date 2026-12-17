@@ -51,7 +51,7 @@ namespace BlazorNative
             style.KeepsTransformChanges = true;
             Scroll = new ScrollState(document, layout);
             Animations = new Animation.Animations(style);
-            _painter = new Painter(layout, Scroll);
+            _painter = new Painter(layout, Scroll) { Selection = Selection };
             layout.DeviceScale = style.DeviceScale;
             Frames = new DocumentFrames(this);
             style.FontMetrics = StyleEngine.FontMetricsOf(layout.Text);
@@ -59,6 +59,12 @@ namespace BlazorNative
 
         /// <summary>The nested documents the document's frame elements show (Mirror-Plan.md N1).</summary>
         public DocumentFrames Frames { get; }
+
+        /// <summary>The selection of the document's text outside text controls, which the pointer and Ctrl+A make and Ctrl+C copies.</summary>
+        public DocumentSelection Selection { get; } = new DocumentSelection();
+
+        /// <summary>The text fragments painted last with hit regions in <see cref="List"/>: where the pointer finds text positions.</summary>
+        internal List<Painter.TextHit> TextHits => _painter.TextHits;
 
         /// <summary>The interaction made last for this view: the one its frames' interactions hand input and focus back to (Mirror-Plan.md N2).</summary>
         internal Interaction Interaction { get; set; }

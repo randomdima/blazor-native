@@ -271,6 +271,8 @@ namespace BlazorNative
                 PlaceCaret(_selecting, x, y, extend: true);              // captured by the text it is selecting
                 return;
             }
+            if (_selectingText && TextPositionAt(x, y) is { } reached)
+                view.Selection.Select(view.Selection.Anchor, reached);  // and the move goes on to the page, as a browser's does
             Element target = Hover(x, y, out Interaction inner, out int fx, out int fy, frames: _pressed == null);
             if (inner != null)
             {
@@ -352,6 +354,7 @@ namespace BlazorNative
                 _lastPress = second ? (long.MinValue / 2, 0, 0) : (now, x, y);
                 if (text)
                 {
+                    view.Selection.Clear();                             // a field's selection is its own; the page's goes
                     FormControl control = FormControl.Of(focus);
                     if (second)
                     {
@@ -364,6 +367,8 @@ namespace BlazorNative
                         _selecting = control;
                     }
                 }
+                else if (!InControl(target))
+                    PressText(x, y, second);
             }
         }
 
@@ -398,7 +403,7 @@ namespace BlazorNative
                 return;
             }
             if (button == PrimaryButton)
-                _selecting = null;
+                (_selecting, _selectingText) = (null, false);
             Element target = Hover(x, y, out Interaction inner, out int fx, out int fy);
             if (inner != null)
             {
@@ -451,6 +456,8 @@ namespace BlazorNative
                 Tab(_focused, backwards: (modifiers & UiModifiers.Shift) != 0);
             else if (enabled && FormControl.Of(_focused) is { IsText: true } editing)
                 Edit(editing, key, modifiers, text);
+            else if ((modifiers & UiModifiers.Control) != 0 && text is 'a' or 'A' or 'c' or 'C' && (_focused == null || FormControl.Of(_focused)?.IsText != true))
+                SelectionKey(text);
             else if (key == UiKey.Enter && _focused != null && (_focused.IsLink || _focused.Tag == KnownAtoms.Button || FormControl.Of(_focused)?.Kind == ControlKind.InputButton))
                 Click(_focused, 0, 0);
             else if (key == UiKey.Space && _focused != null && IsSpaceActivated(_focused))
@@ -612,6 +619,9 @@ namespace BlazorNative
         private FormControl _selecting;
         private (long Time, int X, int Y) _lastPress = (long.MinValue / 2, 0, 0);
 
+        /// <summary>The primary button is dragging the document's selection (<see cref="DocumentView.Selection"/>).</summary>
+        private bool _selectingText;
+
         /// <summary>The longest time between the presses of a double click, and how far apart they may be, in CSS pixels.</summary>
         public const int DoubleClickMilliseconds = 500, DoubleClickSlop = 4;
 
@@ -671,6 +681,114 @@ namespace BlazorNative
                 }
             }
             return control.FromShown(best);
+        }
+
+        /// <summary>Whether <paramref name="element"/> is or is in a form control or button, whose text a press does not select.</summary>
+        private static bool InControl(Element element)
+        {
+            for (Element e = element; e != null; e = e.Parent as Element)
+            {
+                if (e.Tag == KnownAtoms.Button || FormControl.Of(e) != null)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A primary press outside controls (Browser-Requirements.md WR29): the document's selection starts at the text nearest
+        /// the point, empty until a drag extends it; a double click selects the word there; no text painted clears it.
+        /// </summary>
+        private void PressText(int x, int y, bool second)
+        {
+            if (TextPositionAt(x, y) is not { } at)
+            {
+                view.Selection.Clear();
+                return;
+            }
+            if (!second)
+            {
+                view.Selection.Select(at, at);
+                _selectingText = true;
+                return;
+            }
+            string data = at.Node.Data;
+            int offset = at.Offset;
+            if (offset > 0 && (offset >= data.Length || !char.IsLetterOrDigit(data[offset])) && char.IsLetterOrDigit(data[offset - 1]))
+                offset--;                                               // past the word's last half: the word, not what follows
+            (int start, int end) = DocumentSelection.WordAt(data, offset);
+            view.Selection.Select(new TextPosition(at.Node, start), new TextPosition(at.Node, end));
+        }
+
+        /// <summary>
+        /// The text boundary nearest the point among the text painted last outside controls: in the fragment holding the point,
+        /// else the one nearest it, lines first (the nearest line, then along it), past the half of the character it is over.
+        /// Null when no text is painted. Points are as painted, transforms not undone.
+        /// </summary>
+        private TextPosition? TextPositionAt(int x, int y)
+        {
+            List<Painter.TextHit> hits = view.TextHits;
+            List<HitRegion> regions = view.List.HitRegions;
+            int best = -1;
+            long bestDistance = long.MaxValue;
+            for (int i = 0; i < hits.Count; i++)
+            {
+                if (hits[i].Region >= regions.Count)
+                    continue;
+                PixelRect r = regions[hits[i].Region].Rect;
+                long dy = y < r.Y ? r.Y - y : y >= r.Y + r.Height ? y - (r.Y + r.Height) + 1 : 0;
+                long dx = x < r.X ? r.X - x : x >= r.X + r.Width ? x - (r.X + r.Width) + 1 : 0;
+                long distance = (dy << 32) + dx;
+                if (distance <= bestDistance)                           // a tie goes to the later: painted over the earlier
+                    (best, bestDistance) = (i, distance);
+            }
+            if (best < 0)
+                return null;
+            Painter.TextHit hit = hits[best];
+            Layout.LayoutBox box = hit.Box;
+            if (box.Text is not { } node || hit.Fragment >= box.Fragments.Length)
+                return null;
+            Layout.TextFragment fragment = box.Fragments[hit.Fragment];
+            int lx = x * Layout.LayoutUnits.PerPixel - hit.X;
+            ReadOnlySpan<Layout.TextGlyph> glyphs = fragment.Glyphs;
+            int first = glyphs.Length > 0 ? glyphs[0].Cluster : 0, shown = DocumentSelection.CollapsedLength(node.Data, box.WhiteSpace, fragment.Start, fragment.End);
+            int nearest = 0, nearestDistance = int.MaxValue;
+            float pen = 0;
+            for (int i = 0; ; i++)
+            {
+                int boundary = i < glyphs.Length ? glyphs[i].Cluster - first : shown;
+                int distance = Math.Abs(lx - (fragment.Rect.X + Layout.LayoutUnits.FromPixels(pen)));
+                if (distance < nearestDistance && boundary <= shown)
+                    (nearest, nearestDistance) = (boundary, distance);
+                if (i >= glyphs.Length)
+                    break;
+                pen += glyphs[i].Advance;
+            }
+            return new TextPosition(node, DocumentSelection.Uncollapsed(node.Data, box.WhiteSpace, fragment.Start, fragment.End, nearest));
+        }
+
+        /// <summary>Ctrl+A and Ctrl+C with no text control focused: select the body's text, copy the document's selection.</summary>
+        private void SelectionKey(int text)
+        {
+            if (text is 'c' or 'C')
+            {
+                if (!view.Selection.IsEmpty)
+                    Clipboard.WriteText(view.Selection.Text());
+                return;
+            }
+            TextNode first = null, last = null;
+            Element body = KeyTarget();
+            if (body == null)
+                return;
+            Node after = body.NextSibling;
+            for (Node a = body.Parent; after == null && a != null; a = a.Parent)
+                after = a.NextSibling;
+            for (Node n = body.FirstChild; n != null && n != after; n = DocumentSelection.Next(n))
+            {
+                if (n is TextNode t && t.Data.Length > 0)
+                    (first, last) = (first ?? t, t);
+            }
+            if (first != null)
+                view.Selection.Select(new TextPosition(first, 0), new TextPosition(last, last.Data.Length));
         }
 
         private static UiClipboard s_clipboard = new ProcessClipboard();
@@ -1344,6 +1462,7 @@ namespace BlazorNative
                 _pointerFrame = null;
             if (_pressedFrame != null && Gone(_pressedFrame))
                 _pressedFrame = null;
+            view.Selection.ForgetRemoved();
         }
 
         /// <summary>A frame's interaction this one routes to is no longer its frame's: the frame was removed or shows another source.</summary>
@@ -1418,7 +1537,7 @@ namespace BlazorNative
             _pressedFrame?.PointerCancel();
             _pressedFrame = null;
             _drag = null;
-            _selecting = null;
+            (_selecting, _selectingText) = (null, false);
             SetChain(ref _active, null, ElementState.Active);
             _pressed = null;
         }
@@ -1597,7 +1716,7 @@ namespace BlazorNative
             }
             if (button != PrimaryButton)
                 return;
-            _selecting = null;
+            (_selecting, _selectingText) = (null, false);
             SetChain(ref _active, null, ElementState.Active);
             Element clicked = _pressed != null && captured.IsConnected ? CommonAncestor(_pressed, captured) : null;
             _pressed = null;

@@ -138,7 +138,7 @@ What exists, as of U2's close (2026-11-29):
 - **Pointer selection:** a press places the caret, dragging extends the selection, and a double click selects a word, with word boundaries from UAX 29's word rules or the line breaker's (open detail).
 - **The caret blinks** on a timer that asks for frames only while the control is focused, and stops after a while, as platforms do, so an idle focused input goes idle.
 - **Clipboard:** cut, copy and paste (Ctrl+X/C/V) through `Interaction.Clipboard`: within the engine's process in U3; since Cross-Platform-Plan X4 (2026-12-17) a `UiClipboard` seam the platform fills with the system's (Wayland's selection), the process's string the fallback.
-- **The selection in normal content** (outside inputs) is not in U3 (os.net's UI-Plan §5 lists "text selection and editing in inputs").
+- **The selection in normal content** (outside inputs) is not in U3 (os.net's UI-Plan §5 lists "text selection and editing in inputs"); a minimal one came after it (§9, 2026-12-17).
 
 ### 4.8 Transitions and animations
 
@@ -606,3 +606,13 @@ Each part matches Chromium where Chromium can render the state (reference pages 
   - rounded clips, rounded boxes and inline boxes' pieces hit as rectangles (until 2026-12-01);
   - `vertical-align: top`, `bottom`, `sub` and `super` on atomic inlines stay on the baseline;
   - `select`, IME, and selection outside text controls are not in U3.
+
+**After U3: selecting page text (2026-12-17, with Cross-Platform-Plan X4's system clipboard).** Text outside text controls can be selected and copied, the minimal part of Browser-Requirements WR29.
+
+- **The model:** `DocumentSelection` (`view/DocumentSelection.cs`), one per `DocumentView` (`DocumentView.Selection`): an anchor and a focus, each a text node and an offset into its data as written, and for each text node between them in tree order the part selected. A change repaints the parents of the text nodes it leaves and reaches (`PaintDirty`); a node of the selection removed from the document drops it at the next input (`Interaction.ForgetRemoved`).
+- **The pointer:** a primary press outside form controls and buttons, unprevented, starts an empty selection at the text boundary nearest the point; a drag extends it, and its moves still reach the page; a double click selects the word there (letters, digits, `_` and `'`, else the run of one character class); a press on a text control clears it, as Chromium does. Positions come from the text the painter gave hit regions, which it now records with its text box, fragment and container origin (`Painter.TextHits`): the fragment holding the point, else the nearest one, lines first, past the half of the character it is over. Glyphs count the text after white space collapsed and fragments the text as written, so `DocumentSelection.CollapsedLength` and `Uncollapsed` map between them (CSS Text 3 §4.1's collapsing, by the text's `white-space`).
+- **Keys:** with no text control focused, Ctrl+A selects the body's text and Ctrl+C copies the selection through `Interaction.Clipboard`, so to other apps on Wayland.
+- **Copied text** (`DocumentSelection.Text`): tree order, white space collapsed where the text's style collapses it, a line break around each block and for `br`, a tab between table cells, nothing of elements not rendered, trimmed.
+- **Painting:** the selected part of each fragment gets the same highlight as a field's selection, behind the glyphs.
+- **Proof:** `SelectionTests` (9): a drag across two paragraphs with the source's run of spaces and line break, its text and paint, Ctrl+C, and a field's press clearing it; a position past collapsed spaces mapped to the source; a double click on a word in a `b`; Ctrl+A and Ctrl+C over paragraphs, a `br`, a hidden `div`, a list and a field; a press without a drag and a removed node clearing it; the collapsing maps. `UiReferenceCheck` 103 of 103 (no reference has a selection).
+- **Left (Tech-Debt E38):** no `user-select`, no Shift+click or Shift+arrows, no triple click, no selection across frames or into controls, transforms not undone when finding positions, no script API (`getSelection`, `Range`).

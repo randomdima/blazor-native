@@ -110,6 +110,7 @@ namespace BlazorNative.Paint
         {
             _list = list;
             list.Clear();
+            _textHits.Clear();
             _transformSources.Clear();
             _openTransforms.Clear();
             _boxPaintedTwice = false;
@@ -839,6 +840,8 @@ namespace BlazorNative.Paint
                                     continue;
                                 if (editing is { HasSelection: true } && !child.Placeholder)
                                     Highlight(fragment, editing.ToShown(editing.SelectionStart), editing.ToShown(editing.SelectionEnd), x, y);
+                                else if (Selection != null && editing == null && Selection.TryRange(child.Text, out int selectedFrom, out int selectedTo))
+                                    HighlightSelected(child, fragment, selectedFrom, selectedTo, x, y);
                                 // Underlines and overlines go under the glyphs, line-throughs over them (CSS Text Decoration 3 §2.2).
                                 if (decorated)
                                     DecorateText(fragment, x, y, CssValueParser.Underline | CssValueParser.Overline);
@@ -853,7 +856,12 @@ namespace BlazorNative.Paint
                                     _list.FillRect(new PixelRect(at, line.Y, LayoutUnits.DeviceLine(1, layout.DeviceScale), line.Height), default, ColorOf(child.Style, child.Style.Color));
                                 }
                                 if (hittable)
+                                {
+                                    int regions = _list.HitRegions.Count;
                                     _list.AddHitRegion(PixelRect.Snap(x + fragment.Rect.X, y + fragment.Rect.Y, fragment.Rect.Width, fragment.Rect.Height), child.Text.Parent as Element, HitPart.Text);
+                                    if (_list.HitRegions.Count > regions && parent.Control == ControlKind.None)
+                                        _textHits.Add(new TextHit(regions, child, f, x, y));
+                                }
                             }
                         }
                         break;
@@ -1107,6 +1115,37 @@ namespace BlazorNative.Paint
 
         /// <summary>The colour behind selected text (Chromium's focused selection).</summary>
         private const uint SelectionColor = 0xB4D5FEFF;
+
+        /// <summary>The document's selection outside text controls, painted behind its glyphs; null for none.</summary>
+        public DocumentSelection Selection { get; set; }
+
+        /// <summary>
+        /// A text fragment outside text controls painted with a hit region: the region's index in the list, the text box, the
+        /// fragment's index and its container's origin in the list, in layout units. What the pointer selects text by.
+        /// </summary>
+        internal readonly record struct TextHit(int Region, LayoutBox Box, int Fragment, int X, int Y);
+
+        private readonly List<TextHit> _textHits = new List<TextHit>();
+
+        /// <summary>The text fragments the last <see cref="Paint"/> gave hit regions, in paint order; valid until the next layout recycles the boxes.</summary>
+        internal List<TextHit> TextHits => _textHits;
+
+        /// <summary>The selected part of a document's text fragment: its data's [<paramref name="from"/>, <paramref name="to"/>), mapped to the glyphs past collapsed white space.</summary>
+        private void HighlightSelected(LayoutBox box, TextFragment fragment, int from, int to, int x, int y)
+        {
+            from = Math.Max(from, fragment.Start);
+            to = Math.Min(to, fragment.End);
+            if (from >= to)
+                return;
+            string data = box.Text.Data;
+            int whiteSpace = box.WhiteSpace;
+            int start = fragment.Start + DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, from);
+            int end = fragment.Start + DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, to);
+            int left = CaretX(fragment, start), right = end >= fragment.Start + DocumentSelection.CollapsedLength(data, whiteSpace, fragment.Start, fragment.End)
+                ? fragment.Rect.X + fragment.Rect.Width : CaretX(fragment, end);
+            if (right > left)
+                _list.FillRect(PixelRect.Snap(x + left, y + fragment.Rect.Y, right - left, fragment.Rect.Height), default, SelectionColor);
+        }
 
         /// <summary>The fragment the caret at <paramref name="index"/> is drawn in: the one holding it, else the last one ending there; -1 when none.</summary>
         private static int CaretFragment(ReadOnlySpan<TextFragment> fragments, int index)
