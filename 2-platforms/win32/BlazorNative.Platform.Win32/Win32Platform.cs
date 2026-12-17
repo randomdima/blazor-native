@@ -37,6 +37,11 @@ public sealed unsafe partial class Win32Platform : UiPlatform
 
     public override (int Width, int Height) Size => _size;
 
+    private Win32Clipboard _clipboard;
+
+    /// <summary>The system's clipboard as text (<see cref="Win32Clipboard"/>), owned by the window, once it is open.</summary>
+    public override UiClipboard Clipboard => _window != 0 ? _clipboard ??= new Win32Clipboard(_window) : null;
+
     public override string Open(string app, int width, int height)
     {
         _pipelines = PipelineCacheFolder.ForUser(app);

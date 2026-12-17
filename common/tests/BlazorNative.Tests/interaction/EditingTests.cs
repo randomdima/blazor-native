@@ -76,18 +76,76 @@ public class EditingTests
     public void CutCopyAndPasteGoThroughTheClipboard()
     {
         (Document document, _, Interaction interaction, _) = Setup();
+        Interaction.Clipboard = null;
+        var clipboard = Assert.IsType<ProcessClipboard>(Interaction.Clipboard);      // the fallback with no platform clipboard
         FormControl field = Control(document, "field"), narrow = Control(document, "narrow");
         interaction.Focus(field.Element, visible: true);
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'a');
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'c');
-        Assert.Equal("hello world", Interaction.Clipboard);
+        Assert.Equal("hello world", clipboard.Text);
         field.SelectRange(0, 6);
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'x');
         Assert.Equal("world", field.Value);
-        Assert.Equal("hello ", Interaction.Clipboard);
+        Assert.Equal("hello ", clipboard.Text);
         interaction.Focus(narrow.Element, visible: true);
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'v');
         Assert.Equal("hello ", narrow.Value);
+    }
+
+    /// <summary>A system clipboard whose reads complete when the test says, as Wayland's pipe completes in a later wait.</summary>
+    private sealed class LaterClipboard : UiClipboard
+    {
+        public readonly List<string> Written = [];
+        public TaskCompletionSource<string> Read;
+
+        public override void WriteText(string text) => Written.Add(text);
+
+        public override ValueTask<string> ReadTextAsync() => new ValueTask<string>((Read = new TaskCompletionSource<string>()).Task);
+    }
+
+    [Fact]
+    public void APasteThatArrivesLaterIsInsertedIfTheFieldStillHasTheFocus()
+    {
+        (Document document, _, Interaction interaction, List<UiEvent> events) = Setup();
+        var clipboard = new LaterClipboard();
+        Interaction.Clipboard = clipboard;
+        try
+        {
+            FormControl field = Control(document, "field"), area = Control(document, "area");
+            interaction.Focus(field.Element, visible: true);
+            field.SelectRange(0, 5);
+            interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'c');
+            Assert.Equal(["hello"], clipboard.Written);
+
+            field.Select(11);
+            interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'v');
+            Assert.Equal("hello world", field.Value);                     // nothing yet: the read is pending
+            Assert.DoesNotContain(events, e => e.Type == UiEventType.Input);
+            clipboard.Read.SetResult("!\r\n?");
+            Assert.Equal("hello world!?", field.Value);                   // a field drops the line break
+            Assert.Single(events, e => e.Type == UiEventType.Input && e.Target == field.Element);
+
+            interaction.Focus(area.Element, visible: true);
+            area.Select(0);
+            interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'v');
+            clipboard.Read.SetResult("a\r\nb\rc\n");
+            Assert.StartsWith("a\nb\nc\none", area.Value);                // another app's line ends become the engine's
+
+            interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'v');
+            interaction.Focus(field.Element, visible: true);              // the focus moved before the text came
+            string before = area.Value;
+            clipboard.Read.SetResult("late");
+            Assert.Equal(before, area.Value);
+            Assert.Equal("hello world!?", field.Value);
+
+            interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'v');
+            clipboard.Read.SetException(new IOException("the writer went"));
+            Assert.Equal("hello world!?", field.Value);                   // a failed read pastes nothing
+        }
+        finally
+        {
+            Interaction.Clipboard = null;
+        }
     }
 
     [Fact]
@@ -253,11 +311,12 @@ public class EditingTests
         interaction.PointerUp(Interaction.PrimaryButton, x3 + 1, y);
         Assert.Equal(4, pw.Focus);                                       // past the third bullet: past the pair in the text
 
-        Interaction.Clipboard = "kept";
+        Interaction.Clipboard = null;
+        Interaction.Clipboard.WriteText("kept");
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'a');
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'c');
         interaction.KeyDown(UiKey.Other, UiModifiers.Control, 'x');
-        Assert.Equal("kept", Interaction.Clipboard);
+        Assert.Equal("kept", ((ProcessClipboard)Interaction.Clipboard).Text);
         Assert.Equal("ab😀c d", pw.Value);
 
         pw.Select(1);

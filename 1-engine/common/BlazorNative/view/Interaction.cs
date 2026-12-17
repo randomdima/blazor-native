@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Paint;
@@ -672,8 +673,17 @@ namespace BlazorNative
             return control.FromShown(best);
         }
 
-        /// <summary>The text cut or copied last, shared by every document in the process (a system clipboard is OS work, §4.7).</summary>
-        public static string Clipboard { get; set; } = "";
+        private static UiClipboard s_clipboard = new ProcessClipboard();
+
+        /// <summary>
+        /// The clipboard Ctrl+C, X and V use, shared by every document in the process (§4.7): the platform's, which the host
+        /// sets when it opens one, else one in the process. Null sets a new <see cref="ProcessClipboard"/>.
+        /// </summary>
+        public static UiClipboard Clipboard
+        {
+            get => s_clipboard;
+            set => s_clipboard = value ?? new ProcessClipboard();
+        }
 
         /// <summary>How long the caret blinks after the last key or move (then it stays on, and the page goes idle), and each phase.</summary>
         public const int BlinkMilliseconds = 10_000, BlinkPhaseMilliseconds = 500;
@@ -701,13 +711,21 @@ namespace BlazorNative
             {
                 if (control.HasSelection && !control.Masked)
                 {
-                    Clipboard = control.SelectedText;
+                    Clipboard.WriteText(control.SelectedText);
                     if (text is 'x' or 'X')
                         control.Insert("");
                 }
             }
             else if (control_ && text is 'v' or 'V')
-                control.Insert(Clipboard);
+            {
+                ValueTask<string> read = Clipboard.ReadTextAsync();
+                if (!read.IsCompletedSuccessfully)
+                {
+                    _ = PasteWhenRead(control, read);
+                    return;
+                }
+                control.Insert(PastedText(read.Result));
+            }
             else if (text != 0 && (modifiers & (UiModifiers.Control | UiModifiers.Alt | UiModifiers.Meta)) == 0 && text >= ' ')
                 control.Insert(char.ConvertFromUtf32(text));
             else
@@ -770,6 +788,30 @@ namespace BlazorNative
             if (control.Value != before)
                 Dispatch(UiEventType.Input, control.Element, 0, 0, -1);
         }
+
+        /// <summary>A paste whose read completes later (a system clipboard's pipe): inserted if the control still has the focus then.</summary>
+        private async Task PasteWhenRead(FormControl control, ValueTask<string> read)
+        {
+            string text;
+            try
+            {
+                text = await read;
+            }
+            catch (Exception)
+            {
+                return;                                                 // the platform could not read it: nothing is pasted
+            }
+            if (_focused != control.Element || !control.Element.IsConnected || control.Element.IsDisabled)
+                return;
+            string before = control.Value;
+            control.Insert(PastedText(text));
+            _caretSince = Clock();
+            if (control.Value != before)
+                Dispatch(UiEventType.Input, control.Element, 0, 0, -1);
+        }
+
+        /// <summary>Line breaks as the engine's text holds them: another app's CRLF and CR become LF.</summary>
+        private static string PastedText(string text) => (text ?? "").ReplaceLineEndings("\n");
 
         /// <summary>
         /// Advances the focused text control's caret blink (Interaction-Plan.md §4.7); returns the milliseconds until it next

@@ -45,7 +45,7 @@ What exists, as of U2's close (2026-11-29):
   - Input is shown in the next frame the display takes, not after two queued ones.
   - An idle page still submits and presents nothing.
 
-**Not goals:** script, network, `select` drop-downs (open decision, §8), IME, a system clipboard shared with other apps, accessibility trees, right-to-left editing, smooth-scroll physics beyond a simple curve.
+**Not goals:** script, network, `select` drop-downs (open decision, §8), IME, a system clipboard shared with other apps (Cross-Platform-Plan X4 added it, 2026-12-17), accessibility trees, right-to-left editing, smooth-scroll physics beyond a simple curve.
 
 ## 3. Options and recommendations
 
@@ -137,7 +137,7 @@ What exists, as of U2's close (2026-11-29):
 - **Editing keys:** characters from the input port's text, Backspace and Delete, the arrows with and without Shift, Home and End, Ctrl with the arrows for words, Ctrl+A. Dead keys already arrive composed (I4).
 - **Pointer selection:** a press places the caret, dragging extends the selection, and a double click selects a word, with word boundaries from UAX 29's word rules or the line breaker's (open detail).
 - **The caret blinks** on a timer that asks for frames only while the control is focused, and stops after a while, as platforms do, so an idle focused input goes idle.
-- **Clipboard:** cut, copy and paste within the engine's process (Ctrl+X/C/V). A system clipboard is OS work, not U3's.
+- **Clipboard:** cut, copy and paste (Ctrl+X/C/V) through `Interaction.Clipboard`: within the engine's process in U3; since Cross-Platform-Plan X4 (2026-12-17) a `UiClipboard` seam the platform fills with the system's (Wayland's selection), the process's string the fallback.
 - **The selection in normal content** (outside inputs) is not in U3 (os.net's UI-Plan §5 lists "text selection and editing in inputs").
 
 ### 4.8 Transitions and animations
@@ -475,7 +475,7 @@ Each stage is a commit with its own tests, and results go into §9.
   - Backspace and Delete remove a character, or a word with Ctrl.
   - Left and Right move the caret (collapsing a selection first), by words with Ctrl, extending with Shift.
   - Home and End go to the line's ends, the text's with Ctrl. Up and Down keep the column in characters, line to line in a text area.
-  - Ctrl+A, C, X and V select all, copy, cut and paste, through `Interaction.Clipboard`: one string for the process (§4.7).
+  - Ctrl+A, C, X and V select all, copy, cut and paste, through `Interaction.Clipboard`: one string for the process (§4.7; since X4 the platform's clipboard, a paste completing when the system's read does).
   - Each edit raises `Input`; `Change` comes when an edited control loses the focus, as HTML commits it. Tab into a field selects its text.
 - **Painting:**
   - The selection is a highlight (Chromium's focused colour) behind the glyphs.

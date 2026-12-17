@@ -17,6 +17,7 @@ namespace BlazorNative.Platform.Wayland;
 /// At the output's scale (HiDPI-Plan.md H3): wp_fractional_scale_v1's preferred scale with a wp_viewport whose destination
 /// is the logical size, else an integer one (<c>wl_surface.preferred_buffer_scale</c>, else the outputs entered), and the
 /// buffer that many device px. The protocol's logical px are converted here; the host sees device px only.
+/// The seat's selection is the clipboard (<see cref="WaylandClipboard"/>), a paste's pipe polled with the display.
 /// Every event is dispatched on the UI thread, inside <see cref="Wait"/> (or <see cref="Open"/>'s round trips); listeners
 /// reach the one platform of the process through a static.
 /// </summary>
@@ -31,7 +32,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     /// </summary>
     public const string IgnoreVariable = "BLAZOR_NATIVE_WAYLAND_IGNORE";
 
-    private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager, _viewporter, _fractionalManager;
+    private void* _display, _registry, _compositor, _wmBase, _seat, _shapeManager, _decorationManager, _viewporter, _fractionalManager, _dataManager;
     private void* _surface, _xdgSurface, _toplevel, _decoration, _pointer, _keyboard, _shapeDevice, _viewport, _fractional;
     private int _fd;
     /// <summary>An eventfd polled with the display's, which <see cref="WakeWait"/> makes readable; -1 when there is none.</summary>
@@ -46,6 +47,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     private (int Width, int Height) _minimum;
     private PixelRect? _opaque;
     private uint _pressSerial;
+    /// <summary>The serial of the last key, button or keyboard focus: a copy names it to take the selection.</summary>
+    private uint _inputSerial;
+    private WaylandClipboard _clipboard;
     private IUiInputSink _sink;
 
     private readonly HashSet<string> _ignored = new HashSet<string>(
@@ -89,6 +93,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     public override IUiPipelineStore PipelineStore => _pipelines;
 
     public override UiSurface Surface => _uiSurface;
+
+    /// <summary>The seat's selection (<see cref="WaylandClipboard"/>) where the compositor offers <c>wl_data_device_manager</c>.</summary>
+    public override UiClipboard Clipboard => _clipboard;
 
     public override (int Width, int Height) Size => (SurfaceScale.Device(_logical.Width, _scale), SurfaceScale.Device(_logical.Height, _scale));
 
@@ -214,6 +221,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         if (_compositor == null || _wmBase == null)
             return "no display: the Wayland compositor offers no wl_compositor or xdg_wm_base";
         Listen(_wmBase, s_wmBaseListener);
+        if (_dataManager != null && _seat != null)
+            _clipboard = new WaylandClipboard(_display, _dataManager, _seat, () => _inputSerial);
         _surface = Wl.Request(_compositor, 0, Wl.Core("wl_surface"), [0]);
         Listen(_surface, s_surfaceListener);
         if (_viewporter != null)
@@ -263,14 +272,18 @@ public sealed unsafe class WaylandPlatform : UiPlatform
         }
         _redeliverPointer = false;
         int timeout = _repeat.Wait(milliseconds, Environment.TickCount64);
+        int clipboardFd = _clipboard?.PendingFd ?? -1;
+        if (_clipboard != null)
+            timeout = _clipboard.Wait(timeout, Environment.TickCount64);
         bool dispatched = false;
         while (Wl.DisplayPrepareRead(_display) != 0)
             dispatched |= Wl.DisplayDispatchPending(_display) > 0;
         Wl.DisplayFlush(_display);
-        Libc.PollFd* polls = stackalloc Libc.PollFd[2];
+        Libc.PollFd* polls = stackalloc Libc.PollFd[3];
         polls[0] = new Libc.PollFd { Fd = _fd, Events = Libc.PollIn };
-        polls[1] = new Libc.PollFd { Fd = _wakeFd, Events = Libc.PollIn };
-        Libc.Poll(polls, _wakeFd >= 0 ? 2u : 1u, dispatched ? 0 : timeout);
+        polls[1] = new Libc.PollFd { Fd = _wakeFd, Events = Libc.PollIn };       // poll ignores a negative fd
+        polls[2] = new Libc.PollFd { Fd = clipboardFd, Events = Libc.PollIn };
+        Libc.Poll(polls, 3, dispatched ? 0 : timeout);
         if ((polls[0].Revents & Libc.PollIn) != 0)
             Wl.DisplayReadEvents(_display);
         else
@@ -281,6 +294,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             Libc.Read(_wakeFd, &count, sizeof(ulong));
         }
         Wl.DisplayDispatchPending(_display);
+        if (clipboardFd >= 0)
+            _clipboard.Poll(polls[2].Revents, Environment.TickCount64);       // a paste completes here, on the UI thread
         Repeat();
         if (!_lost && Wl.DisplayGetError(_display) != 0)
         {
@@ -383,6 +398,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             if (_frameCallback != null)
                 Wl.ProxyDestroy(_frameCallback);
             _frameCallback = null;
+            _clipboard?.Dispose();
+            _clipboard = null;
             Wl.Destroy(_fractional, 0);
             Wl.Destroy(_viewport, 0);
             foreach (nint output in _outputs.Values)
@@ -463,6 +480,9 @@ public sealed unsafe class WaylandPlatform : UiPlatform
                 break;
             case "wp_cursor_shape_manager_v1":
                 _shapeManager = Bind(_registry, name, Protocols.CursorShapeManager, 1);
+                break;
+            case "wl_data_device_manager":
+                _dataManager = Bind(_registry, name, Wl.Core("wl_data_device_manager"), Math.Min(version, 3));
                 break;
             case "zxdg_decoration_manager_v1":
                 _decorationManager = Bind(_registry, name, Protocols.DecorationManager, 1);
@@ -830,6 +850,7 @@ public sealed unsafe class WaylandPlatform : UiPlatform
             return;
         if (state == 1)
             platform._pressSerial = serial;                 // a move or resize the press starts names it
+        platform._inputSerial = serial;
         (int x, int y) = platform.PointerDevice;
         platform._sink?.Taken(EventTime(time));
         platform._sink?.PointerButton(dom, state == 1, x, y);
@@ -886,6 +907,8 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     [UnmanagedCallersOnly]
     private static void OnKeyboardEnter(void* data, void* keyboard, uint serial, void* surface, WlArray* keys)
     {
+        if (s_current != null)
+            s_current._inputSerial = serial;
     }
 
     [UnmanagedCallersOnly]
@@ -901,7 +924,13 @@ public sealed unsafe class WaylandPlatform : UiPlatform
     }
 
     [UnmanagedCallersOnly]
-    private static void OnKey(void* data, void* keyboard, uint serial, uint time, uint key, uint state) => s_current?.Key(key, state == 1, time);
+    private static void OnKey(void* data, void* keyboard, uint serial, uint time, uint key, uint state)
+    {
+        if (s_current is not { } platform)
+            return;
+        platform._inputSerial = serial;                     // before the key is delivered: a copy it makes names it
+        platform.Key(key, state == 1, time);
+    }
 
     [UnmanagedCallersOnly]
     private static void OnModifiers(void* data, void* keyboard, uint serial, uint depressed, uint latched, uint locked, uint group)

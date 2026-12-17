@@ -196,9 +196,11 @@ public class ElementApiTests
         Assert.Equal("Tasks", window.Title);
         window.Close();                                                                   // not shown: nothing to close
 
-        string saved = Interaction.Clipboard;
-        window.Clipboard = "copied";
-        Assert.Equal("copied", Interaction.Clipboard);
-        Interaction.Clipboard = saved;
+        Interaction.Clipboard = null;
+        window.Clipboard.WriteText("copied");
+        Assert.Same(Interaction.Clipboard, window.Clipboard);                             // the one Ctrl+C and V use
+        ValueTask<string> read = window.Clipboard.ReadTextAsync();
+        Assert.True(read.IsCompletedSuccessfully);                                        // the process's answers at once
+        Assert.Equal("copied", ((ProcessClipboard)window.Clipboard).Text);
     }
 }

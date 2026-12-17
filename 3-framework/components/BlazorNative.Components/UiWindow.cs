@@ -44,13 +44,11 @@ public sealed class UiWindow
         _running.Clear();
     }
 
-    /// <summary>The text copied or cut last, which Ctrl+V pastes.</summary>
-    /// <remarks>The process's own clipboard until the system's is reached (Tech-Debt W5).</remarks>
-    public string Clipboard
-    {
-        get => Interaction.Clipboard;
-        set => Interaction.Clipboard = value ?? "";
-    }
+    /// <summary>
+    /// The clipboard Ctrl+C and V use, as the DOM's <c>navigator.clipboard</c> (<c>WriteText</c>, <c>ReadTextAsync</c>):
+    /// the system's where the platform reaches one, shared with other apps, else the process's.
+    /// </summary>
+    public UiClipboard Clipboard => Interaction.Clipboard;
 
     /// <summary>
     /// Runs <paramref name="callback"/> once, before the next frame is brought up to date, with the frame's time in

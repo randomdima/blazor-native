@@ -63,7 +63,8 @@ public static class UiHost
     /// </summary>
     /// <remarks>
     /// Every platform is found by name (<see cref="PlatformName"/>, <see cref="PlatformType"/>), so an app carries only the
-    /// platforms it is deployed with; os.net's ships with os.net, not here.
+    /// platforms it is deployed with; os.net's ships with os.net, not here. An open platform's clipboard becomes the
+    /// process's (<see cref="UiPlatform.UseClipboard"/>).
     /// </remarks>
     public static UiPlatform OpenPlatform(string app, int width, int height, out UiRequirement failure)
     {
@@ -86,7 +87,10 @@ public static class UiHost
             reason = "no display: " + e.Message;
         }
         if (reason == null)
+        {
+            platform.UseClipboard();
             return platform;
+        }
         platform.Dispose();
         failure = UiSystemCheck.WindowFailure(reason, fix);
         return null;

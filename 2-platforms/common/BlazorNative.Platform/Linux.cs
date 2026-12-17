@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace BlazorNative.Platform;
 
-/// <summary>The libc calls the Linux platforms (Wayland, X11) make: their waits, a keymap's memory, a wake-up eventfd.</summary>
+/// <summary>The libc calls the Linux platforms (Wayland, X11) make: their waits, a keymap's memory, a wake-up eventfd, the clipboard's pipes.</summary>
 internal static unsafe partial class Libc
 {
     public const short PollIn = 1;
@@ -29,10 +29,17 @@ internal static unsafe partial class Libc
     [LibraryImport("libc", EntryPoint = "eventfd", SetLastError = true)]
     public static partial int EventFd(uint initial, int flags);
 
-    [LibraryImport("libc", EntryPoint = "read")]
+    public const short PollErr = 8, PollHup = 16;
+    public const int OCloexec = 0x80000, ONonblock = 0x800;
+    public const int EAgain = 11, EIntr = 4;
+
+    [LibraryImport("libc", EntryPoint = "pipe2", SetLastError = true)]
+    public static partial int Pipe2(int* fds, int flags);
+
+    [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
     public static partial nint Read(int fd, void* buffer, nuint count);
 
-    [LibraryImport("libc", EntryPoint = "write")]
+    [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
     public static partial nint Write(int fd, void* buffer, nuint count);
 
     [LibraryImport("libc", EntryPoint = "close")]

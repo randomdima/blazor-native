@@ -310,6 +310,22 @@ public abstract class UiPlatform : IDisposable
     /// <summary>What the platform needs from the machine before <see cref="Open"/> (its libraries, a session), as found now.</summary>
     public virtual IReadOnlyList<UiRequirement> Check() => [];
 
+    /// <summary>
+    /// The system's clipboard, shared with other apps, once <see cref="Open"/> succeeded; null where the platform reaches none,
+    /// and copy and paste then stay in the process (<see cref="ProcessClipboard"/>). The host makes it
+    /// <see cref="Interaction.Clipboard"/> (<see cref="UseClipboard"/>).
+    /// </summary>
+    public virtual UiClipboard Clipboard => null;
+
+    /// <summary>Makes <see cref="Clipboard"/> the one copy and paste go through, until this platform is disposed; none leaves the process's.</summary>
+    public void UseClipboard()
+    {
+        if (Clipboard is { } clipboard)
+            Interaction.Clipboard = _usedClipboard = clipboard;
+    }
+
+    private UiClipboard _usedClipboard;
+
     /// <summary>The window's title.</summary>
     public string Title { get; protected set; } = "";
 
@@ -434,6 +450,9 @@ public abstract class UiPlatform : IDisposable
 
     public virtual void Dispose()
     {
+        if (_usedClipboard != null && Interaction.Clipboard == _usedClipboard)
+            Interaction.Clipboard = null;                       // the process's again: the system's goes with the connection
+        _usedClipboard = null;
         foreach (PosixSignalRegistration signal in _signals)
             signal.Dispose();
         _stop.Dispose();                                        // not _woken: Wake may still come from another thread
