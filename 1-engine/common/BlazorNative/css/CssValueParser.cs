@@ -1618,6 +1618,12 @@ namespace BlazorNative.Css
                 bool hsl = name.Equals("hsl", StringComparison.OrdinalIgnoreCase) || name.Equals("hsla", StringComparison.OrdinalIgnoreCase);
                 if (rgb || hsl)
                     return ColorFunction(start, end, hsl, out value);
+                if (name.Equals("color-mix", StringComparison.OrdinalIgnoreCase))
+                    return ColorMix(start, end, out value);
+                if (name.Equals("light-dark", StringComparison.OrdinalIgnoreCase))
+                    return LightDark(start, end, out value);
+                if (SpaceFunction(name) is { } function)
+                    return SpaceColor(start, end, function, out value);
             }
             return Fail(start, "a colour was expected");
         }
@@ -1704,6 +1710,199 @@ namespace BlazorNative.Css
             return true;
 
             static uint Byte(float unit) => (uint)MathF.Round(Math.Clamp(unit, 0, 1) * 255);
+        }
+
+        private enum ColorSpaceFunction : byte
+        {
+            Hwb,
+            Lab,
+            Lch,
+            Oklab,
+            Oklch,
+        }
+
+        private static ColorSpaceFunction? SpaceFunction(ReadOnlySpan<char> name)
+            => name.Equals("hwb", StringComparison.OrdinalIgnoreCase) ? ColorSpaceFunction.Hwb
+             : name.Equals("lab", StringComparison.OrdinalIgnoreCase) ? ColorSpaceFunction.Lab
+             : name.Equals("lch", StringComparison.OrdinalIgnoreCase) ? ColorSpaceFunction.Lch
+             : name.Equals("oklab", StringComparison.OrdinalIgnoreCase) ? ColorSpaceFunction.Oklab
+             : name.Equals("oklch", StringComparison.OrdinalIgnoreCase) ? ColorSpaceFunction.Oklch
+             : null;
+
+        /// <summary>
+        /// <c>hwb()</c>, <c>lab()</c>, <c>lch()</c>, <c>oklab()</c> and <c>oklch()</c> (CSS Color 4 §8–§9): three components
+        /// separated by spaces and an optional <c>/ alpha</c>, each a number, a percentage (of the component's reference
+        /// range), <c>none</c> (0) or a math function; converted to sRGB and clipped. No relative colour syntax (<c>from</c>).
+        /// </summary>
+        private bool SpaceColor(int function, int end, ColorSpaceFunction space, out CssValue value)
+        {
+            value = default;
+            Split(function + 1, end - 1);
+            var parts = new List<(int Start, int End)>(_components);
+            if (parts.Count > 0 && _tokens[parts[0].Start].Kind == CssTokenKind.Ident && _syntax.Value(parts[0].Start).Equals("from", StringComparison.OrdinalIgnoreCase))
+                return Fail(parts[0].Start, "relative colour syntax (from) is not supported (Tech-Debt E39)");
+            int alphaToken = -1;
+            if (parts.Count == 5 && _tokens[parts[3].Start].Kind == CssTokenKind.Delim && _tokens[parts[3].Start].Delim == '/')
+                alphaToken = parts[4].Start;
+            else if (parts.Count != 3)
+                return Fail(function, "this colour function has three components and an optional '/ alpha'");
+            float alpha = 1;
+            if (alphaToken >= 0 && !ColorAlpha(alphaToken, out alpha))
+                return false;
+            // Each component's reference range: what 100% means (CSS Color 4 §8.1, §9.1).
+            (float First, float Second, float Third) range = space switch
+            {
+                ColorSpaceFunction.Lab => (100, 125, 125),
+                ColorSpaceFunction.Lch => (100, 150, 0),
+                ColorSpaceFunction.Oklab => (1, 0.4f, 0.4f),
+                ColorSpaceFunction.Oklch => (1, 0.4f, 0),
+                _ => (0, 100, 100),
+            };
+            bool hueFirst = space == ColorSpaceFunction.Hwb, hueThird = space is ColorSpaceFunction.Lch or ColorSpaceFunction.Oklch;
+            if (!Component(parts[0].Start, hueFirst, range.First, out float c1) || !Component(parts[1].Start, false, range.Second, out float c2)
+                || !Component(parts[2].Start, hueThird, range.Third, out float c3))
+                return false;
+            (float r, float g, float b) = space switch
+            {
+                ColorSpaceFunction.Hwb => Hwb(c1, c2 / 100, c3 / 100),
+                ColorSpaceFunction.Lab => CssColors.LabToSrgb(Math.Clamp(c1, 0, 100), c2, c3),
+                ColorSpaceFunction.Lch => CssColors.ToSrgb(CssColors.Space.Lch, Math.Clamp(c1, 0, 100), MathF.Max(c2, 0), c3),
+                ColorSpaceFunction.Oklab => CssColors.OklabToSrgb(Math.Clamp(c1, 0, 1), c2, c3),
+                _ => CssColors.ToSrgb(CssColors.Space.Oklch, Math.Clamp(c1, 0, 1), MathF.Max(c2, 0), c3),
+            };
+            value = CssValue.Color(CssColors.Rgba(r, g, b, alpha));
+            return true;
+
+            static (float, float, float) Hwb(float hue, float white, float black)
+            {
+                (white, black) = (Math.Clamp(white, 0, 1), Math.Clamp(black, 0, 1));
+                if (white + black >= 1)
+                {
+                    float gray = white / (white + black);
+                    return (gray, gray, gray);
+                }
+                (float r, float g, float b) = HslToRgb(hue, 1, 0.5f);
+                float scale = 1 - white - black;
+                return (r * scale + white, g * scale + white, b * scale + white);
+            }
+        }
+
+        /// <summary>A colour function's component: a number, a percentage of <paramref name="hundred"/>, <c>none</c> or a math function; with <paramref name="hue"/>, an angle or a number of degrees.</summary>
+        private bool Component(int token, bool hue, float hundred, out float value)
+        {
+            value = 0;
+            CssToken t = _tokens[token];
+            if (t.Kind == CssTokenKind.Ident && _syntax.Value(token).Equals("none", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (hue)
+                return Hue(token, out value);
+            if (t.Kind == CssTokenKind.Number)
+            {
+                value = (float)t.Number;
+                return true;
+            }
+            if (t.Kind == CssTokenKind.Percentage)
+            {
+                value = (float)(t.Number / 100 * hundred);
+                return true;
+            }
+            if (IsMathFunction(token))
+            {
+                if (MathFunction(token, MathType.LengthPercentage, out CssValue folded) && folded.Kind is CssValueKind.Percentage or CssValueKind.Number)
+                {
+                    value = folded.Kind == CssValueKind.Percentage ? folded.Number / 100 * hundred : folded.Number;
+                    return true;
+                }
+                if (MathFunction(token, MathType.Number, out folded) && folded.Kind == CssValueKind.Number)
+                {
+                    value = folded.Number;
+                    return true;
+                }
+                return Fail(token, "a colour component's math function must come to a number or a percentage");
+            }
+            return Fail(token, "a colour component is a number, a percentage or none");
+        }
+
+        /// <summary>An alpha: a number, a percentage, <c>none</c> (0) or a math function, clamped to 0..1.</summary>
+        private bool ColorAlpha(int token, out float alpha)
+        {
+            if (!Component(token, false, 1, out alpha))
+                return false;
+            alpha = Math.Clamp(alpha, 0, 1);
+            return true;
+        }
+
+        /// <summary>
+        /// <c>color-mix(in SPACE [shorter hue]?, COLOR [P]?, COLOR [P]?)</c> (CSS Color 5 §2): the percentages as the spec
+        /// normalises them (one missing is the rest of 100%, both missing 50% each, a sum under 100% scaling the alpha), in
+        /// srgb, srgb-linear, lab, oklab, lch or oklch; the hue the shorter way (another method is refused).
+        /// </summary>
+        private bool ColorMix(int function, int end, out CssValue value)
+        {
+            value = default;
+            var groups = new List<List<(int Start, int End)>> { new List<(int, int)>() };
+            Split(function + 1, end - 1);
+            foreach ((int Start, int End) component in _components)
+            {
+                if (_tokens[component.Start].Kind == CssTokenKind.Comma)
+                    groups.Add(new List<(int, int)>());
+                else
+                    groups[^1].Add(component);
+            }
+            if (groups.Count != 3 || groups[0].Count < 2 || !_syntax.Value(groups[0][0].Start).Equals("in", StringComparison.OrdinalIgnoreCase))
+                return Fail(function, "color-mix() takes 'in' and a colour space, then two colours");
+            if (_tokens[groups[0][1].Start].Kind != CssTokenKind.Ident || CssColors.SpaceNamed(_syntax.Value(groups[0][1].Start)) is not { } space)
+                return Fail(groups[0][1].Start, "color-mix() interpolates in srgb, srgb-linear, lab, oklab, lch or oklch here");
+            if (groups[0].Count > 2 && !(groups[0].Count == 4 && CssColors.Polar(space) && _syntax.Value(groups[0][2].Start).Equals("shorter", StringComparison.OrdinalIgnoreCase)
+                && _syntax.Value(groups[0][3].Start).Equals("hue", StringComparison.OrdinalIgnoreCase)))
+                return Fail(groups[0][2].Start, "only the shorter hue interpolation is supported");
+            if (!MixPart(groups[1], out uint first, out float? p1) || !MixPart(groups[2], out uint second, out float? p2))
+                return false;
+            float w1 = p1 ?? 1 - (p2 ?? 0.5f), w2 = p2 ?? 1 - (p1 ?? 0.5f);
+            if (w1 < 0 || w2 < 0 || w1 + w2 <= 0)
+                return Fail(function, "color-mix()'s percentages must not be negative or both zero");
+            float sum = w1 + w2;
+            value = CssValue.Color(CssColors.Mix(space, first, second, w2 / sum, MathF.Min(sum, 1)));
+            return true;
+        }
+
+        /// <summary>One of <c>color-mix()</c>'s colours with its percentage, before or after it.</summary>
+        private bool MixPart(List<(int Start, int End)> part, out uint rgba, out float? percentage)
+        {
+            (rgba, percentage) = (0, null);
+            if (part.Count is not (1 or 2))
+                return Fail(part.Count > 0 ? part[0].Start : 0, "a colour of color-mix() is a colour and an optional percentage");
+            int colour = 0;
+            if (part.Count == 2)
+            {
+                int percent = _tokens[part[0].Start].Kind == CssTokenKind.Percentage || IsMathFunction(part[0].Start) ? 0 : 1;
+                colour = 1 - percent;
+                if (!Component(part[percent].Start, false, 1, out float p))
+                    return false;
+                if (p is < 0 or > 1)
+                    return Fail(part[percent].Start, "a percentage of color-mix() is from 0% to 100%");
+                percentage = p;
+            }
+            if (!Color(part[colour].Start, part[colour].End, out CssValue parsed))
+                return false;
+            if (parsed.Kind != CssValueKind.Color)
+                return Fail(part[colour].Start, "currentcolor inside color-mix() is not supported");
+            rgba = parsed.Rgba;
+            return true;
+        }
+
+        /// <summary>
+        /// <c>light-dark(LIGHT, DARK)</c> (CSS Color 5 §4): the light colour, the engine having no <c>color-scheme</c> to choose
+        /// the dark one by (Tech-Debt S99); both must be colours.
+        /// </summary>
+        private bool LightDark(int function, int end, out CssValue value)
+        {
+            value = default;
+            Split(function + 1, end - 1);
+            var parts = new List<(int Start, int End)>(_components);
+            if (parts.Count != 3 || _tokens[parts[1].Start].Kind != CssTokenKind.Comma)
+                return Fail(function, "light-dark() takes two colours separated by a comma");
+            return Color(parts[2].Start, parts[2].End, out _) && Color(parts[0].Start, parts[0].End, out value);
         }
 
         /// <summary>An rgb() channel, 0..255 or a percentage, as 0..1.</summary>

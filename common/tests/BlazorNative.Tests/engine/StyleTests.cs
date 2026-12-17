@@ -18,6 +18,44 @@ public class StyleTests
         "transform-origin",
     ];
 
+    /// <summary>
+    /// Whether two serialised colours are the same sRGB colour within a step a channel: Chromium keeps a colour in the space
+    /// it was written in (<c>oklch(…)</c>, <c>color(srgb …)</c> for a mix), the engine resolves it to sRGB (Web-Pages-Plan WE22).
+    /// </summary>
+    private static bool SameColor(string ours, string theirs)
+    {
+        if (Rgba(ours) is not { } a || Rgba(theirs) is not { } b)
+            return false;
+        for (int shift = 0; shift < 32; shift += 8)
+        {
+            if (Math.Abs((int)(a >> shift & 0xFF) - (int)(b >> shift & 0xFF)) > 1)
+                return false;
+        }
+        return true;
+
+        static uint? Rgba(string text)
+        {
+            bool linear = text.StartsWith("color(srgb-linear ", StringComparison.Ordinal);
+            if ((linear || text.StartsWith("color(srgb ", StringComparison.Ordinal)) && text.EndsWith(')'))
+            {
+                string[] parts = text[(linear ? 18 : 11)..^1].Replace("/", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length is not (3 or 4))
+                    return null;
+                float[] v = parts.Select(p => float.Parse(p, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                for (int c = 0; linear && c < 3; c++)
+                    v[c] = v[c] <= 0.0031308f ? v[c] * 12.92f : 1.055f * MathF.Pow(v[c], 1 / 2.4f) - 0.055f;
+                return Byte(v[0]) << 24 | Byte(v[1]) << 16 | Byte(v[2]) << 8 | Byte(v.Length == 4 ? v[3] : 1);
+            }
+            if (!text.StartsWith("rgb", StringComparison.Ordinal) && !text.StartsWith("lab(", StringComparison.Ordinal) && !text.StartsWith("lch(", StringComparison.Ordinal)
+                && !text.StartsWith("ok", StringComparison.Ordinal))
+                return null;
+            CssDeclaration[] parsed = CssStyleSheet.ParseStyleAttribute("color: " + text, "chromium", new AtomTable(), new Diagnostics());
+            return parsed.Length == 1 && parsed[0].Value.Kind == CssValueKind.Color ? parsed[0].Value.Rgba : null;
+
+            static uint Byte(float unit) => (uint)MathF.Round(Math.Clamp(unit, 0, 1) * 255);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ReferencePages.All), MemberType = typeof(ReferencePages))]
     public void ComputedStylesMatchChromiums(string page)
@@ -54,7 +92,7 @@ public class StyleTests
                     ours = ChromiumFormat.Px(MathF.Truncate(px * 64 + 0.01f) / 64);
                 compared++;
                 string expected = theirs.GetProperty(name).GetString()!;
-                if (ours != expected && !(property == CssProperty.Transform && SameMatrix(ours, expected)))
+                if (ours != expected && !(property == CssProperty.Transform && SameMatrix(ours, expected)) && !SameColor(ours, expected))
                     mismatches.Add($"{path} {name}: ours {ours}, Chromium {expected}");
             }
         }

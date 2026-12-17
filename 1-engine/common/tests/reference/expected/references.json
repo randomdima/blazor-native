@@ -777,6 +777,20 @@
       "png_sha256": "248e7aea8de399bc4f84b903cb4dc35d32e04cc197619ce93f24a6a0099299d4",
       "style_sha256": "c722b3383060f962a9c7e51b81418e546f58d262facb47a1beab6ea96bff0f74",
       "viewport": [640,400]
+    },
+    "71-nesting": {
+      "geometry_sha256": "873a8d9210a722a11db39db23ea0e8268f96516187aec3cede378f7cc18018c7",
+      "nodes": 32,
+      "png_sha256": "073050db12a080c4a0bb8f1f77b8cb21734dbfa5ad091c14aa0881e08ddebd0e",
+      "style_sha256": "5f3f3bdea8111481fae93d91af982ad41461b1c8d3b16c14cfd29debe071bc00",
+      "viewport": [640,400]
+    },
+    "72-color-spaces": {
+      "geometry_sha256": "f24799f4b94edf33d49e6f2b94a03aed06229618c3d325ad8799eda72263c106",
+      "nodes": 35,
+      "png_sha256": "2f47914c132c4aad1fd86e67eda0dbd78dee2fdd6ceef8df8c1491489424f300",
+      "style_sha256": "6099b8e2a1bbe636fa54419f18e921cc2df8eb02f06d434a2a1f5d901fc829ec",
+      "viewport": [640,400]
     }
   },
   "preferences": {

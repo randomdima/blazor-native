@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Colour spaces and color-mix()</title>
+<style>
+/* CSS Color 4 and 5 (jsfiddle's sheets): lab(), lch(), oklab(), oklch(), hwb() with alpha and calc(), and color-mix() in
+   srgb, srgb-linear, oklab, lab and oklch with percentages, transparency and a nested mix; light-dark() takes the light
+   colour. Colours inside the sRGB gamut, intermediate mixes too: the engine clips each colour to sRGB, Chromium keeps a
+   mix out of gamut until it is drawn (Tech-Debt E39). */
+body { margin: 16px; font-family: sans-serif; font-size: 12px; line-height: 16px; color: #1f2328; background: #ffffff; }
+.row { display: flex; gap: 6px; margin-bottom: 6px; }
+.row div { width: 64px; height: 40px; }
+</style>
+</head>
+<body>
+<div class="row">
+<div style="background: oklch(62.8% 0.2577 29.23)"></div>
+<div style="background: oklch(70.89% .185 75.67)"></div>
+<div style="background: oklch(calc(69.1% * 1) calc(.12 * 1) 151.34)"></div>
+<div style="background: oklch(57.85% .15 349.06 / 60%)"></div>
+<div style="background: oklab(0.5 -0.1 0.05)"></div>
+<div style="background: lab(54.29 80.82 69.88)"></div>
+<div style="background: lab(70% -40 20)"></div>
+<div style="background: lch(60 40 250)"></div>
+</div>
+<div class="row">
+<div style="background: hwb(200 20% 30%)"></div>
+<div style="background: hwb(90 60% 60%)"></div>
+<div style="background: color-mix(in srgb, #212121 13%, #f8f8f6)"></div>
+<div style="background: color-mix(in srgb, red 30%, blue)"></div>
+<div style="background: color-mix(in srgb, #0550ae 40%, transparent)"></div>
+<div style="background: color-mix(in srgb, red 20%, blue 30%)"></div>
+<div style="background: color-mix(in oklab, #ffb000, #000 78%)"></div>
+<div style="background: color-mix(in srgb-linear, red, black)"></div>
+</div>
+<div class="row">
+<div style="background: color-mix(in lab, #0550ae, #ffffff)"></div>
+<div style="background: color-mix(in oklch, red, blue)"></div>
+<div style="background: color-mix(in oklch, #116329 25%, #bf8700)"></div>
+<div style="background: color-mix(in srgb, color-mix(in oklab, #0550ae, white) 50%, #000)"></div>
+<div style="background: light-dark(#ddf4ff, #24292f)"></div>
+<div style="background: color-mix(in srgb, light-dark(#f8f8f6, #212121) 95%, #000 5%)"></div>
+</div>
+<p style="color: oklch(45% 0.15 260)">text in oklch(45% 0.15 260)</p>
+<p style="color: color-mix(in srgb, #1f2328 40%, transparent)">text at 40% through color-mix()</p>
+</body>
+</html>

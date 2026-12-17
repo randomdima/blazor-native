@@ -22,10 +22,22 @@ namespace BlazorNative.Css
         public int BlockStart { get; init; } = -1;
         public int BlockEnd { get; init; } = -1;
 
+        /// <summary>The block's declarations; for a style rule or an at-rule nested in one, those before its first nested rule.</summary>
         public CssDeclarationSyntax[] Declarations { get; init; } = [];
 
-        /// <summary>For an at-rule whose block holds rules (<c>@media</c>, <c>@keyframes</c>), those rules.</summary>
+        /// <summary>
+        /// For an at-rule whose block holds rules (<c>@media</c>, <c>@keyframes</c>), those rules. For a style rule, and an
+        /// at-rule nested in one (<see cref="Nested"/>), what its block holds after its first declarations (CSS Nesting 1 §2):
+        /// nested style rules, nested at-rules, and each later run of declarations as a rule of its own
+        /// (<see cref="IsNestedDeclarations"/>), in order.
+        /// </summary>
         public CssRuleSyntax[] Rules { get; init; } = [];
+
+        /// <summary>An at-rule inside a style rule: its block holds declarations and nested rules, as a style rule's does.</summary>
+        public bool Nested { get; init; }
+
+        /// <summary>Declarations after a nested rule (CSS Nesting 1 §2.3, <c>CSSNestedDeclarations</c>): they apply with the parent's selectors, ordered after the rules before them.</summary>
+        public bool IsNestedDeclarations { get; init; }
 
         public bool IsAtRule => AtKeyword >= 0;
     }
@@ -145,7 +157,7 @@ namespace BlazorNative.Css
             return rules;
         }
 
-        private CssRuleSyntax ConsumeAtRule(ref int i, int end)
+        private CssRuleSyntax ConsumeAtRule(ref int i, int end, bool nested = false)
         {
             int keyword = i++;
             int preludeStart = i;
@@ -161,16 +173,29 @@ namespace BlazorNative.Css
                 if (kind == CssTokenKind.LeftBrace)
                 {
                     int after = Block(i, end, out int contentEnd);
-                    var rule = new CssRuleSyntax
+                    CssRuleSyntax rule;
+                    if (nested && HoldsRules(keyword))
                     {
-                        AtKeyword = keyword,
-                        PreludeStart = preludeStart,
-                        PreludeEnd = i,
-                        BlockStart = i + 1,
-                        BlockEnd = contentEnd,
-                        Rules = HoldsRules(keyword) ? ConsumeRules(i + 1, contentEnd, topLevel: false).ToArray() : [],
-                        Declarations = Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "font-face") ? ConsumeDeclarations(i + 1, contentEnd) : [],
-                    };
+                        (CssDeclarationSyntax[] declarations, CssRuleSyntax[] rules) = ConsumeBlockContents(i + 1, contentEnd);
+                        rule = new CssRuleSyntax
+                        {
+                            AtKeyword = keyword, PreludeStart = preludeStart, PreludeEnd = i, BlockStart = i + 1, BlockEnd = contentEnd,
+                            Declarations = declarations, Rules = rules, Nested = true,
+                        };
+                    }
+                    else
+                    {
+                        rule = new CssRuleSyntax
+                        {
+                            AtKeyword = keyword,
+                            PreludeStart = preludeStart,
+                            PreludeEnd = i,
+                            BlockStart = i + 1,
+                            BlockEnd = contentEnd,
+                            Rules = HoldsRules(keyword) ? ConsumeRules(i + 1, contentEnd, topLevel: false).ToArray() : [],
+                            Declarations = Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "font-face") ? ConsumeDeclarations(i + 1, contentEnd) : [],
+                        };
+                    }
                     i = after;
                     return rule;
                 }
@@ -179,12 +204,13 @@ namespace BlazorNative.Css
             return new CssRuleSyntax { AtKeyword = keyword, PreludeStart = preludeStart, PreludeEnd = i };
         }
 
-        /// <summary>An at-rule whose block holds rules: <c>@media</c>'s, <c>@layer</c>'s and <c>@supports</c>' style rules, <c>@keyframes</c>' keyframes.</summary>
+        /// <summary>An at-rule whose block holds rules: <c>@media</c>'s, <c>@layer</c>'s, <c>@supports</c>' and <c>@container</c>'s style rules, <c>@keyframes</c>' keyframes.</summary>
         private bool HoldsRules(int keyword)
             => Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "media") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "keyframes")
-               || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "layer") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "supports");
+               || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "layer") || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "supports")
+               || Tokens[keyword].Is(CssTokenKind.AtKeyword, Text, "container");
 
-        private CssRuleSyntax ConsumeQualifiedRule(ref int i, int end)
+        private CssRuleSyntax ConsumeQualifiedRule(ref int i, int end, bool nested = false)
         {
             int start = i;
             while (i < end)
@@ -192,21 +218,100 @@ namespace BlazorNative.Css
                 if (Tokens[i].Kind == CssTokenKind.LeftBrace)
                 {
                     int blockEnd = Block(i, end, out int contentEnd);
+                    (CssDeclarationSyntax[] declarations, CssRuleSyntax[] rules) = ConsumeBlockContents(i + 1, contentEnd);
                     var rule = new CssRuleSyntax
                     {
                         PreludeStart = start,
                         PreludeEnd = i,
                         BlockStart = i + 1,
                         BlockEnd = contentEnd,
-                        Declarations = ConsumeDeclarations(i + 1, contentEnd),
+                        Declarations = declarations,
+                        Rules = rules,
                     };
                     i = blockEnd;
                     return rule;
+                }
+                if (nested && Tokens[i].Kind == CssTokenKind.Semicolon)
+                {
+                    // §5.5.3: in a block, a ';' before any '{' makes it a bad declaration, dropped up to and with the ';'.
+                    Warn(start, "neither a declaration nor a nested rule: dropped up to the next ';'");
+                    i++;
+                    return null;
                 }
                 i = SkipComponentValue(i, end);
             }
             Warn(start, "a rule without a block: dropped");
             return null;
+        }
+
+        /// <summary>
+        /// A style rule's block (CSS Syntax 3 §5.5.4, "consume a block's contents", with CSS Nesting 1): declarations, nested
+        /// style rules and nested at-rules. An item starting with an identifier is a declaration if it reads as one (a name,
+        /// ':' and a value without a '{}' block beside other tokens), else a nested rule, as the spec reparses it. The
+        /// declarations before the first nested rule are the rule's own; each later run becomes a nested declarations rule.
+        /// </summary>
+        private (CssDeclarationSyntax[] Declarations, CssRuleSyntax[] Rules) ConsumeBlockContents(int i, int end)
+        {
+            var declarations = new List<CssDeclarationSyntax>();
+            List<CssRuleSyntax> rules = null;
+            List<CssDeclarationSyntax> run = declarations;
+            while (i < end)
+            {
+                CssTokenKind kind = Tokens[i].Kind;
+                if (kind is CssTokenKind.Whitespace or CssTokenKind.Semicolon)
+                {
+                    i++;
+                    continue;
+                }
+                if (kind == CssTokenKind.Ident)
+                {
+                    int start = i;
+                    while (i < end && Tokens[i].Kind != CssTokenKind.Semicolon)
+                        i = SkipComponentValue(i, end);
+                    if (ReadsAsDeclaration(start, i) && Declaration(start, i) is CssDeclarationSyntax declaration)
+                    {
+                        run.Add(declaration);
+                        continue;
+                    }
+                    i = start;
+                }
+                CssRuleSyntax rule = kind == CssTokenKind.AtKeyword ? ConsumeAtRule(ref i, end, nested: true) : ConsumeQualifiedRule(ref i, end, nested: true);
+                if (rule == null)
+                    continue;
+                rules ??= new List<CssRuleSyntax>();
+                if (run != declarations && run.Count > 0)
+                    rules.Add(new CssRuleSyntax { PreludeStart = rule.PreludeStart, PreludeEnd = rule.PreludeStart, Declarations = run.ToArray(), IsNestedDeclarations = true });
+                rules.Add(rule);
+                run = new List<CssDeclarationSyntax>();
+            }
+            if (rules != null && run != declarations && run.Count > 0)
+                rules.Add(new CssRuleSyntax { PreludeStart = end, PreludeEnd = end, Declarations = run.ToArray(), IsNestedDeclarations = true });
+            return (declarations.ToArray(), rules?.ToArray() ?? []);
+        }
+
+        /// <summary>
+        /// Whether tokens [<paramref name="start"/>, <paramref name="end"/>) read as a declaration (§5.5.6): an identifier,
+        /// ':' and a value that, unless the name is a custom property's, holds no '{}' block beside other tokens.
+        /// </summary>
+        private bool ReadsAsDeclaration(int start, int end)
+        {
+            int i = start + 1;
+            while (i < end && Tokens[i].Kind == CssTokenKind.Whitespace)
+                i++;
+            if (i >= end || Tokens[i].Kind != CssTokenKind.Colon)
+                return false;
+            if (Value(start).StartsWith("--", StringComparison.Ordinal))
+                return true;
+            bool block = false, other = false;
+            for (i++; i < end; i = SkipComponentValue(i, end))
+            {
+                CssTokenKind kind = Tokens[i].Kind;
+                if (kind == CssTokenKind.LeftBrace)
+                    block = true;
+                else if (kind != CssTokenKind.Whitespace)
+                    other = true;
+            }
+            return !(block && other);
         }
 
         /// <summary>A block's contents as declarations (§5.4.5); an at-rule or anything else that is not a declaration is dropped with a warning.</summary>

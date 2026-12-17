@@ -186,12 +186,77 @@ namespace BlazorNative.Css
                             diagnostics.Warn(syntax.Locate(rule.AtKeyword), $"@{name} is not supported; ignored");
                         continue;
                     }
-                    Selector[] selectors = SelectorParser.Parse(syntax, rule.PreludeStart, rule.PreludeEnd, atoms, diagnostics);
-                    if (selectors == null)
-                        continue;
-                    CssDeclaration[] declarations = Declarations(syntax, values, rule.Declarations, atoms, diagnostics);
-                    rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layer));
+                    AddStyle(rule, within, layer, null);
                 }
+            }
+            // A style rule, top-level (no parent) or nested in a parent's block, its selectors resolved against the
+            // parent's (CSS Nesting 1 §3); then what its block nests, in order.
+            void AddStyle(CssRuleSyntax rule, CssMedia within, int layer, Parent parent)
+            {
+                string text = null;
+                Selector[] selectors;
+                if (parent == null)
+                    selectors = SelectorParser.Parse(syntax, rule.PreludeStart, rule.PreludeEnd, atoms, diagnostics);
+                else
+                {
+                    text = CssNesting.Resolve(syntax, rule.PreludeStart, rule.PreludeEnd, parent.Text, parent.Selectors);
+                    selectors = text == null ? null : CssNesting.ParseSelectors(text, syntax.Locate(rule.PreludeStart), atoms, diagnostics);
+                }
+                if (selectors == null)
+                    return;
+                CssDeclaration[] declarations = Declarations(syntax, values, rule.Declarations, atoms, diagnostics);
+                rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layer));
+                if (rule.Rules.Length == 0)
+                    return;
+                var self = new Parent(text ?? Text(syntax, rule.PreludeStart, TrimmedEnd(syntax, rule.PreludeStart, rule.PreludeEnd)), selectors);
+                foreach (CssRuleSyntax nested in rule.Rules)
+                    AddNested(nested, within, layer, self);
+            }
+            void AddNested(CssRuleSyntax rule, CssMedia within, int layer, Parent parent)
+            {
+                if (rule.IsNestedDeclarations)
+                {
+                    rules.Add(new CssStyleRule(parent.Selectors, Declarations(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
+                        syntax.Locate(Math.Min(rule.PreludeStart, syntax.Tokens.Length - 1)), within, layer));
+                    return;
+                }
+                if (!rule.IsAtRule)
+                {
+                    AddStyle(rule, within, layer, parent);
+                    return;
+                }
+                ReadOnlySpan<char> name = syntax.Value(rule.AtKeyword);
+                if (!rule.Nested)
+                {
+                    diagnostics.Warn(syntax.Locate(rule.AtKeyword), $"@{name} inside a style rule is not supported; ignored");
+                    return;
+                }
+                if (name.Equals("media", StringComparison.OrdinalIgnoreCase))
+                {
+                    within = CssMedia.Parse(syntax, rule.PreludeStart, rule.PreludeEnd, within, diagnostics);
+                    media.Add(within);
+                }
+                else if (name.Equals("supports", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!CssSupports.Matches(syntax, values, atoms, rule.PreludeStart, rule.PreludeEnd))
+                        return;
+                }
+                else if (name.Equals("layer", StringComparison.OrdinalIgnoreCase))
+                {
+                    List<string> names = LayerNames(syntax, rule.PreludeStart, rule.PreludeEnd);
+                    layer = Declare((layer >= 0 ? layers[layer] + "." : "") + (names.Count > 0 ? names[0] : sheetTag + anonymous++));
+                }
+                else
+                {
+                    diagnostics.Warn(syntax.Locate(rule.AtKeyword), $"@{name} is not supported; ignored");     // @container: no container queries
+                    return;
+                }
+                // Declarations straight inside a nested at-rule apply with the parent's selectors (§3.2).
+                if (rule.Declarations.Length > 0)
+                    rules.Add(new CssStyleRule(parent.Selectors, Declarations(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
+                        syntax.Locate(rule.AtKeyword), within, layer));
+                foreach (CssRuleSyntax nested in rule.Rules)
+                    AddNested(nested, within, layer, parent);
             }
             if (sheetMedia != null)
                 media.Add(sheetMedia);
@@ -201,6 +266,16 @@ namespace BlazorNative.Css
         }
 
         private static int s_sheets;
+
+        /// <summary>A nesting parent: its selector list as text, resolved against its own parents, and as parsed.</summary>
+        private sealed record Parent(string Text, Selector[] Selectors);
+
+        private static int TrimmedEnd(CssSyntax syntax, int start, int end)
+        {
+            while (end > start && syntax.Tokens[end - 1].Kind == CssTokenKind.Whitespace)
+                end--;
+            return end;
+        }
 
         /// <summary>The layer names of an <c>@layer</c> prelude: identifiers joined by dots, separated by commas.</summary>
         private static List<string> LayerNames(CssSyntax syntax, int start, int end)
@@ -395,5 +470,87 @@ namespace BlazorNative.Css
 
         private static string Text(CssSyntax syntax, int start, int end)
             => syntax.Text.Substring(syntax.Tokens[start].Start, syntax.Tokens[end - 1].Start + syntax.Tokens[end - 1].Length - syntax.Tokens[start].Start);
+    }
+
+    /// <summary>
+    /// CSS Nesting 1 §3: a nested rule's selectors resolved against its parent's, as text the selector parser reads again.
+    /// Each complex selector without <c>&amp;</c> is relative, <c>&amp; </c> put before it; each <c>&amp;</c> becomes the
+    /// parent's list as <c>:is(…)</c>, whose specificity is its most specific argument's, as the spec defines the nesting
+    /// selector's, or the parent itself where that matches the same: a single compound, at the start of a compound.
+    /// </summary>
+    internal static class CssNesting
+    {
+        /// <summary>The selector list tokens [<paramref name="start"/>, <paramref name="end"/>) mean under the parent; null when empty.</summary>
+        public static string Resolve(CssSyntax syntax, int start, int end, string parentText, Selector[] parent)
+        {
+            bool compound = parent.Length == 1 && parent[0].CompoundCount == 1 && parent[0].PseudoElement == PseudoElement.None;
+            string wrapped = ":is(" + parentText + ")";
+            var result = new System.Text.StringBuilder();
+            int partStart = start;
+            for (int i = start; i <= end; i++)
+            {
+                bool split = i == end || (syntax.Tokens[i].Kind == CssTokenKind.Comma && Depth(syntax, partStart, i) == 0);
+                if (!split)
+                    continue;
+                AppendPart(partStart, i);
+                partStart = i + 1;
+            }
+            return result.Length == 0 ? null : result.ToString();
+
+            void AppendPart(int from, int to)
+            {
+                while (from < to && syntax.Tokens[from].Kind == CssTokenKind.Whitespace)
+                    from++;
+                while (to > from && syntax.Tokens[to - 1].Kind == CssTokenKind.Whitespace)
+                    to--;
+                if (from >= to)
+                    return;
+                if (result.Length > 0)
+                    result.Append(", ");
+                bool nests = false;
+                for (int i = from; i < to; i++)
+                    nests |= IsNesting(syntax.Tokens[i]);
+                bool compoundStart = true;
+                if (!nests)
+                    result.Append(compound ? parentText : wrapped).Append(' ');
+                for (int i = from; i < to; i++)
+                {
+                    CssToken token = syntax.Tokens[i];
+                    if (IsNesting(token))
+                        result.Append(compound && compoundStart ? parentText : wrapped);
+                    else
+                        result.Append(syntax.Text, token.Start, token.Length);
+                    compoundStart = token.Kind == CssTokenKind.Whitespace || token.Kind == CssTokenKind.Delim && token.Delim is '>' or '+' or '~'
+                        || token.Kind is CssTokenKind.Function or CssTokenKind.Comma or CssTokenKind.LeftParenthesis;
+                }
+            }
+        }
+
+        private static bool IsNesting(CssToken token) => token.Kind == CssTokenKind.Delim && token.Delim == '&';
+
+        private static int Depth(CssSyntax syntax, int from, int to)
+        {
+            int depth = 0;
+            for (int i = from; i < to; i++)
+            {
+                CssTokenKind kind = syntax.Tokens[i].Kind;
+                if (kind is CssTokenKind.Function or CssTokenKind.LeftParenthesis or CssTokenKind.LeftSquare)
+                    depth++;
+                else if (kind is CssTokenKind.RightParenthesis or CssTokenKind.RightSquare)
+                    depth--;
+            }
+            return depth;
+        }
+
+        /// <summary>A resolved selector list parsed; null when it is invalid (the rule is dropped, reported at <paramref name="location"/>).</summary>
+        public static Selector[] ParseSelectors(string text, SourceLocation location, AtomTable atoms, Diagnostics diagnostics)
+        {
+            var local = new Diagnostics();
+            CssSyntax syntax = CssSyntax.ParseComponents(text, location.ToString(), local);
+            Selector[] selectors = SelectorParser.Parse(syntax, 0, syntax.Tokens.Length - 1, atoms, local);
+            foreach (Diagnostic diagnostic in local)
+                diagnostics.Warn(location, $"{diagnostic.Message} (in the nested selector '{text}')");
+            return selectors;
+        }
     }
 }

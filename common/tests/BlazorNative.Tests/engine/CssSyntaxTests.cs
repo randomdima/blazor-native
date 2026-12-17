@@ -99,34 +99,38 @@ public class CssSyntaxTests
     [Fact]
     public void ErrorsAreRecoveredAsTheSpecSaysAndReportedWhere()
     {
-        (CssSyntax syntax, Diagnostics diagnostics) = Parse("p {\n  color red;\n  12px: x;\n  @nested;\n  width: 1px\n}\nh1 { a: (b; c) ; d: e }\ndangling");
+        (CssSyntax syntax, Diagnostics diagnostics) = Parse("p {\n  color red;\n  12px: x;\n  width: 1px\n}\nh1 { a: (b; c) ; d: e }\ndangling");
         Assert.Equal(2, syntax.Rules.Length);
         Assert.Equal(["width"], syntax.Rules[0].Declarations.Select(d => syntax.Value(d.Name).ToString()));
         // ';' inside parentheses does not end the declaration: "a" keeps all of "(b; c)".
         Assert.Equal(["a", "d"], syntax.Rules[1].Declarations.Select(d => syntax.Value(d.Name).ToString()));
+        // In a block, what is neither a declaration nor a rule with a block is a bad declaration up to its ';' (CSS Syntax 3 §5.5.4).
         Assert.Equal(
             [
-                "test.css:2:3: warning: 'color' is not followed by ':': dropped",
-                "test.css:3:3: warning: a declaration must start with a property name: dropped up to the next ';'",
-                "test.css:4:3: warning: @nested inside a block: dropped",
-                "test.css:8:1: warning: a rule without a block: dropped",
+                "test.css:2:3: warning: neither a declaration nor a nested rule: dropped up to the next ';'",
+                "test.css:3:3: warning: neither a declaration nor a nested rule: dropped up to the next ';'",
+                "test.css:7:1: warning: a rule without a block: dropped",
             ],
             Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));
     }
 
     /// <summary>
-    /// An at-rule in a declaration list ends at its ';' or its block (CSS Syntax 3 §5.4.5), so the declaration after a
-    /// block is kept (Review-Plan Q4; Chromium 158 keeps it after an unknown at-rule with a block).
+    /// A block holds declarations and nested rules (CSS Nesting 1, CSS Syntax 3 §5.5.4): an at-rule ends at its ';' or its
+    /// block, and the declarations after a nested rule are a nested declarations rule of their own, in order.
     /// </summary>
     [Fact]
-    public void AnAtRuleInsideABlockEndsAtItsOwnBlock()
+    public void ABlockHoldsDeclarationsAndNestedRulesInOrder()
     {
         (CssSyntax syntax, Diagnostics diagnostics) = Parse("p { color: red; @media (x) { a: b } width: 1px; @foo bar; height: 2px; &:hover { c: d } top: 0 }");
-        Assert.Equal(["color", "width", "height", "top"], syntax.Rules[0].Declarations.Select(d => syntax.Value(d.Name).ToString()));
-        Assert.Equal(
-            ["test.css:1:17: warning: @media inside a block: dropped", "test.css:1:49: warning: @foo inside a block: dropped",
-             "test.css:1:72: warning: a rule inside a block (CSS nesting) is not supported: dropped"],
-            Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));
+        Assert.Equal(0, diagnostics.Count);
+        CssRuleSyntax rule = syntax.Rules[0];
+        Assert.Equal(["color"], rule.Declarations.Select(d => syntax.Value(d.Name).ToString()));
+        Assert.Equal(["@media", "[width]", "@foo", "[height]", "&:hover", "[top]"], rule.Rules.Select(r =>
+            r.IsNestedDeclarations ? "[" + string.Join(",", r.Declarations.Select(d => syntax.Value(d.Name).ToString())) + "]"
+            : r.IsAtRule ? "@" + syntax.Value(r.AtKeyword).ToString()
+            : syntax.Text[syntax.Tokens[r.PreludeStart].Start..syntax.Tokens[r.PreludeEnd].Start].Trim()));
+        Assert.True(rule.Rules[0].Nested);
+        Assert.Equal(["a"], rule.Rules[0].Declarations.Select(d => syntax.Value(d.Name).ToString()));
     }
 
     [Fact]
@@ -144,11 +148,11 @@ public class CssSyntaxTests
     public void AnUnclosedBlockEndsWithTheInput()
     {
         (CssSyntax syntax, Diagnostics diagnostics) = Parse("a { b { c: d } e: f");
-        Assert.Single(syntax.Rules);
-        // In a declaration list, "b { c: d } e: f" is one declaration without its ':'.
-        Assert.Equal(1, diagnostics.Count);
-        Assert.Equal("test.css:1:5: warning: 'b' is not followed by ':': dropped", diagnostics[0].ToString());
-        Assert.Equal("_ ident(b) _ { _ ident(c) : _ ident(d) _ } _ ident(e) : _ ident(f)", Range(syntax, syntax.Rules[0].BlockStart, syntax.Rules[0].BlockEnd));
+        CssRuleSyntax rule = Assert.Single(syntax.Rules);
+        Assert.Equal(0, diagnostics.Count);
+        Assert.Equal(2, rule.Rules.Length);                              // "b { c: d }" nested, then "e: f" after it
+        Assert.True(rule.Rules[1].IsNestedDeclarations);
+        Assert.Equal("_ ident(b) _ { _ ident(c) : _ ident(d) _ } _ ident(e) : _ ident(f)", Range(syntax, rule.BlockStart, rule.BlockEnd));
     }
 
     [Fact]
