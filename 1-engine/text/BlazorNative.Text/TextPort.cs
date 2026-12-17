@@ -88,6 +88,29 @@ namespace BlazorNative.Text
             return glyph >> FaceShift == 0 ? _chains[font].Primary : _faces[(glyph >> FaceShift) - 1];
         }
 
+        private readonly List<OutlineStep> _outline = new List<OutlineStep>();
+
+        /// <summary>The glyph's outline in its face, scaled from font units to <paramref name="size"/> px, y turned down.</summary>
+        public bool GlyphOutline(int font, int glyph, float size, List<Layout.GlyphOutlineStep> steps)
+        {
+            Font face = Face(font, glyph, out int plain);
+            _outline.Clear();
+            face.Outline(plain, _outline);
+            float scale = size / face.UnitsPerEm;
+            foreach (OutlineStep step in _outline)
+            {
+                var kind = step.Kind switch
+                {
+                    OutlineStepKind.Move => Layout.GlyphOutlineKind.Move,
+                    OutlineStepKind.Line => Layout.GlyphOutlineKind.Line,
+                    OutlineStepKind.Quadratic => Layout.GlyphOutlineKind.Quadratic,
+                    _ => Layout.GlyphOutlineKind.Close,
+                };
+                steps.Add(new Layout.GlyphOutlineStep(kind, step.X * scale, -step.Y * scale, step.ControlX * scale, -step.ControlY * scale));
+            }
+            return true;
+        }
+
         /// <summary>Matches by family list, weight and slant, remembered per list (computed styles share their lists, so a reference identifies one).</summary>
         public int MatchFont(Css.FontFamily[] families, int weight, bool italic)
         {

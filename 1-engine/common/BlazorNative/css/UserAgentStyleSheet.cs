@@ -64,7 +64,7 @@ namespace BlazorNative.Css
             select:disabled { opacity: 0.7; }
             option { display: block; min-width: 24px; min-height: 24px; padding: 0 2px 1px; white-space: nowrap; align-items: center; gap: 7px; }
             hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; }
-            img { overflow: clip; }
+            img, canvas { overflow: clip; }
             iframe { border: 2px inset; overflow: clip; }
             table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial; }
             caption { display: table-caption; text-align: -webkit-center; }

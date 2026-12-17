@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Canvas paths</title>
+<style>
+/* The canvas's 2D context (Web-Pages-Plan.md WE23): rectangles, paths of lines, curves, arcs, ellipses and rounded
+   rectangles, fill rules, strokes with widths, caps, joins and dashes, transforms with save and restore, and clipping.
+   Each canvas runs the statements of its <script type="text/canvas" data-for="ID">: Chromium on load (the reference
+   harness adds the driver), the engine's tests through their interpreter of the same statements (CanvasTests). A
+   canvas no context drew shows nothing; one sized by CSS stretches. */
+body { margin: 12px; background: #ffffff; }
+canvas { border: 1px solid #8c959f; margin: 0 8px 8px 0; vertical-align: top; }
+.wide { width: 240px; height: 60px; }
+</style>
+</head>
+<body>
+<canvas id="rects" width="140" height="110"></canvas>
+<canvas id="curves" width="190" height="110"></canvas>
+<canvas id="rules" width="150" height="110"></canvas>
+<canvas id="lines" width="170" height="150"></canvas>
+<canvas id="transforms" width="160" height="150"></canvas>
+<canvas id="clips" width="150" height="150"></canvas>
+<canvas id="empty" width="60" height="40"></canvas>
+<canvas id="stretched" class="wide" width="120" height="30"></canvas>
+<script type="text/canvas" data-for="rects">
+ctx.fillStyle = "#0969da";
+ctx.fillRect(10, 10, 50, 40);
+ctx.fillStyle = "rgba(207, 34, 46, 0.6)";
+ctx.fillRect(35, 30, 50, 40);
+ctx.strokeStyle = "#1a7f37";
+ctx.lineWidth = 3;
+ctx.strokeRect(95.5, 10.5, 35, 60);
+ctx.fillStyle = "orange";
+ctx.fillRect(10.25, 80.5, 60.5, 20.25);
+ctx.clearRect(20, 20, 10, 10);
+ctx.fillStyle = "hsl(280 60% 50%)";
+ctx.fillRect(130, 100, -40, -20);
+</script>
+<script type="text/canvas" data-for="curves">
+ctx.lineWidth = 2;
+ctx.strokeStyle = "#24292f";
+ctx.beginPath();
+ctx.moveTo(10, 90);
+ctx.quadraticCurveTo(40, 10, 70, 90);
+ctx.bezierCurveTo(90, 10, 110, 100, 130, 30);
+ctx.stroke();
+ctx.fillStyle = "#bf8700";
+ctx.beginPath();
+ctx.arc(160, 30, 20, 0, Math.PI * 1.5);
+ctx.closePath();
+ctx.fill();
+ctx.beginPath();
+ctx.ellipse(160, 80, 25, 12, Math.PI / 6, 0, Math.PI * 2);
+ctx.fillStyle = "#8250df";
+ctx.fill();
+ctx.beginPath();
+ctx.moveTo(20, 20);
+ctx.arcTo(60, 20, 60, 60, 15);
+ctx.lineTo(60, 60);
+ctx.strokeStyle = "#cf222e";
+ctx.stroke();
+ctx.beginPath();
+ctx.roundRect(80, 60, 50, 40, [10, 4]);
+ctx.fillStyle = "rgba(26, 127, 55, 0.5)";
+ctx.fill();
+ctx.stroke();
+</script>
+<script type="text/canvas" data-for="rules">
+ctx.fillStyle = "#0969da";
+ctx.beginPath();
+ctx.arc(40, 55, 30, 0, Math.PI * 2);
+ctx.arc(40, 55, 15, 0, Math.PI * 2, true);
+ctx.fill();
+ctx.beginPath();
+ctx.moveTo(110, 15);
+ctx.lineTo(135, 95);
+ctx.lineTo(80, 45);
+ctx.lineTo(140, 45);
+ctx.lineTo(85, 95);
+ctx.closePath();
+ctx.fill("evenodd");
+</script>
+<script type="text/canvas" data-for="lines">
+ctx.strokeStyle = "#24292f";
+ctx.lineWidth = 10;
+ctx.lineCap = "butt";
+ctx.beginPath();
+ctx.moveTo(20, 15);
+ctx.lineTo(150, 15);
+ctx.stroke();
+ctx.lineCap = "round";
+ctx.beginPath();
+ctx.moveTo(20, 38);
+ctx.lineTo(150, 38);
+ctx.stroke();
+ctx.lineCap = "square";
+ctx.beginPath();
+ctx.moveTo(20, 61);
+ctx.lineTo(150, 61);
+ctx.stroke();
+ctx.lineCap = "butt";
+ctx.lineJoin = "miter";
+ctx.beginPath();
+ctx.moveTo(15, 120);
+ctx.lineTo(35, 85);
+ctx.lineTo(55, 120);
+ctx.stroke();
+ctx.lineJoin = "round";
+ctx.beginPath();
+ctx.moveTo(65, 120);
+ctx.lineTo(85, 85);
+ctx.lineTo(105, 120);
+ctx.stroke();
+ctx.lineJoin = "bevel";
+ctx.beginPath();
+ctx.moveTo(115, 120);
+ctx.lineTo(135, 85);
+ctx.lineTo(155, 120);
+ctx.stroke();
+ctx.lineWidth = 2;
+ctx.setLineDash([8, 4]);
+ctx.strokeStyle = "#cf222e";
+ctx.beginPath();
+ctx.moveTo(10, 140);
+ctx.lineTo(160, 140);
+ctx.stroke();
+</script>
+<script type="text/canvas" data-for="transforms">
+ctx.fillStyle = "#0969da";
+ctx.save();
+ctx.translate(40, 40);
+ctx.rotate(Math.PI / 6);
+ctx.fillRect(-20, -15, 40, 30);
+ctx.restore();
+ctx.save();
+ctx.translate(110, 40);
+ctx.scale(2, 0.5);
+ctx.beginPath();
+ctx.arc(0, 0, 18, 0, Math.PI * 2);
+ctx.fillStyle = "#1a7f37";
+ctx.fill();
+ctx.restore();
+ctx.setTransform(1, 0.3, -0.4, 1, 60, 85);
+ctx.fillStyle = "#bf8700";
+ctx.fillRect(0, 0, 50, 35);
+ctx.resetTransform();
+ctx.lineWidth = 4;
+ctx.strokeStyle = "#8250df";
+ctx.transform(1, 0, 0, 1, 20, 125);
+ctx.scale(3, 1);
+ctx.beginPath();
+ctx.moveTo(0, 0);
+ctx.lineTo(40, 10);
+ctx.stroke();
+</script>
+<script type="text/canvas" data-for="clips">
+ctx.save();
+ctx.beginPath();
+ctx.arc(75, 75, 55, 0, Math.PI * 2);
+ctx.clip();
+ctx.fillStyle = "#ddf4ff";
+ctx.fillRect(0, 0, 150, 150);
+ctx.fillStyle = "#0969da";
+ctx.fillRect(0, 60, 150, 30);
+ctx.beginPath();
+ctx.rect(50, 0, 50, 150);
+ctx.clip();
+ctx.fillStyle = "#cf222e";
+ctx.fillRect(0, 0, 150, 40);
+ctx.restore();
+ctx.fillStyle = "#1a7f37";
+ctx.fillRect(110, 120, 35, 25);
+</script>
+<script type="text/canvas" data-for="stretched">
+ctx.fillStyle = "#0969da";
+ctx.fillRect(0, 0, 60, 30);
+ctx.fillStyle = "#bf8700";
+ctx.fillRect(60, 0, 60, 15);
+</script>
+</body>
+</html>

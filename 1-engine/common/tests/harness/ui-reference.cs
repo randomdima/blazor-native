@@ -111,13 +111,14 @@ static class UiReference
     // transforms, inline pieces, and units mixed in calc(); since H2 images (natural sizes and size attributes) and list
     // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio;
     // since Hosting-Model-Plan HM7 an icon font through @font-face (ER20: sharp at any ratio); since HM5 SVG images,
-    // rasterised at the ratio; since HM4 background images and gradients as tiles. Form controls are left out: the pages
+    // rasterised at the ratio; since HM4 background images and gradients as tiles; since Web-Pages-Plan WE23 canvases, whose
+    // bitmaps are CSS px stretched to the device's. Form controls are left out: the pages
     // style them with appearance: none, so neither draws its own parts.
     private static readonly Dictionary<string, double[]> Ratios = new[]
     {
         "01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles", "18-calc", "21-lists", "25-triangles",
         "32-inline-radii", "34-inline-slice", "39-frames", "40-font-face", "42-svg-images",
-        "49-backgrounds", "50-background-tiles", "51-background-gradients",
+        "49-backgrounds", "50-background-tiles", "51-background-gradients", "73-canvas-paths", "74-canvas-paint", "75-canvas-text-images",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
     private const string Preferences = HeadlessChromium.Preferences;
@@ -133,6 +134,10 @@ static class UiReference
     // it is added after measuring, so it moves nothing. It runs on load: images have their sizes by then. Boxes are layout's,
     // untransformed: every element's computed style is read first, then transforms are switched off while boxes are measured
     // (getBoundingClientRect would give a transformed box's bounds; the engine's geometry is its layout).
+    private const string CanvasDriver = """
+        <script>addEventListener("load", () => { for (const script of document.querySelectorAll("script[type='text/canvas']")) new Function("ctx", script.textContent)(document.getElementById(script.dataset.for).getContext("2d")); }); document.currentScript.remove();</script>
+        """;
+
     private static readonly string GeometryScript = $$"""
         <script>
         window.addEventListener("load", function () {
@@ -433,6 +438,15 @@ static class UiReference
         CopyFolder(Pages, pagesCopy);
         if (!html.Contains("</body>", StringComparison.Ordinal))
             throw new InvalidDataException($"{name}: no </body> to put the geometry script before");
+        // A page's canvases are drawn by the scripts of its <script type="text/canvas" data-for="ID"> data blocks (Web-Pages-Plan
+        // WE23), which the driver both runs add executes on load, and removes itself from the tree the dump walks; the engine's
+        // tests run the same statements (CanvasTests).
+        if (html.Contains("type=\"text/canvas\"", StringComparison.Ordinal))
+        {
+            html = ReplaceFirst(html, "</body>", CanvasDriver + "</body>");
+            source = Path.Combine(pagesCopy, name + ".drawn.html");
+            File.WriteAllText(source, html);
+        }
         string instrumented = Path.Combine(pagesCopy, name + ".html");
         File.WriteAllText(instrumented, ReplaceFirst(html, "</body>", GeometryScript + "</body>"));
 

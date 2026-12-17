@@ -98,6 +98,8 @@ namespace BlazorNative.Text
 
         public void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks) => _port.FindBreaks(text, breaks);
 
+        public bool GlyphOutline(int font, int glyph, float size, List<GlyphOutlineStep> steps) => _port.GlyphOutline(font, glyph, size, steps);
+
         public ITextPort ForDocument(IReadOnlyList<CssStyleSheet> sheets, string location, IResourcePort resources, Diagnostics diagnostics)
             => Load(_port, sheets, location, resources, diagnostics);
     }

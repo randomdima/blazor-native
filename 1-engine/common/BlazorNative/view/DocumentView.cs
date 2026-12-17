@@ -251,6 +251,7 @@ namespace BlazorNative
             RefreshSheets();
             if (layout.Images is { Following: true } images)
                 images.TakeArrived();                   // a page's images and backgrounds as they arrive (WR12)
+            layout.Images?.PresentCanvases();           // what canvases drew since the last frame (WE23)
             bool resized = width != _width || height != _height;
             if (resized)
             {

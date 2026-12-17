@@ -1,0 +1,29 @@
+{
+  "page": "73-canvas-paths",
+  "viewport": [640,400],
+  "ratio": 1.5,
+  "geometry_viewport": [960,602],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,960,558]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[18,18,924,522]},
+    {"path":"html:0>body:0>canvas:0","tag":"canvas","box":[18,18,212,167]},
+    {"path":"html:0>body:0>canvas:1","tag":"canvas","box":[248.671875,18,287,167]},
+    {"path":"html:0>body:0>canvas:2","tag":"canvas","box":[554.34375,18,227,167]},
+    {"path":"html:0>body:0>canvas:3","tag":"canvas","box":[18,197,257,227]},
+    {"path":"html:0>body:0>canvas:4","tag":"canvas","box":[293.671875,197,242,227]},
+    {"path":"html:0>body:0>canvas:5","tag":"canvas","box":[554.34375,197,227,227]},
+    {"path":"html:0>body:0>canvas:6","tag":"canvas","box":[800.015625,197,92,62]},
+    {"path":"html:0>body:0>canvas:7","tag":"canvas","box":[18,436,362,92]},
+    {"path":"html:0>body:0>script:0","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:1","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:2","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:3","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:4","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:5","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:6","tag":"script","box":[0,0,0,0]}
+  ]
+}

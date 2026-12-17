@@ -1,0 +1,35 @@
+size 640x400
+rect 0,0 640x400 #f6f8faff
+border 12,12 202x122 1 #8c959fff solid
+clip 13,13 200x120
+  image 13,13 200x120 #0
+end clip
+glyphs 222,12 4x17 font Liberation Sans 400 16px #000000ff baseline 25: 3@222
+border 226,12 18x18 1 #8c959fff solid
+clip 227,13 16x16
+  image 227,13 16x16 #1
+end clip
+glyphs 252,12 5x17 font Liberation Sans 400 16px #000000ff baseline 25: 3@252.50
+border 257,12 122x122 1 #8c959fff solid
+clip 258,13 120x120
+  image 258,13 120x120 #2
+end clip
+glyphs 387,12 4x17 font Liberation Sans 400 16px #000000ff baseline 25: 3@387
+border 391,12 152x122 1 #8c959fff solid
+clip 392,13 150x120
+  image 392,13 150x120 #3
+end clip
+border 12,142 302x132 1 #8c959fff solid
+clip 13,143 300x130
+  image 13,143 300x130 #4
+end clip
+glyphs 322,142 4x17 font Liberation Sans 400 16px #000000ff baseline 155: 3@322
+border 326,142 232x72 1 #8c959fff solid
+clip 327,143 230x70
+  image 327,143 230x70 #5
+end clip
+border 12,282 122x82 1 #8c959fff solid
+clip 13,283 120x80
+  image 13,283 120x80 #6
+end clip
+partition 0 html [0,33)

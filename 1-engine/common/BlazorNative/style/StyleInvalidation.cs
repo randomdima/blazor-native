@@ -309,7 +309,7 @@ namespace BlazorNative.Style
             if (name == KnownAtoms.Style)
                 return Invalidation.Self | shown;                                       // the style attribute's declarations
             int tag = element.Tag;
-            if (tag == KnownAtoms.Img && name is KnownAtoms.Width or KnownAtoms.Height)
+            if (tag is KnownAtoms.Img or KnownAtoms.Canvas && name is KnownAtoms.Width or KnownAtoms.Height)
                 return Invalidation.Self | Invalidation.Layout;                         // the ratio hint (style), the size hints (layout)
             if (tag == KnownAtoms.Iframe && name is KnownAtoms.Width or KnownAtoms.Height)
                 return Invalidation.Layout;

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Canvas text and images</title>
+<style>
+/* The canvas's 2D context (Web-Pages-Plan.md WE23): fillText and strokeText in the vendored fonts at sizes, weights and
+   slants, each alignment and baseline, a width measured and a maxWidth squeezed; drawImage of a PNG and of another
+   canvas, whole, scaled, cut from a source rectangle, transformed, and unsmoothed. Scripts as in 73-canvas-paths.html. */
+body { margin: 12px; background: #ffffff; }
+canvas { border: 1px solid #8c959f; margin: 0 8px 8px 0; vertical-align: top; }
+img { display: none; }
+</style>
+</head>
+<body>
+<img id="disc" src="disc.png" alt="">
+<img id="ramp" src="gradient.png" alt="">
+<canvas id="text" width="300" height="170"></canvas>
+<canvas id="anchors" width="260" height="170"></canvas>
+<canvas id="small" width="24" height="24"></canvas>
+<canvas id="images" width="300" height="150"></canvas>
+<script type="text/canvas" data-for="text">
+ctx.fillStyle = "#24292f";
+ctx.font = "20px sans-serif";
+ctx.fillText("Canvas text", 10, 30);
+ctx.font = "bold 16px serif";
+ctx.fillStyle = "#0969da";
+ctx.fillText("Bold serif", 10, 58);
+ctx.font = "italic 14px sans-serif";
+ctx.fillStyle = "#cf222e";
+ctx.fillText("italic sans", 150, 58);
+ctx.font = "32px sans-serif";
+ctx.strokeStyle = "#1a7f37";
+ctx.lineWidth = 1;
+ctx.strokeText("Stroked", 10, 100);
+ctx.font = "13px sans-serif";
+ctx.fillStyle = "#24292f";
+ctx.fillText("Squeezed into eighty pixels", 160, 95, 80);
+const width = ctx.measureText("Measured").width;
+ctx.fillStyle = "#ddf4ff";
+ctx.fillRect(10, 120, width, 20);
+ctx.fillStyle = "#24292f";
+ctx.fillText("Measured", 10, 135);
+ctx.save();
+ctx.translate(200, 150);
+ctx.rotate(-Math.PI / 8);
+ctx.font = "16px sans-serif";
+ctx.fillStyle = "#8250df";
+ctx.fillText("Turned", 0, 0);
+ctx.restore();
+</script>
+<script type="text/canvas" data-for="anchors">
+ctx.strokeStyle = "#d0d7de";
+ctx.beginPath();
+ctx.moveTo(130, 0);
+ctx.lineTo(130, 70);
+ctx.moveTo(0, 100);
+ctx.lineTo(260, 100);
+ctx.stroke();
+ctx.font = "14px sans-serif";
+ctx.fillStyle = "#24292f";
+ctx.textAlign = "left";
+ctx.fillText("left", 130, 18);
+ctx.textAlign = "center";
+ctx.fillText("center", 130, 38);
+ctx.textAlign = "right";
+ctx.fillText("right", 130, 58);
+ctx.textAlign = "start";
+ctx.font = "13px sans-serif";
+ctx.textBaseline = "top";
+ctx.fillText("top", 5, 100);
+ctx.textBaseline = "middle";
+ctx.fillText("middle", 40, 100);
+ctx.textBaseline = "alphabetic";
+ctx.fillText("alpha", 95, 100);
+ctx.textBaseline = "bottom";
+ctx.fillText("bottom", 140, 100);
+ctx.textBaseline = "hanging";
+ctx.fillText("hang", 200, 100);
+</script>
+<script type="text/canvas" data-for="small">
+ctx.fillStyle = "#bf8700";
+ctx.fillRect(0, 0, 12, 12);
+ctx.fillStyle = "#0969da";
+ctx.fillRect(12, 12, 12, 12);
+ctx.fillStyle = "#cf222e";
+ctx.fillRect(4, 14, 6, 6);
+</script>
+<script type="text/canvas" data-for="images">
+ctx.drawImage(document.getElementById("disc"), 5, 5);
+ctx.drawImage(document.getElementById("ramp"), 60, 5, 80, 40);
+ctx.drawImage(document.getElementById("disc"), 0, 0, 16, 16, 150, 5, 40, 40);
+ctx.save();
+ctx.translate(230, 30);
+ctx.rotate(Math.PI / 5);
+ctx.drawImage(document.getElementById("small"), -20, -20, 40, 40);
+ctx.restore();
+ctx.imageSmoothingEnabled = false;
+ctx.drawImage(document.getElementById("small"), 10, 70, 72, 72);
+ctx.imageSmoothingEnabled = true;
+ctx.globalAlpha = 0.5;
+ctx.drawImage(document.getElementById("small"), 100, 70, 72, 72);
+ctx.globalAlpha = 1;
+ctx.drawImage(document.getElementById("ramp"), 190, 70, 100, 70);
+</script>
+</body>
+</html>

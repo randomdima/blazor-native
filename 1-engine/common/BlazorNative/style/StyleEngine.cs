@@ -1213,12 +1213,12 @@ namespace BlazorNative.Style
         }
 
         /// <summary>
-        /// An img's width and height attributes as its aspect-ratio, auto w / h (HTML §15.4.4's mapping); null without
-        /// both as numbers.
+        /// An img's or a canvas's width and height attributes as its aspect-ratio, auto w / h (HTML §15.4.4's mapping); null
+        /// without both as numbers.
         /// </summary>
         private static CssValue? AttributeRatio(Element element)
         {
-            if (element.Tag != KnownAtoms.Img
+            if (element.Tag is not (KnownAtoms.Img or KnownAtoms.Canvas)
                 || !float.TryParse(element.GetAttribute(KnownAtoms.Width), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float width)
                 || !float.TryParse(element.GetAttribute(KnownAtoms.Height), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float height))
                 return null;

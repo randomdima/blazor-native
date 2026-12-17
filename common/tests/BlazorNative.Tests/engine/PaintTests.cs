@@ -83,7 +83,7 @@ public class PaintTests
                 missing.Add($"{path}: no fill {expected} #{background.Rgba:x8}");
         }
         Assert.True(missing.Count == 0, string.Join("\n", missing));
-        Assert.True(checkedCount > 0 || page is "02-text" or "58-masks" or "59-inline-svg" or "63-svg-css-paint", "the page has backgrounds to check");
+        Assert.True(checkedCount > 0 || page is "02-text" or "58-masks" or "59-inline-svg" or "63-svg-css-paint" or "73-canvas-paths" or "74-canvas-paint" or "75-canvas-text-images", "the page has backgrounds to check");
     }
 
     /// <summary>

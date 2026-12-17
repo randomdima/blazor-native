@@ -9,6 +9,7 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../1-engine/canvas/BlazorNative.Canvas/BlazorNative.Canvas.csproj" />
     <ProjectReference Include="../../../1-engine/common/BlazorNative/BlazorNative.csproj" />
     <ProjectReference Include="../../../1-engine/mirror/BlazorNative.Mirror/BlazorNative.Mirror.csproj" />
     <ProjectReference Include="../../../1-engine/web/BlazorNative.Html/BlazorNative.Html.csproj" />

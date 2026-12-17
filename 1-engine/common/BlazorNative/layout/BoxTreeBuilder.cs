@@ -175,7 +175,7 @@ namespace BlazorNative.Layout
                 {
                     // Its content takes its place in the parent's box (CSS Display 3 §2.5); a replaced element or a form
                     // control has none to give, and makes no box at all, as Chromium has it.
-                    if (child.Tag != KnownAtoms.Img && child.Tag != KnownAtoms.Iframe && control == ControlKind.None)
+                    if (child.Tag != KnownAtoms.Img && child.Tag != KnownAtoms.Iframe && !IsCanvas(child) && control == ControlKind.None)
                         AddContent(children, child, flexContainer);
                     continue;
                 }
@@ -189,6 +189,8 @@ namespace BlazorNative.Layout
                     InlineSvg(childBox, child);
                 else if (child.Tag == KnownAtoms.Iframe)
                     Frame(childBox, child);
+                else if (IsCanvas(child))
+                    Canvas(childBox, child);
                 else if (control != ControlKind.None)
                     Control(childBox, FormControl.Of(child));
                 else
@@ -640,6 +642,37 @@ namespace BlazorNative.Layout
         }
 
         private const int DefaultFrameWidth = 300, DefaultFrameHeight = 150;
+
+        private static bool IsCanvas(Element element) => element.Tag == KnownAtoms.Canvas && element.Namespace == ElementNamespace.Html;
+
+        /// <summary>
+        /// A <c>canvas</c> (Web-Pages-Plan.md WE23): a replaced box, atomic when inline, whose natural size is its bitmap's,
+        /// the <c>width</c> and <c>height</c> attributes (300 × 150 when missing or not a non-negative integer, HTML §4.12.5)
+        /// in CSS px zoomed by the ratio. It shows what its producer drew (<see cref="Images.CanvasImage"/>); its children are
+        /// fallback content and make no boxes, as with scripting on.
+        /// </summary>
+        private void Canvas(LayoutBox box, Element element)
+        {
+            if (box.Kind == BoxKind.Inline)
+                box.Kind = BoxKind.InlineBlock;
+            box.Replaced = true;
+            if (_images != null && _images.TryGet(element, out int id, out _))
+                box.ImageId = id;
+            box.IntrinsicWidth = LayoutUnits.FromPixels(CanvasSide(element, KnownAtoms.Width, DefaultFrameWidth) * DeviceScale);
+            box.IntrinsicHeight = LayoutUnits.FromPixels(CanvasSide(element, KnownAtoms.Height, DefaultFrameHeight) * DeviceScale);
+        }
+
+        /// <summary>A canvas's width or height attribute by HTML's rules for parsing non-negative integers (§2.3.4.2), else the default.</summary>
+        public static int CanvasSide(Element element, int attribute, int fallback)
+        {
+            ReadOnlySpan<char> value = element.GetAttribute(attribute).AsSpan().TrimStart(" \t\n\f\r");
+            if (value.StartsWith("+"))
+                value = value[1..];
+            int digits = 0;
+            while (digits < value.Length && char.IsAsciiDigit(value[digits]))
+                digits++;
+            return digits > 0 && int.TryParse(value[..digits], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int side) ? side : fallback;
+        }
 
         /// <summary>
         /// A form control (Interaction-Plan.md §3.4 B): an atomic box the user-agent sheet styles, with internal content the

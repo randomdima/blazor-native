@@ -239,7 +239,7 @@ namespace BlazorNative.Parsing
             }
             else if (!KnownAtoms.IsKnownElement(tag) && !KnownAtoms.IsCustomElementName(_atoms.Name(tag)))
                 _diagnostics.Warn(Locate(start), $"<{_atoms.Name(tag)}> is not an element the engine knows; it is laid out as a plain element");
-            else if (tag == KnownAtoms.Script)
+            else if (tag == KnownAtoms.Script && !IsDataBlock(element))
                 _diagnostics.Warn(Locate(start), "<script> never runs: the engine runs no scripts, only .NET code");
             _current.AppendParsed(element);
             if (isVoid || selfClosing)
@@ -349,6 +349,14 @@ namespace BlazorNative.Parsing
         }
 
         /// <summary>A raw text element's content, up to its end tag; with <paramref name="references"/>, references decoded (escapable raw text).</summary>
+        /// <summary>A script whose type names no script (HTML §4.12.1.1's data block: JSON, a template, a canvas's drawing): nothing would run.</summary>
+        private static bool IsDataBlock(Element script)
+        {
+            string type = script.GetAttribute(KnownAtoms.Type);
+            return !string.IsNullOrEmpty(type) && !type.Equals("module", StringComparison.OrdinalIgnoreCase)
+                   && !type.Contains("javascript", StringComparison.OrdinalIgnoreCase) && !type.Contains("ecmascript", StringComparison.OrdinalIgnoreCase);
+        }
+
         private void ReadRawText(Element element, int start, bool references)
         {
             if (element.Tag == KnownAtoms.Textarea)

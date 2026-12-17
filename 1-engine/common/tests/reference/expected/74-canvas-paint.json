@@ -1,0 +1,26 @@
+{
+  "page": "74-canvas-paint",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,384]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[12,12,616,360]},
+    {"path":"html:0>body:0>canvas:0","tag":"canvas","box":[12,12,202,122]},
+    {"path":"html:0>body:0>canvas:1","tag":"canvas","box":[226.453125,12,18,18]},
+    {"path":"html:0>body:0>canvas:2","tag":"canvas","box":[256.90625,12,122,122]},
+    {"path":"html:0>body:0>canvas:3","tag":"canvas","box":[391.359375,12,152,122]},
+    {"path":"html:0>body:0>canvas:4","tag":"canvas","box":[12,142,302,132]},
+    {"path":"html:0>body:0>canvas:5","tag":"canvas","box":[326.453125,142,232,72]},
+    {"path":"html:0>body:0>canvas:6","tag":"canvas","box":[12,282,122,82]},
+    {"path":"html:0>body:0>script:0","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:1","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:2","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:3","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:4","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:5","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:6","tag":"script","box":[0,0,0,0]}
+  ]
+}

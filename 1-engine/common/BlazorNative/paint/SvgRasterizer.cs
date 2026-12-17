@@ -5,58 +5,25 @@ using BlazorNative.Paint;
 namespace BlazorNative.Images
 {
     /// <summary>
-    /// Rasterises an <see cref="SvgDocument"/> on the CPU at a size in device px (Hosting-Model-Plan.md HM5): each shape's
-    /// path flattened in device px, its stroke outlined as the union of a quad per segment, a join per vertex and a cap per
-    /// open end (in user units, so a stroke scales with its transform), and each covered by scanlines at
-    /// <see cref="SubScanlines"/> rows a pixel with exact horizontal coverage under the non-zero or even-odd rule; painted
-    /// source-over in premultiplied 8-bit RGBA, groups with an opacity through a layer.
+    /// Rasterises an <see cref="SvgDocument"/> on the CPU at a size in device px (Hosting-Model-Plan.md HM5): each shape
+    /// covered by a <see cref="PathRasterizer"/> and painted source-over in premultiplied 8-bit RGBA, groups with an opacity
+    /// through a layer.
     /// </summary>
     /// <remarks>Reuses its buffers between shapes and images; one instance per thread.</remarks>
     public sealed class SvgRasterizer
     {
-        /// <summary>Coverage rows a pixel: 1/32 of a pixel's coverage at most per horizontal edge, about 8 of 255.</summary>
-        private const int SubScanlines = 16;
-
-        /// <summary>How far a flattened curve may stray from the curve, in device px.</summary>
-        private const float Tolerance = 0.1f;
-
         private const int MaxLayers = 8;
 
-        private struct Edge
-        {
-            public float X0, Y0, X1, Y1, Slope;
-            public int Direction;
-        }
-
-        private sealed class EdgeOrder : IComparer<Edge>
-        {
-            public int Compare(Edge a, Edge b) => a.Y0.CompareTo(b.Y0);
-        }
-
-        private static readonly EdgeOrder ByTop = new EdgeOrder();
-
-        private Edge[] _edges = new Edge[256];
-        private int _edgeCount;
-        private int[] _active = new int[64];
-        private float[] _crossingX = new float[64];
-        private int[] _crossingDirection = new int[64];
-        private float[] _area = Array.Empty<float>(), _cover = Array.Empty<float>();
+        private readonly PathRasterizer _path = new PathRasterizer();
+        private readonly SolidSink _solid = new SolidSink();
         private int _width, _height;
         private readonly List<byte[]> _layers = new List<byte[]>();
         private int _depth;
-
-        // A stroke's flattened contours in user units: points, where each contour starts, and whether it is closed.
-        private float[] _xs = new float[256], _ys = new float[256];
-        private int _pointCount;
-        private readonly List<(int Start, int End, bool Closed)> _contours = new List<(int, int, bool)>();
-        private readonly float[] _polygon = new float[16];
 
         /// <summary>The document drawn into <paramref name="width"/> × <paramref name="height"/> px, as straight RGBA.</summary>
         public DecodedImage Rasterize(SvgDocument document, int width, int height)
         {
             (_width, _height) = (width, height);
-            if (_area.Length < width + 2)
-                (_area, _cover) = (new float[width + 2], new float[width + 2]);
             _depth = 0;
             byte[] canvas = Layer(0);
             Affine viewport = document.Viewport(width, height);
@@ -90,6 +57,7 @@ namespace BlazorNative.Images
             }
             // The canvas's bytes are not kept: a large image leaves no large buffer behind.
             _layers.Clear();
+            _solid.Canvas = null;
             return new DecodedImage(width, height, straight);
         }
 
@@ -120,38 +88,131 @@ namespace BlazorNative.Images
         private void Shape(SvgDocument document, in SvgShape shape, Affine viewport, byte[] canvas)
         {
             Affine device = viewport.Then(shape.Transform);
+            ReadOnlySpan<SvgVerb> verbs = document.Verbs.AsSpan(shape.FirstVerb, shape.VerbCount);
+            ReadOnlySpan<float> points = document.Points.AsSpan(shape.FirstPoint);
             if (shape.FillAlpha > 0)
             {
-                _edgeCount = 0;
-                Fill(document, shape, device);
-                Scan(canvas, shape.EvenOdd, shape.FillRgb, shape.FillAlpha);
+                _path.Begin(_width, _height);
+                _path.Fill(verbs, points, device);
+                Paint(canvas, shape.EvenOdd, shape.FillRgb, shape.FillAlpha);
             }
             if (shape.StrokeAlpha > 0 && shape.StrokeWidth > 0)
             {
-                _edgeCount = 0;
-                Stroke(document, shape, device);
-                Scan(canvas, false, shape.StrokeRgb, shape.StrokeAlpha);
+                _path.Begin(_width, _height);
+                _path.Stroke(verbs, points, device, new StrokeStyle(shape.StrokeWidth, shape.Cap, shape.Join, shape.MiterLimit));
+                Paint(canvas, false, shape.StrokeRgb, shape.StrokeAlpha);
             }
         }
 
-        // ---- paths ----
+        private void Paint(byte[] canvas, bool evenOdd, uint rgb, float alpha)
+        {
+            (_solid.Canvas, _solid.Width) = (canvas, _width);
+            (_solid.R, _solid.G, _solid.B, _solid.Alpha) = (rgb >> 24, rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, alpha);
+            _path.Cover(evenOdd, _solid);
+        }
+
+        /// <summary>A colour at an alpha painted source-over where the path covers.</summary>
+        private sealed class SolidSink : ICoverageSink
+        {
+            public byte[] Canvas;
+            public int Width;
+            public float R, G, B, Alpha;
+
+            public void Row(int y, int x0, ReadOnlySpan<float> coverage)
+            {
+                int line = y * Width * 4;
+                for (int i = 0; i < coverage.Length; i++)
+                {
+                    float a = Alpha * coverage[i], keep = 1 - a;
+                    int at = line + (x0 + i) * 4;
+                    Canvas[at] = (byte)(R * a + Canvas[at] * keep + 0.5f);
+                    Canvas[at + 1] = (byte)(G * a + Canvas[at + 1] * keep + 0.5f);
+                    Canvas[at + 2] = (byte)(B * a + Canvas[at + 2] * keep + 0.5f);
+                    Canvas[at + 3] = (byte)(255 * a + Canvas[at + 3] * keep + 0.5f);
+                }
+            }
+        }
+    }
+
+    /// <summary>What a <see cref="PathRasterizer"/> covers, a pixel row at a time.</summary>
+    internal interface ICoverageSink
+    {
+        /// <summary>Row <paramref name="y"/>'s coverage from pixel <paramref name="x0"/> on, each in (0, 1]; pixels left out are not covered.</summary>
+        void Row(int y, int x0, ReadOnlySpan<float> coverage);
+    }
+
+    /// <summary>How a path is stroked (SVG 2 §13.5, the canvas's line styles): its width, caps, joins and dashes, in user units.</summary>
+    /// <param name="Dashes">Lengths of dashes and gaps in turn, an even count, repeated; null or empty for a solid line.</param>
+    internal readonly record struct StrokeStyle(float Width, SvgLineCap Cap, SvgLineJoin Join, float MiterLimit, float[] Dashes = null, float DashOffset = 0);
+
+    /// <summary>
+    /// The engine's path coverage on the CPU (Hosting-Model-Plan.md HM5; the canvas's since Web-Pages-Plan.md WE23): a path
+    /// flattened in device px, its stroke outlined as the union of a quad per segment, a join per vertex and a cap per open
+    /// end (in user units, so a stroke scales with its transform), and covered by scanlines at <see cref="SubScanlines"/>
+    /// rows a pixel with exact horizontal coverage under the non-zero or even-odd rule.
+    /// </summary>
+    /// <remarks>Reuses its buffers between paths; one instance per thread.</remarks>
+    internal sealed class PathRasterizer
+    {
+        /// <summary>Coverage rows a pixel: 1/32 of a pixel's coverage at most per horizontal edge, about 8 of 255.</summary>
+        public const int SubScanlines = 16;
+
+        /// <summary>How far a flattened curve may stray from the curve, in device px.</summary>
+        public const float Tolerance = 0.1f;
+
+        private struct Edge
+        {
+            public float X0, Y0, X1, Y1, Slope;
+            public int Direction;
+        }
+
+        private sealed class EdgeOrder : IComparer<Edge>
+        {
+            public int Compare(Edge a, Edge b) => a.Y0.CompareTo(b.Y0);
+        }
+
+        private static readonly EdgeOrder ByTop = new EdgeOrder();
+
+        private Edge[] _edges = new Edge[256];
+        private int _edgeCount;
+        private int[] _active = new int[64];
+        private float[] _crossingX = new float[64];
+        private int[] _crossingDirection = new int[64];
+        private float[] _area = Array.Empty<float>(), _cover = Array.Empty<float>(), _row = Array.Empty<float>();
+        private int _width, _height;
+
+        // A stroke's flattened contours in user units: points, where each contour starts, and whether it is closed.
+        private float[] _xs = new float[256], _ys = new float[256];
+        private int _pointCount;
+        private readonly List<(int Start, int End, bool Closed)> _contours = new List<(int, int, bool)>();
+
+        /// <summary>Starts a path over <paramref name="width"/> × <paramref name="height"/> device px: what lies outside is never covered.</summary>
+        public void Begin(int width, int height)
+        {
+            (_width, _height) = (width, height);
+            if (_area.Length < width + 2)
+                (_area, _cover, _row) = (new float[width + 2], new float[width + 2], new float[width + 2]);
+            _edgeCount = 0;
+        }
+
+        /// <summary>Whether the path has no edge in the area: it covers nothing.</summary>
+        public bool IsEmpty => _edgeCount == 0;
 
         /// <summary>The scale of the largest axis of <paramref name="m"/>: how many device px a user unit can be.</summary>
-        private static float ScaleOf(Affine m) => MathF.Max(MathF.Sqrt(m.A * m.A + m.B * m.B), MathF.Sqrt(m.C * m.C + m.D * m.D));
+        public static float ScaleOf(Affine m) => MathF.Max(MathF.Sqrt(m.A * m.A + m.B * m.B), MathF.Sqrt(m.C * m.C + m.D * m.D));
 
         /// <summary>
-        /// Walks the shape's path through <paramref name="m"/>, curves flattened to <paramref name="tolerance"/> (Wang's
-        /// bound), calling <paramref name="point"/> with each point and whether it starts a contour.
+        /// Walks a path (<paramref name="verbs"/> over <paramref name="points"/>) through <paramref name="m"/>, curves flattened
+        /// to <paramref name="tolerance"/> (Wang's bound), calling <paramref name="point"/> with each point and whether it starts
+        /// a contour, and with NaN where a contour is closed.
         /// </summary>
-        private static void Flatten(SvgDocument document, in SvgShape shape, Affine m, float tolerance, Action<float, float, bool> point)
+        public static void Flatten(ReadOnlySpan<SvgVerb> verbs, ReadOnlySpan<float> p, Affine m, float tolerance, Action<float, float, bool> point)
         {
-            float[] p = document.Points;
-            int at = shape.FirstPoint;
+            int at = 0;
             float x = 0, y = 0, startX = 0, startY = 0;
             bool closed = true;
-            for (int v = shape.FirstVerb; v < shape.FirstVerb + shape.VerbCount; v++)
+            foreach (SvgVerb verb in verbs)
             {
-                SvgVerb verb = document.Verbs[v];
                 if (verb == SvgVerb.Close)
                 {
                     (x, y, closed) = (startX, startY, true);
@@ -217,12 +278,12 @@ namespace BlazorNative.Images
 
         private static int Segments(float n) => float.IsFinite(n) ? Math.Clamp((int)MathF.Ceiling(n), 1, 256) : 1;
 
-        /// <summary>The fill's edges: every contour closed back to its start.</summary>
-        private void Fill(SvgDocument document, in SvgShape shape, Affine device)
+        /// <summary>The fill's edges, added to the path's: every contour closed back to its start.</summary>
+        public void Fill(ReadOnlySpan<SvgVerb> verbs, ReadOnlySpan<float> points, Affine device)
         {
             float startX = 0, startY = 0, lastX = 0, lastY = 0;
             bool open = false;
-            Flatten(document, shape, device, Tolerance, (x, y, start) =>
+            Flatten(verbs, points, device, Tolerance, (x, y, start) =>
             {
                 if (open && (start || float.IsNaN(x)))
                 {
@@ -241,7 +302,8 @@ namespace BlazorNative.Images
                 AddEdge(lastX, lastY, startX, startY);
         }
 
-        private void AddEdge(float x0, float y0, float x1, float y1)
+        /// <summary>An edge in device px, from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>, <paramref name="y1"/>).</summary>
+        public void AddEdge(float x0, float y0, float x1, float y1)
         {
             if (y0 == y1 || !float.IsFinite(x0 + y0 + x1 + y1))
                 return;
@@ -261,18 +323,18 @@ namespace BlazorNative.Images
         // ---- strokes ----
 
         /// <summary>
-        /// The stroke's outline as pieces that overlap, each turned the same way so the non-zero rule unites them (SVG 2
-        /// §13.5): flattened in user units, outlined there, and carried into device px.
+        /// The stroke's outline, added to the path, as pieces that overlap, each turned the same way so the non-zero rule
+        /// unites them (SVG 2 §13.5): flattened in user units, dashed and outlined there, and carried into device px.
         /// </summary>
-        private void Stroke(SvgDocument document, in SvgShape shape, Affine device)
+        public void Stroke(ReadOnlySpan<SvgVerb> verbs, ReadOnlySpan<float> points, Affine device, in StrokeStyle style)
         {
             float scale = ScaleOf(device);
-            if (!(scale > 0))
+            if (!(scale > 0) || !(style.Width > 0))
                 return;
             _pointCount = 0;
             _contours.Clear();
             int contourStart = 0;
-            Flatten(document, shape, Affine.Identity, Tolerance / scale, (x, y, start) =>
+            Flatten(verbs, points, Affine.Identity, Tolerance / scale, (x, y, start) =>
             {
                 if (float.IsNaN(x))
                 {
@@ -289,18 +351,14 @@ namespace BlazorNative.Images
                 }
                 else if (_pointCount > contourStart && MathF.Abs(x - _xs[_pointCount - 1]) + MathF.Abs(y - _ys[_pointCount - 1]) < 1e-6f)
                     return;
-                if (_pointCount == _xs.Length)
-                {
-                    Array.Resize(ref _xs, _xs.Length * 2);
-                    Array.Resize(ref _ys, _ys.Length * 2);
-                }
-                (_xs[_pointCount], _ys[_pointCount]) = (x, y);
-                _pointCount++;
+                AddPoint(x, y);
             });
             if (_pointCount > contourStart)
                 _contours.Add((contourStart, _pointCount, false));
+            if (style.Dashes is { Length: > 0 } dashes)
+                Dash(dashes, style.DashOffset);
 
-            float half = shape.StrokeWidth / 2;
+            float half = style.Width / 2;
             int roundSteps = Math.Clamp((int)MathF.Ceiling(MathF.PI / MathF.Acos(Math.Clamp(1 - Tolerance / (half * scale), -1, 1))), 8, 128);
             foreach ((int start, int end, bool closed) in _contours)
             {
@@ -311,9 +369,9 @@ namespace BlazorNative.Images
                 if (count == 1)
                 {
                     // A zero-length subpath shows its caps alone (SVG 2 §13.5.6).
-                    if (shape.Cap == SvgLineCap.Round)
+                    if (style.Cap == SvgLineCap.Round)
                         Circle(_xs[start], _ys[start], half, roundSteps, device);
-                    else if (shape.Cap == SvgLineCap.Square)
+                    else if (style.Cap == SvgLineCap.Square)
                         Quad(_xs[start] - half, _ys[start] - half, _xs[start] + half, _ys[start] - half, _xs[start] + half, _ys[start] + half, _xs[start] - half, _ys[start] + half, device);
                     continue;
                 }
@@ -325,14 +383,92 @@ namespace BlazorNative.Images
                     float nx = -dy * half, ny = dx * half;
                     Quad(_xs[a] + nx, _ys[a] + ny, _xs[b] + nx, _ys[b] + ny, _xs[b] - nx, _ys[b] - ny, _xs[a] - nx, _ys[a] - ny, device);
                     if (closed || i > 0)
-                        Join(start + (i + count - 1) % count, a, b, half, shape, roundSteps, scale, device);
+                        Join(start + (i + count - 1) % count, a, b, half, style, roundSteps, scale, device);
                 }
                 if (!closed)
                 {
-                    Cap(start, start + 1, half, shape.Cap, roundSteps, device);
-                    Cap(end - 1, end - 2, half, shape.Cap, roundSteps, device);
+                    Cap(start, start + 1, half, style.Cap, roundSteps, device);
+                    Cap(end - 1, end - 2, half, style.Cap, roundSteps, device);
                 }
             }
+        }
+
+        private void AddPoint(float x, float y)
+        {
+            if (_pointCount == _xs.Length)
+            {
+                Array.Resize(ref _xs, _xs.Length * 2);
+                Array.Resize(ref _ys, _ys.Length * 2);
+            }
+            (_xs[_pointCount], _ys[_pointCount]) = (x, y);
+            _pointCount++;
+        }
+
+        /// <summary>
+        /// The contours cut into dashes (the canvas's "trace a path" with a dash list, HTML §4.12.5.1.4): each dash an open
+        /// contour of its own, the pattern running on across a contour's segments and starting again at each contour.
+        /// </summary>
+        private void Dash(float[] dashes, float offset)
+        {
+            float period = 0;
+            foreach (float d in dashes)
+                period += d;
+            if (!(period > 0) || !float.IsFinite(period))
+                return;
+            var source = _contours.ToArray();
+            _contours.Clear();
+            foreach ((int start, int end, bool closed) in source)
+            {
+                // Where in the pattern the contour starts, and whether that is in a dash.
+                float phase = offset % period;
+                if (phase < 0)
+                    phase += period;
+                int index = 0;
+                while (phase >= dashes[index])
+                {
+                    phase -= dashes[index];
+                    index = (index + 1) % dashes.Length;
+                }
+                float left = dashes[index] - phase;             // of the current dash or gap
+                bool on = index % 2 == 0;
+                int dashStart = -1;
+                if (on)
+                    dashStart = BeginDash(_xs[start], _ys[start]);
+                int last = closed ? end : end - 1;
+                for (int i = start; i < last; i++)
+                {
+                    int j = i + 1 < end ? i + 1 : start;
+                    float x0 = _xs[i], y0 = _ys[i], x1 = _xs[j], y1 = _ys[j];
+                    float length = MathF.Sqrt(Square(x1 - x0) + Square(y1 - y0)), done = 0;
+                    while (length - done > left)
+                    {
+                        done += left;
+                        float t = done / length, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+                        if (on)
+                        {
+                            AddPoint(x, y);
+                            _contours.Add((dashStart, _pointCount, false));
+                        }
+                        else
+                            dashStart = BeginDash(x, y);
+                        on = !on;
+                        index = (index + 1) % dashes.Length;
+                        left = dashes[index];
+                    }
+                    left -= length - done;
+                    if (on)
+                        AddPoint(x1, y1);
+                }
+                if (on && _pointCount > dashStart)
+                    _contours.Add((dashStart, _pointCount, false));
+            }
+        }
+
+        private int BeginDash(float x, float y)
+        {
+            int start = _pointCount;
+            AddPoint(x, y);
+            return start;
         }
 
         private (float X, float Y) Direction(int from, int to)
@@ -343,7 +479,7 @@ namespace BlazorNative.Images
         }
 
         /// <summary>The join at <paramref name="at"/> between the segments from <paramref name="before"/> and to <paramref name="after"/>, on the outer side of the turn.</summary>
-        private void Join(int before, int at, int after, float half, in SvgShape shape, int roundSteps, float scale, Affine device)
+        private void Join(int before, int at, int after, float half, in StrokeStyle style, int roundSteps, float scale, Affine device)
         {
             (float d0x, float d0y) = Direction(before, at);
             (float d1x, float d1y) = Direction(at, after);
@@ -357,12 +493,12 @@ namespace BlazorNative.Images
             // A turn whose join would differ from a bevel by less than the tolerance is bevelled (curves' flattening).
             float halfCos = MathF.Sqrt(MathF.Max(0, (1 + dot) / 2));
             bool slight = half * scale * (1 - halfCos) < Tolerance;
-            if (shape.Join == SvgLineJoin.Round && !slight)
+            if (style.Join == SvgLineJoin.Round && !slight)
             {
                 Circle(x, y, half, roundSteps, device);
                 return;
             }
-            if (shape.Join == SvgLineJoin.Miter && halfCos > 0 && 1 / halfCos <= shape.MiterLimit)
+            if (style.Join == SvgLineJoin.Miter && halfCos > 0 && 1 / halfCos <= style.MiterLimit)
             {
                 float mx = o0x + o1x - 2 * x, my = o0y + o1y - 2 * y;
                 float length = MathF.Sqrt(mx * mx + my * my);
@@ -425,10 +561,23 @@ namespace BlazorNative.Images
             AddEdge(x3, y3, x0, y0);
         }
 
+        /// <summary>Whether (x, y) in device px is inside the path's edges under the non-zero rule (a canvas's <c>isPointInStroke</c>).</summary>
+        public bool Contains(float x, float y)
+        {
+            int winding = 0;
+            for (int i = 0; i < _edgeCount; i++)
+            {
+                ref Edge edge = ref _edges[i];
+                if (y >= edge.Y0 && y < edge.Y1 && edge.X0 + (y - edge.Y0) * edge.Slope > x)
+                    winding += edge.Direction;
+            }
+            return winding != 0;
+        }
+
         // ---- coverage ----
 
-        /// <summary>Covers the edges row by row and paints the colour at <paramref name="alpha"/> over <paramref name="canvas"/>.</summary>
-        private void Scan(byte[] canvas, bool evenOdd, uint rgb, float alpha)
+        /// <summary>Covers the path's edges row by row, handing <paramref name="sink"/> each row's covered pixels.</summary>
+        public void Cover(bool evenOdd, ICoverageSink sink)
         {
             if (_edgeCount == 0)
                 return;
@@ -438,7 +587,6 @@ namespace BlazorNative.Images
                 bottom = MathF.Max(bottom, _edges[i].Y1);
             int firstRow = Math.Max(0, (int)MathF.Floor(top)), endRow = Math.Min(_height, (int)MathF.Ceiling(bottom));
             int next = 0, activeCount = 0;
-            float r = rgb >> 24, g = rgb >> 16 & 0xFF, b = rgb >> 8 & 0xFF;
             const float weight = 1f / SubScanlines;
             for (int row = firstRow; row < endRow; row++)
             {
@@ -494,22 +642,23 @@ namespace BlazorNative.Images
                 if (maxX < 0)
                     continue;
                 float running = 0;
-                int line = row * _width * 4;
+                int first = -1, last = -1;
                 for (int x = minX; x <= maxX; x++)
                 {
                     running += _cover[x];
                     float coverage = MathF.Min(1, _area[x] + running);
                     (_area[x], _cover[x]) = (0, 0);
-                    if (x >= _width || coverage <= 0)
-                        continue;
-                    float a = alpha * coverage, keep = 1 - a;
-                    int at = line + x * 4;
-                    canvas[at] = (byte)(r * a + canvas[at] * keep + 0.5f);
-                    canvas[at + 1] = (byte)(g * a + canvas[at + 1] * keep + 0.5f);
-                    canvas[at + 2] = (byte)(b * a + canvas[at + 2] * keep + 0.5f);
-                    canvas[at + 3] = (byte)(255 * a + canvas[at + 3] * keep + 0.5f);
+                    _row[x] = x < _width && coverage > 0 ? coverage : 0;
+                    if (x < _width && coverage > 0)
+                    {
+                        if (first < 0)
+                            first = x;
+                        last = x;
+                    }
                 }
                 (_area[maxX + 1], _cover[maxX + 1]) = (0, 0);
+                if (first >= 0)
+                    sink.Row(row, first, _row.AsSpan(first, last - first + 1));
             }
         }
 

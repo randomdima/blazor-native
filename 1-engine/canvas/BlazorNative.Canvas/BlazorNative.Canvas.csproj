@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The 2D drawing surface of a canvas element (Web-Pages-Plan.md WE23; Browser-Requirements.md WR45): HTML's 2D context
+       as a C# model, rasterised on the CPU over the engine's path coverage, its frames shown by the element through the
+       core's CanvasImage. A library of its own, so an app that draws no canvas loads none of it; the browser binds it to
+       script. Text comes through the core's text port, so it needs no reference to the text slice. -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>The canvas element's 2D context for Blazor Native: paths, fill and stroke, transforms, clipping, compositing, gradients, patterns, text, images and pixels, rasterised on the CPU.</Description>
+    <RootNamespace>BlazorNative.Canvas</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../common/BlazorNative/BlazorNative.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlazorNative.Tests" />
+  </ItemGroup>
+</Project>

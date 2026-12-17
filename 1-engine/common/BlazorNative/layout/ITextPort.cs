@@ -15,6 +15,18 @@ namespace BlazorNative.Layout
     /// <remarks>The glyph id is the port's, passed through to the glyph cache as it is: a glyph from a fallback face carries its face in it.</remarks>
     public readonly record struct TextGlyph(int Glyph, int Cluster, float Advance);
 
+    /// <summary>A step of a glyph's outline (<see cref="ITextPort.GlyphOutline"/>): move, line, quadratic curve, close.</summary>
+    public enum GlyphOutlineKind : byte
+    {
+        Move,
+        Line,
+        Quadratic,
+        Close,
+    }
+
+    /// <summary>One step of a glyph's outline in px from the pen, y down: to (<see cref="X"/>, <see cref="Y"/>), a curve through (<see cref="ControlX"/>, <see cref="ControlY"/>).</summary>
+    public readonly record struct GlyphOutlineStep(GlyphOutlineKind Kind, float X, float Y, float ControlX = 0, float ControlY = 0);
+
     /// <summary>A place a line may end: before the UTF-16 index <see cref="Position"/>; mandatory after a line break character.</summary>
     public readonly record struct BreakOpportunity(int Position, bool Mandatory);
 
@@ -47,6 +59,13 @@ namespace BlazorNative.Layout
         /// location of its own), what fails reported; the process's port itself when they define none. A document's faces
         /// are its own: a nested document's port does not see its parent's.
         /// </summary>
+        /// <summary>
+        /// Appends the outline of <paramref name="glyph"/> (a glyph of font <paramref name="font"/>'s runs, as
+        /// <see cref="Shape"/> gives it) at <paramref name="size"/> px to <paramref name="steps"/>; false when the port has
+        /// no outlines (a canvas then draws no text: Web-Pages-Plan.md WE23).
+        /// </summary>
+        bool GlyphOutline(int font, int glyph, float size, List<GlyphOutlineStep> steps) => false;
+
         ITextPort ForDocument(IReadOnlyList<CssStyleSheet> sheets, string location, Images.IResourcePort resources, Diagnostics diagnostics);
     }
 }

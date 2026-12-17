@@ -43,8 +43,11 @@ namespace BlazorNative
         public const int Mtext = 142, AnnotationXml = 143, Mglyph = 144, Malignmark = 145, ForeignObject = 146, Desc = 147, Encoding = 148, Color = 149;
         public const int Face = 150, Charset = 151, HttpEquiv = 152;
 
+        // Elements the engine draws beyond the strict parser's (Web-Pages-Plan.md WE23).
+        public const int Canvas = 153;
+
         /// <summary>How many there are: <see cref="Css.CssKeywords"/> come next.</summary>
-        public const int Count = 153;
+        public const int Count = 154;
 
         public static readonly string[] Names =
         [
@@ -68,9 +71,10 @@ namespace BlazorNative
             "var", "xmp", "math", "svg", "mi", "mo", "mn", "ms",
             "mtext", "annotation-xml", "mglyph", "malignmark", "foreignObject", "desc", "encoding", "color",
             "face", "charset", "http-equiv",
+            "canvas",
         ];
 
-        public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute;
+        public static bool IsKnownElement(int atom) => atom >= 0 && atom < FirstAttribute || atom == Canvas;
 
         /// <summary>
         /// A valid custom element name (HTML §4.13.3): a lowercase ASCII letter, then name characters with a hyphen among them,

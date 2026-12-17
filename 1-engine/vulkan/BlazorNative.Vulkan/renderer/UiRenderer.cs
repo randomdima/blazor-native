@@ -1107,8 +1107,8 @@ namespace BlazorNative.Vulkan
         // ---- live images (Mirror-Plan.md N7) ----
 
         /// <summary>
-        /// A live image's texture: the version it shows, and either its own image (B8G8R8A8 read opaque, uploaded through a
-        /// staging buffer per slot) or a GPU frame the source gave, sampled in place through a view of the renderer's
+        /// A live image's texture: the version it shows, and either its own image (B8G8R8A8 read opaque, or a canvas's
+        /// premultiplied R8G8B8A8, uploaded through a staging buffer per slot) or a GPU frame the source gave, sampled in place through a view of the renderer's
         /// (Mirror-Plan.md N8). <see cref="Set"/> draws whichever it shows.
         /// </summary>
         private sealed class LiveTexture(Images.LiveImage source)
@@ -1149,8 +1149,10 @@ namespace BlazorNative.Vulkan
                         renderer.Hold(texture);
                     else
                         renderer.Retire(texture.Image, texture.Set, null);
-                    texture.Image = new GpuImage(renderer._gpu, new VkExtent2D(width, height), VkFormat.B8G8R8A8Unorm,
-                        VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst, VkImageAspectFlags.Color, opaque: true);
+                    // A canvas's frames are premultiplied RGBA with alpha (Web-Pages-Plan.md WE23); the others' alpha is ignored.
+                    bool translucent = texture.Source.Format == Images.LiveFrameFormat.PremultipliedRgba;
+                    texture.Image = new GpuImage(renderer._gpu, new VkExtent2D(width, height), translucent ? VkFormat.R8G8B8A8Unorm : VkFormat.B8G8R8A8Unorm,
+                        VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst, VkImageAspectFlags.Color, opaque: !translucent);
                     texture.Set = renderer.TextureSet(texture.Image);
                     texture.Ready = false;
                     renderer._textures[Id] = (texture.Image, texture.Set);

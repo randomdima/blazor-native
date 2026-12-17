@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using BlazorNative.Dom;
 using BlazorNative.Paint;
 
 namespace BlazorNative.Images
@@ -119,7 +120,7 @@ namespace BlazorNative.Images
 
     /// <summary>
     /// What a renderer copies a live image's changed pixels into (<see cref="LiveImage.Read"/>): rows of
-    /// <paramref name="changed"/>'s width, B8G8R8X8, one after another.
+    /// <paramref name="changed"/>'s width, in the image's format, one after another.
     /// </summary>
     public interface ILiveImageTarget
     {
@@ -128,6 +129,16 @@ namespace BlazorNative.Images
         /// the target may widen <paramref name="changed"/> (to the whole image, for a texture made anew).
         /// </summary>
         Span<byte> Rows(int width, int height, ref PixelRect changed);
+    }
+
+    /// <summary>The rows of a live image's frames (<see cref="LiveImage.Format"/>): four bytes a pixel.</summary>
+    public enum LiveFrameFormat : byte
+    {
+        /// <summary>Blue, green, red and one byte ignored: opaque (<see cref="LiveImages"/>' frames).</summary>
+        B8G8R8X8,
+
+        /// <summary>Red, green, blue and alpha, the colours premultiplied by alpha: translucent (a canvas's, <see cref="CanvasImage"/>).</summary>
+        PremultipliedRgba,
     }
 
     /// <summary>A GPU frame's pixel format (<see cref="LiveGpuFrame"/>): four bytes a pixel, the fourth ignored. The values are <c>VkFormat</c>'s.</summary>
@@ -169,7 +180,8 @@ namespace BlazorNative.Images
     /// </summary>
     /// <remarks>
     /// <para>Frames are B8G8R8X8: four bytes a pixel, blue, green, red and one ignored (a little-endian <c>0xXXRRGGBB</c>
-    /// word, Vulkan's <c>B8G8R8A8</c> with alpha ignored); the image is opaque.</para>
+    /// word, Vulkan's <c>B8G8R8A8</c> with alpha ignored); the image is opaque. A canvas's (<see cref="CanvasImage"/>) are
+    /// <see cref="LiveFrameFormat.PremultipliedRgba"/> instead, and translucent.</para>
     /// <para>Setting a frame copies the changed rectangle into the engine's buffer under the image's lock, which a renderer
     /// holds only while it copies the rectangles changed since its upload into its staging; the producer never waits for a
     /// frame, a layout or the GPU. The buffer is allocated when the frame grows past it, never per frame.</para>
@@ -185,7 +197,7 @@ namespace BlazorNative.Images
 
         private const int BytesPerPixel = 4;
 
-        private readonly LiveImages _owner;
+        private readonly LiveImages _owner;                         // null for a canvas's, which marks its element instead
         private readonly Lock _lock = new Lock();
         private byte[] _pixels = [];                                // _width × _height, rows packed
         private int _width, _height, _version;
@@ -197,7 +209,11 @@ namespace BlazorNative.Images
         private LiveGpuFrame _pending;                              // the newest GPU frame no renderer took; _pendingVersion 0 for none
         private int _pendingVersion;
 
-        internal LiveImage(LiveImages owner, string name, string url) => (_owner, Name, Url) = (owner, name, url);
+        internal LiveImage(LiveImages owner, string name, string url, LiveFrameFormat format = LiveFrameFormat.B8G8R8X8)
+            => (_owner, Name, Url, Format) = (owner, name, url, format);
+
+        /// <summary>The layout of the rows <see cref="SetFrame(ReadOnlySpan{byte}, int, int, int, PixelRect)"/> takes and <see cref="Read"/> gives.</summary>
+        public LiveFrameFormat Format { get; }
 
         public string Name { get; }
 
@@ -229,7 +245,7 @@ namespace BlazorNative.Images
             => SetFrame(rows, width, height, stride, new PixelRect(0, 0, width, height));
 
         /// <summary>
-        /// From any thread: the frame in <paramref name="rows"/> (B8G8R8X8, <paramref name="stride"/> bytes from one row to
+        /// From any thread: the frame in <paramref name="rows"/> (in its <see cref="Format"/>, <paramref name="stride"/> bytes from one row to
         /// the next) is shown from the page's next frame; only <paramref name="changed"/> differs from the frame before,
         /// so only it is copied and uploaded. A frame of another size is taken whole and lays the page out again. Returns
         /// its version.
@@ -276,7 +292,7 @@ namespace BlazorNative.Images
             if (replacedVersion != 0)
                 Released?.Invoke(replaced);
             if (_registered)
-                _owner.Changed();
+                _owner?.Changed();
             return version;
         }
 
@@ -319,7 +335,7 @@ namespace BlazorNative.Images
             if (replacedVersion != 0)
                 Released?.Invoke(replaced);
             if (registered)
-                _owner.Changed();
+                _owner?.Changed();
             else
                 Released?.Invoke(frame);
             return version;
@@ -420,6 +436,75 @@ namespace BlazorNative.Images
                 return a;
             int x = Math.Min(a.X, b.X), y = Math.Min(a.Y, b.Y);
             return new PixelRect(x, y, Math.Max(a.Right, b.Right) - x, Math.Max(a.Bottom, b.Bottom) - y);
+        }
+    }
+    /// <summary>
+    /// The bitmap a <c>canvas</c> element shows (Web-Pages-Plan.md WE23, Browser-Requirements WR45): a translucent live image
+    /// (<see cref="LiveFrameFormat.PremultipliedRgba"/>) its producer, a 2D context, presents frames into. The element is a
+    /// replaced box sized by its <c>width</c> and <c>height</c> attributes (300 × 150 by default) in CSS px, drawing the
+    /// latest frame stretched to its content box; without a frame it shows nothing, as a canvas no context drew.
+    /// </summary>
+    /// <remarks>
+    /// The producer draws into its own pixels and calls <see cref="Invalidate"/>, which marks the element for paint; the
+    /// document then calls <see cref="Present"/> on its thread before its next update, and the producer sets its frame there,
+    /// so many drawing calls between two frames cost one copy of what they changed. Only the element's own document draws
+    /// it: a mirrored view of the document (Mirror-Plan.md N5) carries no canvas pixels (Tech-Debt E40).
+    /// </remarks>
+    public sealed class CanvasImage
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Element, CanvasImage> ByElement = new System.Runtime.CompilerServices.ConditionalWeakTable<Element, CanvasImage>();
+
+        private int _pending;
+
+        private CanvasImage(Element element)
+        {
+            Element = element;
+            Image = new LiveImage(null, "canvas", "", LiveFrameFormat.PremultipliedRgba);
+        }
+
+        /// <summary>The canvas image of <paramref name="canvas"/>, made the first time a producer asks.</summary>
+        public static CanvasImage Of(Element canvas)
+        {
+            ArgumentNullException.ThrowIfNull(canvas);
+            return ByElement.GetValue(canvas, static e => new CanvasImage(e));
+        }
+
+        /// <summary>The canvas image of <paramref name="canvas"/> if a producer made one; null otherwise.</summary>
+        public static CanvasImage Find(Element canvas) => canvas != null && ByElement.TryGetValue(canvas, out CanvasImage image) ? image : null;
+
+        public Element Element { get; }
+
+        /// <summary>The frames shown: premultiplied RGBA, the canvas's bitmap at its size in pixels.</summary>
+        public LiveImage Image { get; }
+
+        /// <summary>
+        /// The producer's: called on the document's thread before an update after <see cref="Invalidate"/>, to set the frame
+        /// (<see cref="LiveImage.SetFrame(ReadOnlySpan{byte}, int, int, int, PixelRect)"/>) from what it drew.
+        /// </summary>
+        public Action Presenting { get; set; }
+
+        /// <summary>From the producer after drawing: the element is painted again, its frame presented first. Cheap when repeated before then.</summary>
+        public void Invalidate()
+        {
+            if (Interlocked.Exchange(ref _pending, 1) == 0)
+                Element.MarkDirty(NodeFlags.PaintDirty);
+        }
+
+        /// <summary>From the producer when its bitmap changed size: the element is laid out again.</summary>
+        public void Resized()
+        {
+            Interlocked.Exchange(ref _pending, 1);
+            Element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+        }
+
+        /// <summary>Whether the producer drew since its last frame.</summary>
+        public bool Pending => Volatile.Read(ref _pending) != 0;
+
+        /// <summary>On the document's thread before an update: the producer sets its frame if it drew since the last.</summary>
+        public void Present()
+        {
+            if (Interlocked.Exchange(ref _pending, 0) != 0)
+                Presenting?.Invoke();
         }
     }
 }

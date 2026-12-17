@@ -35,7 +35,7 @@ Four layers, each depending only on the ones below it, split into feature slices
 
 | Folder | Holds | Docs |
 |---|---|---|
-| [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`), the mirror (`BlazorNative.Mirror`), the web's HTML parser (`BlazorNative.Html`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md) |
+| [1-engine/](1-engine/README.md) | The engine (`BlazorNative`), text (`BlazorNative.Text`, the fonts), the Vulkan renderer (`BlazorNative.Vulkan`), the mirror (`BlazorNative.Mirror`), the web's HTML parser (`BlazorNative.Html`), the canvas's 2D context (`BlazorNative.Canvas`); the reference pages | [UI-Engine-Plan.md](1-engine/UI-Engine-Plan.md), [Interaction-Plan.md](1-engine/Interaction-Plan.md) |
 | [2-platforms/](2-platforms/README.md) | The platform seam (`BlazorNative.Platform`) and the platforms: Wayland, Win32, X11, Android, headless | [Cross-Platform-Plan.md](2-platforms/Cross-Platform-Plan.md) |
 | [3-framework/](3-framework/README.md) | The UI host (`BlazorNative.App`), Razor on the engine (`BlazorNative.Components`), the zip SDK | [Components-Plan.md](3-framework/Components-Plan.md) |
 | [4-apps/](4-apps/README.md) | The samples, the Android APK host, the samples' package | |

@@ -1,0 +1,27 @@
+{
+  "page": "73-canvas-paths",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,374]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[12,12,616,350]},
+    {"path":"html:0>body:0>canvas:0","tag":"canvas","box":[12,12,142,112]},
+    {"path":"html:0>body:0>canvas:1","tag":"canvas","box":[166.453125,12,192,112]},
+    {"path":"html:0>body:0>canvas:2","tag":"canvas","box":[370.90625,12,152,112]},
+    {"path":"html:0>body:0>canvas:3","tag":"canvas","box":[12,132,172,152]},
+    {"path":"html:0>body:0>canvas:4","tag":"canvas","box":[196.453125,132,162,152]},
+    {"path":"html:0>body:0>canvas:5","tag":"canvas","box":[370.90625,132,152,152]},
+    {"path":"html:0>body:0>canvas:6","tag":"canvas","box":[535.359375,132,62,42]},
+    {"path":"html:0>body:0>canvas:7","tag":"canvas","box":[12,292,242,62]},
+    {"path":"html:0>body:0>script:0","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:1","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:2","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:3","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:4","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:5","tag":"script","box":[0,0,0,0]},
+    {"path":"html:0>body:0>script:6","tag":"script","box":[0,0,0,0]}
+  ]
+}

@@ -92,6 +92,10 @@ namespace BlazorNative.Images
         private readonly HashSet<Element> _liveElements = new HashSet<Element>();
         private int _seenRegistrations;
 
+        // Canvases (Web-Pages-Plan.md WE23): the id given to each laid-out canvas element's image, presented before updates.
+        private readonly Dictionary<CanvasImage, int> _canvasIds = new Dictionary<CanvasImage, int>();
+        private List<CanvasImage> _canvasesGone;
+
         public int Count => _images.Count;
 
         /// <summary>
@@ -132,6 +136,8 @@ namespace BlazorNative.Images
         /// <remarks>While the store follows the document, an element not seen, or whose <c>src</c> changed, begins loading here.</remarks>
         public bool TryGet(Element element, out int id, out DecodedImage image)
         {
+            if (element != null && element.Tag == KnownAtoms.Canvas && element.Namespace == ElementNamespace.Html)
+                return TryGetCanvas(element, out id, out image);
             if (element != null && LiveImages.IsLive(element.GetAttribute(KnownAtoms.Src)))
                 return TryGetLive(element, out id, out image);
             if (element != null && _resources != null && (!_sourceOf.TryGetValue(element, out string loaded) || loaded != element.GetAttribute(KnownAtoms.Src)))
@@ -166,6 +172,60 @@ namespace BlazorNative.Images
             }
             image = _images[id];
             return true;
+        }
+
+        /// <summary>
+        /// A canvas element's image (<see cref="CanvasImage"/>), its latest frame presented first; false for a canvas no
+        /// producer drew, which shows nothing. Its size is its frame's, 0 × 0 before the first.
+        /// </summary>
+        private bool TryGetCanvas(Element element, out int id, out DecodedImage image)
+        {
+            if (CanvasImage.Find(element) is not { } canvas)
+            {
+                (id, image) = (-1, null);
+                return false;
+            }
+            canvas.Present();
+            if (!_canvasIds.TryGetValue(canvas, out id))
+            {
+                id = _images.Count;
+                _images.Add(new DecodedImage(0, 0, []) { Live = canvas.Image });
+                _canvasIds.Add(canvas, id);
+            }
+            image = _images[id];
+            (image.Width, image.Height) = canvas.Image.Size;
+            return true;
+        }
+
+        /// <summary>
+        /// On the document's thread, before an update: each laid-out canvas whose producer drew since its last frame
+        /// presents it (<see cref="CanvasImage.Present"/>), so the frame's renderer uploads it. A canvas no longer in the
+        /// document is forgotten, its frame's pixels released; laid out again, it is given a new id.
+        /// </summary>
+        public void PresentCanvases()
+        {
+            if (_canvasIds.Count == 0)
+                return;
+            foreach ((CanvasImage canvas, int id) in _canvasIds)
+            {
+                if (!canvas.Element.IsConnected)
+                {
+                    (_canvasesGone ??= new List<CanvasImage>()).Add(canvas);
+                    continue;
+                }
+                if (!canvas.Pending)
+                    continue;
+                canvas.Present();
+                (_images[id].Width, _images[id].Height) = canvas.Image.Size;
+            }
+            if (_canvasesGone is not { Count: > 0 } gone)
+                return;
+            foreach (CanvasImage canvas in gone)
+            {
+                _images[_canvasIds[canvas]] = new DecodedImage(0, 0, []);
+                _canvasIds.Remove(canvas);
+            }
+            gone.Clear();
         }
 
         /// <summary>
