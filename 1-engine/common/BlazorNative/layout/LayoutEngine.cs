@@ -31,7 +31,7 @@ namespace BlazorNative.Layout
             Flex = new FlexLayout(this);
             GridItems = new GridLayout(this);
             Table = new TableLayout(this);
-            Builder = new BoxTreeBuilder(diagnostics, Counters);
+            Builder = new BoxTreeBuilder(Counters);
         }
 
         public ITextPort Text { get; }

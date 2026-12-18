@@ -1,0 +1,30 @@
+{
+  "page": "79-block-in-inline",
+  "viewport": [640,420],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,166]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[8,8,480,150]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[8,8,480,68]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"Text ","lines":[[8,8,29.578125,16]]},
+    {"path":"html:0>body:0>div:0>span:0","tag":"span","box":[8,8,480,68]},
+    {"path":"html:0>body:0>div:0>span:0>#text:0","text":"before ","lines":[[37.578125,8,43.59375,16]]},
+    {"path":"html:0>body:0>div:0>span:0>em:0","tag":"em","box":[8,8,480,68]},
+    {"path":"html:0>body:0>div:0>span:0>em:0>#text:0","text":"the block","lines":[[81.171875,8,56.046875,16]]},
+    {"path":"html:0>body:0>div:0>span:0>em:0>div:0","tag":"div","box":[8,28,480,28]},
+    {"path":"html:0>body:0>div:0>span:0>em:0>div:0>#text:0","text":"a block in a span","lines":[[14,34,105.078125,16]]},
+    {"path":"html:0>body:0>div:0>span:0>em:0>#text:1","text":"and after","lines":[[8,60,55.265625,16]]},
+    {"path":"html:0>body:0>div:0>span:0>#text:1","text":" it","lines":[[63.265625,60,10.890625,16]]},
+    {"path":"html:0>body:0>div:0>#text:1","text":" ends.","lines":[[74.15625,60,38.140625,16]]},
+    {"path":"html:0>body:0>a:0","tag":"a","box":[8,80,480,28]},
+    {"path":"html:0>body:0>a:0>div:0","tag":"div","box":[8,80,480,28]},
+    {"path":"html:0>body:0>a:0>div:0>#text:0","text":"a block in a link","lines":[[14,86,95.71875,16]]},
+    {"path":"html:0>body:0>span:0","tag":"span","box":[8,112,480,30]},
+    {"path":"html:0>body:0>span:0>div:0","tag":"div","box":[8,112,480,30]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[8,142,480,16]},
+    {"path":"html:0>body:0>div:1>#text:0","text":"last line","lines":[[8,142,47.46875,16]]}
+  ]
+}

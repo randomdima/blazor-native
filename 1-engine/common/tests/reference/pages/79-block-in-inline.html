@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x420">
+<title>Block in inline</title>
+<style>
+/* A block inside an inline element breaks the inline around it (CSS 2.1 §9.2.1.1): the inline content before and after
+   the block are lines of their own, and the block takes its containing block's width (found on a dashboard whose custom
+   elements, inline by default, hold block-level shadow trees: a chart laid out at its text's width). Nested inlines break
+   too, and inline content around the block keeps its style. */
+body { margin: 8px; font-family: sans-serif; font-size: 14px; color: #111827; width: 480px; }
+.box { background: #dbeafe; border: 2px solid #1d4ed8; padding: 4px; margin: 4px 0; }
+.other { background: #fde68a; height: 30px; }
+em { color: #b91c1c; }
+</style>
+</head>
+<body>
+<div>Text <span>before <em>the block<div class="box">a block in a span</div>and after</em> it</span> ends.</div>
+<a href="#x"><div class="box">a block in a link</div></a>
+<span><div class="other"></div></span>
+<div>last line</div>
+</body>
+</html>

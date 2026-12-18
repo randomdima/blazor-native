@@ -12,7 +12,7 @@ namespace BlazorNative.Layout
     /// box, none makes nothing; a block container holds blocks or inline content, never both, so mixed children have
     /// their inline runs wrapped in anonymous blocks, and an anonymous block of collapsible white space alone is dropped.
     /// </summary>
-    internal sealed class BoxTreeBuilder(Diagnostics diagnostics, LayoutCounters counters)
+    internal sealed class BoxTreeBuilder(LayoutCounters counters)
     {
         private ImageStore _images;
 
@@ -198,12 +198,10 @@ namespace BlazorNative.Layout
                     childBox.TablePart = PartOf(display);
                     AddChildren(childBox, child, lastOrdinal);
                 }
-                if (kind == BoxKind.Inline && (child.Flags & NodeFlags.BlockInInlineReported) == 0 && childBox.Children.Exists(IsInFlowBlock))
-                {
-                    child.Flags |= NodeFlags.BlockInInlineReported;
-                    diagnostics.Warn(new SourceLocation(element.Document.Source ?? "(document)", 0, 0), "a block inside an inline element is not supported; laid out as if inline");
-                }
-                children.Add(childBox);
+                if (kind == BoxKind.Inline && childBox.Children.Exists(IsInFlowBlock))
+                    SplitAroundBlocks(children, childBox);
+                else
+                    children.Add(childBox);
                 if (_hoisted.Count > 0)
                 {
                     children.AddRange(_hoisted);
@@ -215,6 +213,41 @@ namespace BlazorNative.Layout
         }
 
         private static Node At(List<Node> nodes, int index) => index < nodes.Count ? nodes[index] : null;
+
+        private readonly List<LayoutBox> _split = new List<LayoutBox>();
+
+        /// <summary>
+        /// An inline box holding in-flow blocks, broken around them (CSS 2.1 §9.2.1.1): its inline content before, between
+        /// and after them stays in inline boxes of the element (the first its own box), and the blocks become siblings of
+        /// those, so the parent's flow wraps the inline runs in anonymous blocks and the blocks take the parent's width. An
+        /// inline parent of the element is broken the same way when its own children are placed.
+        /// </summary>
+        private void SplitAroundBlocks(List<LayoutBox> children, LayoutBox inline)
+        {
+            _split.Clear();
+            _split.AddRange(inline.Children);
+            inline.Children.Clear();
+            inline.FloatsInside = false;
+            children.Add(inline);
+            LayoutBox part = inline;
+            foreach (LayoutBox child in _split)
+            {
+                if (IsInFlowBlock(child))
+                {
+                    child.Parent = null;
+                    children.Add(child);
+                    part = null;
+                    continue;
+                }
+                if (part == null)
+                {
+                    part = Rent(BoxKind.Inline, inline.Element, inline.Style);
+                    children.Add(part);
+                }
+                Adopt(part, child);
+            }
+            _split.Clear();
+        }
 
         /// <summary>
         /// A box's children in place: an inline box takes them as they are, a flex container as items, and a block container

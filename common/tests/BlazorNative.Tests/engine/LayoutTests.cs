@@ -400,19 +400,23 @@ public class LayoutTests(ITestOutputHelper output)
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
-    /// <summary>A block inside an inline element is reported once per element, not again on every layout as until Review-Plan Q5.</summary>
+    /// <summary>
+    /// A block inside an inline element breaks the inline around it (CSS 2.1 §9.2.1.1): the block takes its containing
+    /// block's width and starts a line of its own, the inline content before and after it on lines of their own, nested
+    /// inlines too, as in Chromium (a custom element's default inline host around its shadow tree's blocks).
+    /// </summary>
     [Fact]
-    public void ABlockInAnInlineIsReportedOncePerElement()
+    public void ABlockInAnInlineBreaksTheInlineAroundIt()
     {
         (Document document, DocumentView view) = MarkupPage.Load("""
-            <!DOCTYPE html><html><head></head><body><a href="#x"><div>block</div></a><span><div>other</div></span></body></html>
+            <!DOCTYPE html><html><head><style>body { margin: 0; width: 400px; font: 16px sans-serif; } div { height: 20px; }</style></head>
+            <body><span>before<b><div id="d">block</div></b>after</span><a href="#x"><div id="e">other</div></a></body></html>
             """);
-        for (int i = 0; i < 3; i++)
-            view.Layout.Layout(document, 400, 300);
-        int reported = 0;
-        foreach (Diagnostic diagnostic in view.Layout.Diagnostics)
-            reported += diagnostic.Message.Contains("a block inside an inline element") ? 1 : 0;
-        Assert.Equal(2, reported);
+        LayoutRect d = view.Layout.BoxOf(Tree.ById(document, "d")), e = view.Layout.BoxOf(Tree.ById(document, "e"));
+        Assert.Equal(400f, d.Width / 64f);
+        Assert.Equal(400f, e.Width / 64f);
+        Assert.True(d.Y > 0, "the block starts below the line before it");
+        Assert.True(e.Y >= d.Y + d.Height + 16 * 64, "the line after the block comes between the two blocks");
     }
 
     /// <summary>

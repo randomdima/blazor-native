@@ -586,7 +586,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 - **Against Chromium:**
   - `01-boxes` and `02-text` match exactly: every element box and every text fragment, including wrapping, kerning, mixed faces, alignment, line height, `white-space: pre` with its zero-width break fragment, and `nowrap` overflow.
   - On `04-panel` everything outside its flex rows matches: the centred panel in vw and rem, the absolute badge, the fixed footer, the shrink-to-fit chips on their baselines, and the clipped paragraph's lines. The rest waits for U1.6.
-- **Not yet:** `vertical-align` other than baseline; blocks inside inline elements; floats (none of the pages needs them).
+- **Not yet:** `vertical-align` other than baseline; blocks inside inline elements (since Web-Pages-Plan WE28); floats (none of the pages needs them).
 
 **U1.6 result (done, 2026-11-29).** Flex layout produces Chromium's geometry exactly on all five reference pages, including a new page of the algorithm's corner cases.
 
