@@ -315,6 +315,45 @@ public class RazorTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A drain runs the work queued before it, not what that work queues: a chain of posts (a page's event loop posting its
+    /// next turn) once ran inside one pass until it ended, and jsfiddle drew no frame for 10 s (Jsfiddle-Plan JF6). Work
+    /// left over runs at the next drain, and an idle pump allocates nothing.
+    /// </summary>
+    [Fact]
+    public async Task ADrainRunsOnlyWhatWasQueuedBeforeItAndAnIdlePumpAllocatesNothing()
+    {
+        (Document document, _) = MarkupPage.Load(Shell);
+        var renderer = new DomRenderer(document);
+        await renderer.AddComponentAsync<Components.FocusOnRender>(document.GetElementById("app"));
+        var dispatcher = (UiDispatcher)renderer.Dispatcher;
+        SynchronizationContext context;
+        using (dispatcher.Enter())
+            context = SynchronizationContext.Current!;
+        var log = new List<int>();
+        int woken = 0;
+        dispatcher.Queued = () => woken++;
+        void Step(int n)
+        {
+            log.Add(n);
+            if (n < 3)
+                context.Post(_ => Step(n + 1), null);
+        }
+        OnAnotherThread(() => context.Post(_ => Step(1), null));
+        renderer.RunQueued();
+        Assert.Equal([1], log);
+        Assert.Equal(2, woken);
+        renderer.RunQueued();
+        renderer.RunQueued();
+        renderer.RunQueued();
+        Assert.Equal([1, 2, 3], log);
+        renderer.Pump();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            renderer.Pump();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>
     /// Runs <paramref name="action"/> on a thread of its own, never the dispatcher's: a pool thread (<c>Task.Run</c>) can be
     /// the one the dispatcher was made on, the test's, where its work runs inline (seen in full runs, 2026-12-03).
     /// </summary>

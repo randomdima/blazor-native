@@ -113,6 +113,22 @@ public class HostingModelTests
         Assert.Equal("https://blazor-native.invalid/", host.Services.GetRequiredService<BlazorNativeHostEnvironment>().BaseAddress);
     }
 
+    /// <summary>
+    /// What the host does before each frame allocates nothing while nothing happens: a focus by selector's lambda made its
+    /// closure at every pass (an idle page's 102 KiB in 20 s of jsfiddle, Jsfiddle-Plan JF6).
+    /// </summary>
+    [Fact]
+    public void AnIdleHostsPumpAllocatesNothing()
+    {
+        using BlazorNativeHost host = Start();
+        for (int i = 0; i < 10; i++)
+            Frame(host);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            host.Pump();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
     /// <summary>A start route (BLAZOR_NATIVE_START, Tech-Debt W31) is where the router starts, as a browser's address would be; one leaving the app is not.</summary>
     [Fact]
     public void AnAppStartsAtTheRouteItIsGiven()

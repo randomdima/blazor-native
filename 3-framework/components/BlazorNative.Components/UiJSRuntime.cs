@@ -149,8 +149,12 @@ public sealed class UiJSRuntime : IJSRuntime
         if (_pendingSelector is not { } selector || !LaidOut)
             return;
         _pendingSelector = null;
-        Renderer.AfterBatch(() => FocusFirst(selector));
+        FocusAfterBatch(selector);
     }
+
+    /// <remarks>Apart from <see cref="RunPending"/>, which runs every pass: a lambda capturing a local allocates its closure
+    /// where the local's scope begins, whether or not it runs.</remarks>
+    private void FocusAfterBatch(string selector) => Renderer.AfterBatch(() => FocusFirst(selector));
 
     private ValueTask<TValue> Complete<TValue>(string identifier)
     {

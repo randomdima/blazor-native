@@ -51,11 +51,18 @@ public sealed class UiDispatcher : Dispatcher
 
     public override bool CheckAccess() => Thread.CurrentThread == _thread;
 
-    /// <summary>Runs what other threads queued; on the UI thread.</summary>
+    /// <summary>
+    /// Runs what was queued before the call; on the UI thread. Work queued while it runs (a continuation of the work, a
+    /// task its page's event loop posts again) waits for the next drain, so a chain of posts cannot keep the host from
+    /// drawing: the queuing woke the host (<see cref="Queued"/>), whose next pass comes at once.
+    /// </summary>
     public void Drain()
     {
+        int count;
+        lock (_queue)
+            count = _queue.Count;
         using Scope scope = Enter();
-        while (true)
+        for (; count > 0; count--)
         {
             Action work;
             lock (_queue)

@@ -84,7 +84,7 @@ internal sealed class UiMetrics
             Console.WriteLine($"{_app}: metrics: {elapsed.TotalSeconds:F0} s at {width}x{height}: {_frames.Count} frames; " +
                 $"frame {Stats(_frames)}; stages per frame: style {_style / n:F2}, layout {_layout / n:F2}, paint {_paint / n:F2}, instances {_instances / n:F2} ms; " +
                 $"GPU {(_gpu.Count > 0 ? Stats(_gpu) : "not measured")}; image wait {Stats(_acquires)}; shown: {shown}; input to presented {(_inputs.Count > 0 ? Stats(_inputs) : "none")}; " +
-                $"{(GC.GetAllocatedBytesForCurrentThread() - _allocated) / n / 1024} KiB allocated per frame; " +
+                $"{Bytes((GC.GetAllocatedBytesForCurrentThread() - _allocated) / n)} allocated per frame; " +
                 $"GC {GC.CollectionCount(0) - _gen0}/{GC.CollectionCount(1) - _gen1}/{GC.CollectionCount(2) - _gen2} (gen 0/1/2), paused {(GC.GetTotalPauseDuration() - _gcPause).TotalMilliseconds:F0} ms; " +
                 $"JIT {jitMethods - _jitMethods} methods in {(System.Runtime.JitInfo.GetCompilationTime() - _jitTime).TotalMilliseconds:F0} ms, " +
                 $"{System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - _jitMethodsHere} of them in {(System.Runtime.JitInfo.GetCompilationTime(currentThread: true) - _jitTimeHere).TotalMilliseconds:F0} ms on the app thread; " +
@@ -111,6 +111,9 @@ internal sealed class UiMetrics
         _jitTimeHere = System.Runtime.JitInfo.GetCompilationTime(currentThread: true);
         _cpu = Environment.CpuUsage.TotalTime;
     }
+
+    /// <summary>Bytes below 10 KiB, else KiB: an idle page's few bytes a frame are not rounded away.</summary>
+    private static string Bytes(long bytes) => bytes < 10 * 1024 ? $"{bytes} B" : $"{bytes / 1024} KiB";
 
     /// <summary>Median, p90 and max in milliseconds.</summary>
     private static string Stats(List<double> values)
