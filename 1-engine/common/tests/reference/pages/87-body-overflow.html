@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<meta name="bn-state" content="scrolled scroll viewport 0 600">
+<title>Body overflow to the viewport</title>
+<style>
+/* CSS Overflow 3 §3.3: with the root's overflow visible, the body's overflow is the viewport's and the body's own is
+   visible, so a body with overflow-y: scroll around an absolutely positioned app is no scroller 0 px high: the viewport
+   scrolls the app (found on a video site's watch page, whose comments were out of reach). */
+body { margin: 0; overflow-y: scroll; font-family: sans-serif; font-size: 13px; }
+.app { position: absolute; top: 0; left: 0; right: 0; }
+.band { height: 300px; border-bottom: 4px solid #1e3a8a; }
+.a { background: #fde68a; }
+.b { background: #bfdbfe; }
+.c { background: #bbf7d0; }
+.d { background: #fecaca; }
+</style>
+</head>
+<body>
+<div class="app"><div class="band a">first</div><div class="band b">second</div><div class="band c">third</div><div class="band d">fourth</div></div>
+</body>
+</html>

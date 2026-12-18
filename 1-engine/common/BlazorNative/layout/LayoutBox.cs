@@ -175,6 +175,7 @@ namespace BlazorNative.Layout
             IntrinsicWidth = IntrinsicHeight = 0;
             HintWidth = HintHeight = -1;
             ContentBlockSize = 0;
+            OverflowToViewport = false;
             PaintFlags = 0;
             InkLeft = InkTop = InkRight = InkBottom = 0;
             TransformEntry = -1;
@@ -223,6 +224,7 @@ namespace BlazorNative.Layout
             ImageId = Garbage;
             IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
             ContentBlockSize = Garbage;
+            OverflowToViewport = true;
             PaintFlags = 0xFF;
             InkLeft = InkTop = InkRight = InkBottom = Garbage;
             TransformEntry = Garbage;
@@ -381,6 +383,18 @@ namespace BlazorNative.Layout
 
         /// <summary>The height the box's content took at its last block layout, before its own height and limits applied: a flex column's content size suggestion (CSS Flexbox §4.5).</summary>
         internal int ContentBlockSize;
+
+        /// <summary>
+        /// The box's overflow is the viewport's (CSS Overflow 3 §3.3): the root's when it is not visible, else the body's
+        /// (<see cref="BoxTreeBuilder"/> sets it); the box's own used overflow is then visible.
+        /// </summary>
+        internal bool OverflowToViewport;
+
+        /// <summary>The used <c>overflow-x</c> keyword: the computed one, visible where it went to the viewport.</summary>
+        internal int OverflowX => OverflowToViewport ? Css.CssKeywords.Visible : Style.OverflowX.Keyword;
+
+        /// <summary>The used <c>overflow-y</c> keyword (<see cref="OverflowX"/>).</summary>
+        internal int OverflowY => OverflowToViewport ? Css.CssKeywords.Visible : Style.OverflowY.Keyword;
         internal int HintWidth, HintHeight;
 
         /// <summary>The painter's classification of the box (Paint.Painter's flags): set for every box after a layout, then for the boxes of elements whose paint changed.</summary>

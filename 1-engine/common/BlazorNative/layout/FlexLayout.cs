@@ -412,7 +412,7 @@ namespace BlazorNative.Layout
             {
                 // The automatic minimum size (§4.5) of an item that is not a scroll container: the content's min-content
                 // size, capped by a specified size and by the max size.
-                bool scrolls = BlockLayout.ScrollContainer(box, row ? style.OverflowX : style.OverflowY);
+                bool scrolls = BlockLayout.ScrollContainer(box, row ? box.OverflowX : box.OverflowY);
                 int contentMin = scrolls ? 0 : row ? engine.Block.IntrinsicContentWidths(box).Min : ContentBlockSize(box, contentWidth);
                 min = Math.Min(Math.Min(contentMin, specified ?? int.MaxValue), max ?? int.MaxValue);
             }

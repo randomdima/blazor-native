@@ -61,6 +61,7 @@ namespace BlazorNative.Layout
             box.TablePart = PartOf(root.Style.Display.Keyword);
             counters.Adopted();
             AddChildren(box, root, 1);
+            PropagateOverflow(box);
             // A tree that shrank to a quarter gives back what it no longer needs, keeping twice its size for one that grows again.
             if (_pool.Count > 4 * _rented + 256)
                 _pool.RemoveRange(2 * _rented + 256, _pool.Count - (2 * _rented + 256));
@@ -71,6 +72,32 @@ namespace BlazorNative.Layout
             for (int i = _gridsRented; i < _grids.Count; i++)
                 _grids[i].Release();
             return box;
+        }
+
+        /// <summary>
+        /// CSS Overflow 3 §3.3: the root's overflow, or when it is visible on both axes an HTML root's first <c>body</c>
+        /// child's, is the viewport's (which always scrolls here), and the box it came from has visible overflow: a page
+        /// giving <c>body</c> <c>overflow-y: scroll</c> scrolls the viewport, not a body as tall as its in-flow content.
+        /// </summary>
+        private static void PropagateOverflow(LayoutBox root)
+        {
+            ComputedStyle style = root.Style;
+            if (style.OverflowX.Keyword != CssKeywords.Visible || style.OverflowY.Keyword != CssKeywords.Visible)
+            {
+                root.OverflowToViewport = true;
+                return;
+            }
+            if (root.Element is not { Tag: KnownAtoms.Html, Namespace: ElementNamespace.Html })
+                return;
+            foreach (LayoutBox child in root.Children)
+            {
+                if (child.Element is { Tag: KnownAtoms.Body, Namespace: ElementNamespace.Html } body && body.Parent == root.Element
+                    && child.Generated == PseudoElement.None)
+                {
+                    child.OverflowToViewport = child.Style.OverflowX.Keyword != CssKeywords.Visible || child.Style.OverflowY.Keyword != CssKeywords.Visible;
+                    return;
+                }
+            }
         }
 
         // Tables' structures, rented in build order as the boxes are (TableGrid).

@@ -1,0 +1,15 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+rect 0,0 640x304 #fde68aff
+border 0,0 640x304 0/0/4/0 #000000ff/#000000ff/#1e3a8aff/#000000ff none/none/solid/none
+rect 0,304 640x304 #bfdbfeff
+border 0,304 640x304 0/0/4/0 #000000ff/#000000ff/#1e3a8aff/#000000ff none/none/solid/none
+rect 0,608 640x304 #bbf7d0ff
+border 0,608 640x304 0/0/4/0 #000000ff/#000000ff/#1e3a8aff/#000000ff none/none/solid/none
+rect 0,912 640x304 #fecacaff
+border 0,912 640x304 0/0/4/0 #000000ff/#000000ff/#1e3a8aff/#000000ff none/none/solid/none
+glyphs 0,0 21x15 font Liberation Sans 400 13px #000000ff baseline 12: 73@0 76@3.50 85@6.50 86@10.75 87@17.25
+glyphs 0,304 42x15 font Liberation Sans 400 13px #000000ff baseline 316: 86@0 72@6.50 70@13.75 82@20.25 81@27.50 71@34.75
+glyphs 0,608 25x15 font Liberation Sans 400 13px #000000ff baseline 620: 87@0 75@3.50 76@10.75 85@13.75 71@18
+glyphs 0,912 33x15 font Liberation Sans 400 13px #000000ff baseline 924: 73@0 82@3.50 88@10.75 85@18 87@22.50 75@26
+partition 0 html [0,13)

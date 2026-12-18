@@ -24,7 +24,7 @@ namespace BlazorNative
                 return false;
             if (box == layout.Root)
                 return true;
-            int x = box.Style.OverflowX.Keyword, y = box.Style.OverflowY.Keyword;
+            int x = box.OverflowX, y = box.OverflowY;
             return x is CssKeywords.Auto or CssKeywords.Scroll || y is CssKeywords.Auto or CssKeywords.Scroll;
         }
 

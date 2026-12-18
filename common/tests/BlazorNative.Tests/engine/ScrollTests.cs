@@ -39,6 +39,26 @@ public class ScrollTests
         Assert.False(view.Scroll.IsScroller(Id(document, "spacer")));
     }
 
+    /// <summary>
+    /// CSS Overflow 3 §3.3: the body's overflow goes to the viewport when the root's is visible, the body then not a scroller
+    /// (found on a video site's watch page, whose body had <c>overflow-y: scroll</c> and an absolutely positioned app).
+    /// </summary>
+    [Theory]
+    [InlineData("body { overflow-y: scroll }")]
+    [InlineData("body { overflow: hidden }")]
+    public void TheBodysOverflowIsTheViewports(string rule)
+    {
+        (Document document, DocumentView view) = MarkupPage.Load($$"""
+            <!DOCTYPE html>
+            <html><head><style>body { margin: 0 } #app { position: absolute; top: 0; left: 0; right: 0 } {{rule}}</style></head>
+            <body><div id="app"><div style="height: 3000px">tall</div></div></body></html>
+            """);
+        Element body = document.DocumentElement!.FirstElementChild!.NextElementSibling!;
+        (int _, int rootY) = view.Scroll.Range(document.DocumentElement!);
+        Assert.Equal(3000 - 300, rootY);
+        Assert.False(view.Scroll.IsScroller(body));
+    }
+
     [Fact]
     public void TheWheelScrollsTheInnermostScrollerThenItsAncestorsAndOnlyRepaints()
     {

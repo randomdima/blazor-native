@@ -52,8 +52,8 @@ namespace BlazorNative.Layout
         /// An element's box whose overflow along an axis makes it a scroll container: neither <c>visible</c> nor <c>clip</c>,
         /// which clips without scrolling and, unlike <c>hidden</c>, makes no formatting context (CSS Overflow 3 §3.1).
         /// </summary>
-        public static bool ScrollContainer(LayoutBox box, CompactValue overflow)
-            => box.Element != null && overflow.Keyword is not (CssKeywords.Visible or CssKeywords.Clip);
+        public static bool ScrollContainer(LayoutBox box, int overflow)
+            => box.Element != null && overflow is not (CssKeywords.Visible or CssKeywords.Clip);
 
         /// <summary>A block establishes a new formatting context: its margins never collapse with its children's.</summary>
         public static bool EstablishesContext(LayoutBox box)
@@ -61,7 +61,7 @@ namespace BlazorNative.Layout
             ComputedStyle style = box.Style;
             return box.Parent == null || box.Kind == BoxKind.InlineBlock
                    || box.TablePart is TablePart.Table or TablePart.Cell or TablePart.Caption
-                   || ScrollContainer(box, style.OverflowX)
+                   || ScrollContainer(box, box.OverflowX)
                    || style.Position.Keyword is CssKeywords.Absolute or CssKeywords.Fixed
                    || style.MakesItems
                    || box.Parent.Style.MakesItems
@@ -279,7 +279,7 @@ namespace BlazorNative.Layout
                     // taller still grows the box unless it clips its overflow (the automatic minimum, §5.2).
                     int horizontal = box.BorderLeft + box.PaddingLeft + box.PaddingRight + box.BorderRight;
                     int fromRatio = BorderBox(style) ? Math.Max(0, (int)MathF.Round((content + horizontal) / ratio) - vertical) : (int)MathF.Round(content / ratio);
-                    height = ScrollContainer(box, style.OverflowY) ? fromRatio : Math.Max(fromRatio, contentHeight);
+                    height = ScrollContainer(box, box.OverflowY) ? fromRatio : Math.Max(fromRatio, contentHeight);
                 }
                 box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
             }
@@ -761,7 +761,7 @@ namespace BlazorNative.Layout
         /// </summary>
         public static int LastBaselineOf(LayoutBox box)
         {
-            bool scrolls = !box.Replaced && ScrollContainer(box, box.Style.OverflowX) && !box.Style.MakesItems
+            bool scrolls = !box.Replaced && ScrollContainer(box, box.OverflowX) && !box.Style.MakesItems
                            && box.Control is not (ControlKind.TextField or ControlKind.Select);
             return scrolls ? box.Height + box.MarginBottom : box.LastBaseline;
         }

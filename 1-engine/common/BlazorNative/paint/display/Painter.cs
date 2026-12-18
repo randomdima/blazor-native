@@ -394,7 +394,7 @@ namespace BlazorNative.Paint
                     if (((positioned || flexItem) && style.ZIndex.Kind == CssValueKind.Number) || (flags & Translucent) != 0
                         || style.Position.Keyword is CssKeywords.Fixed or CssKeywords.Sticky)
                         flags |= StackingContext;
-                    if (style.OverflowX.Keyword != CssKeywords.Visible)
+                    if (box.OverflowX != CssKeywords.Visible)
                         flags |= Clipping;
                 }
                 if (box.Kind == BoxKind.InlineBlock || flexItem || Layout.FloatContext.IsFloat(box))

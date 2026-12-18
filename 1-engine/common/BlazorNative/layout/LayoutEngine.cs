@@ -191,7 +191,7 @@ namespace BlazorNative.Layout
         public (int X, int Y) StickyOffset(LayoutBox box, ScrollState scroll)
         {
             LayoutBox scroller = box.Parent;
-            while (scroller != Root && (scroller.Element == null || !ScrollsOrClips(scroller.Style)))
+            while (scroller != Root && (scroller.Element == null || !ScrollsOrClips(scroller)))
                 scroller = scroller.Parent;
             LayoutBox container = box.Parent;
             while (container.Element == null)
@@ -221,8 +221,8 @@ namespace BlazorNative.Layout
             int dx = Shift(BlockLayout.Resolve(style.Left, port.Width), BlockLayout.Resolve(style.Right, port.Width), self.X, self.Width, port.X, port.Width, block.X, block.Width);
             return (dx, dy);
 
-            static bool ScrollsOrClips(Style.ComputedStyle s)
-                => s.OverflowX.Keyword is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto || s.OverflowY.Keyword is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto;
+            static bool ScrollsOrClips(LayoutBox b)
+                => b.OverflowX is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto || b.OverflowY is CssKeywords.Hidden or CssKeywords.Scroll or CssKeywords.Auto;
 
             // Along one axis: the start inset pushes the box forward to the port's start, the end inset back from its end; neither past the block.
             static int Shift(int? start, int? end, int at, int size, int portAt, int portSize, int blockAt, int blockSize)
@@ -339,7 +339,7 @@ namespace BlazorNative.Layout
                 }
                 right = Math.Max(right, x + b.Width);
                 bottom = Math.Max(bottom, y + b.Height);
-                if (b.Element != null && b.Style.OverflowX.Keyword != Css.CssKeywords.Visible)
+                if (b.Element != null && b.OverflowX != Css.CssKeywords.Visible)
                     return;                                         // it clips its own content; an anonymous block carries its parent's style, clipping nothing
                 foreach (LayoutBox child in b.Children)
                 {

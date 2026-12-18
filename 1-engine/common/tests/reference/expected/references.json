@@ -965,6 +965,16 @@
       "png_sha256": "84e4302a268945b9653ce60cbd5b1dadea9eeef73b5d25579a467334c9c67956",
       "ratio": 2,
       "viewport": [640,400]
+    },
+    "87-body-overflow": {
+      "geometry_sha256": "7e156939de3c2574c8abc4260f21db060ed5553f0f6fe006e94e1cf187c85a2c",
+      "nodes": 16,
+      "png_sha256": "bb9792e318b36bdbdd995c553a4ec6e8d9e2cbcd65b808bc00a336cfef3e6f3f",
+      "states_sha256": {
+        "scrolled": "6aae93d8d4a456403a8f24cd6f3601cea298b714645533fbcca431383c98f39a"
+      },
+      "style_sha256": "892e145f230e45114146dfdb2f3ae840e1bcec45a70fe1cb38bf3eb9a7427b76",
+      "viewport": [640,400]
     }
   },
   "preferences": {

@@ -789,7 +789,7 @@ namespace BlazorNative
         {
             for (LayoutBox b = box; b != null; b = b.Parent)
             {
-                if ((b != box || inside) && b.Element != null && (b == layout.Root || b.Style.OverflowX.Keyword != CssKeywords.Visible))
+                if ((b != box || inside) && b.Element != null && (b == layout.Root || b.OverflowX != CssKeywords.Visible))
                 {
                     (int x, int y) = Scroll.Offset(b.Element);
                     rect = rect with { X = rect.X - x * LayoutUnits.PerPixel, Y = rect.Y - y * LayoutUnits.PerPixel };
