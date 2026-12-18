@@ -135,6 +135,12 @@ namespace BlazorNative.Layout
         /// their capacity kept. The one reset path of recycled boxes (Performance-Plan.md P5).
         /// </summary>
         /// <remarks>A field added to the box is reset here too, or <c>BoxRecyclingTests</c> fails.</remarks>
+        /// <summary>
+        /// For a block taken out of an inline box that held it (<c>BoxTreeBuilder.SplitAroundBlocks</c>), and for that
+        /// inline's own box when an inline around it was broken too: the inline's box, whose element's rect takes this box's in.
+        /// </summary>
+        internal LayoutBox SplitInline;
+
         internal void Reset(BoxKind kind, Element element, ComputedStyle style, TextNode text)
         {
             Kind = kind;
@@ -153,6 +159,7 @@ namespace BlazorNative.Layout
             StaticX = StaticY = 0;
             CollapsesThrough = false;
             FloatsInside = false;
+            SplitInline = null;
             _fragments?.Clear();
             _pieces?.Clear();
             _ellipses?.Clear();

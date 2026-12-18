@@ -220,7 +220,8 @@ namespace BlazorNative.Layout
         /// An inline box holding in-flow blocks, broken around them (CSS 2.1 §9.2.1.1): its inline content before, between
         /// and after them stays in inline boxes of the element (the first its own box), and the blocks become siblings of
         /// those, so the parent's flow wraps the inline runs in anonymous blocks and the blocks take the parent's width. An
-        /// inline parent of the element is broken the same way when its own children are placed.
+        /// inline parent of the element is broken the same way when its own children are placed. Each block keeps the inline
+        /// it came from (<see cref="LayoutBox.SplitInline"/>), so the inline's rect covers it, as Chromium's does.
         /// </summary>
         private void SplitAroundBlocks(List<LayoutBox> children, LayoutBox inline)
         {
@@ -237,6 +238,11 @@ namespace BlazorNative.Layout
                     child.Parent = null;
                     children.Add(child);
                     part = null;
+                    LayoutBox owner = child;
+                    while (owner.SplitInline != null)
+                        owner = owner.SplitInline;
+                    if (owner != inline)
+                        owner.SplitInline = inline;
                     continue;
                 }
                 if (part == null)

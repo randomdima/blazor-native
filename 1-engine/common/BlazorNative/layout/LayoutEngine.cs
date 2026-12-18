@@ -389,6 +389,11 @@ namespace BlazorNative.Layout
                 _boxes[box.Element] = new LayoutRect(x, y, box.Width, box.Height);
                 _principal[box.Element] = box;
             }
+            for (LayoutBox split = box.SplitInline; split != null; split = split.SplitInline)
+            {
+                var rect = new LayoutRect(x, y, box.Width, box.Height);
+                _boxes[split.Element] = _boxes.TryGetValue(split.Element, out LayoutRect before) ? Union(before, rect) : rect;
+            }
             foreach (LayoutBox child in box.Children)
             {
                 if (child.Kind is not (BoxKind.Inline or BoxKind.Text))

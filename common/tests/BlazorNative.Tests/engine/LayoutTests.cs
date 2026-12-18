@@ -410,13 +410,17 @@ public class LayoutTests(ITestOutputHelper output)
     {
         (Document document, DocumentView view) = MarkupPage.Load("""
             <!DOCTYPE html><html><head><style>body { margin: 0; width: 400px; font: 16px sans-serif; } div { height: 20px; }</style></head>
-            <body><span>before<b><div id="d">block</div></b>after</span><a href="#x"><div id="e">other</div></a></body></html>
+            <body><span id="s">before<b id="b"><div id="d">block</div></b>after</span><a href="#x"><div id="e">other</div></a></body></html>
             """);
         LayoutRect d = view.Layout.BoxOf(Tree.ById(document, "d")), e = view.Layout.BoxOf(Tree.ById(document, "e"));
         Assert.Equal(400f, d.Width / 64f);
         Assert.Equal(400f, e.Width / 64f);
         Assert.True(d.Y > 0, "the block starts below the line before it");
         Assert.True(e.Y >= d.Y + d.Height + 16 * 64, "the line after the block comes between the two blocks");
+        // The inlines' rects cover the block they hold, the outer one its text before and after too.
+        LayoutRect s = view.Layout.BoxOf(Tree.ById(document, "s")), b = view.Layout.BoxOf(Tree.ById(document, "b"));
+        Assert.True(b.Y <= d.Y && b.Y + b.Height >= d.Y + d.Height && b.Width >= d.Width, $"b {b} d {d}");
+        Assert.True(s.Y < d.Y && s.Y + s.Height > d.Y + d.Height, $"s {s} d {d}");
     }
 
     /// <summary>
