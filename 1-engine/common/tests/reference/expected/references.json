@@ -908,6 +908,13 @@
       "style_sha256": "8d3f40231291704404430307cf557b980593dd990ba3d2a6fe5952b482e0045a",
       "svg_sha256": "c07cd97c85f5ae105a52c93d352cef93b236833990662601ab9390af533443f5",
       "viewport": [640,400]
+    },
+    "83-jpeg-webp-gif": {
+      "geometry_sha256": "49c00752d7cdca6e76f60eb30767b68ee479293623987b3048192fd1baddc9db",
+      "nodes": 29,
+      "png_sha256": "d47a17a58c7478bf9d8a3b003b7ffbf9893d06b3a15bf1dd14f093a65a38bb40",
+      "style_sha256": "12d4f30fe61e7da510b021561226624193d9e5602591450b197538dfe8bf1f11",
+      "viewport": [640,400]
     }
   },
   "preferences": {

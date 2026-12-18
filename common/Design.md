@@ -33,7 +33,7 @@ This started as os.net's UI-Plan.md (§2–§4 and §6–§8), where the engine 
 | | StbTrueTypeSharp (MIT; a C# port of stb_truetype, public domain or MIT) | TrueType parsing, glyph lookup, metrics, `kern` and GPOS pair kerning, outlines, an anti-aliasing rasteriser; no GSUB | Latin UI text needs no more; pointer-based ported C | A candidate for U1, behind the text port, or a reference for our own reader |
 | | Typography (LayoutFarm, MIT; sources only, no maintained package) | Managed OpenType reader, partial GSUB/GPOS | Licence of every file to be checked | A reference, or sources to port |
 | | HarfBuzz and HarfRust (MIT) | The reference shaping engine and its Rust port | Native or Rust; too large to port for U1 | The reference for complex-script shaping later |
-| Image decoding | Our own (ImageSharp's split licence is excluded) | — | PNG needs only inflate, which os.net's guest lacks; JPEG is larger; SVG (a subset for icons) parsed and rasterised by our own code since Hosting-Model-Plan.md HM5 | Open (§7) |
+| Image decoding | Our own (ImageSharp's split licence is excluded) | — | PNG needs only inflate, which os.net's guest lacks; JPEG, WebP and GIF written from their specifications (Web-Pages-Plan.md WE29); SVG (a subset for icons) parsed and rasterised by our own code since Hosting-Model-Plan.md HM5 | Decided; inflate's source open (§7) |
 
 **Why so much of our own:** the parts that decide performance are style matching, the cascade, the computed-style layout and incremental layout. Packages model them as interface-based or boxed object graphs. On os.net those run worst (os.net's UI-Plan §1: interface and virtual calls 4.8–7.7 ns against 0.2–0.3 ns on stock, delegates 7 ns, LINQ about 20 times as slow, until its guarded devirtualisation), and they are slower than they need be on stock .NET too. Text is ours as well: no managed shaping package meets §4's licence rule. U1 needs Latin shaping only (kerning, simple ligatures), with Unicode data generated from the Unicode Character Database. Complex scripts come later, ported from HarfBuzz or HarfRust (MIT).
 
@@ -193,7 +193,7 @@ Measured and recorded: time to first frame for a reference page (cold and warm),
 ## 7. Open decisions
 
 - **Fonts:** which sizes the default UI uses; which families join Liberation later.
-- **Image formats:** PNG only first, or PNG and JPEG; and whether inflate comes from the runtime's `System.IO.Compression` (os.net's guest lacks its native shim) or privately in the engine.
+- **Image formats:** decided 2026-12-18 (Web-Pages-Plan.md WE29): PNG, JPEG, WebP and GIF, written here. Still open: whether inflate comes from the runtime's `System.IO.Compression` (os.net's guest lacks its native shim) or privately in the engine.
 - **Glyph rasterising:** on the CPU into the atlas (the starting point), or in a compute shader later.
 - **Threads:** whether shaping and display-list building run off the UI thread, or only when measurements ask for it.
 - **Decided:** references are Chromium's (UI-Engine-Plan.md); the authoring model is Razor layered on the direct API (§2.5).

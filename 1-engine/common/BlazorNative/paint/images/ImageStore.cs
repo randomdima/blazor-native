@@ -692,18 +692,27 @@ namespace BlazorNative.Images
         /// <summary>A source as a diagnostic names it: a data: URL cut short.</summary>
         private static string Shorten(string source) => source.Length > 64 && DataUrl.Is(source) ? source[..64] + "…" : source;
 
-        /// <summary>The decoder the bytes ask for: PNG by its signature, SVG by its markup (Hosting-Model-Plan.md HM5).</summary>
+        /// <summary>
+        /// The decoder the bytes ask for: PNG, JPEG, WebP and GIF by their signatures, SVG by its markup (Hosting-Model-Plan.md
+        /// HM5), whatever type the server named, as browsers sniff images.
+        /// </summary>
         public static DecodedImage Decode(byte[] bytes)
         {
             if (PngDecoder.Recognises(bytes))
                 return PngDecoder.Decode(bytes);
+            if (JpegDecoder.Recognises(bytes))
+                return JpegDecoder.Decode(bytes);
+            if (WebPDecoder.Recognises(bytes))
+                return WebPDecoder.Decode(bytes);
+            if (GifDecoder.Recognises(bytes))
+                return GifDecoder.Decode(bytes);
             if (SvgDocument.Recognises(bytes))
             {
                 SvgDocument vector = SvgDocument.Parse(bytes);
                 (int width, int height) = vector.NaturalSize;
                 return new DecodedImage(width, height, Array.Empty<byte>()) { Vector = vector };
             }
-            throw new InvalidDataException("not an image format the engine decodes (PNG, SVG)");
+            throw new InvalidDataException("not an image format the engine decodes (PNG, JPEG, WebP, GIF, SVG)");
         }
 
         /// <summary>The image at <paramref name="url"/>: a <c>data:</c> URL's own bytes, anything else through the resource port.</summary>

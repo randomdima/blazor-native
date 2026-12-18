@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>JPEG, WebP and GIF images</title>
+<style>
+/* JPEG, WebP and GIF (Tech-Debt E44), some of the decoders' test images beside this page: baseline, progressive, 4:2:2,
+   greyscale and Adobe CMYK JPEGs; lossy, lossless, alpha and animated WebPs and a transparent GIF over a gradient; files
+   cut short (rows decoded so far, the rest transparent); an animated GIF's first frame; a WebP as a background. Images
+   drawn smaller are left out: that is the renderer's minification, not the decoders. */
+body { margin: 12px; font-family: sans-serif; font-size: 16px; color: #101010; background: #f4f5f7; }
+.row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+.under { background-color: #1e3a8a; background-image: linear-gradient(to right, #1e3a8a, #f59e0b); padding: 4px; }
+.tile { width: 120px; height: 67px; background-image: url("lossy.webp"); background-size: 60px 40px; }
+</style>
+</head>
+<body>
+<div class="row">
+<img src="baseline-420.jpg">
+<img src="progressive-420.jpg">
+<img src="baseline-422.jpg">
+<img src="grey.jpg">
+<img src="cmyk.jpg">
+</div>
+<div class="row">
+<img src="lossy.webp">
+<img src="lossy-simple.webp">
+<img src="lossless-opaque.webp">
+<img src="lossless-palette12.webp">
+</div>
+<div class="row under">
+<img src="lossless.webp">
+<img src="lossy-alpha.webp">
+<img src="animated.webp">
+<img src="truncated-lossy.webp">
+<img src="gif-transparent.gif">
+</div>
+<div class="row">
+<img src="truncated-420.jpg">
+<img src="progressive-444.jpg">
+<img src="lossy-normal.webp">
+<div class="tile"></div>
+<img src="gif-animated.gif">
+</div>
+</body>
+</html>

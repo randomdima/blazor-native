@@ -1,12 +1,14 @@
 #!/usr/bin/env -S dotnet run --file
 #:project ../../BlazorNative.Html/BlazorNative.Html.csproj
 #:property PublishAot=false
-#:property Configuration=Release
 // The HTML parser's speed against the strict parser (Web-Pages-Plan.md WE2): a generated well-formed page both accept,
 // parsed whole by each, and by the HTML parser from bytes in 16 KB pieces as a network gives them; then any pages named,
 // by the HTML parser alone. The median of the runs after a warm-up, with the bytes each parse allocates.
 //
-//   dotnet run --file 1-engine/web/tests/bench/parse-bench.cs -- [--sections N] [--runs N] [PAGE.html ...]
+//   dotnet run -c Release --file 1-engine/web/tests/bench/parse-bench.cs -- [--sections N] [--runs N] [PAGE.html ...]
+//
+// -c Release on the command line: a #:property Configuration=Release line left this program and the parser unoptimised
+// (Engineering-Notes.md, Oracles and generators).
 
 using System;
 using System.Collections.Generic;

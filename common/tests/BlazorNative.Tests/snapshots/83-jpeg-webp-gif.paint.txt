@@ -1,0 +1,60 @@
+size 640x400
+rect 0,0 640x400 #f4f5f7ff
+rect 12,162 616x98 #1e3a8aff
+gradient 12,162 616x98 line 12,211 to 628,211 stops #1e3a8aff 0, #f59e0bff 1
+clip 12,12 97x67
+  image 12,12 97x67 #0
+end clip
+clip 117,12 97x67
+  image 117,12 97x67 #1
+end clip
+clip 222,12 97x67
+  image 222,12 97x67 #2
+end clip
+clip 327,12 97x67
+  image 327,12 97x67 #3
+end clip
+clip 432,12 97x67
+  image 432,12 97x67 #4
+end clip
+clip 12,87 97x67
+  image 12,87 97x67 #5
+end clip
+clip 117,87 97x67
+  image 117,87 97x67 #6
+end clip
+clip 222,87 97x67
+  image 222,87 97x67 #7
+end clip
+clip 327,87 97x67
+  image 327,87 97x67 #8
+end clip
+clip 16,166 97x67
+  image 16,166 97x67 #9
+end clip
+clip 121,166 97x67
+  image 121,166 97x67 #10
+end clip
+clip 226,166 120x90
+  image 226,166 120x90 #11
+end clip
+clip 354,166 97x67
+  image 354,166 97x67 #12
+end clip
+clip 459,166 97x67
+  image 459,166 97x67 #13
+end clip
+clip 12,268 97x67
+  image 12,268 97x67 #14
+end clip
+clip 117,268 97x67
+  image 117,268 97x67 #15
+end clip
+clip 222,268 97x67
+  image 222,268 97x67 #16
+end clip
+tiles 327,268 120x67 #18 tile 327,268 60x40 step 60,40
+clip 455,268 120x90
+  image 455,268 120x90 #17
+end clip
+partition 0 html [0,58)
