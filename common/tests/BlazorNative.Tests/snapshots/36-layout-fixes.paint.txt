@@ -66,3 +66,4 @@ glyphs 8,50 35x15 font Liberation Sans 400 13px #111827ff baseline 62: 37@8 72@1
 rect 8,50 8x8 #ef4444ff
 rect 606,466 24x24 #f59e0bff
 partition 0 html [0,66)
+partition 1 div [65,66) in 0

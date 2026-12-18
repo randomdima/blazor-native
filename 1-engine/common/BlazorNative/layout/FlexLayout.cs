@@ -80,6 +80,16 @@ namespace BlazorNative.Layout
                 _lines.Add((items.Length, 0, -1));
             int lineCount = _lines.Count - linesMark;
 
+            // A single-line column of indefinite height takes its items' sum clamped by its min-height and max-height as its
+            // main size, and its items flex in that (§9.3 step 4, as Chromium does): under a max-height a scroller shrinks to fit.
+            if (mainSize < 0 && !row && lineCount == 1)
+            {
+                (int minHeight, int maxHeight) = HeightLimits(container);
+                int sum = HypotheticalSum(Line(items, linesMark, 0), mainGap);
+                if (sum < minHeight || sum > maxHeight)
+                    mainSize = Math.Clamp(sum, minHeight, maxHeight);
+            }
+
             int usedMain = 0;
             for (int l = 0; l < lineCount; l++)
             {
@@ -118,7 +128,7 @@ namespace BlazorNative.Layout
             }
             // An indefinite cross size is the lines' clamped by the container's min and max (§9.4 steps 8 and 15): a single
             // line takes it, and lines stretch into it (the templates' navbar, centred in its min-height).
-            (int crossMin, int crossMax) = crossSize < 0 && row ? CrossLimits(container) : (0, int.MaxValue);
+            (int crossMin, int crossMax) = crossSize < 0 && row ? HeightLimits(container) : (0, int.MaxValue);
             if (lineCount == 1 && !wrap)
                 SetLineCross(linesMark, crossSize >= 0 ? crossSize : Math.Clamp(_lines[linesMark].Cross, crossMin, Math.Max(crossMin, crossMax)));
 
@@ -208,8 +218,8 @@ namespace BlazorNative.Layout
             container.FirstBaseline = container.LastBaseline = baseline;
         }
 
-        /// <summary>A row container's content height limits from its min-height and max-height (percentages of an indefinite height as none).</summary>
-        private static (int Min, int Max) CrossLimits(LayoutBox container)
+        /// <summary>A container's content height limits from its min-height and max-height (percentages of an indefinite height as none).</summary>
+        private static (int Min, int Max) HeightLimits(LayoutBox container)
         {
             int vertical = container.BorderTop + container.PaddingTop + container.PaddingBottom + container.BorderBottom;
             return (BlockLayout.ClampHeight(container, 0, -1, vertical), BlockLayout.ClampHeight(container, int.MaxValue, -1, vertical));
@@ -293,6 +303,14 @@ namespace BlazorNative.Layout
             int sum = 0;
             foreach (FlexItem item in line)
                 sum += item.OuterTarget;
+            return sum + gap * Math.Max(0, line.Length - 1);
+        }
+
+        private static int HypotheticalSum(ReadOnlySpan<FlexItem> line, int gap)
+        {
+            int sum = 0;
+            foreach (FlexItem item in line)
+                sum += item.Hypothetical + item.MainEdges;
             return sum + gap * Math.Max(0, line.Length - 1);
         }
 
@@ -395,12 +413,22 @@ namespace BlazorNative.Layout
                 // The automatic minimum size (§4.5) of an item that is not a scroll container: the content's min-content
                 // size, capped by a specified size and by the max size.
                 bool scrolls = BlockLayout.ScrollContainer(box, row ? style.OverflowX : style.OverflowY);
-                int contentMin = scrolls ? 0 : row ? engine.Block.IntrinsicContentWidths(box).Min : ContentMainSize(box, row, contentWidth);
+                int contentMin = scrolls ? 0 : row ? engine.Block.IntrinsicContentWidths(box).Min : ContentBlockSize(box, contentWidth);
                 min = Math.Min(Math.Min(contentMin, specified ?? int.MaxValue), max ?? int.MaxValue);
             }
             item.Min = min.Value;
             item.Max = max ?? int.MaxValue;
             item.Hypothetical = Math.Clamp(item.Base, item.Min, Math.Max(item.Min, item.Max));
+        }
+
+        /// <summary>
+        /// A column item's content size suggestion (§4.5): its content's height laid out at the container's width, whatever
+        /// height it has; a replaced box's is its height there.
+        /// </summary>
+        private int ContentBlockSize(LayoutBox box, int contentWidth)
+        {
+            int height = ContentMainSize(box, row: false, contentWidth);
+            return box.Replaced ? height : box.ContentBlockSize;
         }
 
         /// <summary>The content's main size: its max-content width in a row; in a column, its height laid out at the container's width.</summary>

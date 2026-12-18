@@ -34,7 +34,14 @@ namespace BlazorNative.Layout
             Builder = new BoxTreeBuilder(Counters);
         }
 
-        public ITextPort Text { get; }
+        public ITextPort Text { get; private set; }
+
+        /// <summary>Lays text out through <paramref name="text"/> from the next pass: a document's faces changed (<see cref="BlazorNative.DocumentView"/>).</summary>
+        internal void ChangeText(ITextPort text)
+        {
+            Text = text;
+            Inline.ForgetFonts();
+        }
 
         /// <summary>The document's decoded images, for <c>img</c> boxes' intrinsic sizes; none when null.</summary>
         public Images.ImageStore Images { get; set; }

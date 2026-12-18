@@ -33,7 +33,7 @@ public class RenderTests(ITestOutputHelper output)
     [InlineData("11-transforms", 12, "Fills; Fills; Fills; Fills; Fills; Borders")]
     [InlineData("13-shadows", 18, "Shadows; Shadows; Shadows; Shadows; Shadows; Borders, Shadows; Shadows; Shadows; Borders, Shadows")]
     [InlineData("15-border-styles", 1, "Borders")]
-    [InlineData("27-rounded-clips", 19, "Fills; Fills; Fills; Fills; Fills; Fills; Borders; Fills; Fills; Fills; Fills; Fills; Gradients; Fills; Shadows; Fills; Fills")]
+    [InlineData("27-rounded-clips", 16, "Fills; Fills; Borders; Fills; Fills; Fills; Fills; Fills; Gradients; Fills; Shadows; Fills; Fills; Fills")]
     [InlineData("51-background-gradients", 4, "Gradients; Gradients, Borders; Gradients")]
     public void QuadBatchesCompileOnlyTheirKinds(string page, int batches, string quadKinds)
     {

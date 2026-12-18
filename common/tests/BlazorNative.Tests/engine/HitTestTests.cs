@@ -68,6 +68,37 @@ public class HitTestTests
     }
 
     [Fact]
+    public void LayersInsidePositionedBoxesWithZIndexAutoStackWithTheirContext()
+    {
+        // A dialog's overlay pattern: the dialog inside a positioned app (z-index auto, an inline wrapper, an inline-block),
+        // the backdrop a later sibling one z-index lower. CSS 2.2 Appendix E: the app makes no stacking context, so its
+        // positioned descendants stack in the root's, and the dialog is above the backdrop, as in Chromium.
+        (Document document, DocumentView view) = MarkupPage.Load("""
+            <!DOCTYPE html>
+            <html><head><style>
+            body { margin: 0; }
+            #app { position: absolute; top: 0; left: 0; width: 600px; height: 300px; }
+            #dialog { position: fixed; top: 20px; left: 40px; width: 200px; height: 100px; z-index: 12; }
+            #badge { display: inline-block; width: 100px; height: 40px; }
+            #pin { position: relative; z-index: 12; width: 50px; height: 20px; }
+            #backdrop { position: fixed; inset: 0; z-index: 11; }
+            #above { position: absolute; top: 200px; left: 400px; width: 50px; height: 50px; z-index: 13; }
+            #fixed { position: fixed; top: 200px; left: 380px; width: 100px; height: 80px; }
+            #inside { position: absolute; top: 0; left: 0; width: 100px; height: 80px; z-index: 99; }
+            </style></head>
+            <body><div id="app">text <span><div id="dialog"></div></span><div id="badge"><div id="pin"></div></div></div>
+            <div id="backdrop"></div><div id="above"></div><div id="fixed"><div id="inside"></div></div></body></html>
+            """);
+        DisplayList list = view.List;
+        Assert.Same(Tree.ById(document, "dialog"), list.HitTest(100, 60).Element);
+        LayoutRect pin = view.Layout.BoxOf(Tree.ById(document, "pin"));
+        Assert.Same(Tree.ById(document, "pin"), list.HitTest(pin.X / 64 + 2, pin.Y / 64 + 2).Element);   // out of an inline-block
+        Assert.Same(Tree.ById(document, "backdrop"), list.HitTest(300, 60).Element);
+        // A fixed box makes a stacking context whatever its z-index: its child's 99 counts only inside it.
+        Assert.Same(Tree.ById(document, "above"), list.HitTest(420, 220).Element);
+    }
+
+    [Fact]
     public void TextIsHitAsItsElementAndSaysSo()
     {
         (Document document, DocumentView view) = MarkupPage.Load("""

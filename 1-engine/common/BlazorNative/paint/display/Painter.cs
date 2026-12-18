@@ -390,7 +390,9 @@ namespace BlazorNative.Paint
                     bool positioned = style.Position.Keyword != CssKeywords.Static;
                     if (positioned)
                         flags |= Positioned;
-                    if (((positioned || flexItem) && style.ZIndex.Kind == CssValueKind.Number) || (flags & Translucent) != 0)
+                    // CSS Positioned Layout 3 §4.1: fixed and sticky boxes make stacking contexts whatever their z-index, as in Chromium.
+                    if (((positioned || flexItem) && style.ZIndex.Kind == CssValueKind.Number) || (flags & Translucent) != 0
+                        || style.Position.Keyword is CssKeywords.Fixed or CssKeywords.Sticky)
                         flags |= StackingContext;
                     if (style.OverflowX.Keyword != CssKeywords.Visible)
                         flags |= Clipping;
@@ -608,7 +610,10 @@ namespace BlazorNative.Paint
             int outlines = _outlines.Count, thumbs = _thumbs.Count;
             int first = _layers.Count;
             (int contentX, int contentY) = Content(box, x, y);
-            CollectLayers(box, contentX, contentY, contentX, contentY, first);
+            // A positioned box with z-index auto and an atomic box paint as if they made a stacking context, but their layers
+            // belong to the one they are in (CSS 2.2 Appendix E, steps 8 and 5), which collected them.
+            if (stackingContext || box == layout.Root)
+                CollectLayers(box, contentX, contentY, contentX, contentY, first);
             int count = _layers.Count - first;
             SortByZ(first, count);
 
@@ -651,8 +656,9 @@ namespace BlazorNative.Paint
         }
 
         /// <summary>
-        /// The descendants the context paints as layers: positioned boxes and stacking contexts, not looking inside them or
-        /// inside atomic boxes. Z orders them by z-index (auto as 0), then tree order.
+        /// The descendants the context paints as layers: positioned boxes and stacking contexts, not looking inside the
+        /// stacking contexts; inside positioned boxes with z-index auto and atomic boxes, whose layers are the context's too.
+        /// Z orders them by z-index (auto as 0), then tree order.
         /// </summary>
         private void CollectLayers(LayoutBox box, int x, int y, int containerX, int containerY, int first)
         {
@@ -679,13 +685,11 @@ namespace BlazorNative.Paint
                     }
                     int z = Math.Clamp(ZIndex(child) ?? 0, -(1 << 15), (1 << 15) - 1);
                     _layers.Add(new Layer(child, cx, cy, z * (1 << 16) + _layers.Count - first));
-                    continue;
+                    if (IsStackingContext(child))
+                        continue;
                 }
-                if (!IsAtomic(child))
-                {
-                    (int contentX, int contentY) = Content(child, cx, cy);
-                    CollectLayers(child, contentX, contentY, contentX, contentY, first);
-                }
+                (int contentX, int contentY) = Content(child, cx, cy);
+                CollectLayers(child, contentX, contentY, contentX, contentY, first);
             }
         }
 

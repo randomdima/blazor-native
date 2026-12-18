@@ -174,6 +174,7 @@ namespace BlazorNative.Layout
             ImageId = -1;
             IntrinsicWidth = IntrinsicHeight = 0;
             HintWidth = HintHeight = -1;
+            ContentBlockSize = 0;
             PaintFlags = 0;
             InkLeft = InkTop = InkRight = InkBottom = 0;
             TransformEntry = -1;
@@ -221,6 +222,7 @@ namespace BlazorNative.Layout
             WhiteSpaceOverride = Css.CssKeywords.Pre;
             ImageId = Garbage;
             IntrinsicWidth = IntrinsicHeight = HintWidth = HintHeight = -Garbage;
+            ContentBlockSize = Garbage;
             PaintFlags = 0xFF;
             InkLeft = InkTop = InkRight = InkBottom = Garbage;
             TransformEntry = Garbage;
@@ -376,6 +378,9 @@ namespace BlazorNative.Layout
         internal int WhiteSpaceOverride;
         internal int ImageId;
         internal int IntrinsicWidth, IntrinsicHeight;
+
+        /// <summary>The height the box's content took at its last block layout, before its own height and limits applied: a flex column's content size suggestion (CSS Flexbox §4.5).</summary>
+        internal int ContentBlockSize;
         internal int HintWidth, HintHeight;
 
         /// <summary>The painter's classification of the box (Paint.Painter's flags): set for every box after a layout, then for the boxes of elements whose paint changed.</summary>

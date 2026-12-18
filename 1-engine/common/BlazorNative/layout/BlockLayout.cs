@@ -257,6 +257,7 @@ namespace BlazorNative.Layout
                 contentHeight = ControlRows(box);
             else if (box.Control is ControlKind.Checkbox or ControlKind.Radio)
                 contentHeight = ToggleSize(box, vertical);
+            box.ContentBlockSize = contentHeight;
             if (box.Grid != null)
             {
                 // A table sizes its grid by its height itself, and its captions add to it (TableLayout.Layout).

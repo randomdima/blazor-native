@@ -110,10 +110,54 @@ namespace BlazorNative
         /// </summary>
         public bool RefreshSheets()
         {
-            if (Sheets == null || !Sheets.Refresh())
+            if (Sheets == null)
                 return false;
-            style.SheetsChanged(document);
+            bool changed = Sheets.Refresh();
+            if (changed)
+                style.SheetsChanged(document);
+            return RefreshFaces(changed) | changed;
+        }
+
+        private int _facesCheckedAt = -1;
+
+        /// <summary>
+        /// The document's <c>@font-face</c> faces brought up to date after its sheets changed, or a resource arrived while
+        /// a sheet has faces (one may be a face's file): a face a sheet added later, or whose file came after the first
+        /// layout, then serves its family, the text matched and laid out again (Tech-Debt S99). Whether they changed.
+        /// </summary>
+        /// <remarks>The text port the view was made with is taken as right for the sheets of the first refresh.</remarks>
+        private bool RefreshFaces(bool sheetsChanged)
+        {
+            int version = Sheets.Resources.Version;
+            bool first = _facesCheckedAt < 0;
+            if (first || (!sheetsChanged && version == _facesCheckedAt) || (!sheetsChanged && !HasFontFaces(Sheets.List)))
+            {
+                _facesCheckedAt = version;
+                return false;
+            }
+            _facesCheckedAt = version;
+            // Reported when the view was made; a source still on its way is tried again at the next arrival.
+            ITextPort text = layout.Text.ForDocument(Sheets.List, Sheets.BaseLocation, Sheets.Resources, new Diagnostics());
+            if (text.Equals(layout.Text))
+                return false;
+            layout.ChangeText(text);
+            style.FontMetrics = StyleEngine.FontMetricsOf(text);
+            // Every element's text is matched and shaped again; clean subtrees would keep their lines.
+            Element root = document.DocumentElement;
+            for (Node node = root; node != null; node = FlatTree.NextInShadow(node, root))
+                node.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            root?.MarkDirty(NodeFlags.StyleDirty);                  // ch and ex resolve through the new faces
             return true;
+        }
+
+        private static bool HasFontFaces(List<CssStyleSheet> sheets)
+        {
+            foreach (CssStyleSheet sheet in sheets)
+            {
+                if (sheet.FontFaces.Length > 0)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

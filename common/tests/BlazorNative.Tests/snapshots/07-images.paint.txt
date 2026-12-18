@@ -24,11 +24,6 @@ clip 88,77 16x16
 end clip
 rect 114,59 46x51 #ffffffff radii 6
 border 114,59 46x51 1 #d1d5dbff solid radii 6
-layer 0.5
-  clip 121,66 32x32
-    image 121,66 32x32 #1
-  end clip
-end layer
 clip 170,75 40x20
   clip 170,75 64x32
     image 170,75 64x32 #0
@@ -40,5 +35,10 @@ end clip
 clip 12,194 48x48
   image 12,194 48x48 #2
 end clip
+layer 0.5
+  clip 121,66 32x32
+    image 121,66 32x32 #1
+  end clip
+end layer
 partition 0 html [0,41)
-partition 1 img [25,30)
+partition 1 img [36,41) in 0

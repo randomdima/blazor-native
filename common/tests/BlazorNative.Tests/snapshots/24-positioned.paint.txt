@@ -37,3 +37,6 @@ rect 628,360 189x36 #c7d2feff
 rect 129,451 430x24 #fbcfe8ff
 rect 834,144 26x192 #a5f3fcff
 partition 0 html [0,37)
+partition 1 div [34,35) in 0
+partition 2 div [35,36) in 0
+partition 3 div [36,37) in 0

@@ -672,6 +672,15 @@ namespace BlazorNative.Layout
         }
 
         private const int Recent = 4;
+
+        /// <summary>Forgets the fonts and metrics matched lately: the text port changed (<see cref="LayoutEngine.ChangeText"/>).</summary>
+        internal void ForgetFonts()
+        {
+            _recentFonts.AsSpan().Fill((null, -1, false, 0));
+            _recentMetrics.AsSpan().Fill((-1, 0, default));
+            foreach (InlineLayout work in _free)
+                work.ForgetFonts();
+        }
         // Empty entries: a weight of -1 matches no style, a font of -1 no font.
         private readonly (FontFamily[] Families, int Weight, bool Italic, int Font)[] _recentFonts = [(null, -1, false, 0), (null, -1, false, 0), (null, -1, false, 0), (null, -1, false, 0)];
         private readonly (int Font, float Size, FontMetrics Metrics)[] _recentMetrics = [(-1, 0, default), (-1, 0, default), (-1, 0, default), (-1, 0, default)];

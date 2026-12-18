@@ -102,5 +102,21 @@ namespace BlazorNative.Text
 
         public ITextPort ForDocument(IReadOnlyList<CssStyleSheet> sheets, string location, IResourcePort resources, Diagnostics diagnostics)
             => Load(_port, sheets, location, resources, diagnostics);
+
+        /// <summary>Whether <paramref name="obj"/> is a scope over the same port with the same faces, in order: a document's faces did not change.</summary>
+        public override bool Equals(object obj)
+        {
+            if (obj is not FontScope other || other._port != _port || other._faces.Faces.Count != _faces.Faces.Count)
+                return false;
+            for (int i = 0; i < _faces.Faces.Count; i++)
+            {
+                FontFace a = _faces.Faces[i], b = other._faces.Faces[i];
+                if (a.Font != b.Font || a.Family != b.Family || a.Weight != b.Weight || a.MaxWeight != b.MaxWeight || a.Italic != b.Italic)
+                    return false;
+            }
+            return true;
+        }
+
+        public override int GetHashCode() => HashCode.Combine(_port, _faces.Faces.Count);
     }
 }

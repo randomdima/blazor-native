@@ -31,3 +31,4 @@ end layer
 rect 0,475 800x25 #111827ff
 partition 0 html [0,30)
 partition 1 span [26,29) in 0
+partition 2 div [29,30) in 0

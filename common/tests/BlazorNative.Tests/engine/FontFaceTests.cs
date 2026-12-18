@@ -1,3 +1,4 @@
+using BlazorNative.Dom;
 using BlazorNative.Css;
 using BlazorNative.Images;
 using BlazorNative.Layout;
@@ -99,6 +100,33 @@ public class FontFaceTests
         var scope = Assert.IsType<FontScope>(view.Layout.Text);
         Assert.Equal("Icons 400", Assert.Single(scope.Faces).ToString());
         Assert.Same(TextPorts.Vendored, scope.ForDocument([Sheet("p { color: red }", diagnostics)], null, new FileResources(), diagnostics));
+    }
+
+    /// <summary>A face a sheet adds after the first layout serves its family from the next update (Tech-Debt S99).</summary>
+    [Fact]
+    public void AFaceASheetAddsLaterServesItsFamily()
+    {
+        var diagnostics = new Diagnostics();
+        const string Markup = "<!DOCTYPE html><html><head></head><body><span id=\"s\" style=\"font-family: Icons, Liberation Mono; font-weight: 900\">\uf015\uf007\uf015</span></body></html>";
+        DocumentView view = DocumentLoader.Load(Repository.ReferencePages("late.html"), Markup, TextPorts.Vendored, new FileResources(), diagnostics)!;
+        view.Update(640, 400);
+        Assert.Same(TextPorts.Vendored, view.Layout.Text);
+        Element span = Tree.ById(view.Document, "s");
+        float before = view.Layout.BoxOf(span).Width;
+
+        Element style = view.Document.CreateElement("style");
+        style.AppendChild(view.Document.CreateText("@font-face { font-family: Icons; src: url(fa-solid-900.ttf); font-weight: 900; }"));
+        view.Document.DocumentElement!.FirstElementChild!.AppendChild(style);
+        view.Update(640, 400);
+        var scope = Assert.IsType<FontScope>(view.Layout.Text);
+        Assert.Equal("Icons 900", Assert.Single(scope.Faces).ToString());
+        Assert.Equal("Font Awesome 6 Free 900", scope.FontName(scope.MatchFont([new FontFamily("Icons")], 900, false)));
+        Assert.NotEqual(before, view.Layout.BoxOf(span).Width);              // the icons drawn from the face, not the fallback's boxes
+
+        LayoutRect laid = view.Layout.BoxOf(span);
+        view.Update(640, 400);
+        Assert.Same(scope, view.Layout.Text);                                // nothing changed: the port is kept
+        Assert.Equal(laid, view.Layout.BoxOf(span));
     }
 
     [Fact]

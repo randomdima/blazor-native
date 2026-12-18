@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Stacking through z-index auto</title>
+<style>
+/* A positioned box with z-index auto and an atomic box (an inline-block, a float, a flex item) make no stacking context:
+   their positioned descendants stack in the context they are in (CSS 2.2 Appendix E). A dialog inside a positioned app,
+   wrapped in an inline element, is above a backdrop that is a later sibling of the app with a z-index one lower. Fixed
+   boxes make a stacking context whatever their z-index (CSS Positioned Layout 3), so z-indexes inside one count only there. */
+body { margin: 0; font-family: sans-serif; font-size: 13px; }
+.app { position: absolute; top: 0; left: 0; width: 640px; height: 400px; background: #f3f4f6; }
+.dialog { position: fixed; top: 20px; left: 40px; width: 200px; height: 120px; background: #22c55e; z-index: 12; }
+.backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.4); z-index: 11; }
+.badge { display: inline-block; width: 120px; height: 40px; background: #fde68a; }
+.pin { position: relative; z-index: 12; top: 30px; width: 60px; height: 30px; background: #f97316; }
+.float { float: right; width: 120px; height: 60px; background: #bfdbfe; margin: 160px 20px 0 0; }
+.under { position: relative; z-index: -1; top: 20px; left: 40px; height: 60px; background: #a855f7; }
+.above { position: absolute; top: 200px; left: 300px; width: 120px; height: 80px; background: #ef4444; z-index: 13; }
+.fixed { position: fixed; top: 220px; left: 260px; width: 100px; height: 100px; background: #0ea5e9; }
+.inside { position: absolute; top: 10px; left: 10px; width: 140px; height: 40px; background: #1e3a8a; z-index: 99; }
+</style>
+</head>
+<body>
+<div class="app"><div class="float">float<div class="under">under</div></div>text before <span>the dialog<div class="dialog">dialog</div></span>
+<div class="badge">badge<div class="pin">pin</div></div>
+</div>
+<div class="backdrop"></div>
+<div class="above">above</div>
+<div class="fixed"><div class="inside">inside</div></div>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "page": "85-stacking-auto-z",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,0]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[0,0,640,0]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[0,0,640,400]},
+    {"path":"html:0>body:0>div:0>div:0","tag":"div","box":[500,160,120,60]},
+    {"path":"html:0>body:0>div:0>div:0>#text:0","text":"float","lines":[[500,160,24.578125,15]]},
+    {"path":"html:0>body:0>div:0>div:0>div:0","tag":"div","box":[540,195,120,60]},
+    {"path":"html:0>body:0>div:0>div:0>div:0>#text:0","text":"under","lines":[[540,195,33.25,15]]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"text before ","lines":[[0,15,65.046875,15]]},
+    {"path":"html:0>body:0>div:0>span:0","tag":"span","box":[65.046875,15,56.390625,15]},
+    {"path":"html:0>body:0>div:0>span:0>#text:0","text":"the dialog","lines":[[65.046875,15,56.390625,15]]},
+    {"path":"html:0>body:0>div:0>span:0>div:0","tag":"div","box":[40,20,200,120]},
+    {"path":"html:0>body:0>div:0>span:0>div:0>#text:0","text":"dialog","lines":[[40,20,34.703125,15]]},
+    {"path":"html:0>body:0>div:0>div:1","tag":"div","box":[125.0625,0,120,40]},
+    {"path":"html:0>body:0>div:0>div:1>#text:0","text":"badge","lines":[[125.0625,0,36.15625,15]]},
+    {"path":"html:0>body:0>div:0>div:1>div:0","tag":"div","box":[125.0625,45,60,30]},
+    {"path":"html:0>body:0>div:0>div:1>div:0>#text:0","text":"pin","lines":[[125.0625,45,17.359375,15]]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[0,0,640,400]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[300,200,120,80]},
+    {"path":"html:0>body:0>div:2>#text:0","text":"above","lines":[[300,200,35.421875,15]]},
+    {"path":"html:0>body:0>div:3","tag":"div","box":[260,220,100,100]},
+    {"path":"html:0>body:0>div:3>div:0","tag":"div","box":[270,230,140,40]},
+    {"path":"html:0>body:0>div:3>div:0>#text:0","text":"inside","lines":[[270,230,33.96875,15]]}
+  ]
+}

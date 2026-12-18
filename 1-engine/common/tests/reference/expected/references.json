@@ -915,6 +915,20 @@
       "png_sha256": "d47a17a58c7478bf9d8a3b003b7ffbf9893d06b3a15bf1dd14f093a65a38bb40",
       "style_sha256": "12d4f30fe61e7da510b021561226624193d9e5602591450b197538dfe8bf1f11",
       "viewport": [640,400]
+    },
+    "84-flex-column-limits": {
+      "geometry_sha256": "2fb48d412c07058e6bff5fcf83ae204285d9d723163107f6777fda05be7818ce",
+      "nodes": 34,
+      "png_sha256": "203c41fbfd555466d397d8de2606895e4e85f4b7bff27acf6f8912079d062912",
+      "style_sha256": "111e3d99652d4f51acf7e96566dd0b9d9534bec332cf1a2eb2594ce1001d1c38",
+      "viewport": [640,400]
+    },
+    "85-stacking-auto-z": {
+      "geometry_sha256": "884c2798a0059d7fe1888c12aac061654faf94f69974a58b7f5486ee179c464f",
+      "nodes": 26,
+      "png_sha256": "186590c7b2bedf907c34533902f79064524cb4bd7ea1a19c4b343b285ea28fdb",
+      "style_sha256": "ebf316b5f05441e1b78ba63c69e4d8e4e945933ceb23b2bee7c5bc71fb0008d7",
+      "viewport": [640,400]
     }
   },
   "preferences": {

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>Flex column limits</title>
+<style>
+/* A single-line column flex container of auto height takes its items' sum clamped by its min-height and max-height as its
+   main size, and its items flex in it (CSS Flexbox §9.3): under a max-height a scroller shrinks to fit, the pattern of a
+   dialog whose body scrolls between a fixed header and footer; under a min-height items grow. */
+body { margin: 0; font-family: sans-serif; font-size: 13px; }
+.col { display: flex; flex-direction: column; width: 140px; background: #e5e7eb; }
+.cap { max-height: 180px; }
+.dialog { position: absolute; top: 10px; left: 10px; box-sizing: border-box; padding: 12px 12px 4px; border: 2px solid #1e3a8a; }
+.plain { position: absolute; top: 10px; left: 170px; }
+.floor { position: absolute; top: 10px; left: 330px; min-height: 260px; }
+.fixed { position: fixed; top: 10px; left: 490px; max-height: 120px; }
+.static { margin: 220px 0 0 10px; max-height: 100px; }
+.head { height: 30px; background: #ef4444; flex: none; }
+.foot { height: 24px; background: #3b82f6; }
+.body { overflow-y: auto; background: #86efac; }
+.tall { height: 400px; background: #fef08a; margin: 4px; }
+.grow { flex-grow: 1; background: #c4b5fd; }
+.content { background: #fdba74; }
+</style>
+</head>
+<body>
+<div class="col cap dialog"><div class="head"></div><div class="body"><div class="tall">body</div></div><div class="foot"></div></div>
+<div class="col cap plain"><div class="head"></div><div class="body"><div class="tall">body</div></div></div>
+<div class="col floor"><div class="head"></div><div class="grow">grows</div><div class="content">stays</div></div>
+<div class="col fixed"><div class="body"><div class="tall">fixed</div></div><div class="foot"></div></div>
+<div class="col static"><div class="content">content keeps its height</div><div class="body"><div class="tall">body</div></div></div>
+</body>
+</html>
