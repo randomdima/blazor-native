@@ -498,8 +498,13 @@ namespace BlazorNative.Dom
                 bool flips = (_data.Length == 0) != string.IsNullOrEmpty(value);
                 bool parentWasEmpty = flips && Parent != null && Parent.IsEmpty;
                 _data = value ?? string.Empty;
-                MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
-                Parent?.MarkDirty(NodeFlags.LayoutDirty);
+                if (Images.SvgScene.TextChanged(Parent))
+                    MarkDirty(NodeFlags.PaintDirty);            // inside an svg: its scene's text, no CSS box (SVG-Plan.md SV6)
+                else
+                {
+                    MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                    Parent?.MarkDirty(NodeFlags.LayoutDirty);
+                }
                 if (flips)
                     Parent?.EmptinessChanged(parentWasEmpty);
                 if (FeedId != 0)

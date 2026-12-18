@@ -112,13 +112,15 @@ static class UiReference
     // markers, whose px are the engine's own; since Mirror-Plan N1 frames, whose nested documents follow the host's ratio;
     // since Hosting-Model-Plan HM7 an icon font through @font-face (ER20: sharp at any ratio); since HM5 SVG images,
     // rasterised at the ratio; since HM4 background images and gradients as tiles; since Web-Pages-Plan WE23 canvases, whose
-    // bitmaps are CSS px stretched to the device's. Form controls are left out: the pages
+    // bitmaps are CSS px stretched to the device's; since SVG-Plan SV6 inline SVG, drawn at the ratio (strokes and text
+    // from device-px computed lengths). Form controls are left out: the pages
     // style them with appearance: none, so neither draws its own parts.
     private static readonly Dictionary<string, double[]> Ratios = new[]
     {
         "01-boxes", "02-text", "03-flex", "07-images", "11-transforms", "15-border-styles", "18-calc", "21-lists", "25-triangles",
         "32-inline-radii", "34-inline-slice", "39-frames", "40-font-face", "42-svg-images",
         "49-backgrounds", "50-background-tiles", "51-background-gradients", "73-canvas-paths", "74-canvas-paint", "75-canvas-text-images",
+        "81-svg-styled", "86-svg-text-nested",
     }.ToDictionary(name => name, _ => new[] { 2, 1.5 });
 
     private const string Preferences = HeadlessChromium.Preferences;

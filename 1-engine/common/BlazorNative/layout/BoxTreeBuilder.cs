@@ -22,6 +22,9 @@ namespace BlazorNative.Layout
         /// <summary>The device pixel ratio images' natural sizes and size attributes, in CSS px, are zoomed by (<see cref="LayoutEngine.DeviceScale"/>).</summary>
         public float DeviceScale { get; set; } = 1;
 
+        /// <summary>The text port an inline svg's scene shapes its <c>text</c> elements with (SVG-Plan.md SV6).</summary>
+        public ITextPort Text { get; set; }
+
         // Scratch kept across passes: an element's child boxes, one list per depth (its children's are built meanwhile), and
         // a run of inline-level boxes, which Arrange fills and empties without building anything.
         private readonly List<List<LayoutBox>> _children = new List<List<LayoutBox>>();
@@ -654,7 +657,7 @@ namespace BlazorNative.Layout
                 box.Kind = BoxKind.InlineBlock;
             box.Replaced = true;
             SvgScene scene = SvgScene.Of(element);
-            scene.LaidOutAt(DeviceScale);
+            scene.LaidOutAt(DeviceScale, Text);
             box.ImageId = _images?.SceneImage(scene) ?? -1;
             (int width, int height) = scene.NaturalSize;
             box.IntrinsicWidth = LayoutUnits.FromPixels(width * DeviceScale);

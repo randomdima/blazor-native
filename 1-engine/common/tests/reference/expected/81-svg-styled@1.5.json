@@ -1,0 +1,16 @@
+{
+  "page": "81-svg-styled",
+  "viewport": [640,400],
+  "ratio": 1.5,
+  "geometry_viewport": [960,602],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,960,372]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[24,24,912,324]},
+    {"path":"html:0>body:0>svg:0","tag":"svg","box":[24,24,600,180]},
+    {"path":"html:0>body:0>svg:1","tag":"svg","box":[24,228,300,120]}
+  ]
+}

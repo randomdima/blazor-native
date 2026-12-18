@@ -83,10 +83,15 @@ namespace BlazorNative.Images
                         target = Layer(++depth) ?? target;
                     continue;
                 }
+                if (node.Kind == SvgNodeKind.Text)
+                {
+                    PaintText(node, own, alpha, target, diagonal, scene.Scale);
+                    continue;
+                }
                 if (style.Visibility.Keyword != CssKeywords.Visible || node.Verbs.Length == 0)
                     continue;
                 float fill = PaintAlpha(style.Fill, style) * Math.Clamp(style.FillOpacity.Number, 0, 1);
-                float strokeWidth = StrokeWidth(style, diagonal);
+                float strokeWidth = StrokeWidth(style, diagonal, scene.Scale);
                 float stroke = strokeWidth > 0 ? PaintAlpha(style.Stroke, style) * Math.Clamp(style.StrokeOpacity.Number, 0, 1) : 0;
                 bool layered = alpha < 1 && fill > 0 && stroke > 0;
                 if (!layered)
@@ -111,9 +116,9 @@ namespace BlazorNative.Images
                 if (stroke > 0)
                 {
                     BeginPath(into, PaintRgb(style.Stroke, style), stroke);
-                    if (!StrokeAsBox(node, own, strokeWidth))
+                    if (node.Dashes != null || !StrokeAsBox(node, own, strokeWidth))
                     {
-                        _path.Stroke(node.Verbs, node.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit));
+                        _path.Stroke(node.Verbs, node.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit, node.Dashes, node.DashOffset));
                         _path.Cover(false, _sink);
                     }
                 }
@@ -121,6 +126,32 @@ namespace BlazorNative.Images
                     Composite(into, target, alpha);
             }
             _sink.Canvas = null;
+        }
+
+        /// <summary>A text's runs, each in its own element's fill and stroke, the text's opacity folded into them.</summary>
+        private void PaintText(SvgNode node, Affine own, float alpha, byte[] target, float diagonal, float scale)
+        {
+            foreach (SvgTextRun run in node.Runs)
+            {
+                if (run.Source.Style is not { } style || style.Visibility.Keyword != CssKeywords.Visible || run.Verbs.Length == 0)
+                    continue;
+                ShapesPainted++;
+                float fill = PaintAlpha(style.Fill, style) * Math.Clamp(style.FillOpacity.Number, 0, 1) * alpha;
+                if (fill > 0)
+                {
+                    BeginPath(target, PaintRgb(style.Fill, style), fill);
+                    _path.Fill(run.Verbs, run.Points, own);
+                    _path.Cover(false, _sink);
+                }
+                float strokeWidth = StrokeWidth(style, diagonal, scale);
+                float stroke = strokeWidth > 0 ? PaintAlpha(style.Stroke, style) * Math.Clamp(style.StrokeOpacity.Number, 0, 1) * alpha : 0;
+                if (stroke > 0)
+                {
+                    BeginPath(target, PaintRgb(style.Stroke, style), stroke);
+                    _path.Stroke(run.Verbs, run.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit));
+                    _path.Cover(false, _sink);
+                }
+            }
         }
 
         /// <summary>Whether a node's drawn bounds meet the clip: a shape's or a whole group's outside it paints nothing there.</summary>
@@ -189,10 +220,14 @@ namespace BlazorNative.Images
             return true;
         }
 
-        internal static float StrokeWidth(ComputedStyle style, float diagonal)
+        /// <summary>
+        /// The stroke width in user units: a computed length is device px (style zooms absolute lengths by the ratio,
+        /// <paramref name="scale"/>), a percentage one of the viewport's <paramref name="diagonal"/>.
+        /// </summary>
+        internal static float StrokeWidth(ComputedStyle style, float diagonal, float scale)
         {
             CompactValue width = style.StrokeWidth;
-            float value = width.Kind == CssValueKind.Percentage ? width.Number * diagonal / 100 : width.Number;
+            float value = width.Kind == CssValueKind.Percentage ? width.Number * diagonal / 100 : width.Number / scale;
             return value > 0 && float.IsFinite(value) ? value : 0;
         }
 

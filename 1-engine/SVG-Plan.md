@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg and dashes (§9); §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -206,4 +206,22 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` 3,259 passed; `UiReferenceCheck` 122 of 122 (the reference pages' SVG and canvas frames within their budgets with the new coverage); `Templates -p:TemplatesRun=true` passed; packed. The browser's gates ran with SV4's bindings on this stage's packages (its commit).
 
 **Memory** (§6's risk): a node holds its path's verbs and points, its box, bounds and stroke properties, about 100 bytes plus 8 a point; the drawing is the content box's RGBA twice (the scene's buffer and the live image's), 3 MB for the chart, where the picture before kept its markup string, document and rasters for every distinct markup.
+
+### SV6, first part (2026-12-18): text, nested svg, dashes
+
+**Text** (`SvgText`): a `text` element is a node of its scene, its `tspan`s standing for it (their attributes and restyles mark it). Its characters, white space collapsed as `white-space: normal` does across its pieces, are shaped by the layout's text port in each piece's font (family, weight, slant and size from the computed style), from its current text position: the first value of `x`, `y`, `dx` and `dy` on the text and on each tspan (`em` and `ex` of the element's font size), an `x` starting a chunk that `text-anchor` (from attributes, inherited through the nodes) moves by its advance. Glyph outlines from the text port, placed at the pen on the alphabetic baseline, are filled (and stroked) in their piece's element's paint. The box is the union of the glyphs' cells, each its advance wide and the face's ascent and descent tall; a tspan's is its own runs'. A text node's characters changed under an SVG element mark its text and repaint, with no layout (`ATextsCharactersChangedRepaintWithoutLayout`). Hit-testing takes a text by its box. `82-svg-chart` (its labels, anchors and `dy` in ems) joins the painted pages and the geometry test; Chromium's text boxes agree to within 1.05 px: advances differ by up to about 1.2%, and a tspan placed by `x` or `dy` at a text's end is a px narrower than Chromium's, not explained (Tech-Debt E13).
+
+**Nested svg**: a group whose transform places it at its `x` and `y` and fits its viewBox into its `width` and `height` (100% of the viewport around it where absent) by its preserveAspectRatio. Its content is not clipped to it, percentages inside it still refer to the outer viewport, and `getCTM` inside it runs to the outer svg, not to it.
+
+**Dashes**: `stroke-dasharray` (an odd count repeated, a negative value or a zero sum drawing solid) and `stroke-dashoffset`, from presentation attributes, inherited through the nodes, drawn through `PathRasterizer`'s dashes (the canvas's); a dashed stroke takes the outline path, not the rectangle one.
+
+**Found and fixed: strokes at a device pixel ratio.** Computed lengths are device px (style zooms absolute lengths by the ratio), and SV2 to SV5 took `stroke-width` as user units, so strokes were twice as wide at ratio 2. The scene divides by the ratio now. `81-svg-styled` and the new `86-svg-text-nested` are rendered at 2 and 1.5 by the harness and match there.
+
+**Reference page** `86-svg-text-nested`: tspans in their own fill, weight and size, `dx` and `dy`, a new chunk by `x`, the three anchors, a `font-size` attribute below a class's rule, two nested svgs, dashed lines with an offset and a pattern of four, round caps and joins, a bevel join.
+
+**The stock chart** with its labels drawn (2,781 characters of text, which SV1 to SV5 skipped): the SVG share of the UI thread's busy samples 6.6% (4.1% at SV5 without text), the zoom step 442 elements, the longest frame 79 ms under the profiler. Alone, alternated in one session with Chromium 159 and with SV1's build: 670.0 ms against 453.2 and Chromium's 69.1, then 574.0 against 538.6 and Chromium's 58.6; the last five iterations of the second pair 249–341 ms against 239–335. The suite stays script's (W46): this plan's work does not move its time beyond the noise of the first iterations' JIT, which it does not touch.
+
+**Gates:** `Test` 3,347: 3,346 passed and `WebMirrorTests`' stalled viewer failed once (Tech-Debt S129); `UiReferenceCheck` 129 of 129 (with 82 regenerated for its svg's background, which `PaintTests` needs, and 81 and 86 at ratios 2 and 1.5); `Templates -p:TemplatesRun=true` passed; packed.
+
+**Left of SV6** (Tech-Debt E13): `use` and `symbol`, gradients and patterns, `clipPath`, `mask`, markers, `image`; `stroke-dasharray`, `-dashoffset`, `-linecap`, `-linejoin`, `-miterlimit`, `fill-rule` and `text-anchor` as CSS properties (adding them changes every reference page's style dump, so they come together); per-character text positions, `textPath`, baselines other than alphabetic. The stock chart defines six `clipPath`s it never references, and its labels draw now.
 

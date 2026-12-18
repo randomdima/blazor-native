@@ -901,11 +901,25 @@
       "svg_sha256": "285f4ec7f4adbf35fcb5126537be0e18ac05172455836318d8a842fec7e8630e",
       "viewport": [640,400]
     },
+    "81-svg-styled@1.5": {
+      "geometry_sha256": "f9710dbd167a58265dfa0da69af3956141fadebceeeb5c437b4c86fb48d94e6c",
+      "nodes": 8,
+      "png_sha256": "65c21e45aa25048e6d71138e460c86d89d40860c27d1b693e9db81273e19674d",
+      "ratio": 1.5,
+      "viewport": [640,400]
+    },
+    "81-svg-styled@2": {
+      "geometry_sha256": "3948934a9eb5b648f6b66258f93facea29cb8642c8662142b107f3b42e982b39",
+      "nodes": 8,
+      "png_sha256": "5187b06e033002eda4117a32fb0757798c74e9f79920066ff5eb10943b918c8a",
+      "ratio": 2,
+      "viewport": [640,400]
+    },
     "82-svg-chart": {
       "geometry_sha256": "8f2c3739c4fadbced8b8aaeeb120c96916bb67ef7b1ffeb3688624944fb92465",
       "nodes": 7,
       "png_sha256": "5e70ed6f16abc03bc75e17161e03785dabf5bfa307ac2c7c4a9257a50f97589e",
-      "style_sha256": "8d3f40231291704404430307cf557b980593dd990ba3d2a6fe5952b482e0045a",
+      "style_sha256": "935471e9de612646d615a3913748b6b489499f141955320d3fee9c2960f33378",
       "svg_sha256": "05d303fc427cea69d01a3308d17e4a6061d6a1233899d1c62f5b83e87e41cb72",
       "viewport": [640,400]
     },
@@ -928,6 +942,28 @@
       "nodes": 26,
       "png_sha256": "186590c7b2bedf907c34533902f79064524cb4bd7ea1a19c4b343b285ea28fdb",
       "style_sha256": "ebf316b5f05441e1b78ba63c69e4d8e4e945933ceb23b2bee7c5bc71fb0008d7",
+      "viewport": [640,400]
+    },
+    "86-svg-text-nested": {
+      "geometry_sha256": "40fefde9a351293d097460f8a45f3a2c666e76be9f60a336b44b33cd9e6b1fad",
+      "nodes": 7,
+      "png_sha256": "ec14e86c66b4b2e85fc230b5839a8c238bec059fc0eadc83352395a4da5c3c3e",
+      "style_sha256": "de926bc158b55a41e73bf7e596fce64897f9a8ef75188aa81e001b9b508f95e3",
+      "svg_sha256": "978ee3a3c1ceefda46e9e44cd1239ebba4047b0edcc38e6f4cbaf84e944cbd2d",
+      "viewport": [640,400]
+    },
+    "86-svg-text-nested@1.5": {
+      "geometry_sha256": "b9072a4b4924be0270ed0c1be4b23ad6a3e038523ca59fa8e92055638b36483c",
+      "nodes": 7,
+      "png_sha256": "ace7d46c57b0eb95b7245299ec861d42419008025d45b445364e3af03240b929",
+      "ratio": 1.5,
+      "viewport": [640,400]
+    },
+    "86-svg-text-nested@2": {
+      "geometry_sha256": "1fc13f4a19a6c87cd19a4fa494d0142df51835b9621ee1604f93e71bcac0c584",
+      "nodes": 7,
+      "png_sha256": "84e4302a268945b9653ce60cbd5b1dadea9eeef73b5d25579a467334c9c67956",
+      "ratio": 2,
       "viewport": [640,400]
     }
   },

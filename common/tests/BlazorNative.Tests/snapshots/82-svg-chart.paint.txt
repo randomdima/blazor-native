@@ -1,0 +1,7 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+rect 0,0 600x360 #ffffffff
+clip 0,0 600x360
+  image 0,0 600x360 #0
+end clip
+partition 0 html [0,5)

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG text, nested svg and dashes</title>
+<style>
+/* SVG-Plan.md SV6: text with tspans in their own fill, weight and size, moved by dx and dy and placed again by x and y,
+   text-anchor's start, middle and end on each chunk, a font-size attribute; a nested svg fitting its viewBox into its
+   width and height at x and y; dashed strokes with an offset, round caps and joins, as presentation attributes. */
+body { margin: 16px; font-family: sans-serif; background: #ffffff; }
+svg { display: block; background: #f6f8fa; }
+.label { font-size: 14px; fill: #1f2328; }
+.hot { fill: #cf222e; font-weight: bold; }
+</style>
+</head>
+<body>
+<svg width="600" height="340">
+  <text class="label" x="20" y="30">Plain text <tspan class="hot">and a bold tspan</tspan> after it</text>
+  <text class="label" x="20" y="60">Moved <tspan dx="12" dy="-6" fill="#0969da">up</tspan><tspan dy="6"> and back</tspan></text>
+  <text class="label" x="20" y="90" font-size="20">Twenty px <tspan x="300" fill="#1a7f37">a new chunk</tspan></text>
+  <line x1="300" y1="100" x2="300" y2="170" stroke="#d0d7de"></line>
+  <text class="label" x="300" y="120" text-anchor="start">start</text>
+  <text class="label" x="300" y="140" text-anchor="middle">middle</text>
+  <text class="label" x="300" y="160" text-anchor="end">end</text>
+  <svg x="20" y="110" width="120" height="60" viewBox="0 0 40 20">
+    <rect width="40" height="20" fill="#ddf4ff"></rect>
+    <circle cx="20" cy="10" r="8" fill="#0969da"></circle>
+  </svg>
+  <svg x="160" y="110" width="60" height="60" viewBox="0 0 40 20" preserveAspectRatio="xMidYMax meet">
+    <rect width="40" height="20" fill="#ffebe9"></rect>
+  </svg>
+  <g stroke="#8250df" stroke-width="4" fill="none">
+    <line x1="20" y1="200" x2="580" y2="200" stroke-dasharray="20 10"></line>
+    <line x1="20" y1="220" x2="580" y2="220" stroke-dasharray="20 10" stroke-dashoffset="15"></line>
+    <line x1="20" y1="240" x2="580" y2="240" stroke-dasharray="30 10 5 10"></line>
+    <polyline points="20,320 120,260 220,320 320,260" stroke-linecap="round" stroke-linejoin="round" stroke-width="10"></polyline>
+    <polyline points="360,320 460,260 560,320" stroke-linejoin="bevel" stroke-width="10"></polyline>
+  </g>
+</svg>
+</body>
+</html>

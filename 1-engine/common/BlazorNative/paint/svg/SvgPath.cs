@@ -163,6 +163,11 @@ namespace BlazorNative.Images
             (_x, _y) = (x, y);
         }
 
+        /// <summary>A quadratic curve from the current point, as a glyph's outline gives it.</summary>
+        public void QuadraticTo(float cx, float cy, float x, float y) => Quadratic(cx, cy, x, y);
+
+        public void ClosePath() => Close();
+
         private void Close()
         {
             Verbs.Add(SvgVerb.Close);

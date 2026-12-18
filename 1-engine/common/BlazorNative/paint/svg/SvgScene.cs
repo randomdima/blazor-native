@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Layout;
 using BlazorNative.Paint;
 using BlazorNative.Style;
 
 namespace BlazorNative.Images
 {
-    internal enum SvgNodeKind : byte { Group, Shape }
+    internal enum SvgNodeKind : byte { Group, Shape, Text }
 
     /// <summary>One rendered element of a scene: its place in the tree, its own transform and, for a shape, its path in its user units.</summary>
     internal sealed class SvgNode
@@ -39,6 +40,26 @@ namespace BlazorNative.Images
         public SvgLineJoin Join;
         public float MiterLimit = 4;
         public bool EvenOdd;
+        /// <summary>text-anchor, read from attributes and inherited through the nodes (0 start, 1 middle, 2 end) until CSS has it (SV6).</summary>
+        public byte Anchor;
+        /// <summary>stroke-dasharray in user units (null for none, or a list that sums to nothing) and stroke-dashoffset, from attributes, inherited (SV6).</summary>
+        public float[] Dashes;
+        public float DashOffset;
+        /// <summary>A <c>text</c> element's glyphs, one run per piece of its text in one element's style (<see cref="SvgText"/>).</summary>
+        public SvgTextRun[] Runs = [];
+
+        /// <summary>Whether a restyle replaced its style, or a run's element's, since it was read.</summary>
+        public bool Restyled()
+        {
+            if (!ReferenceEquals(Seen, Element.Style))
+                return true;
+            foreach (SvgTextRun run in Runs)
+            {
+                if (!ReferenceEquals(run.Seen, run.Source.Style))
+                    return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>
@@ -76,6 +97,7 @@ namespace BlazorNative.Images
         private float _scale = 1, _viewWidth = 300, _viewHeight = 150;
         private byte[] _pixels = [];
         private SvgScenePainter _painter;
+        private ITextPort _text;
 
         private SvgScene(Element root)
         {
@@ -156,7 +178,24 @@ namespace BlazorNative.Images
             if (parent is not Element { Namespace: ElementNamespace.Svg } element)
                 return false;
             if (element.IsConnected && Find(RootOf(element)) is { } scene)
+            {
                 scene._structureDirty = scene._changed = true;
+                if (scene._byElement.TryGetValue(element, out SvgNode node))
+                    node.Dirty = true;                  // its text, or a child it holds as its own
+            }
+            return true;
+        }
+
+        /// <summary>A text node's characters changed under <paramref name="parent"/>: true when that is an SVG element, whose scene reads it again and repaints.</summary>
+        internal static bool TextChanged(ParentNode parent)
+        {
+            if (parent is not Element { Namespace: ElementNamespace.Svg } element)
+                return false;
+            if (element.IsConnected && Find(RootOf(element)) is { } scene && scene._byElement.TryGetValue(element, out SvgNode node))
+            {
+                node.Dirty = scene._changed = true;
+                element.MarkDirty(NodeFlags.PaintDirty);
+            }
             return true;
         }
 
@@ -170,9 +209,17 @@ namespace BlazorNative.Images
 
         // ---- the root ----
 
+        /// <summary>The device pixel ratio: a CSS px, the user unit without a viewBox, is this many device px; computed lengths are device px.</summary>
+        internal float Scale => _scale;
+
         /// <summary>The device pixel ratio the scene's box was laid out at: user units are CSS px.</summary>
-        internal void LaidOutAt(float scale)
+        internal void LaidOutAt(float scale, ITextPort text)
         {
+            if (text != _text)
+            {
+                _text = text;
+                Invalidate();
+            }
             if (scale != _scale)
             {
                 _scale = scale;
@@ -275,11 +322,14 @@ namespace BlazorNative.Images
                 SvgNodeKind kind;
                 switch (atoms.Name(child.Tag))
                 {
-                    case "g" or "a":
+                    case "g" or "a" or "svg":
                         kind = SvgNodeKind.Group;
                         break;
                     case "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon":
                         kind = SvgNodeKind.Shape;
+                        break;
+                    case "text":
+                        kind = SvgNodeKind.Text;
                         break;
                     default:
                         continue;                       // not rendered here (defs, title, gradients), or outside the subset
@@ -292,7 +342,21 @@ namespace BlazorNative.Images
                 _byElement[child] = node;
                 if (kind == SvgNodeKind.Group)
                     AddChildren(child, index, kept);
+                else if (kind == SvgNodeKind.Text)
+                    AddTextParts(child, node);
                 node.End = _nodes.Count;
+            }
+        }
+
+        /// <summary>A text's tspans, each standing for its text node, so their attributes mark it.</summary>
+        private void AddTextParts(Element parent, SvgNode text)
+        {
+            for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                if (child.Namespace != ElementNamespace.Svg)
+                    continue;
+                _byElement[child] = text;
+                AddTextParts(child, text);
             }
         }
 
@@ -305,7 +369,7 @@ namespace BlazorNative.Images
             for (int i = _nodes.Count - 1; i >= 0; i--)
             {
                 SvgNode node = _nodes[i];
-                if (!node.Dirty && ReferenceEquals(node.Seen, node.Element.Style))
+                if (!node.Dirty && !node.Restyled())
                     continue;
                 node.Dirty = false;
                 node.Seen = node.Element.Style;
@@ -329,9 +393,16 @@ namespace BlazorNative.Images
             Element element = node.Element;
             AtomTable atoms = element.Document.Atoms;
             node.Local = Affine.Identity;
-            if (Attribute(element, atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
+            if (atoms.Name(element.Tag) == "svg")
+                node.Local = NestedViewport(element, atoms, vw, vh);
+            else if (Attribute(element, atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
                 node.Local = own;
             ReadStroke(node, atoms);
+            if (node.Kind == SvgNodeKind.Text)
+            {
+                SvgText.Lay(node, _text, _scale, vw, vh);
+                return;
+            }
             if (node.Kind != SvgNodeKind.Shape)
                 return;
             _path.Truncate(0, 0);
@@ -376,6 +447,30 @@ namespace BlazorNative.Images
             node.IsRect = atoms.Name(element.Tag) == "rect" && node.Verbs.Length == 5;
         }
 
+        /// <summary>
+        /// A nested <c>svg</c>'s new viewport (SVG 2 §8.2): moved to its x and y, its viewBox fitted into its width and height
+        /// (100% of the viewport around it where absent) by its preserveAspectRatio. Its content is not clipped to it, and
+        /// percentages inside it still refer to the outer viewport.
+        /// </summary>
+        private static Affine NestedViewport(Element element, AtomTable atoms, float vw, float vh)
+        {
+            float x = SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), y = SvgParser.Length(Attribute(element, atoms, "y"), vh, out _);
+            string w = Attribute(element, atoms, "width"), h = Attribute(element, atoms, "height");
+            float width = w == null || w.Trim() == "auto" ? vw : SvgParser.Length(w, vw, out _), height = h == null || h.Trim() == "auto" ? vh : SvgParser.Length(h, vh, out _);
+            Affine at = Affine.Translation(x, y);
+            if (SvgParser.ViewBox(Attribute(element, atoms, "viewBox")) is not var (bx, by, bw, bh))
+                return at;
+            float sx = width / bw, sy = height / bh, tx = 0, ty = 0;
+            SvgAspect aspect = SvgParser.AspectRatio(Attribute(element, atoms, "preserveAspectRatio"));
+            if (!aspect.None)
+            {
+                sx = sy = aspect.Slice ? Math.Max(sx, sy) : Math.Min(sx, sy);
+                tx = (width - bw * sx) * aspect.AlignX / 2;
+                ty = (height - bh * sy) * aspect.AlignY / 2;
+            }
+            return at.Then(new Affine(sx, 0, 0, sy, tx - bx * sx, ty - by * sy));
+        }
+
         /// <summary>Caps, joins, the miter limit and the fill rule, from the element's attribute or its parent's node.</summary>
         private void ReadStroke(SvgNode node, AtomTable atoms)
         {
@@ -390,6 +485,35 @@ namespace BlazorNative.Images
             node.MiterLimit = Number(Attribute(element, atoms, "stroke-miterlimit"), node.MiterLimit);
             if (Attribute(element, atoms, "fill-rule") is string rule)
                 node.EvenOdd = rule == "evenodd" || (rule != "nonzero" && node.EvenOdd);
+            (node.Dashes, node.DashOffset) = parent is null
+                ? (DashesOf(Attribute(Root, atoms, "stroke-dasharray"), null), Offset(Attribute(Root, atoms, "stroke-dashoffset"), 0))
+                : (parent.Dashes, parent.DashOffset);
+            node.Dashes = DashesOf(Attribute(element, atoms, "stroke-dasharray"), node.Dashes);
+            node.DashOffset = Offset(Attribute(element, atoms, "stroke-dashoffset"), node.DashOffset);
+            node.Anchor = SvgText.AnchorOf(Attribute(element, atoms, "text-anchor"), parent?.Anchor ?? SvgText.AnchorOf(Attribute(Root, atoms, "text-anchor"), 0));
+
+            // SVG 2 §13.5.7: none, or lengths; an odd count is repeated, a negative value or a sum of zero draws the stroke solid.
+            static float[] DashesOf(string value, float[] inherited)
+            {
+                if (value == null)
+                    return inherited;
+                if (value.Trim() == "none")
+                    return null;
+                string[] parts = value.Split([' ', ',', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
+                var dashes = new float[parts.Length % 2 == 0 ? parts.Length : parts.Length * 2];
+                float sum = 0;
+                for (int i = 0; i < dashes.Length; i++)
+                {
+                    float d = SvgParser.Length(parts[i % parts.Length], 0, out bool ok);
+                    if (!ok || d < 0)
+                        return inherited;
+                    sum += dashes[i] = d;
+                }
+                return sum > 0 ? dashes : null;
+            }
+
+            static float Offset(string value, float inherited)
+                => value == null ? inherited : SvgParser.Length(value, 0, out bool ok) is float o && ok ? o : inherited;
 
             static SvgLineCap Cap(string value, SvgLineCap inherited)
                 => value switch { "butt" => SvgLineCap.Butt, "round" => SvgLineCap.Round, "square" => SvgLineCap.Square, _ => inherited };
@@ -446,9 +570,28 @@ namespace BlazorNative.Images
             if (!_byElement.TryGetValue(element, out SvgNode node))
                 return false;
             ctm = viewport.Then(ToRoot(node));
-            if (Rendered(node))
-                box = (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            if (!Rendered(node))
+                return true;
+            box = node.Element == element ? (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight) : TextPartBox(node, element);
             return true;
+        }
+
+        /// <summary>A tspan's box: the union of the cells of the runs it or its descendants paint, in the text's user units.</summary>
+        private static (float, float, float, float) TextPartBox(SvgNode text, Element part)
+        {
+            bool any = false;
+            float left = 0, top = 0, right = 0, bottom = 0;
+            foreach (SvgTextRun run in text.Runs)
+            {
+                bool inside = false;
+                for (Element e = run.Source; e != null && e != text.Element; e = e.Parent as Element)
+                    inside |= e == part;
+                if (!inside)
+                    continue;
+                (left, top, right, bottom) = any ? (MathF.Min(left, run.Left), MathF.Min(top, run.Top), MathF.Max(right, run.Right), MathF.Max(bottom, run.Bottom)) : (run.Left, run.Top, run.Right, run.Bottom);
+                any = true;
+            }
+            return any ? (left, top, right - left, bottom - top) : (0, 0, 0, 0);
         }
 
         /// <summary>Whether neither <paramref name="node"/> nor an ancestor is left out of rendering: one that is has an empty box, as in Chromium.</summary>
@@ -525,8 +668,19 @@ namespace BlazorNative.Images
                 SvgNode node = _nodes[i];
                 if (node.Kind == SvgNodeKind.Shape && _rendered[i] && node.Verbs.Length > 0 && Hits(node, _toDevice[i], x, y))
                     return node.Element;
+                if (node.Kind == SvgNodeKind.Text && _rendered[i] && node.HasBox && HitsText(node, _toDevice[i], x, y) is { } hit)
+                    return hit;
             }
             return null;
+        }
+
+        /// <summary>A text is hit within its glyphs' cells (SVG 2 §11.13), as its painted and visible run's element: approximated by its box.</summary>
+        private static Element HitsText(SvgNode node, Affine device, float x, float y)
+        {
+            if (node.Element.Style is not { } style || style.PointerEvents.Keyword == CssKeywords.None || style.Visibility.Keyword != CssKeywords.Visible)
+                return null;
+            (float left, float top, float right, float bottom) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            return x >= left && x <= right && y >= top && y <= bottom ? node.Element : null;
         }
 
         private bool Hits(SvgNode node, Affine device, float x, float y)
@@ -550,7 +704,7 @@ namespace BlazorNative.Images
             };
             if (!fill && !stroke)
                 return false;
-            float width = SvgScenePainter.StrokeWidth(style, MathF.Sqrt((_viewWidth * _viewWidth + _viewHeight * _viewHeight) / 2));
+            float width = SvgScenePainter.StrokeWidth(style, MathF.Sqrt((_viewWidth * _viewWidth + _viewHeight * _viewHeight) / 2), _scale);
             float reach = width * PathRasterizer.ScaleOf(device) * MathF.Max(1, node.MiterLimit) + 1;
             (float left, float top, float right, float bottom) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
             if (x < left - reach || x > right + reach || y < top - reach || y > bottom + reach)
@@ -656,9 +810,9 @@ namespace BlazorNative.Images
                 node.Changed = false;
                 if (changed)
                     Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
-                if (node.Kind == SvgNodeKind.Shape)
+                if (node.Kind != SvgNodeKind.Group)
                 {
-                    ShapeBounds(node, _toDevice[i], diagonal);
+                    ShapeBounds(node, _toDevice[i], diagonal, _scale);
                     if (changed)
                         Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
                 }
@@ -688,14 +842,14 @@ namespace BlazorNative.Images
         }
 
         /// <summary>A shape's drawn bounds through <paramref name="device"/>: its box's corners, grown by what its stroke can reach and a pixel of anti-aliasing.</summary>
-        private static void ShapeBounds(SvgNode node, Affine device, float diagonal)
+        private static void ShapeBounds(SvgNode node, Affine device, float diagonal, float scale)
         {
             if (!node.HasBox || node.Element.Style is not { } style)
             {
                 (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (0, 0, 0, 0);
                 return;
             }
-            float width = style.Stroke.IsKeyword(CssKeywords.None) ? 0 : SvgScenePainter.StrokeWidth(style, diagonal);
+            float width = style.Stroke.IsKeyword(CssKeywords.None) ? 0 : SvgScenePainter.StrokeWidth(style, diagonal, scale);
             float reach = width / 2 * PathRasterizer.ScaleOf(device) * (node.Join == SvgLineJoin.Miter ? MathF.Max(1.5f, node.MiterLimit) : 1.5f) + 1;
             (float l, float t, float r, float b) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
             (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (l - reach, t - reach, r + reach, b + reach);
@@ -707,7 +861,7 @@ namespace BlazorNative.Images
             EnsureStructure();
             foreach (SvgNode node in _nodes)
             {
-                if (!ReferenceEquals(node.Seen, node.Element.Style))
+                if (node.Restyled())
                     return true;
             }
             return false;
