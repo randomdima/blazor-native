@@ -13,11 +13,11 @@ public class SvgSceneTests
 {
     private const int Shapes = 2000;
 
-    private static string Chart(string style = "")
+    private static string Chart(string style = "", int moved = -1, int movedX = 0)
     {
         var rects = new System.Text.StringBuilder();
         for (int i = 0; i < Shapes; i++)
-            rects.Append($"<rect x=\"{i % 50 * 8}\" y=\"{i / 50 * 7}\" width=\"6\" height=\"5\" fill=\"#0969da\"></rect>");
+            rects.Append($"<rect x=\"{(i == moved ? movedX : i % 50 * 8)}\" y=\"{i / 50 * 7}\" width=\"6\" height=\"5\" fill=\"#0969da\"></rect>");
         return $"<html><head><style>body {{ margin: 0 }} .hot rect {{ fill: #cf222e }} {style}</style></head><body>"
             + $"<svg id=\"chart\" width=\"400\" height=\"280\"><g id=\"bars\">{rects}</g></svg><p>after</p></body></html>";
     }
@@ -163,6 +163,50 @@ public class SvgSceneTests
         int renders = scene.Renders;
         Assert.Equal(id, host.SizedFor(id, 400, 280));
         Assert.Equal((renders + 1, 400, 280), (scene.Renders, host[id].Width, host[id].Height));
+    }
+
+    /// <summary>
+    /// SV5: a change repaints what it touches: one rect moved repaints the union of where it was and where it is, the
+    /// shapes there alone, and the drawing then equals one made from scratch.
+    /// </summary>
+    [Fact]
+    public void OneShapesChangeRepaintsItsAreaAloneAndMatchesAFreshDrawing()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        int painted = scene.ShapesPainted;
+        Rect(document, 60).SetAttribute(document.Atoms.Intern("x"), "83");     // from 80, 7 of row 1
+        view.Update(400, 300);
+        Draw(view, svg);
+        Paint.PixelRect damage = scene.LastDamage;
+        Assert.True(damage.Width <= 12 && damage.Height <= 8, damage.ToString());
+        Assert.True(damage.X <= 80 && damage.Right >= 89 && damage.Y <= 7 && damage.Bottom >= 12, damage.ToString());
+        Assert.InRange(scene.ShapesPainted - painted, 1, 4);
+        Assert.Equal(Fresh(Chart(moved: 60, movedX: 83)), PixelsOf(scene));
+    }
+
+    [Fact]
+    public void AGroupsOpacityRepaintsItsChildrenAndMatchesAFreshDrawing()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        Tree.ById(document, "chart").FirstElementChild!.SetAttribute(KnownAtoms.Style, "opacity: 0.5");
+        view.Update(400, 300);
+        Draw(view, svg);
+        Assert.Equal(new Paint.PixelRect(0, 0, 400, 280), scene.LastDamage);     // the bars cover most of it: the whole drawing
+        Assert.Equal(Fresh(Chart("#bars { opacity: 0.5 }")), PixelsOf(scene));
+    }
+
+    /// <summary>The same page's drawing made from scratch, as straight bytes.</summary>
+    private static byte[] Fresh(string markup)
+    {
+        (_, DocumentView view, Element svg, SvgScene scene) = Load(markup);
+        return PixelsOf(scene);
+    }
+
+    private static byte[] PixelsOf(SvgScene scene)
+    {
+        var target = new Frame();
+        scene.Image.Read(0, target);
+        return target.Pixels;
     }
 
     [Fact]

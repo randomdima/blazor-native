@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV3 done; §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -194,4 +194,16 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` 3,257 passed; `UiReferenceCheck` 122 of 122; `Templates -p:TemplatesRun=true` passed; packed. The browser on private packages of this stage: `Test` 377 of 378 (`ViewTests`' page in a view failed once, Ended for Closed, and passes alone); `Wpt` lost the timer-nesting flake, `module/evaluation-error-3.html` (passing alone twice) and SV2's `xhr/send-timeout-events.htm`.
 
 **Found:** a scene measured by the renderer at whole device px and by script's queries at layout's fractions undid each other's size at each call, reading every element again: the stock chart took 2.2 s a mean over three iterations until a size within a device px of the last stopped counting as a change (and with a viewBox, where percentages do not refer to the box, none does).
+
+### SV5 (2026-12-18): retained paint per element, a change repainting its area
+
+**Damage.** Each node keeps the device px it may paint as last drawn (its box's corners through its transform, grown by what its stroke can reach and a pixel of anti-aliasing; a group's the union of its children's). A drawing paints again only the union of the old and new bounds of the nodes read again since the last one, and everything under a group that was; the whole drawing after a resize or an insertion or removal, or when the union passes half of it. The painter clears and covers only that rectangle (`PathRasterizer.Clip`), passes over a node or group whose bounds miss it, composites layers within it, and the frame is set with it as its changed rectangle, so the renderer uploads only it. `SvgSceneTests`: one rect of 2,000 moved repaints a rectangle of at most 12 × 8 px holding where it was and where it is, one to four shapes, and the drawing then equals a fresh one of the same markup byte for byte; a group's opacity repaints the whole drawing (its bars cover it) and equals a fresh one too.
+
+**Coverage made cheaper** (in `PathRasterizer`, which the canvas shares; its tests pass unchanged): a rect, and a stroke of a rect or of a path of separate horizontal and vertical segments (a `line`, a candle's wicks) with butt or square caps, under a transform that keeps axes aligned, is covered exactly as rectangles (`CoverRect`) without its edges; a row's coverage visits only the pixels a span touched and the runs between them, each touched pixel once (a stamp per pixel), so a long stroke that turns back costs its crossings rather than its width; and the active edges stay in the last sub-scanline's order of x, so each sub-scanline's insertion sort moves little.
+
+**Measured** on the stock chart's own markup (captured from the workload's frame, 784 × 500 px, 773 elements; a throwaway program on the engine alone): a whole redraw (its first group's transform changed) 5.4–6.8 ms, from 11–16 ms at SV2; one rect's `y` changed 0.6–0.8 ms an update, layout and style included, from 11.5 ms. In the browser (the profile of SV1, under a load average of 10–15): the SVG pipeline is 4.1% of the UI thread's busy samples (11.3% at SV1, 6.5% at SV2), the zoom step ends with 442 elements, the longest frame 46 ms (74 ms at SV1). The suite's mean under the profiler was 811 ms, within the noise of the machine's load; a pan or zoom moves every element, so each such frame is a whole redraw. §2's 2% is not met: the rest is `PathRasterizer.Cover`'s 16 sub-scanlines a row, which an exact area coverage (as font rasterisers accumulate signed areas) would cut by about that factor; Tech-Debt E13 holds it.
+
+**Gates:** `Test` 3,259 passed; `UiReferenceCheck` 122 of 122 (the reference pages' SVG and canvas frames within their budgets with the new coverage); `Templates -p:TemplatesRun=true` passed; packed. The browser's gates ran with SV4's bindings on this stage's packages (its commit).
+
+**Memory** (§6's risk): a node holds its path's verbs and points, its box, bounds and stroke properties, about 100 bytes plus 8 a point; the drawing is the content box's RGBA twice (the scene's buffer and the live image's), 3 MB for the chart, where the picture before kept its markup string, document and rasters for every distinct markup.
 

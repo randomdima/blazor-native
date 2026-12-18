@@ -178,8 +178,13 @@ namespace BlazorNative.Images
         private int[] _active = new int[64];
         private float[] _crossingX = new float[64];
         private int[] _crossingDirection = new int[64];
+        private int[] _crossingEdge = new int[64];
         private float[] _area = Array.Empty<float>(), _cover = Array.Empty<float>(), _row = Array.Empty<float>();
         private int _width, _height;
+        private int _clipX0, _clipY0, _clipX1, _clipY1;
+        /// <summary>The pixels of the row being covered that a span changed, each once (by its stamp), in no order.</summary>
+        private int[] _touched = new int[64], _stamps = [];
+        private int _touchedCount, _stamp = 1;
 
         // A stroke's flattened contours in user units: points, where each contour starts, and whether it is closed.
         private float[] _xs = new float[256], _ys = new float[256];
@@ -190,9 +195,50 @@ namespace BlazorNative.Images
         public void Begin(int width, int height)
         {
             (_width, _height) = (width, height);
+            (_clipX0, _clipY0, _clipX1, _clipY1) = (0, 0, width, height);
             if (_area.Length < width + 2)
-                (_area, _cover, _row) = (new float[width + 2], new float[width + 2], new float[width + 2]);
+                (_area, _cover, _row, _stamps) = (new float[width + 2], new float[width + 2], new float[width + 2], new int[width + 2]);
             _edgeCount = 0;
+        }
+
+        /// <summary>Covers only the pixels inside <paramref name="clip"/> as well, until the next <see cref="Begin"/>.</summary>
+        public void Clip(PixelRect clip)
+            => (_clipX0, _clipY0, _clipX1, _clipY1) = (Math.Max(0, clip.X), Math.Max(0, clip.Y), Math.Min(_width, clip.Right), Math.Min(_height, clip.Bottom));
+
+        /// <summary>
+        /// Covers an axis-aligned rectangle in device px exactly, less <paramref name="hole"/> (a stroke's inside) where given,
+        /// handing <paramref name="sink"/> each row inside the clip: a fill of a rect or a stroke of one, or a straight
+        /// horizontal or vertical line, without its edges.
+        /// </summary>
+        public void CoverRect(float x0, float y0, float x1, float y1, ICoverageSink sink, (float X0, float Y0, float X1, float Y1)? hole = null)
+        {
+            int firstRow = Math.Max(_clipY0, (int)MathF.Floor(y0)), endRow = Math.Min(_clipY1, (int)MathF.Ceiling(y1));
+            int first = Math.Max(_clipX0, (int)MathF.Floor(x0)), end = Math.Min(_clipX1, (int)MathF.Ceiling(x1));
+            if (firstRow >= endRow || first >= end)
+                return;
+            for (int row = firstRow; row < endRow; row++)
+            {
+                float cy = Overlap(row, y0, y1);
+                float hy = hole is var (_, hy0, _, hy1) ? Overlap(row, hy0, hy1) : 0;
+                int last = -1, start = -1;
+                for (int x = first; x < end; x++)
+                {
+                    float coverage = Overlap(x, x0, x1) * cy;
+                    if (hy > 0 && hole is var (hx0, _, hx1, _))
+                        coverage -= Overlap(x, hx0, hx1) * hy;
+                    _row[x] = coverage > 0 ? MathF.Min(1, coverage) : 0;
+                    if (coverage > 0)
+                    {
+                        if (start < 0)
+                            start = x;
+                        last = x;
+                    }
+                }
+                if (start >= 0)
+                    sink.Row(row, start, _row.AsSpan(start, last - start + 1));
+            }
+
+            static float Overlap(int pixel, float from, float to) => MathF.Max(0, MathF.Min(pixel + 1, to) - MathF.Max(pixel, from));
         }
 
         /// <summary>Whether the path has no edge in the area: it covers nothing.</summary>
@@ -585,7 +631,7 @@ namespace BlazorNative.Images
             float top = _edges[0].Y0, bottom = 0;
             for (int i = 0; i < _edgeCount; i++)
                 bottom = MathF.Max(bottom, _edges[i].Y1);
-            int firstRow = Math.Max(0, (int)MathF.Floor(top)), endRow = Math.Min(_height, (int)MathF.Ceiling(bottom));
+            int firstRow = Math.Max(_clipY0, (int)MathF.Floor(top)), endRow = Math.Min(_clipY1, (int)MathF.Ceiling(bottom));
             int next = 0, activeCount = 0;
             const float weight = 1f / SubScanlines;
             for (int row = firstRow; row < endRow; row++)
@@ -615,6 +661,7 @@ namespace BlazorNative.Images
                         {
                             Array.Resize(ref _crossingX, crossings * 2);
                             Array.Resize(ref _crossingDirection, crossings * 2);
+                            Array.Resize(ref _crossingEdge, crossings * 2);
                         }
                         float x = edge.X0 + (y - edge.Y0) * edge.Slope;
                         int j = crossings++;
@@ -622,10 +669,16 @@ namespace BlazorNative.Images
                         {
                             _crossingX[j] = _crossingX[j - 1];
                             _crossingDirection[j] = _crossingDirection[j - 1];
+                            _crossingEdge[j] = _crossingEdge[j - 1];
                         }
                         _crossingX[j] = x;
                         _crossingDirection[j] = edge.Direction;
+                        _crossingEdge[j] = _active[i];
                     }
+                    // The active edges in this sub-scanline's order of x: the next one's is nearly the same, so its
+                    // insertion sort moves little (a long stroke that turns back crosses a row many times).
+                    if (crossings == activeCount)
+                        Array.Copy(_crossingEdge, _active, crossings);
                     int winding = 0;
                     float spanStart = 0;
                     for (int i = 0; i < crossings; i++)
@@ -641,25 +694,74 @@ namespace BlazorNative.Images
                 }
                 if (maxX < 0)
                     continue;
-                float running = 0;
-                int first = -1, last = -1;
-                for (int x = minX; x <= maxX; x++)
+                Resolve(row, minX, maxX, sink);
+            }
+        }
+
+        /// <summary>
+        /// A row's coverage from its area and cover rows, handed to <paramref name="sink"/> a run of covered pixels at a time:
+        /// only the pixels a span touched and the runs between them are visited, so a row whose crossings lie far apart (a
+        /// long thin stroke that turns back) costs its crossings, not its width.
+        /// </summary>
+        private void Touch(int x)
+        {
+            if (_stamps[x] == _stamp)
+                return;
+            _stamps[x] = _stamp;
+            if (_touchedCount == _touched.Length)
+                Array.Resize(ref _touched, _touched.Length * 2);
+            _touched[_touchedCount++] = x;
+        }
+
+        private void Resolve(int row, int minX, int maxX, ICoverageSink sink)
+        {
+            Array.Sort(_touched, 0, _touchedCount);
+            float running = 0;
+            int first = -1, last = -1, k = 0, end = Math.Min(maxX + 1, _clipX1);
+            for (int x = minX; x < end;)
+            {
+                while (k < _touchedCount && _touched[k] < x)
+                    k++;
+                float coverage;
+                int next;
+                if (k < _touchedCount && _touched[k] == x)
                 {
                     running += _cover[x];
-                    float coverage = MathF.Min(1, _area[x] + running);
-                    (_area[x], _cover[x]) = (0, 0);
-                    _row[x] = x < _width && coverage > 0 ? coverage : 0;
-                    if (x < _width && coverage > 0)
-                    {
-                        if (first < 0)
-                            first = x;
-                        last = x;
-                    }
+                    coverage = MathF.Min(1, _area[x] + running);
+                    next = x + 1;
                 }
-                (_area[maxX + 1], _cover[maxX + 1]) = (0, 0);
-                if (first >= 0)
+                else
+                {
+                    // No span changed these: each has the coverage running into it; rounding's residue is none.
+                    coverage = running > 1e-6f ? MathF.Min(1, running) : 0;
+                    next = Math.Min(end, k < _touchedCount ? _touched[k] : end);
+                }
+                if (coverage > 0)
+                {
+                    if (first < 0)
+                        first = x;
+                    for (int i = x; i < next; i++)
+                        _row[i] = coverage;
+                    last = next - 1;
+                }
+                else if (first >= 0)
+                {
                     sink.Row(row, first, _row.AsSpan(first, last - first + 1));
+                    first = -1;
+                }
+                x = next;
             }
+            for (int i = 0; i < _touchedCount; i++)
+                (_area[_touched[i]], _cover[_touched[i]]) = (0, 0);
+            (_area[maxX + 1], _cover[maxX + 1]) = (0, 0);
+            _touchedCount = 0;
+            if (++_stamp == int.MaxValue)
+            {
+                Array.Clear(_stamps);
+                _stamp = 1;
+            }
+            if (first >= 0)
+                sink.Row(row, first, _row.AsSpan(first, last - first + 1));
         }
 
         /// <summary>
@@ -668,19 +770,25 @@ namespace BlazorNative.Images
         /// </summary>
         private void Span(float x0, float x1, float weight, ref int minX, ref int maxX)
         {
-            x0 = Math.Max(x0, 0);
-            x1 = Math.Min(x1, _width);
+            x0 = Math.Max(x0, _clipX0);
+            x1 = Math.Min(x1, _clipX1);
             if (!(x1 > x0))
                 return;
             int i0 = (int)x0, i1 = (int)x1;
             if (i0 == i1)
+            {
                 _area[i0] += (x1 - x0) * weight;
+                Touch(i0);
+            }
             else
             {
                 _area[i0] += (i0 + 1 - x0) * weight;
                 _cover[i0 + 1] += weight;
                 _cover[i1] -= weight;
                 _area[i1] += (x1 - i1) * weight;
+                Touch(i0);
+                Touch(i0 + 1);
+                Touch(i1);
             }
             minX = Math.Min(minX, i0);
             maxX = Math.Max(maxX, i1);

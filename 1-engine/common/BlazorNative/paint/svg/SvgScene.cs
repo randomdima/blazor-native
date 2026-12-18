@@ -24,6 +24,12 @@ namespace BlazorNative.Images
         /// <summary>The object bounding box in the element's own user space (SVG 2 §8.10); a group's is its children's union.</summary>
         public float BoxX, BoxY, BoxWidth, BoxHeight;
         public bool HasBox;
+        /// <summary>A rect without rounded corners: covered as a rectangle where its transform keeps axes aligned (SV5).</summary>
+        public bool IsRect;
+        /// <summary>Read again since the scene was last drawn: its old and new drawn bounds are repainted (SV5).</summary>
+        public bool Changed = true;
+        /// <summary>The device px it may paint, its stroke and anti-aliasing included, as last drawn (a group's its children's union).</summary>
+        public float DrawnLeft, DrawnTop, DrawnRight, DrawnBottom;
         /// <summary>An attribute changed since its geometry was read.</summary>
         public bool Dirty = true;
         /// <summary>The style its geometry and paint were last read from: a restyle that replaced it changes the node.</summary>
@@ -64,6 +70,8 @@ namespace BlazorNative.Images
         private readonly Dictionary<Element, SvgNode> _byElement = new Dictionary<Element, SvgNode>();
         private readonly SvgPath _path = new SvgPath();
         private bool _structureDirty = true, _changed = true;
+        /// <summary>The node list was built again since the last drawing: what was removed is to be painted over too.</summary>
+        private bool _restructured;
         private int _width, _height;
         private float _scale = 1, _viewWidth = 300, _viewHeight = 150;
         private byte[] _pixels = [];
@@ -249,6 +257,7 @@ namespace BlazorNative.Images
             if (!_structureDirty)
                 return;
             _structureDirty = false;
+            _restructured = true;
             StructureBuilds++;
             var kept = new Dictionary<Element, SvgNode>(_byElement);
             _nodes.Clear();
@@ -301,6 +310,7 @@ namespace BlazorNative.Images
                 node.Dirty = false;
                 node.Seen = node.Element.Style;
                 GeometryReads++;
+                node.Changed = true;
                 any = true;
                 Read(node, vw, vh);
             }
@@ -363,6 +373,7 @@ namespace BlazorNative.Images
             node.Verbs = _path.Verbs.Count == 0 ? [] : _path.Verbs.ToArray();
             node.Points = _path.Points.Count == 0 ? [] : _path.Points.ToArray();
             node.HasBox = SvgBounds.Of(node.Verbs, node.Points, out node.BoxX, out node.BoxY, out node.BoxWidth, out node.BoxHeight);
+            node.IsRect = atoms.Name(element.Tag) == "rect" && node.Verbs.Length == 5;
         }
 
         /// <summary>Caps, joins, the miter limit and the fill rule, from the element's attribute or its parent's node.</summary>
@@ -572,6 +583,7 @@ namespace BlazorNative.Images
         {
             if (width <= 0 || height <= 0)
                 return;
+            bool whole = _structureDirty || _restructured || width != _width || height != _height;
             if (width != _width || height != _height)
             {
                 (_width, _height) = (width, height);
@@ -584,12 +596,109 @@ namespace BlazorNative.Images
             EnsureGeometry();
             int bytes = width * height * 4;
             if (_pixels.Length < bytes)
+            {
                 _pixels = new byte[bytes];
-            else
-                Array.Clear(_pixels, 0, bytes);
-            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, Viewport(width, height, _scale));
+                whole = true;
+            }
+            Affine viewport = Viewport(width, height, _scale);
+            PixelRect damage = Damage(viewport, width, height, whole || _restructured);
+            _restructured = false;
+            if (damage.Width <= 0 || damage.Height <= 0)
+                return;
+            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, viewport, damage);
             Renders++;
-            Image.SetFrame(_pixels, width, height, width * 4);
+            LastDamage = damage;
+            Image.SetFrame(_pixels, width, height, width * 4, damage);
+        }
+
+        /// <summary>The device px the last drawing painted again: the whole drawing, or the bounds a change touched (SV5).</summary>
+        public PixelRect LastDamage { get; private set; }
+
+        /// <summary>How many shapes the scene's drawings covered: a change repaints only those its damage meets (SV5).</summary>
+        public int ShapesPainted => _painter?.ShapesPainted ?? 0;
+
+        /// <summary>The viewport's normalised diagonal in user units (SVG 2 §8.9), which a percentage stroke width refers to.</summary>
+        internal float Diagonal
+        {
+            get
+            {
+                (float w, float h) = UserViewport();
+                return MathF.Sqrt((w * w + h * h) / 2);
+            }
+        }
+
+        /// <summary>
+        /// Every node's drawn bounds brought up to date, and what is to be painted again (SV5): the whole drawing after a
+        /// resize or an insertion or removal, else the union of the old and new bounds of every node read again since the
+        /// last drawing and of everything under a group that was; past half the drawing, the whole of it.
+        /// </summary>
+        private PixelRect Damage(Affine viewport, int width, int height, bool whole)
+        {
+            int count = _nodes.Count;
+            if (_toDevice.Length < count)
+                (_rendered, _toDevice) = (new bool[count * 2], new Affine[count * 2]);
+            float left = float.PositiveInfinity, top = float.PositiveInfinity, right = float.NegativeInfinity, bottom = float.NegativeInfinity;
+            void Add(float l, float t, float r, float b)
+            {
+                if (!(r > l) || !(b > t))
+                    return;
+                (left, top, right, bottom) = (MathF.Min(left, l), MathF.Min(top, t), MathF.Max(right, r), MathF.Max(bottom, b));
+            }
+            float diagonal = Diagonal;
+            int changedUntil = -1;
+            for (int i = 0; i < count; i++)
+            {
+                SvgNode node = _nodes[i];
+                _toDevice[i] = (node.Parent < 0 ? viewport : _toDevice[node.Parent]).Then(node.Local);
+                bool changed = whole || node.Changed || i < changedUntil;
+                if (node.Changed && node.Kind == SvgNodeKind.Group)
+                    changedUntil = Math.Max(changedUntil, node.End);
+                node.Changed = false;
+                if (changed)
+                    Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
+                if (node.Kind == SvgNodeKind.Shape)
+                {
+                    ShapeBounds(node, _toDevice[i], diagonal);
+                    if (changed)
+                        Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
+                }
+            }
+            for (int i = count - 1; i >= 0; i--)        // a group's bounds: its children's, which come after it
+            {
+                SvgNode group = _nodes[i];
+                if (group.Kind != SvgNodeKind.Group)
+                    continue;
+                (group.DrawnLeft, group.DrawnTop, group.DrawnRight, group.DrawnBottom) = (float.PositiveInfinity, float.PositiveInfinity, float.NegativeInfinity, float.NegativeInfinity);
+                for (int c = i + 1; c < group.End; c = _nodes[c].End)
+                {
+                    SvgNode child = _nodes[c];
+                    (group.DrawnLeft, group.DrawnTop) = (MathF.Min(group.DrawnLeft, child.DrawnLeft), MathF.Min(group.DrawnTop, child.DrawnTop));
+                    (group.DrawnRight, group.DrawnBottom) = (MathF.Max(group.DrawnRight, child.DrawnRight), MathF.Max(group.DrawnBottom, child.DrawnBottom));
+                }
+            }
+            if (whole)
+                return new PixelRect(0, 0, width, height);
+            int x0 = Math.Max(0, (int)MathF.Floor(left)), y0 = Math.Max(0, (int)MathF.Floor(top));
+            int x1 = Math.Min(width, (int)MathF.Ceiling(right)), y1 = Math.Min(height, (int)MathF.Ceiling(bottom));
+            if (x1 <= x0 || y1 <= y0)
+                return default;
+            if ((long)(x1 - x0) * (y1 - y0) * 2 > (long)width * height)
+                return new PixelRect(0, 0, width, height);
+            return new PixelRect(x0, y0, x1 - x0, y1 - y0);
+        }
+
+        /// <summary>A shape's drawn bounds through <paramref name="device"/>: its box's corners, grown by what its stroke can reach and a pixel of anti-aliasing.</summary>
+        private static void ShapeBounds(SvgNode node, Affine device, float diagonal)
+        {
+            if (!node.HasBox || node.Element.Style is not { } style)
+            {
+                (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (0, 0, 0, 0);
+                return;
+            }
+            float width = style.Stroke.IsKeyword(CssKeywords.None) ? 0 : SvgScenePainter.StrokeWidth(style, diagonal);
+            float reach = width / 2 * PathRasterizer.ScaleOf(device) * (node.Join == SvgLineJoin.Miter ? MathF.Max(1.5f, node.MiterLimit) : 1.5f) + 1;
+            (float l, float t, float r, float b) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (l - reach, t - reach, r + reach, b + reach);
         }
 
         /// <summary>Whether a restyle replaced any element's style since the scene was drawn.</summary>
