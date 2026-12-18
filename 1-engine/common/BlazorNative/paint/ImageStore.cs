@@ -132,6 +132,65 @@ namespace BlazorNative.Images
             return own;
         }
 
+        /// <summary>
+        /// Forgets what was adopted from stores not in <paramref name="kept"/>, and the rasters made of it: the frames whose
+        /// documents they belong to are gone or show another. Their ids draw nothing from now on (ids only grow) and the
+        /// renderer frees their textures (<see cref="TakeReleased"/>).
+        /// </summary>
+        /// <remarks>Without it the host's store held every store its frames ever showed, and through each its document: a
+        /// browser's left pages, their scripts and compiled code included (blazor-native-browser Tech-Debt J38).</remarks>
+        public void ForgetAdoptedExcept(HashSet<ImageStore> kept)
+        {
+            if (_adopted is not { Count: > 0 })
+                return;
+            List<(ImageStore, int)> gone = null;
+            foreach (((ImageStore Store, int Id) key, int _) in _adopted)
+            {
+                if (!kept.Contains(key.Store))
+                    (gone ??= new List<(ImageStore, int)>()).Add(key);
+            }
+            if (gone == null)
+                return;
+            foreach ((ImageStore, int) key in gone)
+            {
+                _adopted.Remove(key, out int own);
+                Release(own);
+                if (_rastersOf.Remove(own, out List<int> rasters))
+                {
+                    foreach (int raster in rasters)
+                        Release(raster);
+                }
+            }
+            List<(int, int, int)> sizes = null;
+            foreach (((int Image, int, int) key, int _) in _rasters)
+            {
+                if (_images[key.Image] == Released)
+                    (sizes ??= new List<(int, int, int)>()).Add(key);
+            }
+            foreach ((int, int, int) key in sizes ?? [])
+                _rasters.Remove(key);
+        }
+
+        /// <summary>What a released id holds: nothing to draw.</summary>
+        private static readonly DecodedImage Released = new DecodedImage(0, 0, []);
+        private List<int> _released;
+
+        private void Release(int id)
+        {
+            _images[id] = Released;
+            (_released ??= new List<int>()).Add(id);
+        }
+
+        /// <summary>For the renderer: moves the ids released since the last call (a gone canvas, an adoption forgotten) into <paramref name="ids"/>, whose textures it frees.</summary>
+        public bool TakeReleased(List<int> ids)
+        {
+            if (_released is not { Count: > 0 } released)
+                return false;
+            ids.AddRange(released);
+            released.Clear();
+            return true;
+        }
+
         /// <summary>The image <paramref name="element"/> shows, decoded: its id; false when it has none (no source, still loading, or broken).</summary>
         /// <remarks>While the store follows the document, an element not seen, or whose <c>src</c> changed, begins loading here.</remarks>
         public bool TryGet(Element element, out int id, out DecodedImage image)
@@ -222,7 +281,7 @@ namespace BlazorNative.Images
                 return;
             foreach (CanvasImage canvas in gone)
             {
-                _images[_canvasIds[canvas]] = new DecodedImage(0, 0, []);
+                Release(_canvasIds[canvas]);
                 _canvasIds.Remove(canvas);
             }
             gone.Clear();

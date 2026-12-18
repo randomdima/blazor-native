@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using BlazorNative.Dom;
 using BlazorNative.Images;
@@ -235,6 +236,47 @@ public class FrameTests(ITestOutputHelper output)
         Assert.Null(view.Frames.ViewOf(frame));
         Assert.Same(view.List, view.FrameList);
     }
+
+    /// <summary>
+    /// The host's store adopts the images a frame's document draws; once the frame shows another, it forgets them, and
+    /// with them the document left. It held every document a frame ever showed: the browser's left pages, their scripts
+    /// included (blazor-native-browser Tech-Debt J38).
+    /// </summary>
+    [Fact]
+    public void ADocumentAFrameLeftIsNotHeldThroughTheHostsImages()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["nested.html"] = Nested,
+            ["pictures.html"] = """
+                <!DOCTYPE html>
+                <html><head><style>body { margin: 0; }</style></head>
+                <body><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="></body></html>
+                """,
+        };
+        (Document document, DocumentView view, _) = Load(Host("""<iframe src="pictures.html"></iframe>"""), files);
+        Element frame = Frame(document);
+        ImageStore images = view.Layout.Images!;
+        int adopted = images.Count;
+        Assert.True(adopted > 0, "the frame's image was not adopted");
+        WeakReference left = WeakDocumentOf(view, frame);
+
+        frame.SetAttribute("src", "nested.html");
+        view.Update(400, 300);
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(left.IsAlive, "the document the frame left is still held");
+        var released = new List<int>();
+        Assert.True(images.TakeReleased(released));
+        Assert.Equal(0, images[released[0]].Width);
+        Assert.False(images.TakeReleased(released));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference WeakDocumentOf(DocumentView view, Element frame) => new WeakReference(view.Frames.ViewOf(frame)!.Document);
 
     /// <summary>
     /// A frame with no <c>src</c> navigated before the page's first update (the browser's <c>srcdoc</c> frame, whose document

@@ -92,6 +92,7 @@ namespace BlazorNative
             {
                 _resolver = value;
                 _frames.Clear();
+                _viewsChanged = true;
             }
         }
 
@@ -116,7 +117,7 @@ namespace BlazorNative
         public Interaction InteractionOf(Element frame) => frame != null && _frames.TryGetValue(frame, out Frame f) ? f.Interaction : null;
 
         /// <summary>Forgets <paramref name="frame"/>'s nested document: shown again, its source is resolved anew. False when it had none.</summary>
-        public bool Close(Element frame) => frame != null && _frames.Remove(frame);
+        public bool Close(Element frame) => frame != null && _frames.Remove(frame) && (_viewsChanged = true);
 
         /// <summary>
         /// Has <paramref name="frame"/> show what <paramref name="source"/> names from its next update, through the resolver,
@@ -253,6 +254,10 @@ namespace BlazorNative
 
         private readonly List<Element> _removed = new List<Element>();
 
+        // Whether a frame's view changed or went since the host's store last forgot what it adopted (ForgetLeftImages).
+        private bool _viewsChanged;
+        private readonly HashSet<ImageStore> _framesImages = new HashSet<ImageStore>();
+
         /// <summary>
         /// Forgets the frames whose element is no longer in the page (Web-Pages-Plan.md WE7): a removed <c>iframe</c>'s view
         /// and its document were kept until <see cref="Close"/>, which a host removing frames did not know to call. One kept
@@ -269,6 +274,7 @@ namespace BlazorNative
             }
             foreach (Element element in _removed)
                 _frames.Remove(element);
+            _viewsChanged |= _removed.Count > 0;
             _removed.Clear();
         }
 
@@ -291,6 +297,7 @@ namespace BlazorNative
             (DocumentView before, Interaction interaction) = (frame.View, frame.Interaction);
             (frame.Resolved, frame.Source, frame.Navigation, frame.Interaction, frame.Fragment) = (true, source, null, null, null);
             frame.View = string.IsNullOrEmpty(shown) || _resolver == null || _depth >= MaxDepth ? null : _resolver(element, shown);
+            _viewsChanged |= frame.View != before;
             if (frame.View is { } view)
             {
                 if (view == before && interaction != null)
@@ -364,6 +371,8 @@ namespace BlazorNative
             long start = Stopwatch.GetTimestamp();
             DisplayList host = _host.List, target = _composed;
             ImageStore images = _host.Layout.Images ??= new ImageStore();
+            if (_viewsChanged)
+                ForgetLeftImages(images);
             target.Clear();
             (target.Width, target.Height) = (host.Width, host.Height);
             target.Borders.AddRange(host.Borders);
@@ -403,6 +412,22 @@ namespace BlazorNative
                 target.Commands.Add(command);
             }
             _host.ComposeMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// Has the host's store forget the images it adopted from documents no frame holds any more (left, removed or
+        /// closed); a frame hidden but kept keeps its document's.
+        /// </summary>
+        private void ForgetLeftImages(ImageStore images)
+        {
+            _viewsChanged = false;
+            foreach (Frame frame in _frames.Values)
+            {
+                if (frame.View?.Layout.Images is { } own)
+                    _framesImages.Add(own);
+            }
+            images.ForgetAdoptedExcept(_framesImages);
+            _framesImages.Clear();
         }
 
         /// <summary>

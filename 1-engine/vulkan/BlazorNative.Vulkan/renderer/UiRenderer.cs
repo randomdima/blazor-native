@@ -1035,6 +1035,8 @@ namespace BlazorNative.Vulkan
         /// </summary>
         private void UploadImages()
         {
+            if (_images != null && _images.TakeReleased(_releasedImages))
+                RetireReleased();
             List<int> missing = null;
             _liveDrawn.Clear();
             foreach (Batch batch in _batches)
@@ -1410,6 +1412,19 @@ namespace BlazorNative.Vulkan
                 _live.Remove(id);
                 _textures.Remove(id);
             }
+        }
+
+        private readonly List<int> _releasedImages = new List<int>();
+
+        /// <summary>The textures of images the store released (<see cref="Images.ImageStore.TakeReleased"/>); a live one is <see cref="RetireLive"/>'s.</summary>
+        private void RetireReleased()
+        {
+            foreach (int id in _releasedImages)
+            {
+                if (!_live.ContainsKey(id) && _textures.Remove(id, out (GpuImage Image, VkDescriptorSet Set) texture))
+                    Retire(texture.Image, texture.Set, null);
+            }
+            _releasedImages.Clear();
         }
 
         /// <summary>Keeps <paramref name="image"/>, its set and its staging until no frame in flight can read them.</summary>
