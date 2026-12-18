@@ -88,7 +88,8 @@ stroke | inherited | text | svg-paint | none | paint
 stroke-width | inherited | text | svg-length | 1px | paint
 fill-opacity stroke-opacity | inherited | text | alpha | 1 | paint
 # Interaction (Interaction-Plan.md §4.3, §4.10): what the pointer hits, and how it looks there. Both follow from paint.
-pointer-events | inherited | visual | keyword: auto none | auto | paint
+# pointer-events' SVG values (SVG 2 §15.6, SVG-Plan.md SV3) choose a shape's fill or stroke; an HTML box takes them as auto.
+pointer-events | inherited | visual | keyword: auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box | auto | paint
 # Form controls (Interaction-Plan.md U3.4): auto (the user-agent sheet's, on controls) draws a checked control's mark;
 # none leaves its look to the page.
 appearance | not | visual | keyword: auto none | none | paint

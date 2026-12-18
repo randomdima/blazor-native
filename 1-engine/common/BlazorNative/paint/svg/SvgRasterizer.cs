@@ -561,8 +561,8 @@ namespace BlazorNative.Images
             AddEdge(x3, y3, x0, y0);
         }
 
-        /// <summary>Whether (x, y) in device px is inside the path's edges under the non-zero rule (a canvas's <c>isPointInStroke</c>).</summary>
-        public bool Contains(float x, float y)
+        /// <summary>Whether (x, y) in device px is inside the path's edges under the non-zero rule, or the even-odd one (a canvas's <c>isPointInStroke</c>).</summary>
+        public bool Contains(float x, float y, bool evenOdd = false)
         {
             int winding = 0;
             for (int i = 0; i < _edgeCount; i++)
@@ -571,7 +571,7 @@ namespace BlazorNative.Images
                 if (y >= edge.Y0 && y < edge.Y1 && edge.X0 + (y - edge.Y0) * edge.Slope > x)
                     winding += edge.Direction;
             }
-            return winding != 0;
+            return evenOdd ? (winding & 1) != 0 : winding != 0;
         }
 
         // ---- coverage ----

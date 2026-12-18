@@ -65,7 +65,7 @@ namespace BlazorNative.Images
         private readonly SvgPath _path = new SvgPath();
         private bool _structureDirty = true, _changed = true;
         private int _width, _height;
-        private float _scale = 1;
+        private float _scale = 1, _viewWidth = 300, _viewHeight = 150;
         private byte[] _pixels = [];
         private SvgScenePainter _painter;
 
@@ -195,12 +195,15 @@ namespace BlazorNative.Images
             return atom == AtomTable.None ? null : element.GetAttribute(atom);
         }
 
-        /// <summary>From the root's user units to the content box's device px, <paramref name="width"/> × <paramref name="height"/> (SVG 2 §8.2).</summary>
-        internal Affine Viewport(int width, int height)
+        /// <summary>
+        /// From the root's user units to a content box of <paramref name="width"/> × <paramref name="height"/>, in units of
+        /// which a CSS px is <paramref name="unit"/> (device px at the scene's ratio, or CSS px at 1) (SVG 2 §8.2).
+        /// </summary>
+        internal Affine Viewport(float width, float height, float unit)
         {
             AtomTable atoms = Root.Document.Atoms;
             if (SvgParser.ViewBox(Attribute(Root, atoms, "viewBox")) is not var (x, y, w, h))
-                return Affine.Scaling(_scale, _scale);
+                return Affine.Scaling(unit, unit);
             float sx = width / w, sy = height / h, tx = 0, ty = 0;
             SvgAspect aspect = SvgParser.AspectRatio(Attribute(Root, atoms, "preserveAspectRatio"));
             if (!aspect.None)
@@ -217,7 +220,23 @@ namespace BlazorNative.Images
         {
             if (SvgParser.ViewBox(Attribute(Root, Root.Document.Atoms, "viewBox")) is var (_, _, w, h))
                 return (w, h);
-            return _width > 0 ? (_width / _scale, _height / _scale) : (300, 150);
+            return (_viewWidth, _viewHeight);
+        }
+
+        /// <summary>
+        /// The svg's content box is <paramref name="cssWidth"/> × <paramref name="cssHeight"/> CSS px. Without a viewBox
+        /// percentages refer to it, and are read again when it changed by a device px or more: drawing sizes it in whole
+        /// device px, script's queries in layout's fractions, and the two must not undo each other.
+        /// </summary>
+        private void Measure(float cssWidth, float cssHeight)
+        {
+            float pixel = 1 / _scale;
+            if (MathF.Abs(cssWidth - _viewWidth) < pixel && MathF.Abs(cssHeight - _viewHeight) < pixel)
+                return;
+            bool percentBasis = SvgParser.ViewBox(Attribute(Root, Root.Document.Atoms, "viewBox")) == null;
+            (_viewWidth, _viewHeight) = (cssWidth, cssHeight);
+            if (percentBasis)
+                Invalidate();
         }
 
         // ---- structure and geometry ----
@@ -394,6 +413,155 @@ namespace BlazorNative.Images
         /// <summary>Whether an element with this style is left out of rendering, its subtree with it: <c>display: none</c>, or never styled.</summary>
         internal static bool IsNotRendered(ComputedStyle style) => style == null || style.Display.Keyword == CssKeywords.None;
 
+        // ---- geometry for script and events (SV3) ----
+
+        /// <summary>
+        /// <paramref name="element"/>'s object bounding box in its user space (SVG 2's <c>getBBox</c>) and the matrix from that
+        /// space to the svg's content box in CSS px (<c>getCTM</c>), the content box being <paramref name="cssWidth"/> ×
+        /// <paramref name="cssHeight"/> CSS px. The outer svg's box is its children's union in its user space, its matrix its
+        /// viewBox's. False for an element the scene does not draw.
+        /// </summary>
+        internal bool TryGetGeometry(Element element, float cssWidth, float cssHeight, out (float X, float Y, float Width, float Height) box, out Affine ctm)
+        {
+            (box, ctm) = (default, Affine.Identity);
+            Measure(cssWidth, cssHeight);
+            EnsureGeometry();
+            Affine viewport = Viewport(cssWidth, cssHeight, 1);
+            if (element == Root)
+            {
+                (box, ctm) = (ChildrenBox(-1, 0, _nodes.Count), viewport);
+                return true;
+            }
+            if (!_byElement.TryGetValue(element, out SvgNode node))
+                return false;
+            ctm = viewport.Then(ToRoot(node));
+            if (Rendered(node))
+                box = (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            return true;
+        }
+
+        /// <summary>Whether neither <paramref name="node"/> nor an ancestor is left out of rendering: one that is has an empty box, as in Chromium.</summary>
+        private bool Rendered(SvgNode node)
+        {
+            if (IsNotRendered(node.Element.Style))
+                return false;
+            for (int p = node.Parent; p >= 0; p = _nodes[p].Parent)
+            {
+                if (IsNotRendered(_nodes[p].Element.Style))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>From <paramref name="node"/>'s user space to the root's: its own transform and every ancestor's.</summary>
+        private Affine ToRoot(SvgNode node)
+        {
+            Affine m = node.Local;
+            for (int p = node.Parent; p >= 0; p = _nodes[p].Parent)
+                m = _nodes[p].Local.Then(m);
+            return m;
+        }
+
+        /// <summary>The union of the rendered children's boxes of node <paramref name="parent"/> (-1, the root), in its user space.</summary>
+        private (float, float, float, float) ChildrenBox(int parent, int from, int end)
+        {
+            bool any = false;
+            float left = 0, top = 0, right = 0, bottom = 0;
+            for (int i = from; i < end; i = _nodes[i].End)
+            {
+                SvgNode child = _nodes[i];
+                if (child.Parent != parent || !child.HasBox || IsNotRendered(child.Element.Style))
+                    continue;
+                (float x0, float y0, float x1, float y1) = SvgBounds.Transformed(child.Local, child.BoxX, child.BoxY, child.BoxWidth, child.BoxHeight);
+                (left, top, right, bottom) = any ? (MathF.Min(left, x0), MathF.Min(top, y0), MathF.Max(right, x1), MathF.Max(bottom, y1)) : (x0, y0, x1, y1);
+                any = true;
+            }
+            return any ? (left, top, right - left, bottom - top) : (0, 0, 0, 0);
+        }
+
+        /// <summary>Rows a hit test's path keeps: all of them (its coverage rows are never made, only its edges tested).</summary>
+        private const int HitRows = 1 << 30;
+
+        private bool[] _rendered = [];
+        private Affine[] _toDevice = [];
+        private readonly PathRasterizer _hit = new PathRasterizer();
+
+        /// <summary>
+        /// The topmost element drawn at (<paramref name="x"/>, <paramref name="y"/>), in device px from the top left of a
+        /// content box of <paramref name="width"/> × <paramref name="height"/> device px, as <c>pointer-events</c> lets it be
+        /// hit (SVG 2 §15.6): by its fill or stroke as painted and visible unless the property says otherwise; null where
+        /// no element is, so the svg itself is hit.
+        /// </summary>
+        internal Element HitTest(float x, float y, int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return null;
+            Measure(width / _scale, height / _scale);
+            EnsureGeometry();
+            int count = _nodes.Count;
+            if (_rendered.Length < count)
+                (_rendered, _toDevice) = (new bool[count * 2], new Affine[count * 2]);
+            Affine viewport = Viewport(width, height, _scale);
+            for (int i = 0; i < count; i++)
+            {
+                SvgNode node = _nodes[i];
+                bool parentRendered = node.Parent < 0 || _rendered[node.Parent];
+                _rendered[i] = parentRendered && !IsNotRendered(node.Element.Style);
+                _toDevice[i] = (node.Parent < 0 ? viewport : _toDevice[node.Parent]).Then(node.Local);
+            }
+            for (int i = count - 1; i >= 0; i--)
+            {
+                SvgNode node = _nodes[i];
+                if (node.Kind == SvgNodeKind.Shape && _rendered[i] && node.Verbs.Length > 0 && Hits(node, _toDevice[i], x, y))
+                    return node.Element;
+            }
+            return null;
+        }
+
+        private bool Hits(SvgNode node, Affine device, float x, float y)
+        {
+            ComputedStyle style = node.Element.Style;
+            int events = style.PointerEvents.Keyword;
+            if (events == CssKeywords.None)
+                return false;
+            bool visible = style.Visibility.Keyword == CssKeywords.Visible;
+            bool fillPainted = !style.Fill.IsKeyword(CssKeywords.None), strokePainted = !style.Stroke.IsKeyword(CssKeywords.None);
+            (bool fill, bool stroke) = events switch
+            {
+                CssKeywords.Visiblefill => (visible, false),
+                CssKeywords.Visiblestroke => (false, visible),
+                CssKeywords.Visible => (visible, visible),
+                CssKeywords.Painted => (fillPainted, strokePainted),
+                CssKeywords.Fill => (true, false),
+                CssKeywords.Stroke => (false, true),
+                CssKeywords.All or CssKeywords.BoundingBox => (true, true),
+                _ => (visible && fillPainted, visible && strokePainted),          // auto, visiblePainted
+            };
+            if (!fill && !stroke)
+                return false;
+            float width = SvgScenePainter.StrokeWidth(style, MathF.Sqrt((_viewWidth * _viewWidth + _viewHeight * _viewHeight) / 2));
+            float reach = width * PathRasterizer.ScaleOf(device) * MathF.Max(1, node.MiterLimit) + 1;
+            (float left, float top, float right, float bottom) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            if (x < left - reach || x > right + reach || y < top - reach || y > bottom + reach)
+                return false;
+            if (events == CssKeywords.BoundingBox)
+                return x >= left && x <= right && y >= top && y <= bottom;
+            if (fill)
+            {
+                _hit.Begin(1, HitRows);
+                _hit.Fill(node.Verbs, node.Points, device);
+                if (_hit.Contains(x, y, node.EvenOdd))
+                    return true;
+            }
+            if (stroke && width > 0)
+            {
+                _hit.Begin(1, HitRows);
+                _hit.Stroke(node.Verbs, node.Points, device, new StrokeStyle(width, node.Cap, node.Join, node.MiterLimit));
+                return _hit.Contains(x, y);
+            }
+            return false;
+        }
+
         // ---- drawing ----
 
         /// <summary>
@@ -407,8 +575,9 @@ namespace BlazorNative.Images
             if (width != _width || height != _height)
             {
                 (_width, _height) = (width, height);
-                Invalidate();
+                _changed = true;
             }
+            Measure(width / _scale, height / _scale);
             if (!_changed && !StylesChanged())
                 return;
             _changed = false;
@@ -418,7 +587,7 @@ namespace BlazorNative.Images
                 _pixels = new byte[bytes];
             else
                 Array.Clear(_pixels, 0, bytes);
-            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, Viewport(width, height));
+            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, Viewport(width, height, _scale));
             Renders++;
             Image.SetFrame(_pixels, width, height, width * 4);
         }

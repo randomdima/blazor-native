@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using BlazorNative.Css;
 using BlazorNative.Dom;
+using BlazorNative.Images;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
 using BlazorNative.Style;
@@ -392,8 +393,90 @@ namespace BlazorNative
         /// </summary>
         public void ElementsAt(int x, int y, List<Element> into)
         {
-            if (x >= 0 && y >= 0 && x < List.Width && y < List.Height)
-                List.HitTestAll(x, y, into);
+            if (x < 0 || y < 0 || x >= List.Width || y >= List.Height)
+                return;
+            int first = into.Count;
+            _hits.Clear();
+            List.HitTestAll(x, y, into, _hits);
+            for (int i = _hits.Count - 1; i >= 0; i--)
+            {
+                if (SvgElementAt(_hits[i]) is { } shape)
+                    into.Insert(first + i, shape);      // above its svg
+            }
+        }
+
+        private readonly List<HitResult> _hits = new List<HitResult>();
+
+        /// <summary>
+        /// The topmost element at the point in device px, as <see cref="List"/> holds them (<see cref="DisplayList.HitTest"/>),
+        /// an svg's hit taken to the element of its drawing under the point (SVG-Plan.md SV3).
+        /// </summary>
+        public HitResult HitTest(int x, int y)
+        {
+            HitResult hit = List.HitTest(x, y);
+            return SvgElementAt(hit) is { } shape ? hit with { Element = shape } : hit;
+        }
+
+        /// <summary>The element drawn under an outer svg's hit, through its scene; null where none is, or for any other hit.</summary>
+        private Element SvgElementAt(in HitResult hit)
+        {
+            if (hit.Part != HitPart.Box || hit.Element is not { Namespace: ElementNamespace.Svg } svg || SvgScene.IsInside(svg)
+                || SvgScene.Find(svg) is not { } scene || layout.BoxFor(svg) is not { } box)
+                return null;
+            const float unit = LayoutUnits.PerPixel;
+            float left = hit.Rect.X + box.ContentLeft / unit, top = hit.Rect.Y + box.ContentTop / unit;
+            return scene.HitTest(hit.LocalX - left, hit.LocalY - top, (int)MathF.Round(box.ContentWidth / unit), (int)MathF.Round(box.ContentHeight / unit));
+        }
+
+        /// <summary>
+        /// An element of an inline svg, or the outer svg itself (SVG-Plan.md SV3): its object bounding box in its own user
+        /// units (SVG 2's <c>getBBox</c>), layout brought up to date first. False for an element its svg does not draw, or
+        /// an svg that is not rendered.
+        /// </summary>
+        public bool TryGetSvgBox(Element element, out (float X, float Y, float Width, float Height) box)
+            => SvgGeometry(element, out box, out _, out _, out _);
+
+        /// <summary>
+        /// The matrix from <paramref name="element"/>'s user units to its outer svg's content box in CSS px (SVG 2's
+        /// <c>getCTM</c>), or with <paramref name="screen"/> to the viewport in CSS px, through the scroll offsets and CSS
+        /// transforms around the svg (<c>getScreenCTM</c>). False as <see cref="TryGetSvgBox"/>.
+        /// </summary>
+        public bool TryGetSvgMatrix(Element element, bool screen, out Affine matrix)
+        {
+            matrix = Affine.Identity;
+            if (!SvgGeometry(element, out _, out Affine ctm, out Element root, out LayoutBox box))
+                return false;
+            if (!screen)
+            {
+                matrix = ctm;
+                return true;
+            }
+            if (!TryGetClientRect(root, out LayoutRect border))
+                return false;
+            Affine css = Affine.Identity;
+            for (LayoutBox b = box; b != null; b = b.Parent)
+            {
+                if (TransformOf(b) is { } own)
+                    css = own.Then(css);
+            }
+            const float unit = LayoutUnits.PerPixel;
+            float scale = DeviceScale;
+            matrix = Affine.Scaling(1 / scale, 1 / scale).Then(css).Then(Affine.Translation((border.X + box.ContentLeft) / unit, (border.Y + box.ContentTop) / unit))
+                .Then(Affine.Scaling(scale, scale)).Then(ctm);
+            return true;
+        }
+
+        private bool SvgGeometry(Element element, out (float X, float Y, float Width, float Height) box, out Affine ctm, out Element root, out LayoutBox rootBox)
+        {
+            (box, ctm, rootBox) = (default, Affine.Identity, null);
+            root = element is { Namespace: ElementNamespace.Svg } && element.IsConnected ? SvgScene.RootOf(element) : null;
+            if (root == null)
+                return false;
+            EnsureLayout();
+            if ((rootBox = layout.BoxFor(root)) == null || SvgScene.Find(root) is not { } scene)
+                return false;
+            float css = LayoutUnits.PerPixel * DeviceScale;
+            return scene.TryGetGeometry(element, rootBox.ContentWidth / css, rootBox.ContentHeight / css, out box, out ctm);
         }
 
         /// <summary>
@@ -602,6 +685,17 @@ namespace BlazorNative
         public bool TryGetBoundingClientRect(Element element, out (float X, float Y, float Width, float Height) bounds)
         {
             bounds = default;
+            if (element != null && SvgScene.IsInside(element))
+            {
+                // Its object bounding box's corners through its screen CTM, as Chromium measures it (Engineering-Notes).
+                if (!TryGetSvgBox(element, out var b) || !TryGetSvgMatrix(element, screen: true, out Affine screen))
+                    return false;
+                if (b.Width == 0 && b.Height == 0 && b.X == 0 && b.Y == 0)
+                    return true;                        // not rendered, or empty: at 0, 0 as Chromium has it
+                (float l, float t, float r, float d) = SvgBounds.Transformed(screen, b.X, b.Y, b.Width, b.Height);
+                bounds = (l, t, r - l, d - t);
+                return true;
+            }
             if (!TryGetClientRect(element, out LayoutRect rect))
                 return false;
             Affine matrix = Affine.Identity;

@@ -108,7 +108,7 @@ namespace BlazorNative.Images
             return MathF.Sqrt((w * w + h * h) / 2);
         }
 
-        private static float StrokeWidth(ComputedStyle style, float diagonal)
+        internal static float StrokeWidth(ComputedStyle style, float diagonal)
         {
             CompactValue width = style.StrokeWidth;
             float value = width.Kind == CssValueKind.Percentage ? width.Number * diagonal / 100 : width.Number;

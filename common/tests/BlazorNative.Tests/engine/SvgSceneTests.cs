@@ -174,3 +174,138 @@ public class SvgSceneTests
         Assert.Equal(renders, scene.Renders);
     }
 }
+
+/// <summary>
+/// Inline SVG's geometry for script and events (SVG-Plan SV3): each element's <c>getBBox</c>, <c>getCTM</c>,
+/// <c>getScreenCTM</c> and client rect against Chromium's on the reference pages, and hit tests that reach shapes.
+/// </summary>
+[Collection(TextPorts.Collection)]
+public class SvgGeometryTests
+{
+    /// <summary>The element at a reference path, walking into svgs: <c>html:0&gt;body:0&gt;svg:0&gt;g:1</c>.</summary>
+    private static Element At(Document document, string path)
+    {
+        Element element = document.DocumentElement!;
+        foreach (string step in path.Split('>').Skip(1))
+        {
+            string tag = step[..step.IndexOf(':')];
+            int index = int.Parse(step[(step.IndexOf(':') + 1)..]);
+            Element child = element.FirstElementChild;
+            for (int seen = -1; child != null; child = child.NextElementSibling)
+            {
+                if (document.Atoms.Name(child.Tag) == tag && ++seen == index)
+                    break;
+            }
+            element = child!;
+        }
+        return element;
+    }
+
+    private static string Differences(string page)
+    {
+        (DocumentView view, _, _) = ReferencePages.View(page);
+        using var reference = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Repository.ReferenceExpected(page + ".svg.json")));
+        var differences = new List<string>();
+        int compared = 0;
+        foreach (var entry in reference.RootElement.GetProperty("elements").EnumerateArray())
+        {
+            string path = entry.GetProperty("path").GetString()!;
+            Element element = At(view.Document, path);
+            double[] Values(string name) => entry.GetProperty(name).EnumerateArray().Select(v => v.GetDouble()).ToArray();
+            void Compare(string what, double[] theirs, double[] ours, double tolerance)
+            {
+                compared++;
+                if (ours == null || theirs.Zip(ours).Any(p => Math.Abs(p.First - p.Second) > tolerance))
+                    differences.Add($"{path} {what}: [{(ours == null ? "none" : string.Join(", ", ours.Select(v => v.ToString("0.###"))))}], Chromium [{string.Join(", ", theirs.Select(v => v.ToString("0.###")))}]");
+            }
+            Compare("box", Values("box"), view.TryGetBoundingClientRect(element, out var r) ? [r.X, r.Y, r.Width, r.Height] : null, 0.02);
+            Compare("bbox", Values("bbox"), view.TryGetSvgBox(element, out var b) ? [b.X, b.Y, b.Width, b.Height] : null, 0.01);
+            Compare("ctm", Values("ctm"), view.TryGetSvgMatrix(element, false, out var c) ? [c.A, c.B, c.C, c.D, c.E, c.F] : null, 0.001);
+            Compare("screen", Values("screen"), view.TryGetSvgMatrix(element, true, out var s) ? [s.A, s.B, s.C, s.D, s.E, s.F] : null, 0.001);
+        }
+        Assert.True(compared > 0);
+        return string.Join("\n", differences);
+    }
+
+    [Theory]
+    [InlineData("80-svg-transforms")]
+    [InlineData("81-svg-styled")]
+    public void GeometryMatchesChromiums(string page) => Assert.Equal("", Differences(page));
+
+    private const string Shapes = """
+        <html><head><style>body { margin: 0 } .moved { transform: translate(20px, 10px) }</style></head><body>
+        <div class="moved"><svg id="chart" width="200" height="100" viewBox="0 0 100 50">
+        <rect id="fill" x="10" y="10" width="20" height="20" fill="#0969da"></rect>
+        <rect id="ring" x="40" y="10" width="20" height="20" fill="none" stroke="#cf222e" stroke-width="4"></rect>
+        <rect id="ghost" x="70" y="10" width="20" height="20" fill="#000000" pointer-events="none"></rect>
+        <rect id="under" x="70" y="10" width="20" height="20" fill="#1a7f37" style="pointer-events: none"></rect>
+        <g transform="rotate(45 20 40)"><rect id="turned" x="15" y="35" width="10" height="10" fill="#8250df"></rect></g>
+        <rect id="capture" x="0" y="0" width="100" height="5" fill="none" style="pointer-events: all"></rect>
+        </svg></div></body></html>
+        """;
+
+    /// <summary>The element hit at a point in the svg's user units (the svg at 20, 10 in the page, its viewBox scaled by 2).</summary>
+    private static string HitAt(DocumentView view, float x, float y)
+    {
+        view.EnsurePainted();
+        Element hit = view.HitTest((int)(20 + x * 2), (int)(10 + y * 2)).Element;
+        var all = new List<Element>();
+        view.ElementsAt((int)(20 + x * 2), (int)(10 + y * 2), all);
+        Assert.Same(hit, all.FirstOrDefault());
+        return hit == null ? "none" : hit.Id != AtomTable.None ? view.Document.Atoms.Name(hit.Id) : view.Document.Atoms.Name(hit.Tag);
+    }
+
+    [Fact]
+    public void AClickOnAShapeTargetsIt()
+    {
+        (_, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        Assert.Equal("fill", HitAt(view, 20, 20));
+        Assert.Equal("chart", HitAt(view, 5, 45));                  // nothing drawn there: the svg itself
+    }
+
+    [Fact]
+    public void AStrokeIsHitOnTheStrokeAloneWhenTheFillIsNone()
+    {
+        (_, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        Assert.Equal("ring", HitAt(view, 40.5f, 20));
+        Assert.Equal("chart", HitAt(view, 50, 20));                 // the unfilled inside
+    }
+
+    [Fact]
+    public void PointerEventsNonePassesToWhatIsBelow()
+    {
+        (_, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        Assert.Equal("chart", HitAt(view, 80, 20));                 // both rects there take no events
+    }
+
+    [Fact]
+    public void AShapeUnderATransformIsHitWhereItIsDrawn()
+    {
+        (_, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        Assert.Equal("turned", HitAt(view, 20, 40));
+        Assert.Equal("turned", HitAt(view, 20, 46));                // the rotated corner, below the unrotated box
+        Assert.Equal("chart", HitAt(view, 16, 36));                 // the unrotated box's corner, cut off by the turn
+    }
+
+    [Fact]
+    public void PointerEventsAllHitsAnUnpaintedShape()
+    {
+        (_, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        Assert.Equal("capture", HitAt(view, 50, 2));
+    }
+
+    /// <summary>The pointer over a shape hovers it and its groups, so their <c>:hover</c> rules apply (Interaction-Plan U3.1).</summary>
+    [Fact]
+    public void ThePointerOverAShapeHoversIt()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(Shapes, v => v.Layout.Images = new ImageStore());
+        view.EnsurePainted();
+        var interaction = new Interaction(view, view.Style);
+        interaction.PointerMove(20 + 20 * 2, 10 + 40 * 2);
+        Element turned = At(document, "html:0>body:0>div:0>svg:0>g:0>rect:0");
+        Assert.Equal("turned", document.Atoms.Name(turned.Id));
+        Assert.True(turned.State.HasFlag(ElementState.Hover));
+        Assert.True(((Element)turned.Parent!).State.HasFlag(ElementState.Hover));
+        Assert.False(((Element)turned.Parent!).PreviousElementSibling!.State.HasFlag(ElementState.Hover));
+    }
+}

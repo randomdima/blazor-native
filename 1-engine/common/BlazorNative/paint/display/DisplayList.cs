@@ -179,6 +179,10 @@ namespace BlazorNative.Paint
     public readonly record struct HitResult(Element Element, HitPart Part, PixelRect Rect)
     {
         public bool OverText => Part == HitPart.Text;
+
+        /// <summary>The point tested, in <see cref="Rect"/>'s coordinates: through the inverse of the region's transform.</summary>
+        public float LocalX { get; init; }
+        public float LocalY { get; init; }
     }
 
     /// <summary>
@@ -272,8 +276,8 @@ namespace BlazorNative.Paint
         {
             for (int i = HitRegions.Count - 1; i >= 0; i--)
             {
-                if (Hits(HitRegions[i], x, y))
-                    return new HitResult(HitRegions[i].Element, HitRegions[i].Part, HitRegions[i].Rect);
+                if (Hits(HitRegions[i], x, y, out float px, out float py))
+                    return new HitResult(HitRegions[i].Element, HitRegions[i].Part, HitRegions[i].Rect) { LocalX = px, LocalY = py };
             }
             return default;
         }
@@ -282,19 +286,24 @@ namespace BlazorNative.Paint
         /// Every element with a region holding pixel (<paramref name="x"/>, <paramref name="y"/>), topmost first, each once,
         /// added to <paramref name="into"/>: CSSOM View's <c>elementsFromPoint</c> over what was painted.
         /// </summary>
-        public void HitTestAll(int x, int y, List<Element> into)
+        /// <remarks>With <paramref name="hits"/>, each element's topmost hit is added to it in the same order.</remarks>
+        public void HitTestAll(int x, int y, List<Element> into, List<HitResult> hits = null)
         {
             int first = into.Count;
             for (int i = HitRegions.Count - 1; i >= 0; i--)
             {
-                if (Hits(HitRegions[i], x, y) && into.IndexOf(HitRegions[i].Element, first) < 0)
+                if (Hits(HitRegions[i], x, y, out float px, out float py) && into.IndexOf(HitRegions[i].Element, first) < 0)
+                {
                     into.Add(HitRegions[i].Element);
+                    hits?.Add(new HitResult(HitRegions[i].Element, HitRegions[i].Part, HitRegions[i].Rect) { LocalX = px, LocalY = py });
+                }
             }
         }
 
-        private bool Hits(HitRegion region, int x, int y)
+        private bool Hits(HitRegion region, int x, int y, out float px, out float py)
         {
-            float targetX = x + 0.5f, targetY = y + 0.5f, px = targetX, py = targetY;
+            float targetX = x + 0.5f, targetY = y + 0.5f;
+            (px, py) = (targetX, targetY);
             if (region.Transform >= 0)
             {
                 // A transformed region: tested in its own coordinates, inside the clip its transform was pushed under.

@@ -1520,7 +1520,7 @@ namespace BlazorNative
         /// holds reaches its root there, as in Chromium).
         /// </summary>
         private HitResult HitTest(int x, int y)
-            => _owner != null && (x < 0 || y < 0 || x >= view.List.Width || y >= view.List.Height) ? default : view.List.HitTest(x, y);
+            => _owner != null && (x < 0 || y < 0 || x >= view.List.Width || y >= view.List.Height) ? default : view.HitTest(x, y);
 
         /// <summary>The interaction of the shown frame whose content box <paramref name="hit"/> is in, with the point in its viewport; null elsewhere.</summary>
         private Interaction FrameAt(HitResult hit, int x, int y, out int fx, out int fy)

@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 and SV2 done; §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV3 done; §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -180,4 +180,18 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` (3,249: 3,248 passed and `WebMirrorTests.AStalledViewerNeitherBlocksTheAppNorGrowsPastItsLimit` failed under a load average of 19, Tech-Debt S129, passing alone after); `UiReferenceCheck` 122 of 122; `Templates -p:TemplatesRun=true` passed; the packages packed. The browser at its `99416aa` on private packages of this stage: `Test` 378 of 378; `Wpt` lost two, neither this stage's: `timer-nesting-not-inherited-in-microtask.html` (the browser's W14 flake, passing alone) and `xhr/send-timeout-events.htm` (harness OK to TIMEOUT, which fails the same way on packages of master's `eeb0535` without this stage, while the browser's own build on older packages passes it: a change in the engine between them, not looked into here).
 
 **Found:** the browser shows a page as a nested document, whose image ids its host's store adopts by copying the decoded image; the first version kept scenes in a dictionary of the store that made them, so the host's renderer never drew them. The scene rides on the decoded image now (`DecodedImage.Scene`), and `SvgSceneTests.AnAdoptedDrawingIsDrawnThroughTheHostsStore` covers it.
+
+### SV3 (2026-12-18): geometry and hit-testing
+
+**The API the browser binds** (`DocumentView`, queries on the element, the open decision of §8): `TryGetSvgBox` (`getBBox`: the object bounding box in the element's own user units; a group's and the outer svg's the union of their rendered children's, each through its transform), `TryGetSvgMatrix` (`getCTM` to the outer svg's content box in CSS px, or with `screen` `getScreenCTM` to the viewport, through the scroll offsets and the CSS transforms around the svg), `TryGetBoundingClientRect` for an element inside an svg (its box's corners through its screen CTM, as Chromium measures it), `HitTest` (the display list's hit refined inside an svg to the element drawn under the point) and `ElementsAt` (the shape before its svg). Interaction targets events and `:hover` through `HitTest`. Queries were chosen over a geometry object per element: the browser binds each SVG method to one call, nothing is allocated per element, and the scene stays the one owner of the geometry; an element its svg does not draw, or one in an svg that is not rendered, answers false. An element left out of rendering (`display: none`, its own or an ancestor's) has an empty box and client rect at 0, 0, as in Chromium.
+
+**Hit-testing** follows `pointer-events` (SVG 2 §15.6): its SVG values are in the registry now (`visiblePainted` to `bounding-box`; an HTML box takes them as `auto`). A shape is tested topmost first in paint order, by its transformed bounds first, then by its fill under its fill rule and its stroke's outline through the same `PathRasterizer` edges that cover it (`Contains` takes the even-odd rule now). Nothing drawn under the point hits the svg itself.
+
+**Agreement with Chromium** (`SvgGeometryTests.GeometryMatchesChromiums`, against each page's `.svg.json`): every element of `80-svg-transforms` and `81-svg-styled`, the outer svgs included, within 0.02 px for client rects, 0.01 user units for boxes and 0.001 for matrices, under nested translate, rotate, scale, skew and matrix transforms, viewBoxes under every `preserveAspectRatio` kind, an svg with padding and a border, `display: none` and `visibility: hidden`. `82-svg-chart` joins with text (SV6). Hit tests: a fill, a stroke whose fill is none (hit on the stroke, not inside), two shapes with `pointer-events: none` over each other, a shape under a rotation (hit at its turned corner, missed at its unturned one), a fill-less shape with `pointer-events: all`, and the pointer over a shape hovering it and its group.
+
+**The stock chart's zoom** now ends with 442 elements and 2,781 characters of text, Chromium's counts: the library maps the wheel event through an SVG element's `getBoundingClientRect`, which the existing binding answers from the engine now. The browser's W44 needs no binding for its anchor; SV4 binds the rest. Its time is unchanged (607.6 ms a mean over 10 iterations under the profiler, the SVG share 6.9% against SV2's 6.5%, within noise).
+
+**Gates:** `Test` 3,257 passed; `UiReferenceCheck` 122 of 122; `Templates -p:TemplatesRun=true` passed; packed. The browser on private packages of this stage: `Test` 377 of 378 (`ViewTests`' page in a view failed once, Ended for Closed, and passes alone); `Wpt` lost the timer-nesting flake, `module/evaluation-error-3.html` (passing alone twice) and SV2's `xhr/send-timeout-events.htm`.
+
+**Found:** a scene measured by the renderer at whole device px and by script's queries at layout's fractions undid each other's size at each call, reading every element again: the stock chart took 2.2 s a mean over three iterations until a size within a device px of the last stopped counting as a change (and with a viewBox, where percentages do not refer to the box, none does).
 
