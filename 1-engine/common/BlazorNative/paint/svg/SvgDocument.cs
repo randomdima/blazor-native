@@ -61,22 +61,21 @@ namespace BlazorNative.Images
         /// Chromium fills the available width, and with neither takes 300×150 without a ratio; both are given as the largest
         /// size of the ratio within 300×150, a size with that ratio, which layout's replaced boxes need (Tech-Debt E13).
         /// </remarks>
-        public (int Width, int Height) NaturalSize
+        public (int Width, int Height) NaturalSize => NaturalSizeOf(Width, Height, ViewBox);
+
+        /// <summary><see cref="NaturalSize"/> from a root's width and height in CSS px (NaN where absent) and its viewBox.</summary>
+        internal static (int Width, int Height) NaturalSizeOf(float width, float height, (float X, float Y, float Width, float Height)? viewBox)
         {
-            get
-            {
-                float width = Width, height = Height;
-                float ratio = ViewBox is var (_, _, w, h) && w > 0 && h > 0 ? w / h : float.NaN;
-                if (float.IsNaN(width) && !float.IsNaN(height) && !float.IsNaN(ratio))
-                    width = height * ratio;
-                else if (float.IsNaN(height) && !float.IsNaN(width) && !float.IsNaN(ratio))
-                    height = width / ratio;
-                else if (float.IsNaN(width) && float.IsNaN(height))
-                    (width, height) = float.IsNaN(ratio) ? (DefaultWidth, DefaultHeight) : ratio >= 2 ? (DefaultWidth, DefaultWidth / ratio) : (DefaultHeight * ratio, DefaultHeight);
-                width = float.IsNaN(width) ? DefaultWidth : width;
-                height = float.IsNaN(height) ? DefaultHeight : height;
-                return (Clamp(width), Clamp(height));
-            }
+            float ratio = viewBox is var (_, _, w, h) && w > 0 && h > 0 ? w / h : float.NaN;
+            if (float.IsNaN(width) && !float.IsNaN(height) && !float.IsNaN(ratio))
+                width = height * ratio;
+            else if (float.IsNaN(height) && !float.IsNaN(width) && !float.IsNaN(ratio))
+                height = width / ratio;
+            else if (float.IsNaN(width) && float.IsNaN(height))
+                (width, height) = float.IsNaN(ratio) ? (DefaultWidth, DefaultHeight) : ratio >= 2 ? (DefaultWidth, DefaultWidth / ratio) : (DefaultHeight * ratio, DefaultHeight);
+            width = float.IsNaN(width) ? DefaultWidth : width;
+            height = float.IsNaN(height) ? DefaultHeight : height;
+            return (Clamp(width), Clamp(height));
         }
 
         /// <summary>

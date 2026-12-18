@@ -699,7 +699,7 @@
       "nodes": 19,
       "png_sha256": "c4976d88355f5e47f494bd5150449a10822c6b881a27d7d47281a7f92aa9f323",
       "style_sha256": "29d382ea670e0f4c17f52d1251e15ec107e498b43c6f11d9d2bb8e68a1faa4c7",
-      "svg_sha256": "9f543b5eb9b691e9400089a230f4c675367aaaa13196ed51119bce1a53c8d816",
+      "svg_sha256": "28865ed689badd264d8bf6d386fc909256956229ccc3d24ad0f883fa8f036e9d",
       "viewport": [640,400]
     },
     "60-floats": {
@@ -728,7 +728,7 @@
       "nodes": 17,
       "png_sha256": "3cab97e795b7013dbd817aea197e71f043b52d77f0d7afae14bfbd4c7513bb87",
       "style_sha256": "d3cb1b676bde4fab2f4ef94709c0a727e85dceffb69fc4ef0259defaf2661cdb",
-      "svg_sha256": "ab58b0c41abf744fe7669b5277800dfcf4c89d4dbce71afaa08a80aed7297427",
+      "svg_sha256": "59b8fa1c3c1ae58be555a6182f707ef7799feb5cc23a64cf6dd44e506764e440",
       "viewport": [640,400]
     },
     "64-cascade-layers": {
@@ -886,11 +886,11 @@
       "viewport": [640,420]
     },
     "80-svg-transforms": {
-      "geometry_sha256": "716058d55bf468fce6ff7747fdea1dc0d5ba5c613e20715e15ef5b18426fff38",
-      "nodes": 12,
-      "png_sha256": "3cd94c12ca68f071a4f6365a88acb0e21bf44aac9eafa18f0c779d1712e9bd90",
-      "style_sha256": "0b24ac7d1cee5587c5c185740505f58681a69a3b2c22daf1c19a2f8e859f795c",
-      "svg_sha256": "4001e3c22ca5dba39cfaace277bc5cf8f4c2112dbc001cc89510a6cd5f5eb1a7",
+      "geometry_sha256": "86b61c3832df44f57b57f6a58401c0c1743a0a44abd8737f74a286a999a2d138",
+      "nodes": 13,
+      "png_sha256": "b3baef1f072822aae52715e8ba3115ddbfc877378fdaba48bf98a736cef40ae6",
+      "style_sha256": "fab1563a2239cd4afb26a8ae78028d481f7239f27c577e1b8b727f8130d25981",
+      "svg_sha256": "d88ff6747c8e759aae1184736543730854fbf313310062ef37c2488a97004aae",
       "viewport": [640,400]
     },
     "81-svg-styled": {
@@ -898,7 +898,7 @@
       "nodes": 8,
       "png_sha256": "85662428a59c0676cc93cdf96dac731c73ef7f32c8356e41c18e613d7114d181",
       "style_sha256": "42535b86e842cb48d7ebd76787cb7ad22fa7808501fa9d3abe401c88732f5516",
-      "svg_sha256": "9c36da9effb210fad3c37cbe68076192176a72616025bb8dbcf94583df00894a",
+      "svg_sha256": "285f4ec7f4adbf35fcb5126537be0e18ac05172455836318d8a842fec7e8630e",
       "viewport": [640,400]
     },
     "82-svg-chart": {
@@ -906,7 +906,7 @@
       "nodes": 7,
       "png_sha256": "5e70ed6f16abc03bc75e17161e03785dabf5bfa307ac2c7c4a9257a50f97589e",
       "style_sha256": "8d3f40231291704404430307cf557b980593dd990ba3d2a6fe5952b482e0045a",
-      "svg_sha256": "c07cd97c85f5ae105a52c93d352cef93b236833990662601ab9390af533443f5",
+      "svg_sha256": "05d303fc427cea69d01a3308d17e4a6061d6a1233899d1c62f5b83e87e41cb72",
       "viewport": [640,400]
     },
     "83-jpeg-webp-gif": {

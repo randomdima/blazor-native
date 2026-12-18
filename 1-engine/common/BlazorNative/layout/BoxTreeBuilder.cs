@@ -644,22 +644,21 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>
-        /// An inline <c>svg</c> (Web-Pages-Plan.md WE12): a replaced box, like an <c>img</c> of the SVG its subtree is, its
-        /// <c>width</c> and <c>height</c> attributes standing in where CSS leaves its size auto; its children make no boxes.
+        /// An inline <c>svg</c> (Web-Pages-Plan.md WE12): a replaced box showing its scene's drawing (SVG-Plan.md SV2), sized
+        /// as an <c>img</c> of the same SVG, its <c>width</c> and <c>height</c> attributes standing in where CSS leaves its size
+        /// auto; its children make no boxes.
         /// </summary>
         private void InlineSvg(LayoutBox box, Element element)
         {
             if (box.Kind == BoxKind.Inline)
                 box.Kind = BoxKind.InlineBlock;
             box.Replaced = true;
-            int id = _images?.InlineSvg(element, element.Style.Color.Rgba) ?? -1;
-            if (id >= 0)
-            {
-                DecodedImage image = _images[id];
-                box.ImageId = id;
-                box.IntrinsicWidth = LayoutUnits.FromPixels(image.Width * DeviceScale);
-                box.IntrinsicHeight = LayoutUnits.FromPixels(image.Height * DeviceScale);
-            }
+            SvgScene scene = SvgScene.Of(element);
+            scene.LaidOutAt(DeviceScale);
+            box.ImageId = _images?.SceneImage(scene) ?? -1;
+            (int width, int height) = scene.NaturalSize;
+            box.IntrinsicWidth = LayoutUnits.FromPixels(width * DeviceScale);
+            box.IntrinsicHeight = LayoutUnits.FromPixels(height * DeviceScale);
             box.HintWidth = Dimension(element, "width", DeviceScale);
             box.HintHeight = Dimension(element, "height", DeviceScale);
         }

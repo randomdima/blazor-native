@@ -252,9 +252,11 @@ namespace BlazorNative.Dom
             (child as Element)?.HasMayChange();
             if (OwnerDocument.HasShadowRoots)
                 ShadowAssignmentsMayChange(child);
-            // The new node is styled from scratch; this node's boxes change; its siblings may match structural selectors differently.
-            child.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            // The new node is styled from scratch; this node's boxes change, or inside an svg its scene's nodes (SVG-Plan.md SV2);
+            // its siblings may match structural selectors differently.
+            bool inSvg = Images.SvgScene.StructureChanged(this);
+            child.MarkDirty(inSvg ? NodeFlags.StyleDirty | NodeFlags.PaintDirty : NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            MarkDirty(inSvg ? NodeFlags.PaintDirty : NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if (TestsSiblingsOf(child))
             {
                 SiblingsChanged(child.NextElementSibling, child.PreviousElementSibling);
@@ -412,7 +414,7 @@ namespace BlazorNative.Dom
                 slot?.MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 ShadowAssignmentsMayChange(child);
             }
-            MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+            MarkDirty(Images.SvgScene.StructureChanged(this) ? NodeFlags.PaintDirty : NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             if (siblings)
                 SiblingsChanged(after, before);
             EmptinessChanged(wasEmpty);

@@ -96,6 +96,9 @@ namespace BlazorNative.Images
         private readonly Dictionary<CanvasImage, int> _canvasIds = new Dictionary<CanvasImage, int>();
         private List<CanvasImage> _canvasesGone;
 
+        // Inline svgs (SVG-Plan.md SV2): the id given to each laid-out scene's drawing, drawn when the renderer sizes it.
+        private readonly Dictionary<SvgScene, int> _sceneIds = new Dictionary<SvgScene, int>();
+
         public int Count => _images.Count;
 
         /// <summary>
@@ -264,7 +267,10 @@ namespace BlazorNative.Images
         public void PresentCanvases()
         {
             if (_canvasIds.Count == 0)
+            {
+                ForgetScenes();
                 return;
+            }
             foreach ((CanvasImage canvas, int id) in _canvasIds)
             {
                 if (!canvas.Element.IsConnected)
@@ -277,6 +283,7 @@ namespace BlazorNative.Images
                 canvas.Present();
                 (_images[id].Width, _images[id].Height) = canvas.Image.Size;
             }
+            ForgetScenes();
             if (_canvasesGone is not { Count: > 0 } gone)
                 return;
             foreach (CanvasImage canvas in gone)
@@ -285,6 +292,25 @@ namespace BlazorNative.Images
                 _canvasIds.Remove(canvas);
             }
             gone.Clear();
+        }
+
+        /// <summary>The drawings of svgs no longer in the document are forgotten, their pixels released; laid out again, a scene is given a new id.</summary>
+        private void ForgetScenes()
+        {
+            if (_sceneIds.Count == 0)
+                return;
+            List<SvgScene> gone = null;
+            foreach ((SvgScene scene, int id) in _sceneIds)
+            {
+                if (!scene.Root.IsConnected)
+                    (gone ??= new List<SvgScene>()).Add(scene);
+            }
+            foreach (SvgScene scene in gone ?? [])
+            {
+                int id = _sceneIds[scene];
+                _images[id] = new DecodedImage(0, 0, []);
+                _sceneIds.Remove(scene);
+            }
         }
 
         /// <summary>
@@ -597,96 +623,18 @@ namespace BlazorNative.Images
         }
 
         /// <summary>
-        /// The id of an inline <c>svg</c> element's picture (Web-Pages-Plan.md WE12: GitHub's octicons): its subtree written as
-        /// markup and read by the SVG parser, as an <c>img</c>'s SVG is, with <paramref name="color"/> (its CSS colour) for
-        /// <c>currentColor</c>. Identical markup shares one image; -1 for markup outside what the parser reads.
+        /// The id of an inline <c>svg</c>'s drawing (SVG-Plan.md SV2): a live image its scene sets frames on, drawn at the
+        /// size the renderer asks for (<see cref="SizedFor"/>); 0 × 0 until then.
         /// </summary>
-        public int InlineSvg(Element svg, uint color)
+        public int SceneImage(SvgScene scene)
         {
-            var markup = new System.Text.StringBuilder("inline-svg:");
-            WriteSvg(svg, markup, color, root: true);
-            string source = markup.ToString();
-            if (_bySource.TryGetValue(source, out int id))
-                return id;
-            try
+            if (!_sceneIds.TryGetValue(scene, out int id))
             {
-                SvgDocument vector = SvgDocument.Parse(System.Text.Encoding.UTF8.GetBytes(source, "inline-svg:".Length, source.Length - "inline-svg:".Length));
-                (int width, int height) = vector.NaturalSize;
-                return Add(source, new DecodedImage(width, height, Array.Empty<byte>()) { Vector = vector });
+                id = _images.Count;
+                _images.Add(new DecodedImage(0, 0, []) { Live = scene.Image, Scene = scene });
+                _sceneIds.Add(scene, id);
             }
-            catch (InvalidDataException)
-            {
-                _bySource[source] = -1;
-                return -1;
-            }
-        }
-
-        /// <summary>Attributes the computed style writes instead (Web-Pages-Plan.md WE14): CSS and presentation attributes have cascaded into it.</summary>
-        private static readonly string[] Cascaded = ["color", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "style"];
-
-        /// <summary>An element as XML: its attributes, its computed colour and paint in place of what cascaded into them, its elements and text.</summary>
-        private static void WriteSvg(Element element, System.Text.StringBuilder markup, uint color, bool root)
-        {
-            AtomTable atoms = element.Document.Atoms;
-            markup.Append('<').Append(atoms.Name(element.Tag));
-            for (int i = 0; i < element.AttributeCount; i++)
-            {
-                string name = atoms.Name(element.AttributeName(i));
-                if (Array.IndexOf(Cascaded, name) >= 0)
-                    continue;
-                // The strict markup parser keeps names as written lower-case; SVG's are case-sensitive (HTML §13.2.6.1's adjustments).
-                name = name switch { "viewbox" => "viewBox", "preserveaspectratio" => "preserveAspectRatio", _ => name };
-                markup.Append(' ').Append(name).Append("=\"");
-                Escape(element.AttributeValue(i), markup);
-                markup.Append('"');
-            }
-            if (element.Style is { } style)
-            {
-                Hex(markup, "color", style.Color.Rgba);
-                Paint(markup, "fill", style.Fill);
-                Paint(markup, "stroke", style.Stroke);
-                markup.Append(" stroke-width=\"").Append(style.StrokeWidth.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
-                markup.Append(" fill-opacity=\"").Append(style.FillOpacity.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
-                markup.Append(" stroke-opacity=\"").Append(style.StrokeOpacity.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
-            }
-            else if (root)
-                Hex(markup, "color", color);
-            markup.Append('>');
-            for (Node child = element.FirstChild; child != null; child = child.NextSibling)
-            {
-                if (child is Element e)
-                    WriteSvg(e, markup, color, root: false);
-                else if (child is TextNode text)
-                    Escape(text.Data, markup);
-            }
-            markup.Append("</").Append(atoms.Name(element.Tag)).Append('>');
-
-            static void Hex(System.Text.StringBuilder markup, string name, uint rgba)
-                => markup.Append(' ').Append(name).Append("=\"#").Append(rgba.ToString("x8")).Append('"');
-
-            static void Paint(System.Text.StringBuilder markup, string name, Css.CompactValue paint)
-            {
-                if (paint.IsKeyword(Css.CssKeywords.None))
-                    markup.Append(' ').Append(name).Append("=\"none\"");
-                else if (paint.IsKeyword(Css.CssKeywords.Currentcolor))
-                    markup.Append(' ').Append(name).Append("=\"currentColor\"");
-                else
-                    Hex(markup, name, paint.Rgba);
-            }
-        }
-
-        private static void Escape(string text, System.Text.StringBuilder markup)
-        {
-            foreach (char c in text)
-            {
-                _ = c switch
-                {
-                    '&' => markup.Append("&amp;"),
-                    '<' => markup.Append("&lt;"),
-                    '"' => markup.Append("&quot;"),
-                    _ => markup.Append(c),
-                };
-            }
+            return id;
         }
 
         /// <summary>A source as a diagnostic names it: a data: URL cut short.</summary>
@@ -736,6 +684,12 @@ namespace BlazorNative.Images
         /// </summary>
         public int SizedFor(int id, int width, int height)
         {
+            if (id >= 0 && _images[id].Scene is SvgScene scene)
+            {
+                scene.Render(width, height);
+                (_images[id].Width, _images[id].Height) = scene.Image.Size;
+                return id;
+            }
             if (id < 0 || _images[id].Vector is not SvgDocument vector)
                 return id;
             if (width <= 0 || height <= 0)

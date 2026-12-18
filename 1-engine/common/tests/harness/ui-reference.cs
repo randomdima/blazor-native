@@ -160,7 +160,7 @@ static class UiReference
           }
           for (const outer of document.querySelectorAll("svg")) {
             if (outer.ownerSVGElement) continue;
-            for (const element of outer.querySelectorAll("*")) {
+            for (const element of [outer, ...outer.querySelectorAll("*")]) {
               let bbox = null;
               try { if (element.getBBox) { const b = element.getBBox(); bbox = [b.x, b.y, b.width, b.height]; } } catch (e) { }
               svg.push({ path: pathOf(element), tag: element.localName, box: box(element.getBoundingClientRect()), bbox: bbox,

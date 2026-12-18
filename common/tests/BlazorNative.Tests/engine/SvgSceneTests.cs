@@ -1,0 +1,176 @@
+using BlazorNative.Dom;
+using BlazorNative.Images;
+using BlazorNative.Layout;
+
+namespace BlazorNative.Tests;
+
+/// <summary>
+/// Inline SVG as part of the document (SVG-Plan SV2): an svg's elements are retained by its scene, and a change of one
+/// element reads that element again and repaints the svg, never laying the page out or rebuilding the rest.
+/// </summary>
+[Collection(TextPorts.Collection)]
+public class SvgSceneTests
+{
+    private const int Shapes = 2000;
+
+    private static string Chart(string style = "")
+    {
+        var rects = new System.Text.StringBuilder();
+        for (int i = 0; i < Shapes; i++)
+            rects.Append($"<rect x=\"{i % 50 * 8}\" y=\"{i / 50 * 7}\" width=\"6\" height=\"5\" fill=\"#0969da\"></rect>");
+        return $"<html><head><style>body {{ margin: 0 }} .hot rect {{ fill: #cf222e }} {style}</style></head><body>"
+            + $"<svg id=\"chart\" width=\"400\" height=\"280\"><g id=\"bars\">{rects}</g></svg><p>after</p></body></html>";
+    }
+
+    private static (Document Document, DocumentView View, Element Svg, SvgScene Scene) Load(string markup)
+    {
+        (Document document, DocumentView view) = MarkupPage.Load(markup, v => v.Layout.Images = new ImageStore());
+        Element svg = Tree.ById(document, "chart");
+        SvgScene scene = SvgScene.Find(svg);
+        Assert.NotNull(scene);
+        Draw(view, svg);
+        return (document, view, svg, scene);
+    }
+
+    /// <summary>What the renderer does for the svg's image: asks for it at its content box's size in device px.</summary>
+    private static void Draw(DocumentView view, Element svg)
+    {
+        LayoutBox box = view.Layout.BoxFor(svg);
+        LayoutRect rect = view.Layout.BoxOf(svg);
+        view.Layout.Images.SizedFor(box.ImageId, rect.Width / LayoutUnits.PerPixel, rect.Height / LayoutUnits.PerPixel);
+    }
+
+    private static Element Rect(Document document, int index)
+    {
+        Element bars = Tree.ById(document, "chart").FirstElementChild!;
+        Element rect = bars.FirstElementChild;
+        for (int i = 0; i < index; i++)
+            rect = rect.NextElementSibling;
+        return rect;
+    }
+
+    private static uint Pixel(SvgScene scene, int x, int y)
+    {
+        var target = new Frame();
+        scene.Image.Read(0, target);
+        int at = (y * target.Width + x) * 4;
+        return (uint)(target.Pixels[at] << 24 | target.Pixels[at + 1] << 16 | target.Pixels[at + 2] << 8 | target.Pixels[at + 3]);
+    }
+
+    private sealed class Frame : ILiveImageTarget
+    {
+        public byte[] Pixels = [];
+        public int Width;
+
+        public Span<byte> Rows(int width, int height, ref Paint.PixelRect changed)
+        {
+            changed = new Paint.PixelRect(0, 0, width, height);
+            (Width, Pixels) = (width, new byte[width * height * 4]);
+            return Pixels;
+        }
+    }
+
+    [Fact]
+    public void OneShapesAttributeReadsThatShapeAndRepaintsWithoutLayout()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        Assert.Equal(Shapes + 1, scene.GeometryReads);
+        (int reads, int builds, int renders, int pass) = (scene.GeometryReads, scene.StructureBuilds, scene.Renders, view.Layout.Pass);
+        Rect(document, 0).SetAttribute(document.Atoms.Intern("y"), "100");
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal((reads + 1, builds, renders + 1, pass), (scene.GeometryReads, scene.StructureBuilds, scene.Renders, view.Layout.Pass));
+        Assert.Equal(0x0969DAFFu, Pixel(scene, 2, 102));
+        Assert.Equal(0u, Pixel(scene, 2, 2));
+    }
+
+    [Fact]
+    public void AStyleChangeOfOneShapeRestylesItAloneAndRepaints()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        (int reads, int pass, int styled) = (scene.GeometryReads, view.Layout.Pass, view.Style.ElementsStyled);
+        Rect(document, 51).SetAttribute(KnownAtoms.Style, "fill: #1a7f37");
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal((reads + 1, pass, styled + 1), (scene.GeometryReads, view.Layout.Pass, view.Style.ElementsStyled));
+        Assert.Equal(0x1A7F37FFu, Pixel(scene, 10, 9));
+    }
+
+    [Fact]
+    public void APresentationAttributeRestylesAndRepaints()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        int pass = view.Layout.Pass;
+        Rect(document, 2).SetAttribute(document.Atoms.Intern("fill"), "#8250df");
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal(pass, view.Layout.Pass);
+        Assert.Equal(0x8250DFFFu, Pixel(scene, 18, 2));
+    }
+
+    [Fact]
+    public void AClassOnTheSvgRepaintsEveryShapeWithoutLayout()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        (int reads, int pass) = (scene.GeometryReads, view.Layout.Pass);
+        svg.SetAttribute(KnownAtoms.Class, "hot");
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal(pass, view.Layout.Pass);
+        Assert.Equal(reads + Shapes, scene.GeometryReads);         // each rect's style was replaced
+        Assert.Equal(0xCF222EFFu, Pixel(scene, 2, 2));
+    }
+
+    [Fact]
+    public void AnInsertedShapeRebuildsTheNodeListAndRepaintsWithoutLayout()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        (int builds, int reads, int pass) = (scene.StructureBuilds, scene.GeometryReads, view.Layout.Pass);
+        Element circle = document.CreateElement("circle", ElementNamespace.Svg);
+        circle.SetAttribute(document.Atoms.Intern("cx"), "203");
+        circle.SetAttribute(document.Atoms.Intern("cy"), "142");
+        circle.SetAttribute(document.Atoms.Intern("r"), "4");
+        circle.SetAttribute(document.Atoms.Intern("fill"), "#ff0000");
+        svg.AppendChild(circle);
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal((builds + 1, reads + 1, pass), (scene.StructureBuilds, scene.GeometryReads, view.Layout.Pass));
+        Assert.Equal(0xFF0000FFu, Pixel(scene, 203, 142));
+        svg.RemoveChild(circle);
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal(0x0969DAFFu, Pixel(scene, 203, 142));
+    }
+
+    [Fact]
+    public void TheSvgsSizeAttributeLaysItOut()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        svg.SetAttribute(KnownAtoms.Width, "200");
+        Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        Assert.Equal(200 * LayoutUnits.PerPixel, view.Layout.BoxOf(svg).Width);
+    }
+
+    /// <summary>A nested document's images are adopted into the host's store, whose renderer sizes them: the scene draws through either.</summary>
+    [Fact]
+    public void AnAdoptedDrawingIsDrawnThroughTheHostsStore()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        var host = new ImageStore();
+        int id = host.Adopt(view.Layout.Images, view.Layout.BoxFor(svg).ImageId);
+        Rect(document, 0).SetAttribute(document.Atoms.Intern("y"), "100");
+        view.Update(400, 300);
+        int renders = scene.Renders;
+        Assert.Equal(id, host.SizedFor(id, 400, 280));
+        Assert.Equal((renders + 1, 400, 280), (scene.Renders, host[id].Width, host[id].Height));
+    }
+
+    [Fact]
+    public void NothingChangedDrawsNothing()
+    {
+        (_, DocumentView view, Element svg, SvgScene scene) = Load(Chart());
+        int renders = scene.Renders;
+        Draw(view, svg);
+        Assert.Equal(renders, scene.Renders);
+    }
+}

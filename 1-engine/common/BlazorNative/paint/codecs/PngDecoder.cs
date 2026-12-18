@@ -19,6 +19,9 @@ namespace BlazorNative.Images
         public byte[] Rgba { get; } = rgba;
         public SvgDocument Vector { get; init; }
         public LiveImage Live { get; init; }
+
+        /// <summary>An inline svg's drawing (SVG-Plan.md SV2): a live image its scene sets frames on when sized (<see cref="ImageStore.SizedFor"/>).</summary>
+        public SvgScene Scene { get; init; }
     }
 
     /// <summary>

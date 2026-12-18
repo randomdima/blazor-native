@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 done; §2's speed criterion adjusted by its profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 and SV2 done; §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -160,3 +160,24 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` (3,152 passed; `ReferenceSetTests` skips the `.svg.json` files in its 1/64 px grid check, as their values are script's floats); `UiReferenceCheck` 121 of 121. `82-svg-chart` gives its dashes, joins and caps as presentation attributes: the engine's CSS does not have those properties yet (SV6), and a reference page's sheet must be in the subset.
 
 **Found in Chromium's geometry:** an SVG element's client rect is the bounds of its object bounding box's corners carried through its screen CTM, without the stroke (a 2 px stroked rect's rect is its fill's) and not the tight bounds of a transformed curve (a circle under a skew gives its bounding square's corners); a group's `getBBox` is the union of its children's in its own user space.
+
+### SV2 (2026-12-18): SVG elements retained beside the box tree
+
+**What changed.** An outer `svg` stays a replaced box in CSS layout; its elements are retained by an `SvgScene` (`paint/svg/`), one per outer svg element, kept with the element. The scene holds a node per rendered element in tree order (groups `g` and `a`; `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`), each with its transform attribute, its path in its own user units and its object bounding box (curves bounded at their extrema), and draws them at the svg's content box in device px into a live image (premultiplied RGBA, as a canvas's), which the svg's box shows. The drawing is made when the renderer sizes the image (`ImageStore.SizedFor`), so a nested document's svg, whose image the host's store adopts, draws through the host's renderer too. `ImageStore.InlineSvg` and its write-out are gone, and with them the markup kept as keys.
+
+**Invalidation per element.** An attribute of an element inside the svg marks that element's node and repaints the svg; a presentation attribute restyles the element first; a restyle of an element inside the svg is a repaint, never a layout, and the scene sees the replaced style object when it draws; an insertion or removal under an SVG element rebuilds the scene's node list (keeping each node's geometry) and repaints. Only the outer svg's `width`, `height`, `viewBox` and `preserveAspectRatio` lay it out. `fill`, `stroke`, `stroke-width` and the opacities are paint properties now (`properties.txt`). Measured by `SvgSceneTests` on 2,000 rects: one rect's `y` reads one node, rebuilds nothing, rasterises once and leaves layout's pass count alone; a class on the svg that recolours every rect repaints without layout; an inserted circle rebuilds the list once and reads one node.
+
+**The decisions of §8 taken here:**
+- *Where geometry lives:* in a structure parallel to the box tree, owned by the outer svg element (`SvgScene`), not on layout boxes of a new kind. SVG has no box layout, and the box tree is built again at every layout (Tech-Debt S51), where the scene must outlive layouts for a change to cost what it touches; a box per SVG element would also make every SVG change a layout.
+- *Path coverage:* the scene paints with `PathRasterizer`, the scanline coverage `SvgRasterizer` and the canvas already share, so SVG in an `img` and inline SVG cover pixels the same way; no new coverage code.
+- *Presentation attributes:* lengths, `viewBox`, `preserveAspectRatio`, transform lists, path data and the basic shapes are parsed by `SvgParser`'s and `SvgPath`'s code, shared; every property comes from the style engine. Until SV6 gives CSS the properties, caps, joins, the miter limit and the fill rule are read from presentation attributes by the scene, inherited through its nodes.
+- *Paint:* CPU coverage into a live image, uploaded by the renderer as a canvas's frame is. A GPU path renderer is left for os.net with the canvas, as the plan's last open decision allows.
+
+**Measured.** The icon page (300 and 3,000 inline octicons, the engine alone, no renderer): a path's `fill` attribute changed costs 0.20 ms an update at 300 icons (1.4 ms before) and 0.76 ms at 3,000 (5.6 ms), the rest being the page's repaint; a row's colour class 0.24 and 0.49 ms. The stock chart (the browser on private packages of this stage, alone, 10 iterations, alternated with the SV1 build in one session): 622.5 ms against 629.7 ms, within the run-to-run noise (other agents' builds moved the machine's load between 4 and 15); its profile puts the SVG pipeline at 6.5% of the UI thread's busy samples, from 11.3%, all of it rasterising (`PathRasterizer.Cover`): the write-out and the re-parse are gone. The zoom step still ends with 448 elements (SV4).
+
+**References.** The harness's SVG dump now includes the outer svg itself, and `80-svg-transforms` gained an svg with padding and a border: Chromium's `getScreenCTM` starts at the content box (Engineering-Notes). The five SVG pages' `.svg.json` were written again; their screenshots and geometry did not change but 80's, which the engine matches.
+
+**Gates:** `Test` (3,249: 3,248 passed and `WebMirrorTests.AStalledViewerNeitherBlocksTheAppNorGrowsPastItsLimit` failed under a load average of 19, Tech-Debt S129, passing alone after); `UiReferenceCheck` 122 of 122; `Templates -p:TemplatesRun=true` passed; the packages packed. The browser at its `99416aa` on private packages of this stage: `Test` 378 of 378; `Wpt` lost two, neither this stage's: `timer-nesting-not-inherited-in-microtask.html` (the browser's W14 flake, passing alone) and `xhr/send-timeout-events.htm` (harness OK to TIMEOUT, which fails the same way on packages of master's `eeb0535` without this stage, while the browser's own build on older packages passes it: a change in the engine between them, not looked into here).
+
+**Found:** the browser shows a page as a nested document, whose image ids its host's store adopts by copying the decoded image; the first version kept scenes in a dictionary of the store that made them, so the host's renderer never drew them. The scene rides on the decoded image now (`DecodedImage.Scene`), and `SvgSceneTests.AnAdoptedDrawingIsDrawnThroughTheHostsStore` covers it.
+

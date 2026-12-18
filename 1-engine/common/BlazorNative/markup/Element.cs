@@ -314,7 +314,7 @@ namespace BlazorNative.Dom
             else if (name == KnownAtoms.Src && Tag == KnownAtoms.Img)
                 MarkDirty(NodeFlags.LayoutDirty);           // its image store loads the new source when layout asks
             else if (Namespace == ElementNamespace.Svg)
-                MarkDirty(NodeFlags.StyleDirty | NodeFlags.LayoutDirty);    // a presentation attribute, or the picture's markup (Web-Pages-Plan.md WE14)
+                Images.SvgScene.AttributeChanged(this, name);
         }
 
         /// <summary>

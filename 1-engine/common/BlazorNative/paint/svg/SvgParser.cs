@@ -428,7 +428,7 @@ namespace BlazorNative.Images
         // ---- lengths ----
 
         /// <summary>A length in user units (CSS px): a number, an absolute unit, em and ex at the 16 px default, or a percentage of <paramref name="percentBasis"/>.</summary>
-        private static float Length(string value, float percentBasis, out bool ok)
+        internal static float Length(string value, float percentBasis, out bool ok)
         {
             ok = false;
             if (value == null)
@@ -476,7 +476,7 @@ namespace BlazorNative.Images
         }
 
         /// <summary>The root's width or height in CSS px; NaN when absent, auto, a percentage or not a length.</summary>
-        private static float RootLength(string value)
+        internal static float RootLength(string value)
         {
             if (value == null || value.TrimEnd().EndsWith('%'))
                 return float.NaN;
@@ -484,7 +484,7 @@ namespace BlazorNative.Images
             return ok && length >= 0 ? length : float.NaN;
         }
 
-        private static (float, float, float, float)? ViewBox(string value)
+        internal static (float, float, float, float)? ViewBox(string value)
         {
             if (value == null)
                 return null;
@@ -501,7 +501,7 @@ namespace BlazorNative.Images
             return numbers[2] > 0 && numbers[3] > 0 ? (numbers[0], numbers[1], numbers[2], numbers[3]) : null;
         }
 
-        private static SvgAspect AspectRatio(string value)
+        internal static SvgAspect AspectRatio(string value)
         {
             if (value == null)
                 return SvgAspect.Default;

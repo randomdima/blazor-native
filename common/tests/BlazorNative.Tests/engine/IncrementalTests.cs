@@ -14,8 +14,8 @@ namespace BlazorNative.Tests;
 public class IncrementalTests
 {
     /// <remarks>
-    /// Background images join the store as they are first painted (Hosting-Model-Plan HM4), and an inline svg's picture as
-    /// its markup is first laid out (Web-Pages-Plan WE12), so their ids follow what each view met first: such an image is
+    /// Background images join the store as they are first painted (Hosting-Model-Plan HM4), and an inline svg's drawing as
+    /// its box is first built (SVG-Plan SV2), so their ids follow what each view met first: such an image is
     /// named by its size and kind instead.
     /// </remarks>
     private static string Dump(DocumentView view)
@@ -97,9 +97,7 @@ public class IncrementalTests
         {
             foreach (Element element in Targets(document))
                 SetStyle(element, "background-color: #12ab34; border-top-color: #fe0000; color: #0000c8; opacity: 0.5; border-top-left-radius: 3px");
-        }, InlineSvg(page) ? ViewChange.LaidOut : ViewChange.Repainted);       // an inline svg's picture follows its colour through layout
-
-    private static bool InlineSvg(string page) => File.ReadAllText(Repository.ReferencePages(page + ".html")).Contains("<svg", StringComparison.Ordinal);
+        }, ViewChange.Repainted);                // an inline svg's scene reads its colour when drawn (SVG-Plan SV2)
 
     [Theory]
     [MemberData(nameof(ReferencePages.Painted), MemberType = typeof(ReferencePages))]

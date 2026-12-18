@@ -822,8 +822,8 @@ namespace BlazorNative.Style
                 if (Restyled != null && (change != StyleChange.None || (_keyframesFlipped && NamesAnimation(element.Style))
                                          || (Flipped(unrendered) && ReachesAnimator(element.Style, unrendered))))
                     CallRestyled(element, before, element.Style, unrendered);
-                if (change != StyleChange.None && element.Namespace == ElementNamespace.Svg)
-                    change = StyleChange.Layout;        // an inline svg's picture is made from its styles when the box tree is built (Web-Pages-Plan.md WE14)
+                if (change != StyleChange.None && Images.SvgScene.IsInside(element))
+                    change = StyleChange.Paint;         // no CSS box: its svg's scene reads the new style when drawn (SVG-Plan.md SV2)
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)
@@ -1253,9 +1253,6 @@ namespace BlazorNative.Style
             return CssValue.List(new ValueList([CssValue.FromKeyword(CssKeywords.Auto), CssValue.FromNumber(width), CssValue.FromNumber(height)]));
         }
 
-        /// <summary>The presentation attributes an SVG element's paint takes (SVG 2 §6.6), most of them never present.</summary>
-        private static readonly string[] SvgPresentationAttributes = ["fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity"];
-
         private readonly Dictionary<string, CssDeclaration[]> _svgHints = new Dictionary<string, CssDeclaration[]>(StringComparer.Ordinal);
 
         /// <summary>
@@ -1267,11 +1264,15 @@ namespace BlazorNative.Style
             if (element.Namespace != ElementNamespace.Svg)
                 return null;
             System.Text.StringBuilder text = null;
-            foreach (string name in SvgPresentationAttributes)
+            foreach (string name in Images.SvgScene.PresentationAttributes)
             {
                 int atom = _atoms.Find(name);
-                if (atom != AtomTable.None && element.GetAttribute(atom) is { } value)
-                    (text ??= new System.Text.StringBuilder()).Append(name).Append(':').Append(value).Append(';');
+                if (atom == AtomTable.None || element.GetAttribute(atom) is not { } value)
+                    continue;
+                (text ??= new System.Text.StringBuilder()).Append(name).Append(':').Append(value);
+                if (name == "font-size" && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+                    text.Append("px");                  // a presentation attribute's length may be a bare number of user units (SVG 2 §6.6)
+                text.Append(';');
             }
             if (text == null)
                 return null;

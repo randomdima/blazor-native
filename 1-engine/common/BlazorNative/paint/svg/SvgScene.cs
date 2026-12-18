@@ -1,0 +1,543 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using BlazorNative.Css;
+using BlazorNative.Dom;
+using BlazorNative.Paint;
+using BlazorNative.Style;
+
+namespace BlazorNative.Images
+{
+    internal enum SvgNodeKind : byte { Group, Shape }
+
+    /// <summary>One rendered element of a scene: its place in the tree, its own transform and, for a shape, its path in its user units.</summary>
+    internal sealed class SvgNode
+    {
+        public Element Element;
+        public SvgNodeKind Kind;
+        /// <summary>The index of the parent node, -1 under the root; the index past this node's subtree.</summary>
+        public int Parent, End;
+        /// <summary>The transform attribute (or a CSS transform) from this element's user space to its parent's.</summary>
+        public Affine Local = Affine.Identity;
+        public SvgVerb[] Verbs = [];
+        public float[] Points = [];
+        /// <summary>The object bounding box in the element's own user space (SVG 2 §8.10); a group's is its children's union.</summary>
+        public float BoxX, BoxY, BoxWidth, BoxHeight;
+        public bool HasBox;
+        /// <summary>An attribute changed since its geometry was read.</summary>
+        public bool Dirty = true;
+        /// <summary>The style its geometry and paint were last read from: a restyle that replaced it changes the node.</summary>
+        public ComputedStyle Seen;
+        /// <summary>Stroke properties read from presentation attributes until the style engine has them (SVG-Plan.md SV6).</summary>
+        public SvgLineCap Cap;
+        public SvgLineJoin Join;
+        public float MiterLimit = 4;
+        public bool EvenOdd;
+    }
+
+    /// <summary>
+    /// An inline <c>svg</c>'s elements retained as a tree beside the document (SVG-Plan.md SV2): each element's geometry read
+    /// from its attributes, its paint from its computed style, and the drawing rasterised at the svg's size in device px
+    /// into a live image the svg's box shows. A change reaches only the elements it touches: an attribute marks its
+    /// element (<see cref="AttributeChanged"/>), a restyle replaces the element's style (seen when the scene is next drawn),
+    /// and an insertion or removal rebuilds the list of nodes (<see cref="StructureChanged"/>); none lays the page out.
+    /// </summary>
+    /// <remarks>
+    /// The outer <c>svg</c> stays a replaced box in CSS layout; inside it nothing has a CSS box. One scene per outer svg
+    /// element, kept with the element (<see cref="Of"/>); on the document's thread only.
+    /// </remarks>
+    public sealed class SvgScene
+    {
+        private static readonly ConditionalWeakTable<Element, SvgScene> ByRoot = new ConditionalWeakTable<Element, SvgScene>();
+
+        /// <summary>The presentation attributes the style engine takes as declarations below every rule (SVG 2 §6.6).</summary>
+        internal static readonly string[] PresentationAttributes =
+        [
+            "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "opacity", "display", "visibility", "color",
+            "pointer-events", "font-family", "font-size", "font-weight", "font-style",
+        ];
+
+        /// <summary>Attributes of the root that size its box or fit its viewBox into it.</summary>
+        private static readonly string[] RootSizing = ["width", "height", "viewbox", "preserveaspectratio"];
+
+        private readonly List<SvgNode> _nodes = new List<SvgNode>();
+        private readonly Dictionary<Element, SvgNode> _byElement = new Dictionary<Element, SvgNode>();
+        private readonly SvgPath _path = new SvgPath();
+        private bool _structureDirty = true, _changed = true;
+        private int _width, _height;
+        private float _scale = 1;
+        private byte[] _pixels = [];
+        private SvgScenePainter _painter;
+
+        private SvgScene(Element root)
+        {
+            Root = root;
+            Image = new LiveImage(null, "svg", "", LiveFrameFormat.PremultipliedRgba);
+        }
+
+        /// <summary>The outer <c>svg</c> element whose drawing this is.</summary>
+        public Element Root { get; }
+
+        /// <summary>The drawing at its last size: premultiplied RGBA, the svg's content box in device px.</summary>
+        public LiveImage Image { get; }
+
+        /// <summary>How many times the node list was built from the tree: once, then once per insertion or removal drawn.</summary>
+        public int StructureBuilds { get; private set; }
+
+        /// <summary>How many elements had their geometry read again from attributes and style, over the scene's life.</summary>
+        public int GeometryReads { get; private set; }
+
+        /// <summary>How many times the drawing was rasterised.</summary>
+        public int Renders { get; private set; }
+
+        /// <summary>The scene of <paramref name="root"/>, an outer <c>svg</c> element, made the first time layout meets it.</summary>
+        public static SvgScene Of(Element root) => ByRoot.GetValue(root, static e => new SvgScene(e));
+
+        /// <summary>The scene of <paramref name="root"/> if layout made one; null otherwise.</summary>
+        public static SvgScene Find(Element root) => root != null && ByRoot.TryGetValue(root, out SvgScene scene) ? scene : null;
+
+        /// <summary>Whether <paramref name="element"/> is drawn by an outer svg's scene: an SVG element whose parent is one too.</summary>
+        public static bool IsInside(Element element) => element.Parent is Element { Namespace: ElementNamespace.Svg };
+
+        /// <summary>The outer <c>svg</c> element <paramref name="element"/> is drawn in: the last SVG element up its ancestors.</summary>
+        public static Element RootOf(Element element)
+        {
+            Element root = null;
+            for (Element e = element; e is { Namespace: ElementNamespace.Svg }; e = e.Parent as Element)
+                root = e;
+            return root;
+        }
+
+        // ---- invalidation ----
+
+        /// <summary>
+        /// Attribute <paramref name="name"/> of an SVG element changed: a presentation attribute restyles it; one that sizes
+        /// the outer svg lays it out; any other of an element inside marks that element's geometry. Nothing else is laid out.
+        /// </summary>
+        internal static void AttributeChanged(Element element, int name)
+        {
+            string attribute = element.Document.Atoms.Name(name);
+            bool presentation = Array.IndexOf(PresentationAttributes, attribute) >= 0;
+            if (presentation)
+                element.MarkDirty(NodeFlags.StyleDirty);
+            if (!IsInside(element))
+            {
+                if (Array.IndexOf(RootSizing, attribute.ToLowerInvariant()) >= 0)
+                {
+                    element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
+                    Find(element)?.Invalidate();
+                }
+                return;
+            }
+            if (presentation || !element.IsConnected || Find(RootOf(element)) is not { } scene)
+                return;
+            if (scene._byElement.TryGetValue(element, out SvgNode node))
+                node.Dirty = true;
+            else if (attribute is "href" or "xlink:href")
+                scene._structureDirty = true;
+            scene._changed = true;
+            element.MarkDirty(NodeFlags.PaintDirty);
+        }
+
+        /// <summary>
+        /// A child was inserted into or removed from <paramref name="parent"/>, an SVG element: its scene's node list is built
+        /// again when next drawn, and the svg repainted, not laid out. False when <paramref name="parent"/> is not SVG.
+        /// </summary>
+        internal static bool StructureChanged(ParentNode parent)
+        {
+            if (parent is not Element { Namespace: ElementNamespace.Svg } element)
+                return false;
+            if (element.IsConnected && Find(RootOf(element)) is { } scene)
+                scene._structureDirty = scene._changed = true;
+            return true;
+        }
+
+        /// <summary>Every element's geometry is read again when next drawn: the viewport changed.</summary>
+        private void Invalidate()
+        {
+            foreach (SvgNode node in _nodes)
+                node.Dirty = true;
+            _changed = true;
+        }
+
+        // ---- the root ----
+
+        /// <summary>The device pixel ratio the scene's box was laid out at: user units are CSS px.</summary>
+        internal void LaidOutAt(float scale)
+        {
+            if (scale != _scale)
+            {
+                _scale = scale;
+                Invalidate();
+            }
+        }
+
+        /// <summary>
+        /// The size the svg's box takes where CSS leaves it auto, in CSS px: its width and height attributes, either from the
+        /// other through the viewBox's ratio, as an <c>img</c>'s SVG (<see cref="SvgDocument.NaturalSize"/>).
+        /// </summary>
+        public (int Width, int Height) NaturalSize
+        {
+            get
+            {
+                AtomTable atoms = Root.Document.Atoms;
+                return SvgDocument.NaturalSizeOf(
+                    SvgParser.RootLength(Attribute(Root, atoms, "width")), SvgParser.RootLength(Attribute(Root, atoms, "height")),
+                    SvgParser.ViewBox(Attribute(Root, atoms, "viewBox")));
+            }
+        }
+
+        private static string Attribute(Element element, AtomTable atoms, string name)
+        {
+            int atom = atoms.Find(name);
+            if (atom == AtomTable.None && name != name.ToLowerInvariant())
+                atom = atoms.Find(name.ToLowerInvariant());       // the HTML parser's names are its adjusted ones; the strict parser keeps lower case
+            return atom == AtomTable.None ? null : element.GetAttribute(atom);
+        }
+
+        /// <summary>From the root's user units to the content box's device px, <paramref name="width"/> × <paramref name="height"/> (SVG 2 §8.2).</summary>
+        internal Affine Viewport(int width, int height)
+        {
+            AtomTable atoms = Root.Document.Atoms;
+            if (SvgParser.ViewBox(Attribute(Root, atoms, "viewBox")) is not var (x, y, w, h))
+                return Affine.Scaling(_scale, _scale);
+            float sx = width / w, sy = height / h, tx = 0, ty = 0;
+            SvgAspect aspect = SvgParser.AspectRatio(Attribute(Root, atoms, "preserveAspectRatio"));
+            if (!aspect.None)
+            {
+                sx = sy = aspect.Slice ? Math.Max(sx, sy) : Math.Min(sx, sy);
+                tx = (width - w * sx) * aspect.AlignX / 2;
+                ty = (height - h * sy) * aspect.AlignY / 2;
+            }
+            return new Affine(sx, 0, 0, sy, tx - x * sx, ty - y * sy);
+        }
+
+        /// <summary>The viewport's size in user units, which percentages refer to: the viewBox's, else the box's in CSS px.</summary>
+        private (float Width, float Height) UserViewport()
+        {
+            if (SvgParser.ViewBox(Attribute(Root, Root.Document.Atoms, "viewBox")) is var (_, _, w, h))
+                return (w, h);
+            return _width > 0 ? (_width / _scale, _height / _scale) : (300, 150);
+        }
+
+        // ---- structure and geometry ----
+
+        internal IReadOnlyList<SvgNode> Nodes => _nodes;
+
+        /// <summary>The node list in tree order, built again after an insertion or removal; each node kept with its geometry.</summary>
+        private void EnsureStructure()
+        {
+            if (!_structureDirty)
+                return;
+            _structureDirty = false;
+            StructureBuilds++;
+            var kept = new Dictionary<Element, SvgNode>(_byElement);
+            _nodes.Clear();
+            _byElement.Clear();
+            AddChildren(Root, -1, kept);
+        }
+
+        private void AddChildren(Element parent, int parentIndex, Dictionary<Element, SvgNode> kept)
+        {
+            AtomTable atoms = parent.Document.Atoms;
+            for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+            {
+                if (child.Namespace != ElementNamespace.Svg)
+                    continue;
+                SvgNodeKind kind;
+                switch (atoms.Name(child.Tag))
+                {
+                    case "g" or "a":
+                        kind = SvgNodeKind.Group;
+                        break;
+                    case "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon":
+                        kind = SvgNodeKind.Shape;
+                        break;
+                    default:
+                        continue;                       // not rendered here (defs, title, gradients), or outside the subset
+                }
+                if (!kept.TryGetValue(child, out SvgNode node))
+                    node = new SvgNode { Element = child };
+                (node.Kind, node.Parent) = (kind, parentIndex);
+                int index = _nodes.Count;
+                _nodes.Add(node);
+                _byElement[child] = node;
+                if (kind == SvgNodeKind.Group)
+                    AddChildren(child, index, kept);
+                node.End = _nodes.Count;
+            }
+        }
+
+        /// <summary>Brings every node's geometry up to date: those an attribute or a restyle changed since it was read.</summary>
+        private void EnsureGeometry()
+        {
+            EnsureStructure();
+            (float vw, float vh) = UserViewport();
+            bool any = false;
+            for (int i = _nodes.Count - 1; i >= 0; i--)
+            {
+                SvgNode node = _nodes[i];
+                if (!node.Dirty && ReferenceEquals(node.Seen, node.Element.Style))
+                    continue;
+                node.Dirty = false;
+                node.Seen = node.Element.Style;
+                GeometryReads++;
+                any = true;
+                Read(node, vw, vh);
+            }
+            if (any)
+            {
+                for (int i = _nodes.Count - 1; i >= 0; i--)       // children before their groups: a group's box is their union
+                {
+                    if (_nodes[i].Kind == SvgNodeKind.Group)
+                        GroupBox(i);
+                }
+            }
+        }
+
+        private void Read(SvgNode node, float vw, float vh)
+        {
+            Element element = node.Element;
+            AtomTable atoms = element.Document.Atoms;
+            node.Local = Affine.Identity;
+            if (Attribute(element, atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
+                node.Local = own;
+            ReadStroke(node, atoms);
+            if (node.Kind != SvgNodeKind.Shape)
+                return;
+            _path.Truncate(0, 0);
+            float diagonal = MathF.Sqrt((vw * vw + vh * vh) / 2);
+            float X(string name) => SvgParser.Length(Attribute(element, atoms, name), vw, out _);
+            float Y(string name) => SvgParser.Length(Attribute(element, atoms, name), vh, out _);
+            float Radius(string name, float basis)
+            {
+                string value = Attribute(element, atoms, name);
+                if (value == null || value.Trim() == "auto")
+                    return float.NaN;
+                float length = SvgParser.Length(value, basis, out bool ok);
+                return ok && length >= 0 ? length : float.NaN;
+            }
+            switch (atoms.Name(element.Tag))
+            {
+                case "path":
+                    _path.AddPathData(Attribute(element, atoms, "d") ?? "");
+                    break;
+                case "rect":
+                    _path.AddRect(X("x"), Y("y"), X("width"), Y("height"), Radius("rx", vw), Radius("ry", vh));
+                    break;
+                case "circle":
+                    float r = SvgParser.Length(Attribute(element, atoms, "r"), diagonal, out _);
+                    _path.AddEllipse(X("cx"), Y("cy"), r, r);
+                    break;
+                case "ellipse":
+                    float rx = Radius("rx", vw), ry = Radius("ry", vh);
+                    _path.AddEllipse(X("cx"), Y("cy"), float.IsNaN(rx) ? ry : rx, float.IsNaN(ry) ? rx : ry);
+                    break;
+                case "line":
+                    _path.Move(X("x1"), Y("y1"));
+                    _path.Line(X("x2"), Y("y2"));
+                    break;
+                default:
+                    _path.AddPoints(Attribute(element, atoms, "points") ?? "", close: atoms.Name(element.Tag) == "polygon");
+                    break;
+            }
+            node.Verbs = _path.Verbs.Count == 0 ? [] : _path.Verbs.ToArray();
+            node.Points = _path.Points.Count == 0 ? [] : _path.Points.ToArray();
+            node.HasBox = SvgBounds.Of(node.Verbs, node.Points, out node.BoxX, out node.BoxY, out node.BoxWidth, out node.BoxHeight);
+        }
+
+        /// <summary>Caps, joins, the miter limit and the fill rule, from the element's attribute or its parent's node.</summary>
+        private void ReadStroke(SvgNode node, AtomTable atoms)
+        {
+            SvgNode parent = node.Parent >= 0 ? _nodes[node.Parent] : null;
+            (node.Cap, node.Join, node.MiterLimit, node.EvenOdd) = parent is null
+                ? (Cap(Attribute(Root, atoms, "stroke-linecap"), SvgLineCap.Butt), Join(Attribute(Root, atoms, "stroke-linejoin"), SvgLineJoin.Miter),
+                   Number(Attribute(Root, atoms, "stroke-miterlimit"), 4), Attribute(Root, atoms, "fill-rule") == "evenodd")
+                : (parent.Cap, parent.Join, parent.MiterLimit, parent.EvenOdd);
+            Element element = node.Element;
+            node.Cap = Cap(Attribute(element, atoms, "stroke-linecap"), node.Cap);
+            node.Join = Join(Attribute(element, atoms, "stroke-linejoin"), node.Join);
+            node.MiterLimit = Number(Attribute(element, atoms, "stroke-miterlimit"), node.MiterLimit);
+            if (Attribute(element, atoms, "fill-rule") is string rule)
+                node.EvenOdd = rule == "evenodd" || (rule != "nonzero" && node.EvenOdd);
+
+            static SvgLineCap Cap(string value, SvgLineCap inherited)
+                => value switch { "butt" => SvgLineCap.Butt, "round" => SvgLineCap.Round, "square" => SvgLineCap.Square, _ => inherited };
+
+            static SvgLineJoin Join(string value, SvgLineJoin inherited)
+                => value switch { "miter" or "miter-clip" or "arcs" => SvgLineJoin.Miter, "round" => SvgLineJoin.Round, "bevel" => SvgLineJoin.Bevel, _ => inherited };
+
+            static float Number(string value, float inherited)
+                => float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float n) && n >= 1 ? n : inherited;
+        }
+
+        /// <summary>A group's box: the union of its rendered children's boxes, each through its own transform (SVG 2 §8.10).</summary>
+        private void GroupBox(int index)
+        {
+            SvgNode group = _nodes[index];
+            group.HasBox = false;
+            float left = 0, top = 0, right = 0, bottom = 0;
+            for (int i = index + 1; i < group.End; i = _nodes[i].End)
+            {
+                SvgNode child = _nodes[i];
+                if (!child.HasBox || IsNotRendered(child.Element.Style))
+                    continue;
+                (float x0, float y0, float x1, float y1) = SvgBounds.Transformed(child.Local, child.BoxX, child.BoxY, child.BoxWidth, child.BoxHeight);
+                if (!group.HasBox)
+                    (left, top, right, bottom, group.HasBox) = (x0, y0, x1, y1, true);
+                else
+                    (left, top, right, bottom) = (MathF.Min(left, x0), MathF.Min(top, y0), MathF.Max(right, x1), MathF.Max(bottom, y1));
+            }
+            (group.BoxX, group.BoxY, group.BoxWidth, group.BoxHeight) = group.HasBox ? (left, top, right - left, bottom - top) : (0, 0, 0, 0);
+        }
+
+        /// <summary>Whether an element with this style is left out of rendering, its subtree with it: <c>display: none</c>, or never styled.</summary>
+        internal static bool IsNotRendered(ComputedStyle style) => style == null || style.Display.Keyword == CssKeywords.None;
+
+        // ---- drawing ----
+
+        /// <summary>
+        /// The drawing at <paramref name="width"/> × <paramref name="height"/> device px, the svg's content box: rasterised
+        /// again when its size or anything in it changed since the last, its frame set on <see cref="Image"/>.
+        /// </summary>
+        public void Render(int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return;
+            if (width != _width || height != _height)
+            {
+                (_width, _height) = (width, height);
+                Invalidate();
+            }
+            if (!_changed && !StylesChanged())
+                return;
+            _changed = false;
+            EnsureGeometry();
+            int bytes = width * height * 4;
+            if (_pixels.Length < bytes)
+                _pixels = new byte[bytes];
+            else
+                Array.Clear(_pixels, 0, bytes);
+            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, Viewport(width, height));
+            Renders++;
+            Image.SetFrame(_pixels, width, height, width * 4);
+        }
+
+        /// <summary>Whether a restyle replaced any element's style since the scene was drawn.</summary>
+        private bool StylesChanged()
+        {
+            EnsureStructure();
+            foreach (SvgNode node in _nodes)
+            {
+                if (!ReferenceEquals(node.Seen, node.Element.Style))
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>Bounds of paths and boxes in user units: exact for lines, at the extrema for curves (SVG 2 §8.10's object bounding box).</summary>
+    internal static class SvgBounds
+    {
+        public static bool Of(ReadOnlySpan<SvgVerb> verbs, ReadOnlySpan<float> p, out float x, out float y, out float width, out float height)
+        {
+            float left = float.PositiveInfinity, top = float.PositiveInfinity, right = float.NegativeInfinity, bottom = float.NegativeInfinity;
+            void Add(float px, float py)
+            {
+                left = MathF.Min(left, px);
+                top = MathF.Min(top, py);
+                right = MathF.Max(right, px);
+                bottom = MathF.Max(bottom, py);
+            }
+            int at = 0;
+            float cx = 0, cy = 0;
+            Span<float> roots = stackalloc float[4];
+            foreach (SvgVerb verb in verbs)
+            {
+                switch (verb)
+                {
+                    case SvgVerb.Move or SvgVerb.Line:
+                        (cx, cy) = (p[at], p[at + 1]);
+                        Add(cx, cy);
+                        at += 2;
+                        break;
+                    case SvgVerb.Quadratic:
+                        Add(p[at + 2], p[at + 3]);
+                        foreach (float t in QuadraticExtrema(cx, p[at], p[at + 2]))
+                            Add(Quadratic(cx, p[at], p[at + 2], t), Quadratic(cy, p[at + 1], p[at + 3], t));
+                        foreach (float t in QuadraticExtrema(cy, p[at + 1], p[at + 3]))
+                            Add(Quadratic(cx, p[at], p[at + 2], t), Quadratic(cy, p[at + 1], p[at + 3], t));
+                        (cx, cy) = (p[at + 2], p[at + 3]);
+                        at += 4;
+                        break;
+                    case SvgVerb.Cubic:
+                        Add(p[at + 4], p[at + 5]);
+                        int n = CubicExtrema(cx, p[at], p[at + 2], p[at + 4], roots);
+                        n += CubicExtrema(cy, p[at + 1], p[at + 3], p[at + 5], roots[n..]);
+                        for (int i = 0; i < n; i++)
+                            Add(Cubic(cx, p[at], p[at + 2], p[at + 4], roots[i]), Cubic(cy, p[at + 1], p[at + 3], p[at + 5], roots[i]));
+                        (cx, cy) = (p[at + 4], p[at + 5]);
+                        at += 6;
+                        break;
+                }
+            }
+            bool any = left <= right;
+            (x, y, width, height) = any ? (left, top, right - left, bottom - top) : (0, 0, 0, 0);
+            return any;
+        }
+
+        /// <summary>The bounds of a box's corners through <paramref name="m"/>: left, top, right, bottom.</summary>
+        public static (float, float, float, float) Transformed(Affine m, float x, float y, float width, float height)
+        {
+            (float x0, float y0) = m.Apply(x, y);
+            (float x1, float y1) = m.Apply(x + width, y);
+            (float x2, float y2) = m.Apply(x + width, y + height);
+            (float x3, float y3) = m.Apply(x, y + height);
+            return (MathF.Min(MathF.Min(x0, x1), MathF.Min(x2, x3)), MathF.Min(MathF.Min(y0, y1), MathF.Min(y2, y3)),
+                    MathF.Max(MathF.Max(x0, x1), MathF.Max(x2, x3)), MathF.Max(MathF.Max(y0, y1), MathF.Max(y2, y3)));
+        }
+
+        private static float Quadratic(float a, float b, float c, float t) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
+
+        private static float Cubic(float a, float b, float c, float d, float t)
+        {
+            float u = 1 - t;
+            return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+        }
+
+        private static IEnumerable<float> QuadraticExtrema(float a, float b, float c)
+        {
+            float denominator = a - 2 * b + c;
+            if (denominator != 0)
+            {
+                float t = (a - b) / denominator;
+                if (t > 0 && t < 1)
+                    yield return t;
+            }
+        }
+
+        /// <summary>The parameters in (0, 1) where a cubic's derivative is zero, into <paramref name="roots"/>; their count.</summary>
+        private static int CubicExtrema(float a, float b, float c, float d, Span<float> roots)
+        {
+            // B'(t)/3 = (−a + 3b − 3c + d)t² + 2(a − 2b + c)t + (b − a)
+            double qa = -a + 3 * b - 3 * c + d, qb = 2 * (a - 2 * b + c), qc = b - a;
+            int n = 0;
+            if (Math.Abs(qa) < 1e-12)
+            {
+                if (Math.Abs(qb) > 1e-12 && -qc / qb is double t && t > 0 && t < 1)
+                    roots[n++] = (float)t;
+                return n;
+            }
+            double discriminant = qb * qb - 4 * qa * qc;
+            if (discriminant < 0)
+                return 0;
+            double root = Math.Sqrt(discriminant);
+            foreach (double t in new[] { (-qb + root) / (2 * qa), (-qb - root) / (2 * qa) })
+            {
+                if (t > 0 && t < 1)
+                    roots[n++] = (float)t;
+            }
+            return n;
+        }
+    }
+}
