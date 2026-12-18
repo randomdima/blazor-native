@@ -1,0 +1,13 @@
+{
+  "page": "63-svg-css-paint",
+  "elements": [
+    {"path":"html:0>body:0>div:0>span:0>svg:0>path:0","tag":"path","box":[19,25.5,42,39],"bbox":[1,1,14,13],"ctm":[3,0,0,3,0,0],"screen":[3,0,0,3,16,22.5]},
+    {"path":"html:0>body:0>div:0>span:1>svg:0>path:0","tag":"path","box":[94,28.5,36,36],"bbox":[2,2,12,12],"ctm":[3,0,0,3,0,0],"screen":[3,0,0,3,88,22.5]},
+    {"path":"html:0>body:0>div:0>svg:0>circle:0","tag":"circle","box":[166,22,52,52],"bbox":[6,6,52,52],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,160,16]},
+    {"path":"html:0>body:0>div:0>svg:0>circle:1","tag":"circle","box":[174,30,36,36],"bbox":[14,14,36,36],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,160,16]},
+    {"path":"html:0>body:0>div:0>svg:1>rect:0","tag":"rect","box":[254,30,36,36],"bbox":[6,6,36,36],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,248,24]},
+    {"path":"html:0>body:0>div:0>svg:2>circle:0","tag":"circle","box":[326,30,36,36],"bbox":[6,6,36,36],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,320,24]},
+    {"path":"html:0>body:0>div:0>svg:3>g:0","tag":"g","box":[400,32,32,32],"bbox":[8,8,32,32],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,392,24]},
+    {"path":"html:0>body:0>div:0>svg:3>g:0>rect:0","tag":"rect","box":[400,32,32,32],"bbox":[8,8,32,32],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,392,24]}
+  ]
+}

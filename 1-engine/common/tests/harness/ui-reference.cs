@@ -146,6 +146,27 @@ static class UiReference
           const styles = [];
           const box = r => [r.x, r.y, r.width, r.height];
           const computedOf = new Map();
+          const svg = [];
+          const matrix = m => m ? [m.a, m.b, m.c, m.d, m.e, m.f] : null;
+          function pathOf(element) {
+            const parts = [];
+            for (let e = element; e !== document.documentElement; e = e.parentElement) {
+              let index = 0;
+              for (let s = e.previousElementSibling; s; s = s.previousElementSibling)
+                if (s.localName === e.localName) index++;
+              parts.unshift(e.localName + ":" + index);
+            }
+            return ["html:0", ...parts].join(">");
+          }
+          for (const outer of document.querySelectorAll("svg")) {
+            if (outer.ownerSVGElement) continue;
+            for (const element of outer.querySelectorAll("*")) {
+              let bbox = null;
+              try { if (element.getBBox) { const b = element.getBBox(); bbox = [b.x, b.y, b.width, b.height]; } } catch (e) { }
+              svg.push({ path: pathOf(element), tag: element.localName, box: box(element.getBoundingClientRect()), bbox: bbox,
+                ctm: element.getCTM ? matrix(element.getCTM()) : null, screen: element.getScreenCTM ? matrix(element.getScreenCTM()) : null });
+            }
+          }
           for (const element of document.querySelectorAll("*")) {
             const computed = getComputedStyle(element);
             computedOf.set(element, Object.fromEntries(properties.map(p => [p, computed.getPropertyValue(p)])));
@@ -179,7 +200,9 @@ static class UiReference
           const result = document.createElement("script");
           result.type = "application/json";
           result.id = "{{GeometryId}}";
-          result.textContent = JSON.stringify({ viewport: [innerWidth, innerHeight], visual: [visualViewport.width, visualViewport.height], nodes: out, styles: styles });
+          const dump = { viewport: [innerWidth, innerHeight], visual: [visualViewport.width, visualViewport.height], nodes: out, styles: styles };
+          if (svg.length > 0) dump.svg = svg;
+          result.textContent = JSON.stringify(dump);
           document.body.appendChild(result);
         });
         </script>
@@ -517,6 +540,13 @@ static class UiReference
         };
         if (variants.Count > 0)
             entry["states_sha256"] = variants;
+        if (dumped["svg"] is JsonArray svg)
+        {
+            // Inline SVG's elements as script sees them (SVG-Plan.md SV3): their client rects, getBBox, getCTM and getScreenCTM.
+            var svgGeometry = new JsonObject { ["page"] = name, ["elements"] = svg.DeepClone() };
+            ReferenceJson.Write(Path.Combine(outDir, name + ".svg.json"), svgGeometry);
+            entry["svg_sha256"] = Sha256(svgGeometry);
+        }
         return entry;
     }
 
@@ -591,7 +621,7 @@ static class UiReference
         foreach ((string name, JsonObject entry) in entries)
         {
             JsonNode reference = manifest["pages"][name];
-            string[] what = [.. new[] { "geometry_sha256", "style_sha256", "png_sha256", "states_sha256" }
+            string[] what = [.. new[] { "geometry_sha256", "style_sha256", "png_sha256", "states_sha256", "svg_sha256" }
                 .Where(key => reference is null || !JsonNode.DeepEquals(reference[key], entry[key])).Select(key => key.Split('_')[0])];
             if (what.Length > 0)
             {

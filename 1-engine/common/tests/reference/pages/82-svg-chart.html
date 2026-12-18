@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>A chart in SVG</title>
+<style>
+/* What chart libraries draw (SVG-Plan.md SV1, SV6): a plot area moved by a group's translate, axes as paths with tick
+   lines and labels anchored at their start, middle and end, dashed grid lines, candles as rects stroked and filled by
+   direction, a line series as a path, an area under it with a fill opacity, and a title; dashes, joins and caps as
+   presentation attributes. Text, dashes and line caps join at SV6. */
+body { margin: 0; font-family: sans-serif; background: #ffffff; }
+svg { display: block; }
+.domain { fill: none; stroke: #000000; }
+.tick line { stroke: #000000; }
+.tick text { font-size: 11px; fill: #000000; }
+.grid { stroke: #d0d7de; }
+.up { fill: #6ba583; stroke: #225437; }
+.down { fill: #d75442; stroke: #6b0000; }
+.series { fill: none; stroke: #0969da; stroke-width: 2; }
+.area { fill: #0969da; fill-opacity: 0.15; }
+.title { font-size: 14px; font-weight: bold; }
+</style>
+</head>
+<body>
+<svg width="600" height="360">
+  <text class="title" x="300" y="20" text-anchor="middle">Daily prices</text>
+  <g transform="translate(60 40)">
+    <g class="grids" stroke-dasharray="4 2">
+      <line class="grid" x1="0" y1="50" x2="480" y2="50"></line>
+      <line class="grid" x1="0" y1="125" x2="480" y2="125"></line>
+      <line class="grid" x1="0" y1="200" x2="480" y2="200"></line>
+    </g>
+    <path class="area" d="M20 180 L80 140 L140 160 L200 90 L260 110 L320 60 L380 80 L440 40 L440 275 L20 275 Z"></path>
+    <g class="candles">
+      <line x1="20" y1="150" x2="20" y2="215" stroke="#225437"></line><rect class="up" x="12" y="165" width="16" height="40"></rect>
+      <line x1="80" y1="120" x2="80" y2="190" stroke="#6b0000"></line><rect class="down" x="72" y="130" width="16" height="45"></rect>
+      <line x1="140" y1="130" x2="140" y2="200" stroke="#225437"></line><rect class="up" x="132" y="145" width="16" height="35"></rect>
+      <line x1="200" y1="70" x2="200" y2="150" stroke="#225437"></line><rect class="up" x="192" y="85" width="16" height="50"></rect>
+      <line x1="260" y1="90" x2="260" y2="140" stroke="#6b0000"></line><rect class="down" x="252" y="100" width="16" height="25"></rect>
+      <line x1="320" y1="40" x2="320" y2="120" stroke="#225437"></line><rect class="up" x="312" y="55" width="16" height="45"></rect>
+      <line x1="380" y1="60" x2="380" y2="110" stroke="#6b0000"></line><rect class="down" x="372" y="70" width="16" height="30"></rect>
+      <line x1="440" y1="20" x2="440" y2="90" stroke="#225437"></line><rect class="up" x="432" y="35" width="16" height="40"></rect>
+    </g>
+    <path class="series" stroke-linejoin="round" stroke-linecap="round" d="M20 180 L80 140 L140 160 L200 90 L260 110 L320 60 L380 80 L440 40"></path>
+    <g class="x axis" transform="translate(0 275)">
+      <path class="domain" d="M0.5 6 V0.5 H480.5 V6"></path>
+      <g class="tick" transform="translate(20.5 0)"><line y2="6"></line><text y="9" dy="0.71em" text-anchor="middle">Mon</text></g>
+      <g class="tick" transform="translate(140.5 0)"><line y2="6"></line><text y="9" dy="0.71em" text-anchor="middle">Wed</text></g>
+      <g class="tick" transform="translate(260.5 0)"><line y2="6"></line><text y="9" dy="0.71em" text-anchor="middle">Fri</text></g>
+      <g class="tick" transform="translate(380.5 0)"><line y2="6"></line><text y="9" dy="0.71em" text-anchor="middle">Tue</text></g>
+    </g>
+    <g class="y axis">
+      <path class="domain" d="M-6 0.5 H0.5 V275.5 H-6"></path>
+      <g class="tick" transform="translate(0 50.5)"><line x2="-6"></line><text x="-9" dy="0.32em" text-anchor="end">150</text></g>
+      <g class="tick" transform="translate(0 125.5)"><line x2="-6"></line><text x="-9" dy="0.32em" text-anchor="end">100</text></g>
+      <g class="tick" transform="translate(0 200.5)"><line x2="-6"></line><text x="-9" dy="0.32em" text-anchor="end">50</text></g>
+    </g>
+    <text x="484" y="44" font-size="12" fill="#0969da">close</text>
+  </g>
+</svg>
+</body>
+</html>

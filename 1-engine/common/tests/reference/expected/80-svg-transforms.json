@@ -1,0 +1,18 @@
+{
+  "page": "80-svg-transforms",
+  "viewport": [640,400],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,404]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[16,16,608,0]},
+    {"path":"html:0>body:0>svg:0","tag":"svg","box":[16,16,300,180]},
+    {"path":"html:0>body:0>svg:1","tag":"svg","box":[332,16,200,120]},
+    {"path":"html:0>body:0>svg:2","tag":"svg","box":[16,212,160,80]},
+    {"path":"html:0>body:0>svg:3","tag":"svg","box":[192,212,160,80]},
+    {"path":"html:0>body:0>svg:4","tag":"svg","box":[368,212,160,80]},
+    {"path":"html:0>body:0>svg:5","tag":"svg","box":[16,308,160,80]}
+  ]
+}

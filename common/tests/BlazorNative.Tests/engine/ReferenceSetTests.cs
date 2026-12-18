@@ -33,7 +33,7 @@ public class ReferenceSetTests
     [Fact]
     public void GeometryIsOnTheSixtyFourthPixelGrid()
     {
-        foreach (string file in Directory.GetFiles(References, "*.json").Where(f => !f.EndsWith("references.json", StringComparison.Ordinal) && !f.EndsWith(".style.json", StringComparison.Ordinal)))
+        foreach (string file in Directory.GetFiles(References, "*.json").Where(f => !f.EndsWith("references.json", StringComparison.Ordinal) && !f.EndsWith(".style.json", StringComparison.Ordinal) && !f.EndsWith(".svg.json", StringComparison.Ordinal)))
         {
             JsonElement nodes = JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("nodes");
             Assert.True(nodes.GetArrayLength() > 0, file);

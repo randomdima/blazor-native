@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 done; §2's speed criterion adjusted by its profile.
 
 ## 1. Problem
 
@@ -43,7 +43,7 @@ How it works today, as found in the code on 2026-12-18:
 - The feature set covers what charts and icon sets use.
 
 Success criteria:
-- The Speedometer stock-chart suite's time against Chromium falls substantially from 6.1×. The exact target is set from SV1's profile.
+- The SVG pipeline's share of the Speedometer stock-chart suite's UI-thread time falls from 11% to under 2%. SV1's profile set this target in place of "the suite's time against Chromium falls substantially from 6.1×": script is 82% of that time (the browser's Tech-Debt W46), so the suite alone can fall by about a tenth through this plan, from 5.6× Chromium's mean (run alone) to about 5×.
 - The chart's zoom anchor matches Chromium's: the zoomed chart has Chromium's element count (442).
 - No frame above 100 ms while the chart redraws.
 - `getBBox`, `getCTM`, `getScreenCTM`, `getBoundingClientRect` and `createSVGPoint` agree with Chromium on reduced pages, to within rounding.
@@ -140,4 +140,23 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 
 ## 9. Results
 
-(Filled in per stage.)
+### SV1 (2026-12-18): the profile and the reference pages
+
+**The stock chart.** The browser at its `f78f8ad` on Blazor Native's `130b6b5`, headless at 1280×800, `?suites=React-Stockcharts-SVG&iterationCount=10&startAutomatically`, with the Speedometer probe of the browser's Engineering-Notes ("Running Speedometer 3.1"), in one session with Chromium 159 over the DevTools protocol:
+- **Time:** a mean of 626.8 ms against Chromium's 112.6 ms run alone the same way, 5.6×; the first two iterations 1,284–1,625 ms (the workload's JIT), the last six 267–361 ms against Chromium's 91–138 ms.
+- **Where the UI thread's time goes** (EventPipe's sample profiler, 8,960 busy samples from the suite's start, a throwaway program after the browser's JF7 one): script 82.2% (the compiled workload, the JS runtime and the compiler), SVG rasterising 5.5%, re-parsing the written-out markup 3.6%, DOM bindings 2.6%, writing the markup out and hashing it 2.2%, style 1.6%, the renderer 1.3% (of which the raster's premultiply and upload), layout 0.5%. **The SVG pipeline is 11.3%, not the cost the plan assumed**: the suite's 6.1× is the browser's script (W46).
+- **Rebuilds per step** (a private build counting `ImageStore.InlineSvg` calls, not committed): Render builds the box tree once (one parse of 139 K characters of markup); PanTheChart builds it 11 times and parses twice; ZoomTheChart builds it 15 times and parses 15 times, 1.4 MB of markup written, hashed and parsed for one step. Each step rasterises once (784×500 device px, about 16 ms). The builds come from script reading layout between its mutations (each read lays the frame's document out again, `EnsureLayout`), and each build writes the whole drawing out.
+- **Memory:** every distinct markup string stays in the image store as its key, with its parsed document and rasters, for the document's life: 1.4 MB a zoom step, never released (Tech-Debt E13).
+- **Frames:** one to ten frames a second while a step runs (the UI thread is in script), the longest 74 ms under the profiler; no frame near a second outside the first iteration's JIT.
+- **The zoom step's element count:** 448 against Chromium's 442 (W44), unchanged.
+- **Labels:** the chart's 2,744 characters of SVG text are not drawn (`text` is outside the subset).
+
+**An icon-heavy page** (a throwaway program on the engine alone: N rows, each an inline octicon `svg` and its text): one path's `fill` attribute changed costs a whole layout and every icon's markup written out again, 1.4 ms an update at 300 icons and 5.6 ms at 3,000 (after warm-up; the first update 61 and 147 ms). A row's colour class changed (`currentColor`) costs the same.
+
+**The plan adjusted:** §2's first criterion is now the SVG share of the suite's time (11% to under 2%), not the suite's ratio, which script bounds. The rest stands: the rebuild per forced layout (SV2), the geometry and zoom anchor (SV3, SV4), labels (SV6). Rasterising stays a cost per step where a pan or zoom moves every element (SV5's damage cannot help there); it is measured again at SV5.
+
+**Reference pages** (Chromium 159; the engine joins them as stages land): `80-svg-transforms` (every basic shape under nested transform attributes, viewBox and `preserveAspectRatio` meet, slice and none), `81-svg-styled` (class, id, structural and style-attribute rules over presentation attributes, `currentColor`, group opacity, `display: none`, `visibility`), `82-svg-chart` (a chart's axes, dashed grid, candles, series, area and labels). The harness (`ui-reference.cs`) now also writes `NAME.svg.json` for a page with inline SVG: each SVG element's `getBoundingClientRect`, `getBBox`, `getCTM` and `getScreenCTM` as Chromium gives them, measured before the dump switches transforms off; its hash is in the manifest as `svg_sha256`, checked by `UiReferenceCheck`. `59-inline-svg` and `63-svg-css-paint` gained theirs; their screenshots and geometry did not change.
+
+**Gates:** `Test` (3,152 passed; `ReferenceSetTests` skips the `.svg.json` files in its 1/64 px grid check, as their values are script's floats); `UiReferenceCheck` 121 of 121. `82-svg-chart` gives its dashes, joins and caps as presentation attributes: the engine's CSS does not have those properties yet (SV6), and a reference page's sheet must be in the subset.
+
+**Found in Chromium's geometry:** an SVG element's client rect is the bounds of its object bounding box's corners carried through its screen CTM, without the stroke (a 2 px stroked rect's rect is its fill's) and not the tight bounds of a transformed curve (a circle under a skew gives its bounding square's corners); a group's `getBBox` is the union of its children's in its own user space.

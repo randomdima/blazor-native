@@ -699,6 +699,7 @@
       "nodes": 19,
       "png_sha256": "c4976d88355f5e47f494bd5150449a10822c6b881a27d7d47281a7f92aa9f323",
       "style_sha256": "29d382ea670e0f4c17f52d1251e15ec107e498b43c6f11d9d2bb8e68a1faa4c7",
+      "svg_sha256": "9f543b5eb9b691e9400089a230f4c675367aaaa13196ed51119bce1a53c8d816",
       "viewport": [640,400]
     },
     "60-floats": {
@@ -727,6 +728,7 @@
       "nodes": 17,
       "png_sha256": "3cab97e795b7013dbd817aea197e71f043b52d77f0d7afae14bfbd4c7513bb87",
       "style_sha256": "d3cb1b676bde4fab2f4ef94709c0a727e85dceffb69fc4ef0259defaf2661cdb",
+      "svg_sha256": "ab58b0c41abf744fe7669b5277800dfcf4c89d4dbce71afaa08a80aed7297427",
       "viewport": [640,400]
     },
     "64-cascade-layers": {
@@ -882,6 +884,30 @@
       "png_sha256": "9322444a113cbc5a93a662a978ce79b8007d04167f4ee7f609de50773a60481d",
       "style_sha256": "94f8654d46908da3277575ddbd12f57fdf9fb8aae7164b1a0c6b6128677955f5",
       "viewport": [640,420]
+    },
+    "80-svg-transforms": {
+      "geometry_sha256": "716058d55bf468fce6ff7747fdea1dc0d5ba5c613e20715e15ef5b18426fff38",
+      "nodes": 12,
+      "png_sha256": "3cd94c12ca68f071a4f6365a88acb0e21bf44aac9eafa18f0c779d1712e9bd90",
+      "style_sha256": "0b24ac7d1cee5587c5c185740505f58681a69a3b2c22daf1c19a2f8e859f795c",
+      "svg_sha256": "4001e3c22ca5dba39cfaace277bc5cf8f4c2112dbc001cc89510a6cd5f5eb1a7",
+      "viewport": [640,400]
+    },
+    "81-svg-styled": {
+      "geometry_sha256": "8bb23a83edf903aa47356f4db8fbd970d245aeda7184c50d1694a6586e13900d",
+      "nodes": 8,
+      "png_sha256": "85662428a59c0676cc93cdf96dac731c73ef7f32c8356e41c18e613d7114d181",
+      "style_sha256": "42535b86e842cb48d7ebd76787cb7ad22fa7808501fa9d3abe401c88732f5516",
+      "svg_sha256": "9c36da9effb210fad3c37cbe68076192176a72616025bb8dbcf94583df00894a",
+      "viewport": [640,400]
+    },
+    "82-svg-chart": {
+      "geometry_sha256": "8f2c3739c4fadbced8b8aaeeb120c96916bb67ef7b1ffeb3688624944fb92465",
+      "nodes": 7,
+      "png_sha256": "5e70ed6f16abc03bc75e17161e03785dabf5bfa307ac2c7c4a9257a50f97589e",
+      "style_sha256": "8d3f40231291704404430307cf557b980593dd990ba3d2a6fe5952b482e0045a",
+      "svg_sha256": "c07cd97c85f5ae105a52c93d352cef93b236833990662601ab9390af533443f5",
+      "viewport": [640,400]
     }
   },
   "preferences": {
