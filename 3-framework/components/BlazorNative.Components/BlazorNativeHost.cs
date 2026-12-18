@@ -160,7 +160,7 @@ public sealed class BlazorNativeHost : IDisposable, IAsyncDisposable
         Mount(rendered);
         page.WantsFrame = _views != null ? () => Renderer.Window.FrameRequested || _load != null || _views.WantsFrame : () => Renderer.Window.FrameRequested || _load != null;
         page.BeforeFrame = Pump;
-        page.WhileSuspended = () =>
+        page.WithoutFrame = () =>
         {
             _views?.Take();
             Renderer.RunQueued();

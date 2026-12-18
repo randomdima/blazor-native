@@ -230,18 +230,20 @@ public static class UiHost
             : PassWait(view, blink, hasScreen, wantsFrame, platform.FrameWaitMilliseconds, settle);
 
     /// <summary>
-    /// After a pass took its input: whether it may go on to a frame. Not while the window is suspended, when the page's
-    /// queued work runs (<see cref="UiPage.WhileSuspended"/>) and its frame callbacks wait for it to be shown (P14); not while
-    /// the display has not taken the last frame, when the input went to the page and the frame and its callbacks wait (P8).
+    /// After a pass took its input: whether it may go on to a frame. Not while the window is suspended, when its frame
+    /// callbacks wait for it to be shown (P14); not while the display has not taken the last frame, when the input went to
+    /// the page and the frame and its callbacks wait (P8). In both the page's queued work runs (<see cref="UiPage.WithoutFrame"/>):
+    /// work queued during a frame (a timer that fired while it was drawn) woke the loop, and a pass that ran nothing would
+    /// leave it waiting until the idle wait's end.
     /// </summary>
     internal static bool MayDraw(UiPlatform platform, UiPage page)
     {
-        if (platform.Suspended)
+        if (platform.Suspended || platform.FrameWaitMilliseconds > 0)
         {
-            page.WhileSuspended?.Invoke();
+            page.WithoutFrame?.Invoke();
             return false;
         }
-        return platform.FrameWaitMilliseconds == 0;
+        return true;
     }
 
     /// <summary>The variable that chooses the pacing (<see cref="Pacing(UiPlatform, UiDevice)"/>), for comparing them: display, present-wait or none.</summary>
@@ -427,16 +429,22 @@ public static class UiHost
         // A frame is drawn only when the page changed (Interaction-Plan.md §4.1): input, or the screen's size, which is polled.
         try
         {
+            // Work run while the display had not taken the last frame may have changed the page: the next pass comes once it has.
+            bool ranWithoutFrame = false;
             while (!stopping.IsCancellationRequested && (seconds == 0 || clock.Elapsed.TotalSeconds < seconds))
             {
                 int wait = PassWait(platform, page.View, pointer.Tick(), screen.Width > 0,
-                    page.WantsFrame?.Invoke() == true || page.Loading || page.LiveImages.Pending || renderer.LiveImagesWaiting, renderer.SettleMilliseconds);
+                    ranWithoutFrame || page.WantsFrame?.Invoke() == true || page.Loading || page.LiveImages.Pending || renderer.LiveImagesWaiting, renderer.SettleMilliseconds);
                 if (!pointer.Process(wait))
                     platform.Idle(wait, stopping);
                 pointer.Tick();
                 screen.CollectFinished();                               // GPU frames released while nothing is drawn, too
                 if (!MayDraw(platform, page))
+                {
+                    ranWithoutFrame = !platform.Suspended;
                     continue;
+                }
+                ranWithoutFrame = false;
                 if (waitsForShown)
                     screen.WaitForShown(FramePacer.FallbackMilliseconds);
                 page.BeforeFrame?.Invoke();

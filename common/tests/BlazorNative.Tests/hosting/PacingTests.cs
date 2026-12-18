@@ -120,6 +120,30 @@ public class PacingTests
         Assert.True(WaylandKeys.XdgShellVersion >= 6, "suspended is xdg-shell 6's");
     }
 
+    /// <summary>
+    /// A pass while the display has not taken the last frame draws nothing but runs the page's queued work (the browser's
+    /// Speedometer-Plan SM4: a timer that fired while a frame was drawn woke the loop, whose next pass skipped it, and the
+    /// work then waited for the idle wait's 250 ms). Once the display has taken the frame, the pass draws and runs no such work.
+    /// </summary>
+    [Fact]
+    public void QueuedWorkRunsWhileTheDisplayHasNotTakenTheLastFrame()
+    {
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("test.html", "<!DOCTYPE html><html><head></head><body><p>x</p></body></html>", text, new GlyphCache(text));
+        var display = new FakeDisplay(paced: true) { Now = 1000 };
+        int runs = 0;
+        page.WithoutFrame = () => runs++;
+        Assert.True(UiHost.MayDraw(display, page));
+        Assert.Equal(0, runs);
+        display.Pacer.Presenting(display.Now);
+        display.Now += 2;
+        Assert.False(UiHost.MayDraw(display, page));
+        Assert.Equal(1, runs);
+        display.Pacer.Signalled();
+        Assert.True(UiHost.MayDraw(display, page));
+        Assert.Equal(1, runs);
+    }
+
     /// <summary>A display for the loop: a <see cref="FramePacer"/> on the loop's clock, and the window's state as the test sets it.</summary>
     private sealed class FakeDisplay(bool paced) : UiPlatform
     {
@@ -161,7 +185,7 @@ public class PacingTests
         spin.SetAttribute("class", animated ? "animated" : "");
         view.Update(400, 300);
         int queuedRuns = 0;
-        page.WhileSuspended = () => queuedRuns++;
+        page.WithoutFrame = () => queuedRuns += Hidden(display.Now) ? 1 : 0;
         bool Hidden(long at) => at >= HiddenFrom && at < ShownAgainAt;
         long signalAt = long.MaxValue, nextInput = inputEvery <= 0 ? long.MaxValue : inputWhileHiddenOnly ? HiddenFrom + inputEvery : inputEvery;
         int shown = 0, hidden = 0, resumed = 0, longestWait = 0, inputs = 0, hiddenPasses = 0, passes = 0;
