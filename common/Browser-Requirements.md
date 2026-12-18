@@ -12,7 +12,7 @@ The browser decided (its plan's §1.1, the user, 2026-12-12) that HTML and CSS b
 
 - **The parser refuses the web.** `MarkupParser.Parse` (`1-engine/common/BlazorNative/markup/MarkupParser.cs`) is strict (Design.md §3.5): malformed markup yields no document, and `DocumentLoader.Load` returns null. Almost no real page is well-formed.
 - **The CSS is a subset** (Design.md §3.4): floats and grid are reported and ignored (Tech-Debt E1), and there is no quirks mode (`Document.HasDoctype`'s note: "the engine has none").
-- **Loading is synchronous.** `IResourcePort.Load` (`paint/ImageStore.cs`) returns a whole `byte[]`, and `DocumentLoader.Load` decodes every image and loads every font before it returns.
+- **Loading is synchronous.** `IResourcePort.Load` (`paint/images/ImageStore.cs`) returns a whole `byte[]`, and `DocumentLoader.Load` decodes every image and loads every font before it returns.
 - **Events are the engine's, not the DOM's.** A closed `UiEventType` set (`view/Interaction.cs`), listeners on elements only, one reused `UiEventArgs` per dispatch.
 - **Layout is from scratch** (Tech-Debt S51), while scripts change the DOM every frame.
 
@@ -59,11 +59,11 @@ The browser decided (its plan's §1.1, the user, 2026-12-12) that HTML and CSS b
 
 | ID | Priority | Needed | Today | Why |
 |---|---|---|---|---|
-| WR11 | Must | An asynchronous resource port: a request returns at once; its bytes arrive over time as a stream; completion and failure are reported to the engine on the document's thread; the port gets the response's metadata (status, final URL after redirects, content type and charset). | `IResourcePort.Load(url, documentLocation)` returns `byte[]` synchronously and throws on failure (`paint/ImageStore.cs`); `Locate`, `Version` and `VersionOf` complete the interface. | A network loads asynchronously; a synchronous port blocks the UI thread for a round trip per resource. |
+| WR11 | Must | An asynchronous resource port: a request returns at once; its bytes arrive over time as a stream; completion and failure are reported to the engine on the document's thread; the port gets the response's metadata (status, final URL after redirects, content type and charset). | `IResourcePort.Load(url, documentLocation)` returns `byte[]` synchronously and throws on failure (`paint/images/ImageStore.cs`); `Locate`, `Version` and `VersionOf` complete the interface. | A network loads asynchronously; a synchronous port blocks the UI thread for a round trip per resource. |
 | WR12 | Must | Progressive documents: the page shows before its images, fonts and non-blocking sheets arrive; each arrival lays out again what it changes (an image's natural size, a font's metrics); a sheet in the head blocks rendering, not parsing, as in a browser. | `DocumentLoader.Load` waits for every image (`ImageStore.LoadAsync(...).GetAwaiter().GetResult()`) and every `@font-face` face before it returns; background images decode on first use, on the caller's thread (`ImageStore.Background`). | First paint must not wait for the last image on a slow link. |
 | WR13 | Must | Load events and states the browser maps to the DOM: per element (`load` and `error` on `img`, `link`, `iframe`), per document (`DOMContentLoaded` at the parser's end, `load` when every subresource settled), and a document's ready state. | None: loading has no events. | Scripts wait on these; frameworks start on `DOMContentLoaded`. |
 | WR14 | Should | Priorities and cancellation: the engine says which resources it needs first (blocking sheets, images in view) and cancels what a removed element or a navigation no longer needs. | None. | The browser's network layer orders requests (its §4.4); a page that navigates away must stop its loads. |
-| WR15 | Should | Image formats the web uses beyond PNG and SVG: JPEG, GIF (animated), WebP; AVIF as a Could. | PNG (`paint/PngDecoder.cs`) and SVG as an image (`paint/SvgParser.cs`, Design.md §3.4); Design.md §7 leaves JPEG open. | Most images on the web are JPEG or WebP. |
+| WR15 | Should | Image formats the web uses beyond PNG and SVG: JPEG, GIF (animated), WebP; AVIF as a Could. | PNG (`paint/codecs/PngDecoder.cs`) and SVG as an image (`paint/svg/SvgParser.cs`, Design.md §3.4); Design.md §7 leaves JPEG open. | Most images on the web are JPEG or WebP. |
 | WR16 | Should | Web fonts as served: WOFF and WOFF2, and CFF outlines as well as TrueType. | `@font-face` loads TrueType outlines from local URLs (Design.md §3.4, Hosting-Model-Plan HM7). | Sites serve their fonts as WOFF2. |
 
 ### 4.4 Events

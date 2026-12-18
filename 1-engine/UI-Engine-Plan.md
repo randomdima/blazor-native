@@ -625,7 +625,7 @@ Targets in the guest under KVM (4 CPUs, warm code cache, 1280×800), for the spi
 
 **U1.7 result (done, 2026-11-29).** Painting turns the laid-out page into a display list in CSS 2.1 Appendix E's order. The list's backgrounds land exactly on Chromium's boxes snapped to pixels.
 
-- **The display list** (`1-engine/common/BlazorNative/paint/DisplayList.cs`):
+- **The display list** (`1-engine/common/BlazorNative/paint/display/DisplayList.cs`):
   - **Commands:** filled rectangles, gradients, border rings, glyph runs, clips and layers. Each command carries its rectangle and corner radii, with side arrays for borders, gradient stops and glyphs.
   - **Contents:** resource ids only. Fonts are text-port ids, and glyphs are ids with whole-pixel origins.
   - **Partitions:** one per stacking context, each a range of the list nested in its parent's.
