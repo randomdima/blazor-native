@@ -53,8 +53,70 @@ public class HtmlParserTests
         Element template = Body(document).LastElementChild()!;
         Assert.Equal(KnownAtoms.Template, template.Tag);
         Assert.Null(template.FirstChild);
-        Assert.Equal(["td"], Tags(document.TemplateContent(template)!));
+        Assert.Equal(["td"], Tags(template.TemplateContent!));
         Assert.Equal(DocumentMode.LimitedQuirks, HtmlParser.Parse("<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \"x\">").Mode);
+    }
+
+    [Fact]
+    public void ATemplatesContentsBelongToAnInertDocument()
+    {
+        Document document = HtmlParser.Parse("<!DOCTYPE html><template id=a><x-item><b>t</b><!--c--><template id=b><i>n</i></template></x-item></template>");
+        Element template = document.GetElementById("a")!;
+        DocumentFragment content = template.TemplateContent!;
+        Document inert = document.TemplateContentsOwner;
+        Assert.Same(content, template.TemplateContent);
+        Assert.Same(template, content.TemplateHost);
+        Assert.Same(inert, content.Document);
+        Assert.True(inert.IsTemplateContentsOwner);
+        Assert.False(document.IsTemplateContentsOwner);
+        Assert.Same(inert, inert.TemplateContentsOwner);                        // HTML §4.12.3: its own owner of contents
+        Assert.Same(document.Atoms, inert.Atoms);
+        var item = (Element)content.FirstChild!;
+        Assert.Same(inert, item.Document);                                     // made in the intended parent's document
+        Assert.Same(inert, item.FirstChild!.Document);
+        Assert.Same(inert, ((Element)item.FirstChild!).FirstChild!.Document);
+        Assert.Same(inert, item.FirstChild!.NextSibling!.Document);
+        var nested = (Element)item.LastChild!;
+        Assert.Same(inert, nested.TemplateContent!.Document);
+        Assert.Equal(["i"], Tags(nested.TemplateContent));
+        Assert.Same(content, document.TemplateContent(template));
+        Assert.Null(Body(document).TemplateContent);
+    }
+
+    [Fact]
+    public void AdoptingATemplateTakesItsContentsToTheNewDocumentsOwner()
+    {
+        Document from = HtmlParser.Parse("<template><p>x</p></template>");
+        Element template = from.DocumentElement!.FirstElementChild!.FirstElementChild!;
+        Document to = HtmlParser.Parse("<p>y</p>");
+        Body(to).AppendChild(template);
+        Assert.Same(to, template.Document);
+        Assert.Same(to.TemplateContentsOwner, template.TemplateContent!.Document);
+        Assert.Same(to.TemplateContentsOwner, template.TemplateContent!.FirstChild!.Document);
+
+        // Contents cloned into the document are its own; moved in, they are adopted.
+        Element p = (Element)template.TemplateContent!.FirstChild!;
+        Body(to).AppendChild(template.TemplateContent!);
+        Assert.Same(to, p.Document);
+        Assert.Null(template.TemplateContent!.FirstChild);
+    }
+
+    [Fact]
+    public void ATemplateCannotBeInsertedIntoItsOwnContents()
+    {
+        Document document = HtmlParser.Parse("<div><template></template></div>");
+        Element div = Body(document).FirstElementChild!;
+        Element template = div.FirstElementChild!;
+        Assert.Throws<ArgumentException>(() => template.TemplateContent!.AppendChild(div));
+        Assert.Throws<ArgumentException>(() => template.TemplateContent!.AppendChild(template));
+    }
+
+    [Fact]
+    public void ATemplateSerialisesItsContents()
+    {
+        Document document = HtmlParser.Parse("<template><p class=a>x</p><!--c--></template>");
+        Element template = document.DocumentElement!.FirstElementChild!.FirstElementChild!;
+        Assert.Equal("<template><p class=\"a\">x</p><!--c--></template>", HtmlSerializer.Serialize(template));
     }
 
     [Fact]

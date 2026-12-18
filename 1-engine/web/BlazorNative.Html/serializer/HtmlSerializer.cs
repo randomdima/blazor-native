@@ -28,7 +28,7 @@ namespace BlazorNative.Html
 
         private static void AppendChildren(StringBuilder text, Node node)
         {
-            if (node is Element { Namespace: ElementNamespace.Html, Tag: KnownAtoms.Template } template && template.Document.TemplateContent(template) is { } content)
+            if (node is Element { Namespace: ElementNamespace.Html, Tag: KnownAtoms.Template } template && template.TemplateContent is { } content)
                 node = content;
             if (node is not ParentNode parent)
                 return;

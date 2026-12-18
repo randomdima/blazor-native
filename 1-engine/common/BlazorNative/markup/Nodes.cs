@@ -214,7 +214,7 @@ namespace BlazorNative.Dom
             {
                 if (fragment.Document != OwnerDocument)
                     OwnerDocument.Adopt(fragment);
-                for (ParentNode ancestor = this; ancestor != null; ancestor = ancestor.Parent)
+                for (ParentNode ancestor = this; ancestor != null; ancestor = HostIncludingParent(ancestor))
                 {
                     if (ancestor == fragment)
                         throw new ArgumentException("a node cannot be inserted into itself", nameof(child));
@@ -225,7 +225,7 @@ namespace BlazorNative.Dom
             }
             if (child.Document != OwnerDocument)
                 OwnerDocument.Adopt(child);
-            for (ParentNode ancestor = this; ancestor != null; ancestor = ancestor.Parent)
+            for (ParentNode ancestor = this; ancestor != null; ancestor = HostIncludingParent(ancestor))
             {
                 if (ancestor == child)
                     throw new ArgumentException("a node cannot be inserted into itself", nameof(child));
@@ -266,6 +266,9 @@ namespace BlazorNative.Dom
             if (FeedId != 0)
                 OwnerDocument.Feed.Inserted(this, child, reference);
         }
+
+        /// <summary>A node's parent, or for a template's contents the template (DOM's host-including inclusive ancestors).</summary>
+        private static ParentNode HostIncludingParent(ParentNode node) => node.Parent ?? (node as DocumentFragment)?.TemplateHost;
 
         /// <summary>Whether inserting or removing <paramref name="child"/> can change how its siblings match: selectors test siblings, and it is an element's element.</summary>
         private bool TestsSiblingsOf(Node child) => child is Element && this is Element && OwnerDocument.StructuralSelectors;
@@ -542,5 +545,8 @@ namespace BlazorNative.Dom
         internal DocumentFragment(Document document) : base(document)
         {
         }
+
+        /// <summary>The <c>template</c> element whose contents this is (DOM's host of a template's contents); null for any other fragment.</summary>
+        public Element TemplateHost { get; internal init; }
     }
 }

@@ -174,7 +174,7 @@ namespace BlazorNative.Html.Tests
                     if (element.Namespace == ElementNamespace.Html && element.Tag == KnownAtoms.Template)
                     {
                         dump.Append("| ").Append(' ', depth * 2 + 2).Append("content\n");
-                        if (element.Document.TemplateContent(element) is { } content)
+                        if (element.TemplateContent is { } content)
                         {
                             for (Node child = content.FirstChild; child != null; child = child.NextSibling)
                                 Dump(dump, child, depth + 2);

@@ -116,6 +116,31 @@ namespace BlazorNative.Dom
 
         internal FormControl ControlState;
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Element, DocumentFragment> TemplateContents = new();
+
+        /// <summary>
+        /// An HTML <c>template</c>'s contents (HTML §4.12.3): a fragment of its document's
+        /// <see cref="Document.TemplateContentsOwner"/>, made on first use, the same from then on; null for any other element.
+        /// </summary>
+        public DocumentFragment TemplateContent
+        {
+            get
+            {
+                if (Tag != KnownAtoms.Template || Namespace != ElementNamespace.Html)
+                    return null;
+                if (!TemplateContents.TryGetValue(this, out DocumentFragment content))
+                {
+                    content = new DocumentFragment(Document.TemplateContentsOwner) { TemplateHost = this };
+                    TemplateContents.Add(this, content);
+                }
+                return content;
+            }
+        }
+
+        /// <summary>The template's contents if they were made; null otherwise, and for any other element.</summary>
+        internal DocumentFragment TemplateContentIfMade
+            => Tag == KnownAtoms.Template && TemplateContents.TryGetValue(this, out DocumentFragment content) ? content : null;
+
         /// <summary>
         /// Disabled (HTML §4.10.18.5, without fieldsets): a <c>button</c>, <c>input</c>, <c>select</c> or <c>textarea</c>
         /// with the <c>disabled</c> attribute. It takes no focus and no click, and matches <c>:disabled</c>.

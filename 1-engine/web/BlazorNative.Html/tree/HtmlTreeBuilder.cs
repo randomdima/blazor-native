@@ -45,7 +45,9 @@ namespace BlazorNative.Html
     /// </para>
     /// <para>
     /// Not kept: processing instructions and declarative shadow roots, which the DOM lacks; form association. A
-    /// <c>template</c>'s contents go into a detached element (<see cref="Document.TemplateContent"/>).
+    /// <c>template</c>'s contents go into its <see cref="Element.TemplateContent"/>, a fragment of the document's inert
+    /// <see cref="Document.TemplateContentsOwner"/>, and the nodes inside are made in that document (§13.2.6.1, the intended
+    /// parent's node document).
     /// </para>
     /// </remarks>
     internal sealed partial class HtmlTreeBuilder
@@ -243,16 +245,16 @@ namespace BlazorNative.Html
 
         // ---- creating and inserting nodes (§13.2.6.1) ----
 
-        private Element CreateElement(int tag, ElementNamespace ns)
+        private Element CreateElement(int tag, ElementNamespace ns, Document document = null)
         {
-            Element element = _document.CreateElement(tag);
+            Element element = (document ?? _document).CreateElement(tag);
             element.Namespace = ns;
             return element;
         }
 
-        private Element CreateElement(HtmlToken token, ElementNamespace ns)
+        private Element CreateElement(HtmlToken token, ElementNamespace ns, Document document = null)
         {
-            Element element = CreateElement(token.Name, ns);
+            Element element = CreateElement(token.Name, ns, document);
             for (int i = 0; i < token.AttributeCount; i++)
                 element.AddParsedAttribute(token.AttributeNames[i], token.AttributeValues[i]);
             return element;
@@ -275,7 +277,7 @@ namespace BlazorNative.Html
             {
                 int template = LastIndexOf(KnownAtoms.Template), table = LastIndexOf(KnownAtoms.Table);
                 if (template >= 0 && (table < 0 || template > table))
-                    return (_document.TemplateContentFor(_open[template]), null);
+                    return (_open[template].TemplateContent, null);
                 if (table < 0)
                     return (_open[0], null);
                 Element tableElement = _open[table];
@@ -284,7 +286,7 @@ namespace BlazorNative.Html
                 return (_open[table - 1], null);
             }
             if (IsHtml(target, KnownAtoms.Template))
-                return (_document.TemplateContentFor(target), null);
+                return (target.TemplateContent, null);
             return (target, null);
         }
 
@@ -294,6 +296,8 @@ namespace BlazorNative.Html
         /// </summary>
         private static void Insert(ParentNode parent, Node child, Node before)
         {
+            if (child.Document != DocumentOf(parent))
+                DocumentOf(parent).Adopt(child);
             if (before == null && child.Parent == null && child.Flags == NodeFlags.None && parent.FeedId == 0 && (parent.Flags & NodeFlags.StyleDirty) != 0)
                 parent.AppendParsed(child);
             else
@@ -303,16 +307,24 @@ namespace BlazorNative.Html
         private void InsertAtAppropriatePlace(Node node, Element target = null)
         {
             (ParentNode parent, Node before) = AppropriatePlace(target);
+            InsertAt(parent, before, node);
+        }
+
+        private void InsertAt(ParentNode parent, Node before, Node node)
+        {
             if (parent is Document && node is Element && _document.DocumentElement != null)
                 return;
             Insert(parent, node, before);
         }
 
+        private static Document DocumentOf(ParentNode parent) => parent as Document ?? parent.Document;
+
         /// <summary>Insert a foreign element for the token (§13.2.6.1), and push it.</summary>
         private Element InsertElement(HtmlToken token, ElementNamespace ns = ElementNamespace.Html)
         {
-            Element element = CreateElement(token, ns);
-            InsertAtAppropriatePlace(element);
+            (ParentNode parent, Node before) = AppropriatePlace();
+            Element element = CreateElement(token, ns, DocumentOf(parent));
+            InsertAt(parent, before, element);
             _open.Add(element);
             return element;
         }
@@ -320,8 +332,9 @@ namespace BlazorNative.Html
         /// <summary>Insert an HTML element for a start tag token with no attributes.</summary>
         private Element InsertElement(int tag)
         {
-            Element element = CreateElement(tag, ElementNamespace.Html);
-            InsertAtAppropriatePlace(element);
+            (ParentNode parent, Node before) = AppropriatePlace();
+            Element element = CreateElement(tag, ElementNamespace.Html, DocumentOf(parent));
+            InsertAt(parent, before, element);
             _open.Add(element);
             return element;
         }
@@ -355,16 +368,15 @@ namespace BlazorNative.Html
             if (previous is TextNode text)
                 text.Data += data;
             else
-                Insert(parent, _document.CreateText(data), before);
+                Insert(parent, DocumentOf(parent).CreateText(data), before);
         }
 
         private void InsertComment(HtmlToken token, ParentNode parent = null)
         {
-            Comment comment = _document.CreateComment(token.Data);
-            if (parent != null)
-                Insert(parent, comment, null);
-            else
-                InsertAtAppropriatePlace(comment);
+            Node before = null;
+            if (parent == null)
+                (parent, before) = AppropriatePlace();
+            Insert(parent, DocumentOf(parent).CreateComment(token.Data), before);
         }
 
         // ---- the stack of open elements (§13.2.4.2) ----

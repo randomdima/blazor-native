@@ -53,23 +53,35 @@ namespace BlazorNative.Dom
         /// </summary>
         public bool Scripting { get; set; }
 
-        /// <summary>
-        /// The contents of <paramref name="template"/>, a <c>template</c> element the HTML parser made: a detached element
-        /// holding them, standing for the template's <c>DocumentFragment</c> until the DOM has fragments (WR23); null for none.
-        /// </summary>
-        public Element TemplateContent(Element template)
-            => _templateContents != null && _templateContents.TryGetValue(template, out Element content) ? content : null;
+        /// <summary>The contents of <paramref name="template"/>, as <see cref="Element.TemplateContent"/>; kept for hosts that read them here.</summary>
+        public DocumentFragment TemplateContent(Element template) => template.TemplateContent;
 
-        /// <summary>The detached element holding <paramref name="template"/>'s contents, made on first use.</summary>
-        internal Element TemplateContentFor(Element template)
+        /// <summary>
+        /// The document that owns the contents of this document's <c>template</c> elements (HTML §4.12.3, "the appropriate
+        /// template contents owner document"): made on first use, with no browsing context and never rendered, sharing this
+        /// document's atoms; its own owner is itself.
+        /// </summary>
+        /// <remarks>
+        /// Contents belong to it so that nothing in them is the main document's: a host's custom elements are not upgraded
+        /// there, scripts do not run, images do not load. Cloning or adopting them into this document is what makes them its.
+        /// </remarks>
+        public Document TemplateContentsOwner
         {
-            _templateContents ??= new Dictionary<Element, Element>();
-            if (!_templateContents.TryGetValue(template, out Element content))
-                _templateContents.Add(template, content = CreateElement(KnownAtoms.Template));
-            return content;
+            get
+            {
+                if (_templateContentsOwner == null)
+                {
+                    _templateContentsOwner = new Document(Atoms) { Source = Source, IsTemplateContentsOwner = true };
+                    _templateContentsOwner._templateContentsOwner = _templateContentsOwner;
+                }
+                return _templateContentsOwner;
+            }
         }
 
-        private Dictionary<Element, Element> _templateContents;
+        private Document _templateContentsOwner;
+
+        /// <summary>Whether this is another document's <see cref="TemplateContentsOwner"/>: inert, with no browsing context.</summary>
+        public bool IsTemplateContentsOwner { get; private init; }
 
         /// <summary>The root element: the document's one element child.</summary>
         public Element DocumentElement => FirstElementChild;
@@ -249,7 +261,12 @@ namespace BlazorNative.Dom
             node.Document = this;
             node.FeedId = 0;
             if (node is Element element)
+            {
                 element.Adopted(old, this);
+                // HTML §4.12.3's adopting steps: a template's contents follow it into the new document's owner of contents.
+                if (element.TemplateContentIfMade is { } content && content.Document != TemplateContentsOwner)
+                    TemplateContentsOwner.AdoptTree(content, content.Document);
+            }
             if (node is ParentNode parent)
             {
                 for (Node child = parent.FirstChild; child != null; child = child.NextSibling)
