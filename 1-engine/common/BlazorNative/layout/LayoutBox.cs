@@ -16,7 +16,15 @@ namespace BlazorNative.Layout
 
         public const int PerPixel = 1 << PixelShift;
 
-        public static int FromPixels(float pixels) => (int)(pixels * PerPixel);
+        /// <summary>The largest length a style gives, in units: 2²⁴ px, a page's "infinite" box (2²⁴ px is what editors use) at ratio 1.</summary>
+        /// <remarks>
+        /// Chromium's LayoutUnit saturates every sum; ours are plain ints, so a length is clamped where it enters, with room
+        /// for a box's offsets and edges on top of it. Unclamped, 2²⁴ CSS px at ratio 2 is 2³¹ units: the box wrapped to a
+        /// negative size and clipped all its content away.
+        /// </remarks>
+        public const int MaxLength = 1 << 30;
+
+        public static int FromPixels(float pixels) => (int)Math.Clamp(pixels * PerPixel, -MaxLength, MaxLength);
 
         /// <summary>Units to the nearest whole pixel, halves up, as Chromium snaps a box's edges (LayoutUnit::Round).</summary>
         public static int Snap(int units) => (units + PerPixel / 2) >> PixelShift;

@@ -1,0 +1,29 @@
+{
+  "page": "78-text-field-centring",
+  "viewport": [640,420],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,230]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[8,8,624,214]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[8,8,624,50]},
+    {"path":"html:0>body:0>div:0>input:0","tag":"input","box":[8,8,110,34]},
+    {"path":"html:0>body:0>div:0>input:1","tag":"input","box":[124,8,110,34]},
+    {"path":"html:0>body:0>div:0>input:2","tag":"input","box":[240,8,110,48]},
+    {"path":"html:0>body:0>div:0>input:3","tag":"input","box":[356,8,110,44]},
+    {"path":"html:0>body:0>div:0>input:4","tag":"input","box":[472,8,110,50]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[8,66,624,48]},
+    {"path":"html:0>body:0>div:1>input:0","tag":"input","box":[8,66,110,40]},
+    {"path":"html:0>body:0>div:1>input:1","tag":"input","box":[124,66,118,46]},
+    {"path":"html:0>body:0>div:1>input:2","tag":"input","box":[248,66,110,48]},
+    {"path":"html:0>body:0>div:1>input:3","tag":"input","box":[364,66,110,48]},
+    {"path":"html:0>body:0>div:1>textarea:0","tag":"textarea","box":[480,66,110,48]},
+    {"path":"html:0>body:0>div:1>textarea:0>#text:0","text":"Area","lines":[]},
+    {"path":"html:0>body:0>input:0","tag":"input","box":[8,122,110,38]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[8,168,300,54]},
+    {"path":"html:0>body:0>div:2>input:0","tag":"input","box":[8,168,110,54]},
+    {"path":"html:0>body:0>div:2>input:1","tag":"input","box":[124,168,110,54]}
+  ]
+}

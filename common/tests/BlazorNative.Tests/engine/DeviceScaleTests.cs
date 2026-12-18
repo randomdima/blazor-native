@@ -203,6 +203,30 @@ public class DeviceScaleTests(ITestOutputHelper output)
         Assert.Same(Data(atTwo, 0, Css.CssProperty.TransformOrigin), Data(atTwo, 2, Css.CssProperty.TransformOrigin));
     }
 
+    /// <summary>
+    /// A clipping box of 2²⁴ CSS px, as code editors make their content layer, keeps a positive size and its text at
+    /// ratios 1 and 2: at 2 it was 2³¹ units, wrapped to a negative size that clipped its text away.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    public void AHugeClippingBoxKeepsItsContentAtARatio(float ratio)
+    {
+        const string Page = """
+            <!DOCTYPE html>
+            <html><body style="margin: 0">
+            <div style="position: relative; width: 400px; height: 200px; overflow: hidden">
+            <div id="huge" style="position: absolute; overflow: hidden; top: 0; left: 0; width: 16777216px; height: 16777216px">
+            <div style="position: absolute; top: 10px; left: 10px">text</div>
+            </div></div>
+            </body></html>
+            """;
+        DocumentView view = At(Page, ratio, 600, 300);
+        LayoutRect huge = view.Layout.BoxOf(Tree.ById(view.Document, "huge"));
+        Assert.True(huge.Width > 0 && huge.Height > 0, $"{huge.Width} x {huge.Height}");
+        Assert.Contains(view.List.Commands, c => c.Kind == DisplayCommandKind.Glyphs);
+    }
+
     /// <summary>A change of ratio restyles the whole document: the list equals a fresh view's at the new ratio, and at 1 again a fresh view's at 1.</summary>
     [Fact]
     public void AChangeOfRatioPaintsWhatAFreshViewDoes()

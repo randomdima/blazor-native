@@ -68,6 +68,7 @@ public class LayoutTests(ITestOutputHelper output)
     [InlineData("68-grid-intrinsic")]
     [InlineData("69-has")]
     [InlineData("70-font-units")]
+    [InlineData("78-text-field-centring")]
     public void BoxesMatchChromiumExactly(string page)
     {
         List<string> differences = ReferencePages.LayoutDifferences(page);

@@ -271,7 +271,8 @@ public class PageBoundaryTests(ITestOutputHelper output)
             Act(scene, view, ratio);
             frames.Add(RenderDevice.Frame(device, view));
         }
-        AssertUpscaled(output, scene, frames[0], Width, Height, frames[1]);
+        // The field's line is centred in it at a fractional CSS px (78-text-field-centring), which the caret snaps to.
+        AssertUpscaled(output, scene, frames[0], Width, Height, frames[1], halfPixels: scene == "caret");
     }
 
     // ---- the window frame the app draws (UiWindowFrame) ----

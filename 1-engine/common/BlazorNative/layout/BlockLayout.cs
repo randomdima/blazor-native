@@ -263,11 +263,13 @@ namespace BlazorNative.Layout
                 box.Height = forcedHeight >= 0 ? forcedHeight : contentHeight + vertical;
                 return;
             }
-            if (forcedHeight >= 0)
+            bool sized = forcedHeight >= 0;
+            if (sized)
                 box.Height = forcedHeight;
             else
             {
                 int? height = box.Element != null ? Resolve(style.Height, containingHeight) : null;
+                sized = height != null;
                 if (height != null && BorderBox(style))
                     height = Math.Max(0, height.Value - vertical);
                 if (height == null && box.Element != null && RatioOf(style) is { } ratio)
@@ -281,17 +283,21 @@ namespace BlazorNative.Layout
                 box.Height = ClampHeight(box, height ?? contentHeight, containingHeight, vertical) + vertical;
             }
             int free = box.Height - vertical - contentHeight;
-            if (free > 0 && CentresContent(box))
+            if (free > 0 && CentresContent(box, sized))
                 MoveContent(box, free / 2);
         }
 
         /// <summary>
         /// A button whose display is not flex (or grid, or a table) lays its content out in an anonymous box centred
         /// vertically in it (HTML §15.5.3, button layout), so a height, min-height or stretch beyond its content centres it;
-        /// content taller stays at the top, as Chromium centres it safely (<c>55-control-heights.html</c>).
+        /// content taller stays at the top, as Chromium centres it safely (<c>55-control-heights.html</c>). A single-line
+        /// text field centres its line the same way, as Chromium centres its inner editor, but only in a height it was
+        /// <paramref name="sized"/> to (a height, a flex item's or grid item's stretch): a min-height leaves its line at the
+        /// top, as in Chromium (<c>78-text-field-centring.html</c>).
         /// </summary>
-        private static bool CentresContent(LayoutBox box)
-            => box.Element is { } element && (element.Tag == KnownAtoms.Button || box.Control == ControlKind.InputButton)
+        private static bool CentresContent(LayoutBox box, bool sized)
+            => box.Element is { } element
+                && (element.Tag == KnownAtoms.Button || box.Control == ControlKind.InputButton || box.Control == ControlKind.TextField && sized)
                 && !box.Replaced && box.Grid == null && !box.Style.IsFlexContainer;
 
         private enum ContentKind : byte

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x420">
+<title>Text field centring</title>
+<style>
+/* A single-line text field taller than its line centres the line vertically, as Chromium's inner editor is centred in
+   the field's content box (found on a site's title field: 34px tall, line-height normal, no padding, its text drawn at the
+   top). Taller by a height, with padding or not, or by a flex row's stretch; a min-height leaves the line at the top, as
+   does a text area. */
+body { margin: 8px; font-family: sans-serif; font-size: 13px; color: #111827; }
+.row { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+/* The user-agent sheet's differences that are not this page's (Tech-Debt S122) set alike in both. */
+input, textarea { font-family: sans-serif; font-size: 14px; border: 2px solid #767676; white-space: pre; overflow: clip; width: 110px; box-sizing: border-box; }
+.bare { height: 34px; line-height: normal; padding: 0; border: none; background: #e5e7eb; }
+.h48 { height: 48px; }
+.min { min-height: 44px; }
+.pad { height: 50px; padding: 12px 6px 2px; }
+.lh { height: 40px; line-height: 20px; }
+.border { height: 40px; box-sizing: content-box; }
+.block { display: block; height: 38px; margin-bottom: 8px; }
+.stretch { display: flex; height: 54px; width: 300px; gap: 6px; background: #f1f5f9; margin-bottom: 8px; }
+.stretch input { align-self: stretch; }
+textarea { height: 48px; }
+</style>
+</head>
+<body>
+<div class="row">
+  <input class="bare" value="Title">
+  <input class="bare" placeholder="Placeholder">
+  <input class="h48" value="Fixed">
+  <input class="min" value="Min">
+  <input class="pad" value="Padded">
+</div>
+<div class="row">
+  <input class="lh" value="Line height">
+  <input class="border" value="Content box">
+  <input type="password" class="h48" value="secret">
+  <input type="search" class="h48" value="Search">
+  <textarea>Area</textarea>
+</div>
+<input class="block" value="Block">
+<div class="stretch">
+  <input value="Stretched">
+  <input type="email" value="a@b.c">
+</div>
+</body>
+</html>
