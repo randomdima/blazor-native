@@ -115,6 +115,8 @@ namespace BlazorNative.Images
         /// an element of the svg's own tree.
         /// </summary>
         public Element Host;
+        /// <summary>The clip its <c>clip-path</c> names (CSS Masking 1 §6), read with its geometry; null for none.</summary>
+        public SvgClip Clip;
         /// <summary>A <c>symbol</c> or <c>svg</c> instanced by a use: the use, whose width and height size its viewport.</summary>
         public Element ViewportOf;
         /// <summary>A <c>text</c> element's glyphs, one run per piece of its text in one element's style (<see cref="SvgText"/>).</summary>
@@ -391,6 +393,11 @@ namespace BlazorNative.Images
             _byElement.Clear();
             _instanced.Clear();
             AddChildren(Root, -1, kept, null, 0);
+            foreach (SvgNode node in _nodes)
+            {
+                if (node.Clip != null || ClipPathOf(node.Element, node.Element.Document.Atoms) != null)
+                    node.Dirty = true;                  // its clip path's shapes may be what changed
+            }
         }
 
         /// <summary>The elements this scene draws through a use, by the outer svg they belong to: a change there rebuilds it.</summary>
@@ -563,8 +570,14 @@ namespace BlazorNative.Images
             node.Local = Affine.Identity;
             (vw, vh) = ViewportFor(node, vw, vh);
             string tag = atoms.Name(element.Tag);
+            (float X, float Y, float Width, float Height)? port = null;
+            Affine viewportLocal = Affine.Identity;
             if (tag is "svg" or "symbol")
-                node.Local = NestedViewport(element, atoms, vw, vh, node.ViewportOf);
+            {
+                node.Local = NestedViewport(element, atoms, vw, vh, node.ViewportOf, out var viewport);
+                port = viewport;
+                viewportLocal = node.Local;             // the viewport is undone through this, not through a use's x and y
+            }
             else if (Attribute(element, atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
                 node.Local = own;
             if (node.Parent >= 0 && _nodes[node.Parent].Element is { } use && atoms.Name(use.Tag) == "use" && node.Host != null)
@@ -574,6 +587,13 @@ namespace BlazorNative.Images
                 node.Local = Affine.Translation(x, y).Then(node.Local);
             }
             ReadStroke(node, atoms);
+            node.Clip = SvgClip.Resolve(element, ClipPathOf(element, atoms), e =>
+            {
+                SvgNode shape = Transient(e, vw, vh);
+                return (shape.Verbs, shape.Points);
+            });
+            if (node.Clip == null && port is var (px, py, pw, ph) && ClipsToViewport(element, atoms, tag))
+                node.Clip = SvgClip.Viewport(px, py, pw, ph, viewportLocal, node.Local);
             if (node.Kind == SvgNodeKind.Text)
             {
                 SvgText.Lay(node, _text, _scale, vw, vh);
@@ -624,6 +644,30 @@ namespace BlazorNative.Images
         }
 
         /// <summary>
+        /// Whether a nested svg or an instanced symbol clips its content to its viewport: unless its overflow is visible
+        /// (Chromium's sheet makes both hidden; the engine's has the svg's, and a symbol's is read from its attribute).
+        /// </summary>
+        private static bool ClipsToViewport(Element element, AtomTable atoms, string tag)
+            => tag == "svg" ? element.Style is { } style && style.OverflowX.Keyword != CssKeywords.Visible
+                : Attribute(element, atoms, "overflow") is not ("visible" or "auto");
+
+        /// <summary>An element's clip-path: its presentation attribute, or its style attribute's declaration (the property is not in the engine's CSS).</summary>
+        private static string ClipPathOf(Element element, AtomTable atoms)
+        {
+            string value = Attribute(element, atoms, "clip-path");
+            if (Attribute(element, atoms, "style") is string style && style.Contains("clip-path", StringComparison.Ordinal))
+            {
+                foreach (string declaration in style.Split(';'))
+                {
+                    int colon = declaration.IndexOf(':');
+                    if (colon > 0 && declaration[..colon].Trim() == "clip-path")
+                        value = declaration[(colon + 1)..].Trim();
+                }
+            }
+            return value;
+        }
+
+        /// <summary>
         /// The viewport <paramref name="node"/>'s percentages refer to, in user units: the nearest nested svg's or symbol's
         /// viewBox, else its width and height, else the outer svg's (<paramref name="vw"/> × <paramref name="vh"/>).
         /// </summary>
@@ -653,12 +697,16 @@ namespace BlazorNative.Images
         /// </summary>
         /// <remarks>A symbol, or an svg a use instances, takes the use's width and height where the use has them, and sits at 0, 0 (the use's x and y move it).</remarks>
         private static Affine NestedViewport(Element element, AtomTable atoms, float vw, float vh, Element use)
+            => NestedViewport(element, atoms, vw, vh, use, out _);
+
+        private static Affine NestedViewport(Element element, AtomTable atoms, float vw, float vh, Element use, out (float X, float Y, float Width, float Height) port)
         {
             bool symbol = atoms.Name(element.Tag) == "symbol";
             float x = symbol ? 0 : SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), y = symbol ? 0 : SvgParser.Length(Attribute(element, atoms, "y"), vh, out _);
             string w = (use != null ? Attribute(use, atoms, "width") : null) ?? Attribute(element, atoms, "width");
             string h = (use != null ? Attribute(use, atoms, "height") : null) ?? Attribute(element, atoms, "height");
             float width = w == null || w.Trim() == "auto" ? vw : SvgParser.Length(w, vw, out _), height = h == null || h.Trim() == "auto" ? vh : SvgParser.Length(h, vh, out _);
+            port = (x, y, width, height);
             Affine at = Affine.Translation(x, y);
             if (SvgParser.ViewBox(Attribute(element, atoms, "viewBox")) is not var (bx, by, bw, bh))
                 return at;
@@ -960,12 +1008,35 @@ namespace BlazorNative.Images
             for (int i = count - 1; i >= 0; i--)
             {
                 SvgNode node = _nodes[i];
-                if (node.Kind == SvgNodeKind.Shape && _rendered[i] && node.Verbs.Length > 0 && Hits(node, _toDevice[i], x, y))
+                if (node.Kind == SvgNodeKind.Shape && _rendered[i] && node.Verbs.Length > 0 && Hits(node, _toDevice[i], x, y) && Unclipped(i, x, y))
                     return node.Host ?? node.Element;
-                if (node.Kind == SvgNodeKind.Text && _rendered[i] && node.HasBox && HitsText(node, _toDevice[i], x, y) is { } hit)
+                if (node.Kind == SvgNodeKind.Text && _rendered[i] && node.HasBox && HitsText(node, _toDevice[i], x, y) is { } hit && Unclipped(i, x, y))
                     return node.Host ?? hit;
             }
             return null;
+        }
+
+        /// <summary>Whether the point is inside the clip of node <paramref name="index"/> and of every ancestor that has one: a clipped-out part is not hit.</summary>
+        private bool Unclipped(int index, float x, float y)
+        {
+            for (int i = index; i >= 0; i = _nodes[i].Parent)
+            {
+                SvgNode node = _nodes[i];
+                if (node.Clip is not { } clip)
+                    continue;
+                Affine toDevice = clip.ToDevice(_toDevice[i], node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+                bool inside = false;
+                foreach ((SvgVerb[] verbs, float[] points, Affine local, bool evenOdd) in clip.Shapes)
+                {
+                    _hit.Begin(1, HitRows);
+                    _hit.Fill(verbs, points, toDevice.Then(local));
+                    if (inside = _hit.Contains(x, y, evenOdd))
+                        break;
+                }
+                if (!inside)
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>A text is hit within its glyphs' cells (SVG 2 §11.13), as its painted and visible run's element: approximated by its box.</summary>

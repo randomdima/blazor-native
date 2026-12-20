@@ -256,6 +256,26 @@ public class SvgSceneTests
         Assert.Equal("use", document.Atoms.Name(view.HitTest(20, 20).Element.Tag));
     }
 
+    private const string Clipped = """
+        <html><head><style>body { margin: 0 } svg { display: block }</style></head><body>
+        <svg id="chart" width="100" height="100"><defs><clipPath id="c"><rect id="window" width="50" height="100"></rect></clipPath></defs>
+        <rect id="r" width="100" height="100" fill="#0969da" clip-path="url(#c)"></rect></svg></body></html>
+        """;
+
+    /// <summary>SV6: a clip path clips what is drawn and what is hit, and a change of its shapes redraws the clipped element.</summary>
+    [Fact]
+    public void AClipPathClipsPaintAndHitsAndFollowsItsShapes()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Clipped);
+        Assert.Equal((0x0969DAFFu, 0u), (Pixel(scene, 25, 50), Pixel(scene, 75, 50)));
+        view.EnsurePainted();
+        Assert.Equal(("r", "chart"), (document.Atoms.Name(view.HitTest(25, 50).Element.Id), document.Atoms.Name(view.HitTest(75, 50).Element.Id)));
+        document.GetElementById("window")!.SetAttribute(KnownAtoms.Width, "100");
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal(0x0969DAFFu, Pixel(scene, 75, 50));
+    }
+
     [Fact]
     public void NothingChangedDrawsNothing()
     {
@@ -343,6 +363,7 @@ public class SvgGeometryTests
     [InlineData("86-svg-text-nested")]
     [InlineData("87-svg-use")]
     [InlineData("88-svg-gradients")]
+    [InlineData("89-svg-clip")]
     public void GeometryMatchesChromiums(string page)
     {
         string differences = Differences(page);

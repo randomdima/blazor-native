@@ -1,0 +1,32 @@
+{
+  "page": "89-svg-clip",
+  "elements": [
+    {"path":"html:0>body:0>svg:0","tag":"svg","box":[16,16,600,360],"bbox":[20,20,560,280],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0","tag":"defs","box":[0,0,0,0],"bbox":[410,33.33333206176758,155.71429443359375,131.6666717529297],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:0","tag":"clipPath","box":[0,0,0,0],"bbox":null,"ctm":null,"screen":null},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:0>circle:0","tag":"circle","box":[0,0,0,0],"bbox":[30,30,120,120],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:1","tag":"clipPath","box":[0,0,0,0],"bbox":null,"ctm":null,"screen":null},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:1>rect:0","tag":"rect","box":[0,0,0,0],"bbox":[0,0,0.5,1],"ctm":[0.984807753012208,0.17364817766693033,-0.17364817766693033,0.984807753012208,0,0],"screen":[0.984807753012208,0.17364817766693033,-0.17364817766693033,0.984807753012208,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:2","tag":"clipPath","box":[0,0,0,0],"bbox":null,"ctm":null,"screen":null},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:2>path:0","tag":"path","box":[0,0,0,0],"bbox":[250,40,120,120],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>path:0","tag":"path","box":[0,0,0,0],"bbox":[410,33.33333206176758,155.71429443359375,131.6666717529297],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:3","tag":"clipPath","box":[0,0,0,0],"bbox":null,"ctm":null,"screen":null},
+    {"path":"html:0>body:0>svg:0>defs:0>clipPath:3>use:0","tag":"use","box":[0,0,0,0],"bbox":[410,33.33333206176758,155.71429443359375,131.6666717529297],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>symbol:0","tag":"symbol","box":[0,0,0,0],"bbox":[-10,-10,40,40],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>symbol:0>rect:0","tag":"rect","box":[0,0,0,0],"bbox":[-10,-10,40,40],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>defs:0>symbol:0>circle:0","tag":"circle","box":[0,0,0,0],"bbox":[4,4,12,12],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>g:0","tag":"g","box":[36,36,140,140],"bbox":[20,20,140,140],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>g:0>rect:0","tag":"rect","box":[36,36,70,70],"bbox":[20,20,70,70],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>g:0>rect:1","tag":"rect","box":[106,106,70,70],"bbox":[90,90,70,70],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>g:0>rect:2","tag":"rect","box":[106,36,70,70],"bbox":[90,20,70,70],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>rect:0","tag":"rect","box":[36,206,200,60],"bbox":[20,190,200,60],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>rect:1","tag":"rect","box":[256,46,140,140],"bbox":[240,30,140,140],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>rect:2","tag":"rect","box":[416,36,180,160],"bbox":[400,20,180,160],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]},
+    {"path":"html:0>body:0>svg:0>svg:0","tag":"svg","box":[236,176,160,140],"bbox":[-20,-20,80,70],"ctm":[2,0,0,2,260,200],"screen":[2,0,0,2,276,216]},
+    {"path":"html:0>body:0>svg:0>svg:0>rect:0","tag":"rect","box":[236,176,160,140],"bbox":[-20,-20,80,70],"ctm":[2,0,0,2,260,200],"screen":[2,0,0,2,276,216]},
+    {"path":"html:0>body:0>svg:0>svg:0>circle:0","tag":"circle","box":[276,206,80,80],"bbox":[0,-5,40,40],"ctm":[2,0,0,2,260,200],"screen":[2,0,0,2,276,216]},
+    {"path":"html:0>body:0>svg:0>svg:1","tag":"svg","box":[376,206,80,80],"bbox":[0,-5,40,40],"ctm":[2,0,0,2,360,200],"screen":[2,0,0,2,376,216]},
+    {"path":"html:0>body:0>svg:0>svg:1>circle:0","tag":"circle","box":[376,206,80,80],"bbox":[0,-5,40,40],"ctm":[2,0,0,2,360,200],"screen":[2,0,0,2,376,216]},
+    {"path":"html:0>body:0>svg:0>use:0","tag":"use","box":[466,186,120,120],"bbox":[450,170,120,120],"ctm":[1,0,0,1,0,0],"screen":[1,0,0,1,16,16]}
+  ]
+}

@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg, dashes, use and symbol, gradients (§9); §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg, dashes, use and symbol, gradients, clip paths (§9); §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -248,4 +248,14 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` 3,411 passed; `UiReferenceCheck` 132 of 132; `Templates -p:TemplatesRun=true` passed; packed. The geometry test now passes over Chromium's nulls (a gradient or a stop is not an `SVGGraphicsElement`) and finds elements by tag without case (the strict parser keeps names lower case).
 
 **Left:** a paint's fallback colour (`url(#g) red`) is not read, so a missing server paints nothing rather than the fallback; `fr`; patterns.
+
+### SV6, clip paths and viewports (2026-12-20)
+
+An element's `clip-path` (its attribute, or its style attribute's declaration, as the engine's CSS has no such property) naming a `clipPath` by `url(#id)` clips what it paints (`SvgClip`): the union of the clip path's shapes and of the shapes its uses reference (YouTube's illustrations clip through a `use` of a path in `defs`), each through its own transform, under the clip path's transform and, for `clipPathUnits="objectBoundingBox"`, the element's box, each by its `clip-rule`. The element paints into a layer of its own, which is composited through the clip's coverage as a mask (the union's anti-aliased edges); a group's opacity shares the layer. A hit outside the clip of the element or of an ancestor misses it. A nested `svg` whose overflow is not visible, and a symbol a use instances unless its `overflow` attribute is visible, now clip their content to their viewport the same way (a use's `x` and `y` moving the rectangle). A change of a clip path's shapes rebuilds the drawing, marking every clipped node for reading again.
+
+**Reference page** `89-svg-clip`: a circle clipping a group, a rotated rect in the box's units, an even-odd ring, a use of a path in defs inside a clip path, a nested svg clipping what overflows its viewBox and one with `overflow: visible`, and a symbol drawn through a use clipped to its viewport; its frame matches Chromium's within the budgets (the clip's edges differ from Skia's anti-aliasing by up to about 168 of 255 in a few pixels), and its geometry agrees (a clip does not change a box, as in Chromium). `SvgSceneTests.AClipPathClipsPaintAndHitsAndFollowsItsShapes`.
+
+**Gates:** `Test` 3,431 of 3,432 (`AsyncResourceTests`' background fetch, Tech-Debt S135, failing once); `UiReferenceCheck` 133 of 133; `Templates -p:TemplatesRun=true` passed; packed.
+
+**Left:** a clip path's own `clip-path`, text in a clip path, a viewport clip beside an element's own clip-path (the latter wins), `clip-path` as a CSS property and its basic shapes (E31); a clip does not shrink the bounds damage and culling use.
 

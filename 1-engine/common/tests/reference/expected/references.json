@@ -991,6 +991,14 @@
       "style_sha256": "03e6cb1340cf60983e5675a202f710c9d5712f03d135cca4bd3a358f6f552cb2",
       "svg_sha256": "1e872410a5b1ea25e84e0732f1417f5a6ce5c27d80e0b930e11cf94b5e2d7516",
       "viewport": [640,400]
+    },
+    "89-svg-clip": {
+      "geometry_sha256": "fd273857663a1bc80f1cbaa973a79ef480c81ab6e07dfd20c10da5b6ad3f7363",
+      "nodes": 7,
+      "png_sha256": "cdaafa3be0d459757c13a2ad01c661b4b15650eda9d60c80409deacc32776f50",
+      "style_sha256": "03e6cb1340cf60983e5675a202f710c9d5712f03d135cca4bd3a358f6f552cb2",
+      "svg_sha256": "8d9c9082e8e65c6f2e8974dc51787d0498cb294a49817f17ea06d952d4b3d8b4",
+      "viewport": [640,400]
     }
   },
   "preferences": {

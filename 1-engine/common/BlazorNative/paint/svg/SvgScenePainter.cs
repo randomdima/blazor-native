@@ -24,7 +24,7 @@ namespace BlazorNative.Images
         private readonly PathRasterizer _path = new PathRasterizer();
         private readonly PremultipliedSink _sink = new PremultipliedSink();
         private readonly List<byte[]> _layers = new List<byte[]>();
-        private readonly Stack<(int End, float Opacity, Affine Outer)> _open = new Stack<(int, float, Affine)>();
+        private readonly Stack<(int End, float Opacity, Affine Outer, bool Layered, SvgNode Clipped, Affine ClipDevice)> _open = new();
         private int _width, _height;
         private PixelRect _clip;
 
@@ -49,14 +49,14 @@ namespace BlazorNative.Images
             {
                 while (_open.Count > 0 && _open.Peek().End <= i)
                 {
-                    (_, float opacity, Affine outer) = _open.Pop();
+                    (_, float opacity, Affine outer, bool ownLayer, SvgNode clipped, Affine clipDevice) = _open.Pop();
                     matrix = outer;
-                    if (opacity < 1)
+                    if (ownLayer)
                     {
                         byte[] layer = target;
                         target = --depth == 0 ? canvas : _layers[depth - 1];
                         if (depth + 1 <= MaxLayers)
-                            Composite(layer, target, opacity);
+                            Composite(layer, target, opacity, clipped != null ? Mask(clipped, clipDevice) : null);
                     }
                 }
                 if (i == nodes.Count)
@@ -70,18 +70,24 @@ namespace BlazorNative.Images
                 }
                 Affine own = matrix.Then(node.Local);
                 float alpha = Math.Clamp(style.Opacity.Number, 0, 1);
-                if (node.Kind == SvgNodeKind.Group)
+                if (node.Kind == SvgNodeKind.Group && alpha <= 0)
                 {
-                    if (alpha <= 0)
+                    i = node.End - 1;
+                    continue;
+                }
+                if (node.Kind == SvgNodeKind.Group || node.Clip != null)
+                {
+                    // A group's opacity, and any element's clip, apply to what it paints as a whole: a layer of its own.
+                    bool ownLayer = node.Clip != null || alpha < 1 && node.Kind == SvgNodeKind.Group;
+                    float groupAlpha = node.Kind == SvgNodeKind.Group ? alpha : 1;
+                    _open.Push((node.Kind == SvgNodeKind.Group ? node.End : i + 1, groupAlpha, matrix, ownLayer, node.Clip != null ? node : null, own));
+                    if (ownLayer)
+                        target = Layer(++depth) ?? target;
+                    if (node.Kind == SvgNodeKind.Group)
                     {
-                        i = node.End - 1;
+                        matrix = own;
                         continue;
                     }
-                    _open.Push((node.End, alpha, matrix));
-                    matrix = own;
-                    if (alpha < 1)
-                        target = Layer(++depth) ?? target;
-                    continue;
                 }
                 if (node.Kind == SvgNodeKind.Text)
                 {
@@ -298,21 +304,49 @@ namespace BlazorNative.Images
             return layer;
         }
 
-        /// <summary><paramref name="layer"/>, premultiplied, source-over <paramref name="below"/> at <paramref name="opacity"/>, inside the clip.</summary>
-        private void Composite(byte[] layer, byte[] below, float opacity)
+        /// <summary>
+        /// <paramref name="layer"/>, premultiplied, source-over <paramref name="below"/> at <paramref name="opacity"/>, inside
+        /// the clip, each pixel times <paramref name="mask"/>'s coverage where one is given.
+        /// </summary>
+        private void Composite(byte[] layer, byte[] below, float opacity, float[] mask = null)
         {
             for (int y = _clip.Y; y < _clip.Bottom; y++)
             {
                 int end = (y * _width + _clip.Right) * 4;
                 for (int i = (y * _width + _clip.X) * 4; i < end; i += 4)
                 {
-                    float alpha = layer[i + 3] * opacity / 255;
+                    float o = mask != null ? opacity * mask[i / 4] : opacity;
+                    float alpha = layer[i + 3] * o / 255;
                     if (alpha <= 0)
                         continue;
                     for (int c = 0; c < 4; c++)
-                        below[i + c] = (byte)MathF.Round(layer[i + c] * opacity + below[i + c] * (1 - alpha));
+                        below[i + c] = (byte)MathF.Round(layer[i + c] * o + below[i + c] * (1 - alpha));
                 }
             }
+        }
+
+        private float[] _mask = [];
+        private readonly SvgClip.Sink _maskSink = new SvgClip.Sink();
+
+        /// <summary>The clip of <paramref name="node"/> as coverage inside the clip rectangle: the union of its shapes', through <paramref name="device"/>.</summary>
+        private float[] Mask(SvgNode node, Affine device)
+        {
+            int size = _width * _height;
+            if (_mask.Length < size)
+                _mask = new float[size];
+            for (int y = _clip.Y; y < _clip.Bottom; y++)
+                Array.Clear(_mask, y * _width + _clip.X, _clip.Width);
+            SvgClip clip = node.Clip;
+            Affine toDevice = clip.ToDevice(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
+            (_maskSink.Mask, _maskSink.Width) = (_mask, _width);
+            foreach ((SvgVerb[] verbs, float[] points, Affine local, bool evenOdd) in clip.Shapes)
+            {
+                _path.Begin(_width, _height);
+                _path.Clip(_clip);
+                _path.Fill(verbs, points, toDevice.Then(local));
+                _path.Cover(evenOdd, _maskSink);
+            }
+            return _mask;
         }
 
         /// <summary>A colour at an alpha painted source-over, premultiplied, where the path covers.</summary>
