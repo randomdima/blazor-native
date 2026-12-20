@@ -278,3 +278,13 @@ What is drawn only through a reference is painted on the spot from its elements 
 **Gates:** `Test` 3,456 passed; `UiReferenceCheck` 134 of 134; `Templates -p:TemplatesRun=true` passed; packed.
 
 **Left:** `mask-type: alpha`, masks and markers inside referenced content, a mask's own mask; `image` from anything but a `data:` URL (the image store's fetches are not wired to the scene) and an SVG picture in it; patterns' `overflow: visible`; a marker's direction at a vertex is taken from the neighbouring vertices, not from a curve's tangent; hit-testing ignores masks; markers are outside a node's drawn bounds, so a repaint of part of the drawing may cut one; a picture is decoded again whenever its element is read again.
+
+### SV6, stroke and text properties as CSS (2026-12-20)
+
+`stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`, `clip-rule`, `text-anchor` (inherited) and `stop-color`, `stop-opacity` (not) are CSS properties now, in a computed-style group of their own (`svg`), and their attributes are presentation hints with the others. `stroke-dasharray` is none or lengths separated by commas, spaces or both (a number is px; kept as given, an odd count repeated where it is drawn), `stroke-dashoffset` a length that may be negative. The scene reads them from the computed style: caps, joins, limit, rule, dashes (device px back to user units, a percentage of the viewport's normalised diagonal as `stroke-width`'s) and anchor; in an instance a value equal to its element's parent's is the use's, as paint is. A clip path's shapes take their `clip-rule` and a gradient's stops their colour and opacity (with `currentcolor`) from their styles.
+
+Every reference page's style dump was made again with the new properties (90 dumps; no frame changed). `82-svg-chart` now sets the grid's dashes, the series' joins and caps and the title's anchor by rules, its ticks' anchors still by attributes; its frame is unchanged. `SvgSceneTests.StrokeAndTextPropertiesComeFromRulesAndAttributes`. The 18th group adds a slot to each computed style: Bootstrap's restyle, which cascades every element's two pseudo-elements again (Tech-Debt S100), went from under 700 to 704 B an element, and its bound is 725.
+
+**Gates:** `Test` 3,456 of 3,457 (S129's stalled-viewer flake, passing alone); `UiReferenceCheck` 134 of 134; `Templates -p:TemplatesRun=true` passed; packed.
+
+**Left:** `clip-path`, `mask` and `marker-*` stay attributes and style attributes (the engine's CSS `mask` is the HTML one; `clip-path` waits for basic shapes, E31); `paint-order`, `vector-effect`, `dominant-baseline` and `alignment-baseline` are not read; `miter-clip` and `arcs` joins are not taken (Chromium takes neither).

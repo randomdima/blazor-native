@@ -6,26 +6,27 @@
 <style>
 /* What chart libraries draw (SVG-Plan.md SV1, SV6): a plot area moved by a group's translate, axes as paths with tick
    lines and labels anchored at their start, middle and end, dashed grid lines, candles as rects stroked and filled by
-   direction, a line series as a path, an area under it with a fill opacity, and a title; dashes, joins and caps as
-   presentation attributes. Text, dashes and line caps join at SV6. */
+   direction, a line series as a path, an area under it with a fill opacity, and a title; the grid's dashes, the series'
+   joins and caps and the title's anchor by rules, the ticks' anchors by attributes, as chart libraries write them. */
 body { margin: 0; font-family: sans-serif; background: #ffffff; }
 svg { display: block; background: #ffffff; }
 .domain { fill: none; stroke: #000000; }
 .tick line { stroke: #000000; }
 .tick text { font-size: 11px; fill: #000000; }
+.grids { stroke-dasharray: 4 2; }
 .grid { stroke: #d0d7de; }
 .up { fill: #6ba583; stroke: #225437; }
 .down { fill: #d75442; stroke: #6b0000; }
-.series { fill: none; stroke: #0969da; stroke-width: 2; }
+.series { fill: none; stroke: #0969da; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .area { fill: #0969da; fill-opacity: 0.15; }
-.title { font-size: 14px; font-weight: bold; }
+.title { font-size: 14px; font-weight: bold; text-anchor: middle; }
 </style>
 </head>
 <body>
 <svg width="600" height="360">
-  <text class="title" x="300" y="20" text-anchor="middle">Daily prices</text>
+  <text class="title" x="300" y="20">Daily prices</text>
   <g transform="translate(60 40)">
-    <g class="grids" stroke-dasharray="4 2">
+    <g class="grids">
       <line class="grid" x1="0" y1="50" x2="480" y2="50"></line>
       <line class="grid" x1="0" y1="125" x2="480" y2="125"></line>
       <line class="grid" x1="0" y1="200" x2="480" y2="200"></line>
@@ -41,7 +42,7 @@ svg { display: block; background: #ffffff; }
       <line x1="380" y1="60" x2="380" y2="110" stroke="#6b0000"></line><rect class="down" x="372" y="70" width="16" height="30"></rect>
       <line x1="440" y1="20" x2="440" y2="90" stroke="#225437"></line><rect class="up" x="432" y="35" width="16" height="40"></rect>
     </g>
-    <path class="series" stroke-linejoin="round" stroke-linecap="round" d="M20 180 L80 140 L140 160 L200 90 L260 110 L320 60 L380 80 L440 40"></path>
+    <path class="series" d="M20 180 L80 140 L140 160 L200 90 L260 110 L320 60 L380 80 L440 40"></path>
     <g class="x axis" transform="translate(0 275)">
       <path class="domain" d="M0.5 6 V0.5 H480.5 V6"></path>
       <g class="tick" transform="translate(20.5 0)"><line y2="6"></line><text y="9" dy="0.71em" text-anchor="middle">Mon</text></g>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Paint;
 
@@ -12,8 +13,8 @@ namespace BlazorNative.Images
     /// has none; colours interpolated unpremultiplied in sRGB and kept as a table of premultiplied colours.
     /// </summary>
     /// <remarks>
-    /// A stop's colour and opacity are read from its attributes and its style attribute (they become CSS properties with
-    /// the stroke and text ones). A radial gradient's focal radius (<c>fr</c>) is taken as 0.
+    /// A stop's colour and opacity are its computed <c>stop-color</c> and <c>stop-opacity</c>. A radial gradient's focal
+    /// radius (<c>fr</c>) is taken as 0.
     /// </remarks>
     internal sealed class SvgGradient : SvgPaintServer
     {
@@ -118,26 +119,14 @@ namespace BlazorNative.Images
                 float offset = float.TryParse(percent ? offsetText[..^1] : offsetText, NumberStyles.Float, CultureInfo.InvariantCulture, out float o) ? percent ? o / 100 : o : 0;
                 offset = Math.Clamp(offset, 0, 1);
                 last = offset = Math.Max(offset, last);             // offsets never go back (SVG 2 §14.2.3)
-                string color = Attribute(c, atoms, "stop-color"), opacity = Attribute(c, atoms, "stop-opacity");
-                if (Attribute(c, atoms, "style") is string style)
+                uint rgba = 0x000000FF;
+                float a = 1;
+                if (c.Style is { } style)
                 {
-                    foreach (string declaration in style.Split(';'))
-                    {
-                        int colon = declaration.IndexOf(':');
-                        if (colon <= 0)
-                            continue;
-                        string name = declaration[..colon].Trim(), value = declaration[(colon + 1)..].Trim();
-                        if (name == "stop-color")
-                            color = value;
-                        else if (name == "stop-opacity")
-                            opacity = value;
-                    }
+                    rgba = style.StopColor.Kind == CssValueKind.Keyword && style.StopColor.Keyword == CssKeywords.Currentcolor ? style.Color.Rgba : style.StopColor.Rgba;
+                    a = Math.Clamp(style.StopOpacity.Number, 0, 1);
                 }
-                uint rgba = color != null && SvgParser.Color(color) is uint parsed ? parsed : 0x000000FF;
-                if (color is "currentColor" or "currentcolor" && c.Style is { } cs)
-                    rgba = cs.Color.Rgba;
-                float a = (rgba & 0xFF) / 255f * (opacity != null && float.TryParse(opacity.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out float op)
-                    ? Math.Clamp(opacity.EndsWith('%') ? op / 100 : op, 0, 1) : 1);
+                a *= (rgba & 0xFF) / 255f;
                 stops.Add((offset, rgba >> 24, rgba >> 16 & 0xFF, rgba >> 8 & 0xFF, a));
             }
             StopCount = stops.Count;

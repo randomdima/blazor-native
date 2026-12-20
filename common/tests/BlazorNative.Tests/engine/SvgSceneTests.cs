@@ -324,6 +324,26 @@ public class SvgSceneTests
         Assert.Equal((0x0969DAFFu, 0x0969DAFFu, 0u), (Pixel(scene, 48, 65), Pixel(scene, 52, 65), Pixel(scene, 60, 55)));
     }
 
+    /// <summary>SV6: caps, joins, the miter limit, the fill rule, dashes and the text anchor are CSS properties, inherited, their attributes presentation hints.</summary>
+    [Fact]
+    public void StrokeAndTextPropertiesComeFromRulesAndAttributes()
+    {
+        (Document document, _, _, SvgScene scene) = Load("""
+            <html><head><style>body { margin: 0 } .d { stroke-dasharray: 4, 2 6; stroke-linecap: round; stroke-linejoin: bevel;
+            stroke-miterlimit: 2; fill-rule: evenodd; text-anchor: middle }</style></head><body>
+            <svg id="chart" width="100" height="100"><g class="d"><path id="p" d="M0 0L50 50" stroke="#000" stroke-dashoffset="3"></path>
+            <path id="q" d="M0 0L50 50" stroke="#000" stroke-linecap="square" stroke-dasharray="none"></path>
+            <text id="t" x="50" y="50">A</text></g></svg></body></html>
+            """);
+        SvgNode Node(string id) => scene.Nodes.First(n => n.Element == document.GetElementById(id));
+        SvgNode p = Node("p"), q = Node("q");
+        Assert.Equal([4f, 2, 6, 4, 2, 6], p.Dashes);
+        Assert.Equal((3f, SvgLineCap.Round, SvgLineJoin.Bevel, 2f, true), (p.DashOffset, p.Cap, p.Join, p.MiterLimit, p.EvenOdd));
+        Assert.Null(q.Dashes);
+        Assert.Equal(SvgLineCap.Square, q.Cap);
+        Assert.Equal(1, Node("t").Anchor);
+    }
+
     [Fact]
     public void MarkerAnglesBisectTheSegmentsAtAVertex()
     {

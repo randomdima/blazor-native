@@ -114,7 +114,7 @@ namespace BlazorNative.Style
                 case CssValueKind.LinearGradient:
                 case CssValueKind.Transform:
                 case CssValueKind.List when property is CssProperty.TransformOrigin or CssProperty.ObjectPosition or CssProperty.BackgroundPositionX
-                    or CssProperty.BackgroundPositionY or CssProperty.BackgroundSize:
+                    or CssProperty.BackgroundPositionY or CssProperty.BackgroundSize or CssProperty.StrokeDasharray:
                 case CssValueKind.Shadow:
                     return Absolute(value, context);
                 case CssValueKind.List when property == CssProperty.BackgroundImage:

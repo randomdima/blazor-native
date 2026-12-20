@@ -481,8 +481,9 @@ public class CascadeTests
     {
         (Document document, StyleEngine engine, _, _) = ReferencePages.Style(page);
         (long bytes, int restyled) = RestyleCost(document, engine, narrow: false);
-        // Bootstrap's *,::after,::before rule cascades every restyled element's pseudo-elements again (Tech-Debt S100).
-        double bound = page == "48-bootstrap-tables" ? 700 : RestyleBytesPerElement;
+        // Bootstrap's *,::after,::before rule cascades every restyled element's pseudo-elements again (Tech-Debt S100): three
+        // styles an element, each with a slot per computed-style group (18 since SVG-Plan SV6's svg group).
+        double bound = page == "48-bootstrap-tables" ? 725 : RestyleBytesPerElement;
         Assert.True((double)bytes / restyled <= bound, $"{(double)bytes / restyled:F0} B per element over {restyled} elements restyled");
     }
 

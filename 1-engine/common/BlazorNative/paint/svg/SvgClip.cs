@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Paint;
 
@@ -8,7 +9,7 @@ namespace BlazorNative.Images
     /// <summary>
     /// A <c>clipPath</c> as an element's clip (CSS Masking 1 §6): the union of its children's shapes, each through its own
     /// transform, under the clip path's transform and, for <c>clipPathUnits="objectBoundingBox"</c>, the clipped element's
-    /// box; a child <c>use</c> takes its referenced shape. Each shape's <c>clip-rule</c> is read from its attributes.
+    /// box; a child <c>use</c> takes its referenced shape. Each shape's <c>clip-rule</c> is its computed style's.
     /// </summary>
     /// <remarks>Only shapes and uses of shapes clip; text in a clip path, and a clip path's own clip-path, are left out.</remarks>
     internal sealed class SvgClip
@@ -49,8 +50,7 @@ namespace BlazorNative.Images
                 (SvgVerb[] verbs, float[] points) = shapeOf(shape);
                 if (verbs.Length == 0)
                     continue;
-                string rule = SvgGradient.Attribute(child, atoms, "clip-rule") ?? SvgGradient.Attribute(clip, atoms, "clip-rule");
-                result.Shapes.Add((verbs, points, local, rule == "evenodd"));
+                result.Shapes.Add((verbs, points, local, (child.Style ?? clip.Style)?.ClipRule.Keyword == CssKeywords.Evenodd));
             }
             return result;
         }

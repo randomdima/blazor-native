@@ -148,7 +148,8 @@ namespace BlazorNative.Images
         {
             AtomTable atoms = element.Document.Atoms;
             float em = element.Style is { } style ? style.FontSize / scale : 16;
-            anchor = AnchorOf(Attribute(element, atoms, "text-anchor"), anchor);
+            if (!root && element.Style is { } own && !(element.Parent is Element { Style: { } up } && own.TextAnchor.Equals(up.TextAnchor)))
+                anchor = AnchorOf(own.TextAnchor.Keyword);      // inherited, it stays the text's (an instance's from its use)
             string x = First(Attribute(element, atoms, "x")), y = First(Attribute(element, atoms, "y"));
             string dx = First(Attribute(element, atoms, "dx")), dy = First(Attribute(element, atoms, "dy"));
             bool hasX = x != null, hasY = y != null;
@@ -162,7 +163,7 @@ namespace BlazorNative.Images
             }
         }
 
-        internal static byte AnchorOf(string value, byte inherited) => value switch { "start" => 0, "middle" => 1, "end" => 2, _ => inherited };
+        internal static byte AnchorOf(int keyword) => keyword == CssKeywords.Middle ? (byte)1 : keyword == CssKeywords.End ? (byte)2 : (byte)0;
 
         private static string Attribute(Element element, AtomTable atoms, string name)
         {

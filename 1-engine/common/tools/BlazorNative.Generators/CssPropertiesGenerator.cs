@@ -21,7 +21,7 @@ namespace BlazorNative.Generators
         private static readonly string[] s_expansionNames = ["box4", "pair", "any-order", "border", "flex", "font", "transition", "animation", "background", "background-position", "mask", "alias", "grid-lines", "grid-template"];
         private static readonly string[] s_expansions = ["Box4", "Pair", "AnyOrder", "Border", "Flex", "Font", "Transition", "Animation", "Background", "BackgroundPosition", "Mask", "Alias", "GridLines", "GridTemplate"];
         private static readonly string[] s_objectGrammars =
-            ["image", "transform", "origin", "shadow", "content", "cursor", "ratio","position-x-list", "position-y-list", "size-list", "repeat-list", "attachment-list", "box-list", "track-list", "grid-areas", "grid-line", "grid-auto-flow"];
+            ["image", "transform", "origin", "shadow", "content", "cursor", "ratio","position-x-list", "position-y-list", "size-list", "repeat-list", "attachment-list", "box-list", "track-list", "grid-areas", "grid-line", "grid-auto-flow", "svg-dasharray"];
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {

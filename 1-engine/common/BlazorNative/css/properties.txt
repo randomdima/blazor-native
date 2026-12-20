@@ -87,6 +87,17 @@ fill | inherited | text | svg-paint | black | paint
 stroke | inherited | text | svg-paint | none | paint
 stroke-width | inherited | text | svg-length | 1px | paint
 fill-opacity stroke-opacity | inherited | text | alpha | 1 | paint
+# The rest of SVG's presentation attributes as properties (SVG 2 §13.5, §11.10.1, §13.2.1, SVG-Plan.md SV6). svg-dasharray is none
+# or lengths separated by commas or spaces, a number taken as px; svg-offset is svg-length that may be negative.
+stroke-linecap | inherited | svg | keyword: butt round square | butt | paint
+stroke-linejoin | inherited | svg | keyword: miter round bevel | miter | paint
+stroke-miterlimit | inherited | svg | non-negative-number | 4 | paint
+stroke-dasharray | inherited | svg | svg-dasharray | none | paint
+stroke-dashoffset | inherited | svg | svg-offset | 0 | paint
+fill-rule clip-rule | inherited | svg | keyword: nonzero evenodd | nonzero | paint
+text-anchor | inherited | svg | keyword: start middle end | start | paint
+stop-color | not | svg | color | black | paint
+stop-opacity | not | svg | alpha | 1 | paint
 # Interaction (Interaction-Plan.md §4.3, §4.10): what the pointer hits, and how it looks there. Both follow from paint.
 # pointer-events' SVG values (SVG 2 §15.6, SVG-Plan.md SV3) choose a shape's fill or stroke; an HTML box takes them as auto.
 pointer-events | inherited | visual | keyword: auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box | auto | paint

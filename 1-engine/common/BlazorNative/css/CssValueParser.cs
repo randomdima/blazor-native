@@ -282,6 +282,8 @@ namespace BlazorNative.Css
                 return Origin(components, out value);
             if (grammar == CssGrammar.TrackList)
                 return TrackList(components, out value);
+            if (grammar == CssGrammar.SvgDasharray)
+                return Dasharray(components, out value);
             if (grammar == CssGrammar.GridAreas)
                 return GridAreas(components, out value);
             if (grammar == CssGrammar.GridLine)
@@ -310,7 +312,8 @@ namespace BlazorNative.Css
                 CssGrammar.BorderWidth => KeywordOf(start, BorderWidthKeywords, out value) || Length(start, negative: false, out value),
                 CssGrammar.Color => Color(start, end, out value),
                 CssGrammar.Alpha => Alpha(start, out value),
-                CssGrammar.SvgLength => NonNegativeNumber(start, out value) ? (value = CssValue.Length(value.Number, CssUnit.Px)).Kind == CssValueKind.Length : LengthPercentage(start, negative: false, out value),
+                CssGrammar.SvgLength => SvgLength(start, negative: false, out value),
+                CssGrammar.SvgOffset => SvgLength(start, negative: true, out value),
                 CssGrammar.SvgPaint => KeywordOr(start, CssKeywords.None, out value) || SvgPaintServer(start, end, out value) || Color(start, end, out value),
                 CssGrammar.FontSize => KeywordOf(start, FontSizeKeywords, out value) || LengthPercentage(start, negative: false, out value),
                 CssGrammar.FontWeight => FontWeight(start, out value),
@@ -324,6 +327,47 @@ namespace BlazorNative.Css
                 CssGrammar.NonNegativeLength => Length(start, negative: false, out value),
                 _ => Fail(start, $"no grammar for '{name}'"),
             };
+        }
+
+        // ---- SVG (SVG 2 §13.5) ----
+
+        /// <summary>A length or percentage, or a number taken as px, as SVG's presentation attributes write lengths.</summary>
+        private bool SvgLength(int token, bool negative, out CssValue value)
+        {
+            if (_tokens[token].Kind == CssTokenKind.Number && (negative || _tokens[token].Number >= 0))
+            {
+                value = CssValue.Length((float)_tokens[token].Number, CssUnit.Px);
+                return true;
+            }
+            return LengthPercentage(token, negative, out value);
+        }
+
+        /// <summary>none, or a list of non-negative lengths separated by commas, spaces or both: a list of them, as given.</summary>
+        private bool Dasharray(List<(int Start, int End)> components, out CssValue value)
+        {
+            value = default;
+            if (components.Count == 1 && KeywordOr(components[0].Start, CssKeywords.None, out value))
+                return true;
+            var items = new List<CssValue>();
+            bool afterComma = true;
+            foreach ((int start, _) in components)
+            {
+                if (_tokens[start].Kind == CssTokenKind.Comma)
+                {
+                    if (afterComma)
+                        return Fail(start, "a length is missing before ','");
+                    afterComma = true;
+                    continue;
+                }
+                if (!SvgLength(start, negative: false, out CssValue item))
+                    return false;
+                items.Add(item);
+                afterComma = false;
+            }
+            if (items.Count == 0 || afterComma)
+                return Fail(components.Count > 0 ? components[^1].Start : 0, "a length was expected");
+            value = CssValue.List(new ValueList(items.ToArray()));
+            return true;
         }
 
         // ---- grid (CSS Grid 2 §7, §8; Web-Pages-Plan.md WE16) ----

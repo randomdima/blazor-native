@@ -161,7 +161,8 @@ namespace BlazorNative.Images
         internal static readonly string[] PresentationAttributes =
         [
             "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "opacity", "display", "visibility", "color",
-            "pointer-events", "font-family", "font-size", "font-weight", "font-style",
+            "pointer-events", "font-family", "font-size", "font-weight", "font-style", "stroke-linecap", "stroke-linejoin",
+            "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule", "clip-rule", "text-anchor", "stop-color", "stop-opacity",
         ];
 
         /// <summary>Attributes of the root that size its box or fit its viewBox into it.</summary>
@@ -609,7 +610,7 @@ namespace BlazorNative.Images
                 float x = SvgParser.Length(Attribute(use, atoms, "x"), vw, out _), y = SvgParser.Length(Attribute(use, atoms, "y"), vh, out _);
                 node.Local = Affine.Translation(x, y).Then(node.Local);
             }
-            ReadStroke(node, atoms);
+            ReadStroke(node);
             node.Clip = SvgClip.Resolve(element, ClipPathOf(element, atoms), e =>
             {
                 SvgNode shape = Transient(e, vw, vh);
@@ -823,58 +824,50 @@ namespace BlazorNative.Images
             return at.Then(new Affine(sx, 0, 0, sy, tx - bx * sx, ty - by * sy));
         }
 
-        /// <summary>Caps, joins, the miter limit and the fill rule, from the element's attribute or its parent's node.</summary>
-        private void ReadStroke(SvgNode node, AtomTable atoms)
+        /// <summary>
+        /// Caps, joins, the miter limit, the fill rule, dashes and the text anchor, from the element's computed style; in an
+        /// instance, a value equal to its element's parent's is the parent node's, as <see cref="SvgPaint.Instanced"/> takes paint.
+        /// </summary>
+        private void ReadStroke(SvgNode node)
         {
             SvgNode parent = node.Parent >= 0 ? _nodes[node.Parent] : null;
-            (node.Cap, node.Join, node.MiterLimit, node.EvenOdd) = parent is null
-                ? (Cap(Attribute(Root, atoms, "stroke-linecap"), SvgLineCap.Butt), Join(Attribute(Root, atoms, "stroke-linejoin"), SvgLineJoin.Miter),
-                   Number(Attribute(Root, atoms, "stroke-miterlimit"), 4), Attribute(Root, atoms, "fill-rule") == "evenodd")
-                : (parent.Cap, parent.Join, parent.MiterLimit, parent.EvenOdd);
             Element element = node.Element;
-            node.Cap = Cap(Attribute(element, atoms, "stroke-linecap"), node.Cap);
-            node.Join = Join(Attribute(element, atoms, "stroke-linejoin"), node.Join);
-            node.MiterLimit = Number(Attribute(element, atoms, "stroke-miterlimit"), node.MiterLimit);
-            if (Attribute(element, atoms, "fill-rule") is string rule)
-                node.EvenOdd = rule == "evenodd" || (rule != "nonzero" && node.EvenOdd);
-            (node.Dashes, node.DashOffset) = parent is null
-                ? (DashesOf(Attribute(Root, atoms, "stroke-dasharray"), null), Offset(Attribute(Root, atoms, "stroke-dashoffset"), 0))
-                : (parent.Dashes, parent.DashOffset);
-            node.Dashes = DashesOf(Attribute(element, atoms, "stroke-dasharray"), node.Dashes);
-            node.DashOffset = Offset(Attribute(element, atoms, "stroke-dashoffset"), node.DashOffset);
-            node.Anchor = SvgText.AnchorOf(Attribute(element, atoms, "text-anchor"), parent?.Anchor ?? SvgText.AnchorOf(Attribute(Root, atoms, "text-anchor"), 0));
-
-            // SVG 2 §13.5.7: none, or lengths; an odd count is repeated, a negative value or a sum of zero draws the stroke solid.
-            static float[] DashesOf(string value, float[] inherited)
+            if (element.Style is not { } style)
             {
-                if (value == null)
-                    return inherited;
-                if (value.Trim() == "none")
+                (node.Cap, node.Join, node.MiterLimit, node.EvenOdd, node.Dashes, node.DashOffset, node.Anchor) = (SvgLineCap.Butt, SvgLineJoin.Miter, 4, false, null, 0, 0);
+                return;
+            }
+            ComputedStyle up = node.Host != null && parent != null ? (element.Parent as Element)?.Style : null;
+            bool Inherits(CssProperty property) => up != null && style[property].Equals(up[property]);
+            node.Cap = Inherits(CssProperty.StrokeLinecap) ? parent.Cap : CapOf(style.StrokeLinecap.Keyword);
+            node.Join = Inherits(CssProperty.StrokeLinejoin) ? parent.Join : JoinOf(style.StrokeLinejoin.Keyword);
+            node.MiterLimit = Inherits(CssProperty.StrokeMiterlimit) ? parent.MiterLimit : Math.Max(1, style.StrokeMiterlimit.Number);
+            node.EvenOdd = Inherits(CssProperty.FillRule) ? parent.EvenOdd : style.FillRule.Keyword == CssKeywords.Evenodd;
+            node.Dashes = Inherits(CssProperty.StrokeDasharray) ? parent.Dashes : DashesOf(style.StrokeDasharray);
+            node.DashOffset = Inherits(CssProperty.StrokeDashoffset) ? parent.DashOffset : Length(style.StrokeDashoffset.Kind, style.StrokeDashoffset.Number);
+            node.Anchor = Inherits(CssProperty.TextAnchor) ? parent.Anchor : SvgText.AnchorOf(style.TextAnchor.Keyword);
+
+            // SVG 2 §13.5.7: an odd count is repeated, a sum of zero draws the stroke solid.
+            float[] DashesOf(CssValue value)
+            {
+                if (value.Data is not ValueList list)
                     return null;
-                string[] parts = value.Split([' ', ',', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
-                var dashes = new float[parts.Length % 2 == 0 ? parts.Length : parts.Length * 2];
+                CssValue[] items = list.Items;
+                var dashes = new float[items.Length % 2 == 0 ? items.Length : items.Length * 2];
                 float sum = 0;
                 for (int i = 0; i < dashes.Length; i++)
-                {
-                    float d = SvgParser.Length(parts[i % parts.Length], 0, out bool ok);
-                    if (!ok || d < 0)
-                        return inherited;
-                    sum += dashes[i] = d;
-                }
-                return sum > 0 ? dashes : null;
+                    sum += dashes[i] = Math.Max(0, Length(items[i % items.Length].Kind, items[i % items.Length].Number));
+                return sum > 0 && float.IsFinite(sum) ? dashes : null;
             }
 
-            static float Offset(string value, float inherited)
-                => value == null ? inherited : SvgParser.Length(value, 0, out bool ok) is float o && ok ? o : inherited;
+            // Computed lengths are device px; a percentage is of the viewport's normalised diagonal, as stroke-width's.
+            float Length(CssValueKind kind, float number) => kind == CssValueKind.Percentage ? number * Diagonal / 100 : number / _scale;
 
-            static SvgLineCap Cap(string value, SvgLineCap inherited)
-                => value switch { "butt" => SvgLineCap.Butt, "round" => SvgLineCap.Round, "square" => SvgLineCap.Square, _ => inherited };
+            static SvgLineCap CapOf(int keyword)
+                => keyword == CssKeywords.Round ? SvgLineCap.Round : keyword == CssKeywords.Square ? SvgLineCap.Square : SvgLineCap.Butt;
 
-            static SvgLineJoin Join(string value, SvgLineJoin inherited)
-                => value switch { "miter" or "miter-clip" or "arcs" => SvgLineJoin.Miter, "round" => SvgLineJoin.Round, "bevel" => SvgLineJoin.Bevel, _ => inherited };
-
-            static float Number(string value, float inherited)
-                => float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float n) && n >= 1 ? n : inherited;
+            static SvgLineJoin JoinOf(int keyword)
+                => keyword == CssKeywords.Round ? SvgLineJoin.Round : keyword == CssKeywords.Bevel ? SvgLineJoin.Bevel : SvgLineJoin.Miter;
         }
 
         /// <summary>A group's box: the union of its rendered children's boxes, each through its own transform (SVG 2 §8.10).</summary>
