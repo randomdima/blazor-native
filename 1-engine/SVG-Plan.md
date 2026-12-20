@@ -288,3 +288,7 @@ Every reference page's style dump was made again with the new properties (90 dum
 **Gates:** `Test` 3,456 of 3,457 (S129's stalled-viewer flake, passing alone); `UiReferenceCheck` 134 of 134; `Templates -p:TemplatesRun=true` passed; packed.
 
 **Left:** `clip-path`, `mask` and `marker-*` stay attributes and style attributes (the engine's CSS `mask` is the HTML one; `clip-path` waits for basic shapes, E31); `paint-order`, `vector-effect`, `dominant-baseline` and `alignment-baseline` are not read; `miter-clip` and `arcs` joins are not taken (Chromium takes neither).
+
+### SV6, closing measurement (2026-12-20)
+
+On the browser built from these packages (its `Test` 406 of 407, `AppTests`' slow-image page passing alone; `Wpt` nothing lost, `apis/svg` 408 of 1,033 as at SV4), the Speedometer stock chart takes 641 and 661 ms against 646 ms for the build before SV1 run in the same minutes, on a machine loaded to about 8 (Chromium 69.1 and 58.6 ms, SV1): it stays script-bound, the profile 87.7% script and 5.7% SVG rasterising. The longest frame is 64 and 67 ms against that build's 82 ms; the zoom ends with Chromium's 442 elements.
