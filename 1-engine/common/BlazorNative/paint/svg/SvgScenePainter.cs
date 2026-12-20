@@ -85,14 +85,15 @@ namespace BlazorNative.Images
                 }
                 if (node.Kind == SvgNodeKind.Text)
                 {
-                    PaintText(node, own, alpha, target, diagonal, scene.Scale);
+                    PaintText(node, own, alpha, target, diagonal, scene.Scale, scene.PaintOf(i));
                     continue;
                 }
-                if (style.Visibility.Keyword != CssKeywords.Visible || node.Verbs.Length == 0)
+                SvgPaint paint = scene.PaintOf(i);
+                if (!paint.Visible || node.Verbs.Length == 0)
                     continue;
-                float fill = PaintAlpha(style.Fill, style) * Math.Clamp(style.FillOpacity.Number, 0, 1);
-                float strokeWidth = StrokeWidth(style, diagonal, scene.Scale);
-                float stroke = strokeWidth > 0 ? PaintAlpha(style.Stroke, style) * Math.Clamp(style.StrokeOpacity.Number, 0, 1) : 0;
+                float fill = paint.FillAlpha;
+                float strokeWidth = StrokeWidth(paint.StrokeWidth, diagonal, scene.Scale);
+                float stroke = strokeWidth > 0 ? paint.StrokeAlpha : 0;
                 bool layered = alpha < 1 && fill > 0 && stroke > 0;
                 if (!layered)
                     (fill, stroke) = (fill * alpha, stroke * alpha);
@@ -104,7 +105,7 @@ namespace BlazorNative.Images
                 ShapesPainted++;
                 if (fill > 0)
                 {
-                    BeginPath(into, PaintRgb(style.Fill, style), fill);
+                    BeginPath(into, PaintRgb(paint.Fill, paint.Color), fill);
                     if (node.IsRect && own.B == 0 && own.C == 0)
                         CoverBox(own, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight, 0, 0);
                     else
@@ -115,7 +116,7 @@ namespace BlazorNative.Images
                 }
                 if (stroke > 0)
                 {
-                    BeginPath(into, PaintRgb(style.Stroke, style), stroke);
+                    BeginPath(into, PaintRgb(paint.Stroke, paint.Color), stroke);
                     if (node.Dashes != null || !StrokeAsBox(node, own, strokeWidth))
                     {
                         _path.Stroke(node.Verbs, node.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit, node.Dashes, node.DashOffset));
@@ -129,25 +130,28 @@ namespace BlazorNative.Images
         }
 
         /// <summary>A text's runs, each in its own element's fill and stroke, the text's opacity folded into them.</summary>
-        private void PaintText(SvgNode node, Affine own, float alpha, byte[] target, float diagonal, float scale)
+        private void PaintText(SvgNode node, Affine own, float alpha, byte[] target, float diagonal, float scale, SvgPaint textPaint)
         {
             foreach (SvgTextRun run in node.Runs)
             {
-                if (run.Source.Style is not { } style || style.Visibility.Keyword != CssKeywords.Visible || run.Verbs.Length == 0)
+                if (run.Source.Style is not { } style || run.Verbs.Length == 0)
+                    continue;
+                SvgPaint paint = run.Source == node.Element ? textPaint : SvgPaint.Of(style);
+                if (!paint.Visible)
                     continue;
                 ShapesPainted++;
-                float fill = PaintAlpha(style.Fill, style) * Math.Clamp(style.FillOpacity.Number, 0, 1) * alpha;
+                float fill = paint.FillAlpha * alpha;
                 if (fill > 0)
                 {
-                    BeginPath(target, PaintRgb(style.Fill, style), fill);
+                    BeginPath(target, PaintRgb(paint.Fill, paint.Color), fill);
                     _path.Fill(run.Verbs, run.Points, own);
                     _path.Cover(false, _sink);
                 }
-                float strokeWidth = StrokeWidth(style, diagonal, scale);
-                float stroke = strokeWidth > 0 ? PaintAlpha(style.Stroke, style) * Math.Clamp(style.StrokeOpacity.Number, 0, 1) * alpha : 0;
+                float strokeWidth = StrokeWidth(paint.StrokeWidth, diagonal, scale);
+                float stroke = strokeWidth > 0 ? paint.StrokeAlpha * alpha : 0;
                 if (stroke > 0)
                 {
-                    BeginPath(target, PaintRgb(style.Stroke, style), stroke);
+                    BeginPath(target, PaintRgb(paint.Stroke, paint.Color), stroke);
                     _path.Stroke(run.Verbs, run.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit));
                     _path.Cover(false, _sink);
                 }
@@ -224,24 +228,29 @@ namespace BlazorNative.Images
         /// The stroke width in user units: a computed length is device px (style zooms absolute lengths by the ratio,
         /// <paramref name="scale"/>), a percentage one of the viewport's <paramref name="diagonal"/>.
         /// </summary>
-        internal static float StrokeWidth(ComputedStyle style, float diagonal, float scale)
+        internal static float StrokeWidth(ComputedStyle style, float diagonal, float scale) => StrokeWidth(style.StrokeWidth, diagonal, scale);
+
+        internal static float StrokeWidth(CompactValue width, float diagonal, float scale)
         {
-            CompactValue width = style.StrokeWidth;
             float value = width.Kind == CssValueKind.Percentage ? width.Number * diagonal / 100 : width.Number / scale;
             return value > 0 && float.IsFinite(value) ? value : 0;
         }
 
         /// <summary>The alpha a paint gives: none paints nothing, <c>currentColor</c> takes the element's colour.</summary>
-        internal static float PaintAlpha(CompactValue paint, ComputedStyle style)
+        internal static float PaintAlpha(CompactValue paint, ComputedStyle style) => PaintAlpha(paint, style.Color.Rgba);
+
+        internal static float PaintAlpha(CompactValue paint, uint color)
         {
             if (paint.IsKeyword(CssKeywords.None))
                 return 0;
-            uint rgba = paint.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : paint.Rgba;
+            uint rgba = paint.IsKeyword(CssKeywords.Currentcolor) ? color : paint.Rgba;
             return (rgba & 0xFF) / 255f;
         }
 
-        internal static uint PaintRgb(CompactValue paint, ComputedStyle style)
-            => (paint.IsKeyword(CssKeywords.Currentcolor) ? style.Color.Rgba : paint.Rgba) & 0xFFFFFF00;
+        internal static uint PaintRgb(CompactValue paint, ComputedStyle style) => PaintRgb(paint, style.Color.Rgba);
+
+        internal static uint PaintRgb(CompactValue paint, uint color)
+            => (paint.IsKeyword(CssKeywords.Currentcolor) ? color : paint.Rgba) & 0xFFFFFF00;
 
         /// <summary>The clip's pixels of <paramref name="canvas"/> made transparent.</summary>
         private void Clear(byte[] canvas)

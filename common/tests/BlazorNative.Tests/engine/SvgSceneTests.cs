@@ -227,6 +227,35 @@ public class SvgSceneTests
         Assert.Equal(before.X, after.X);
     }
 
+    private const string Sprite = """
+        <html><head><style>body { margin: 0 } svg { display: block }</style></head><body>
+        <svg width="0" height="0"><defs><symbol id="icon" viewBox="0 0 10 10"><path id="shape" d="M0 0h10v10H0z"></path></symbol></defs></svg>
+        <svg id="chart" width="40" height="40" style="color: #cc0000" fill="currentColor"><use href="#icon" width="40" height="40"></use></svg>
+        </body></html>
+        """;
+
+    /// <summary>SV6: a symbol drawn through a use in another svg takes the use's paint, and a change in the sprite redraws it.</summary>
+    [Fact]
+    public void ASymbolOfAnotherSvgDrawsThroughAUseAndFollowsItsChanges()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Sprite);
+        Assert.Equal(0xCC0000FFu, Pixel(scene, 20, 20));
+        document.GetElementById("shape")!.SetAttribute(document.Atoms.Intern("d"), "M0 0h5v10H0z");      // the left half only
+        Assert.Equal(ViewChange.Repainted, view.Update(400, 300));
+        Draw(view, svg);
+        Assert.Equal(0xCC0000FFu, Pixel(scene, 10, 20));
+        Assert.Equal(0u, Pixel(scene, 30, 20));
+    }
+
+    /// <summary>An event on a use's instance targets the use (SVG 2 §5.6.6's instance root).</summary>
+    [Fact]
+    public void AHitOnAnInstanceTargetsTheUse()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load(Sprite);
+        view.EnsurePainted();
+        Assert.Equal("use", document.Atoms.Name(view.HitTest(20, 20).Element.Tag));
+    }
+
     [Fact]
     public void NothingChangedDrawsNothing()
     {
@@ -309,6 +338,7 @@ public class SvgGeometryTests
     [InlineData("81-svg-styled")]
     [InlineData("82-svg-chart")]
     [InlineData("86-svg-text-nested")]
+    [InlineData("87-svg-use")]
     public void GeometryMatchesChromiums(string page)
     {
         string differences = Differences(page);

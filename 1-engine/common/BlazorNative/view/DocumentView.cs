@@ -511,8 +511,11 @@ namespace BlazorNative
         }
 
         private bool SvgGeometry(Element element, out (float X, float Y, float Width, float Height) box, out Affine ctm, out Element root, out LayoutBox rootBox)
+            => SvgGeometry(element, out box, out ctm, out root, out rootBox, out _);
+
+        private bool SvgGeometry(Element element, out (float X, float Y, float Width, float Height) box, out Affine ctm, out Element root, out LayoutBox rootBox, out bool rendered)
         {
-            (box, ctm, rootBox) = (default, Affine.Identity, null);
+            (box, ctm, rootBox, rendered) = (default, Affine.Identity, null, false);
             root = element is { Namespace: ElementNamespace.Svg } && element.IsConnected ? SvgScene.RootOf(element) : null;
             if (root == null)
                 return false;
@@ -520,7 +523,7 @@ namespace BlazorNative
             if ((rootBox = layout.BoxFor(root)) == null || SvgScene.Find(root) is not { } scene)
                 return false;
             float css = LayoutUnits.PerPixel * DeviceScale;
-            return scene.TryGetGeometry(element, rootBox.ContentWidth / css, rootBox.ContentHeight / css, out box, out ctm);
+            return scene.TryGetGeometry(element, rootBox.ContentWidth / css, rootBox.ContentHeight / css, out box, out ctm, out rendered);
         }
 
         /// <summary>
@@ -732,8 +735,10 @@ namespace BlazorNative
             if (element != null && SvgScene.IsInside(element))
             {
                 // Its object bounding box's corners through its screen CTM, as Chromium measures it (Engineering-Notes).
-                if (!TryGetSvgBox(element, out var b) || !TryGetSvgMatrix(element, screen: true, out Affine screen))
+                if (!SvgGeometry(element, out var b, out _, out _, out _, out bool rendered) || !TryGetSvgMatrix(element, screen: true, out Affine screen))
                     return false;
+                if (!rendered)
+                    return true;                        // not drawn (in defs, a symbol): empty, as Chromium has it
                 if (b.Width == 0 && b.Height == 0 && b.X == 0 && b.Y == 0)
                     return true;                        // not rendered, or empty: at 0, 0 as Chromium has it
                 (float l, float t, float r, float d) = SvgBounds.Transformed(screen, b.X, b.Y, b.Width, b.Height);

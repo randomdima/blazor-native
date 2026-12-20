@@ -1,0 +1,30 @@
+size 640x400
+rect 0,0 640x400 #ffffffff
+rect 16,28 24x24 #f2f2f2ff
+clip 16,28 24x24
+  image 16,28 24x24 #1
+end clip
+rect 56,16 48x48 #f2f2f2ff
+clip 56,16 48x48
+  image 56,16 48x48 #2
+end clip
+rect 120,28 48x24 #f2f2f2ff
+clip 120,28 48x24
+  image 120,28 48x24 #3
+end clip
+rect 184,20 40x40 #f2f2f2ff
+clip 184,20 40x40
+  image 184,20 40x40 #4
+end clip
+rect 16,80 120x40 #f2f2f2ff
+clip 16,80 120x40
+  image 16,80 120x40 #5
+end clip
+rect 152,80 120x40 #f2f2f2ff
+clip 152,80 120x40
+  image 152,80 120x40 #6
+end clip
+clip 16,16 0x0
+  image 16,16 0x0 #0
+end clip
+partition 0 html [0,28)

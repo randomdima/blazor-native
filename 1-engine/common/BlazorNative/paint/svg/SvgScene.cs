@@ -11,6 +11,54 @@ namespace BlazorNative.Images
 {
     internal enum SvgNodeKind : byte { Group, Shape, Text }
 
+    /// <summary>
+    /// The inherited properties a node is painted with: its style's, or for an element drawn through a use, the use's
+    /// where the referenced element inherits them from its own parent (SVG 2 §5.6.2: the instance inherits from the use).
+    /// </summary>
+    /// <remarks>
+    /// The engine styles the referenced element where it is, not a copy under the use: an inherited value is told by its
+    /// being equal to its parent's, so a value set equal to the parent's also takes the use's.
+    /// </remarks>
+    internal struct SvgPaint
+    {
+        public CompactValue Fill, Stroke, StrokeWidth;
+        public uint Color;
+        public float FillOpacity, StrokeOpacity;
+        public bool Visible;
+
+        public static SvgPaint Of(ComputedStyle style) => new SvgPaint
+        {
+            Fill = style.Fill, Stroke = style.Stroke, StrokeWidth = style.StrokeWidth, Color = style.Color.Rgba,
+            FillOpacity = style.FillOpacity.Number, StrokeOpacity = style.StrokeOpacity.Number, Visible = style.Visibility.Keyword == CssKeywords.Visible,
+        };
+
+        /// <summary><paramref name="style"/>'s values, each that equals <paramref name="parent"/>'s taken from <paramref name="inherited"/> instead.</summary>
+        public static SvgPaint Instanced(ComputedStyle style, ComputedStyle parent, in SvgPaint inherited)
+        {
+            SvgPaint own = Of(style);
+            if (parent == null)
+                return inherited with { };
+            if (style.Fill.Equals(parent.Fill))
+                own.Fill = inherited.Fill;
+            if (style.Stroke.Equals(parent.Stroke))
+                own.Stroke = inherited.Stroke;
+            if (style.StrokeWidth.Equals(parent.StrokeWidth))
+                own.StrokeWidth = inherited.StrokeWidth;
+            if (style.Color.Rgba == parent.Color.Rgba)
+                own.Color = inherited.Color;
+            if (style.FillOpacity.Equals(parent.FillOpacity))
+                own.FillOpacity = inherited.FillOpacity;
+            if (style.StrokeOpacity.Equals(parent.StrokeOpacity))
+                own.StrokeOpacity = inherited.StrokeOpacity;
+            if (style.Visibility.Equals(parent.Visibility))
+                own.Visible = inherited.Visible;
+            return own;
+        }
+
+        public float FillAlpha => SvgScenePainter.PaintAlpha(Fill, Color) * Math.Clamp(FillOpacity, 0, 1);
+        public float StrokeAlpha => SvgScenePainter.PaintAlpha(Stroke, Color) * Math.Clamp(StrokeOpacity, 0, 1);
+    }
+
     /// <summary>One rendered element of a scene: its place in the tree, its own transform and, for a shape, its path in its user units.</summary>
     internal sealed class SvgNode
     {
@@ -45,6 +93,13 @@ namespace BlazorNative.Images
         /// <summary>stroke-dasharray in user units (null for none, or a list that sums to nothing) and stroke-dashoffset, from attributes, inherited (SV6).</summary>
         public float[] Dashes;
         public float DashOffset;
+        /// <summary>
+        /// For a node drawn through a <c>use</c> (SVG 2 §5.6): the use whose instance it is, which events target; null for
+        /// an element of the svg's own tree.
+        /// </summary>
+        public Element Host;
+        /// <summary>A <c>symbol</c> or <c>svg</c> instanced by a use: the use, whose width and height size its viewport.</summary>
+        public Element ViewportOf;
         /// <summary>A <c>text</c> element's glyphs, one run per piece of its text in one element's style (<see cref="SvgText"/>).</summary>
         public SvgTextRun[] Runs = [];
 
@@ -159,12 +214,16 @@ namespace BlazorNative.Images
                 }
                 return;
             }
-            if (presentation || !element.IsConnected || Find(RootOf(element)) is not { } scene)
+            if (presentation || !element.IsConnected)
                 return;
-            if (scene._byElement.TryGetValue(element, out SvgNode node))
-                node.Dirty = true;
-            else if (attribute is "href" or "xlink:href")
+            Element root = RootOf(element);
+            DependentsChanged(root);
+            if (Find(root) is not { } scene)
+                return;
+            if (attribute is "href" or "xlink:href" or "id" || scene._instanced.Contains(element))
                 scene._structureDirty = true;
+            else if (scene._byElement.TryGetValue(element, out SvgNode node))
+                node.Dirty = true;
             scene._changed = true;
             element.MarkDirty(NodeFlags.PaintDirty);
         }
@@ -177,6 +236,7 @@ namespace BlazorNative.Images
         {
             if (parent is not Element { Namespace: ElementNamespace.Svg } element)
                 return false;
+            DependentsChanged(element.IsConnected ? RootOf(element) : null);
             if (element.IsConnected && Find(RootOf(element)) is { } scene)
             {
                 scene._structureDirty = scene._changed = true;
@@ -191,9 +251,12 @@ namespace BlazorNative.Images
         {
             if (parent is not Element { Namespace: ElementNamespace.Svg } element)
                 return false;
-            if (element.IsConnected && Find(RootOf(element)) is { } scene && scene._byElement.TryGetValue(element, out SvgNode node))
+            DependentsChanged(element.IsConnected ? RootOf(element) : null);
+            if (element.IsConnected && Find(RootOf(element)) is { } scene && (scene._instanced.Contains(element) || scene._instanced.Contains(element.Parent as Element)))
+                scene._structureDirty = scene._changed = true;
+            if (element.IsConnected && Find(RootOf(element)) is { } owner && owner._byElement.TryGetValue(element, out SvgNode node))
             {
-                node.Dirty = scene._changed = true;
+                node.Dirty = owner._changed = true;
                 element.MarkDirty(NodeFlags.PaintDirty);
             }
             return true;
@@ -309,20 +372,44 @@ namespace BlazorNative.Images
             var kept = new Dictionary<Element, SvgNode>(_byElement);
             _nodes.Clear();
             _byElement.Clear();
-            AddChildren(Root, -1, kept);
+            _instanced.Clear();
+            AddChildren(Root, -1, kept, null, 0);
         }
 
-        private void AddChildren(Element parent, int parentIndex, Dictionary<Element, SvgNode> kept)
+        /// <summary>The elements this scene draws through a use, by the outer svg they belong to: a change there rebuilds it.</summary>
+        private readonly HashSet<Element> _instanced = new HashSet<Element>();
+
+        /// <summary>The scenes that draw an element of an outer svg through a use, by that svg (a sprite, often another svg).</summary>
+        private static readonly ConditionalWeakTable<Element, List<WeakReference<SvgScene>>> Dependents = new();
+
+        /// <summary>How deep uses may nest, and so how a use that reaches itself ends.</summary>
+        private const int MaxUseDepth = 16;
+
+        private void AddChildren(Element parent, int parentIndex, Dictionary<Element, SvgNode> kept, Element host, int depth)
         {
-            AtomTable atoms = parent.Document.Atoms;
             for (Element child = parent.FirstElementChild; child != null; child = child.NextElementSibling)
+                AddNode(child, parentIndex, kept, host, depth, null);
+        }
+
+        /// <summary>
+        /// <paramref name="child"/> as a node, with its subtree: its own, or for a use the element it references, instanced
+        /// under it (SVG 2 §5.6.2). <paramref name="host"/> is the use an instance belongs to; <paramref name="viewportOf"/>
+        /// the use that instances a symbol or svg directly.
+        /// </summary>
+        private void AddNode(Element child, int parentIndex, Dictionary<Element, SvgNode> kept, Element host, int depth, Element viewportOf)
+        {
             {
                 if (child.Namespace != ElementNamespace.Svg)
-                    continue;
+                    return;
+                AtomTable atoms = child.Document.Atoms;
                 SvgNodeKind kind;
-                switch (atoms.Name(child.Tag))
+                string tag = atoms.Name(child.Tag);
+                switch (tag)
                 {
-                    case "g" or "a" or "svg":
+                    case "g" or "a" or "svg" or "use":
+                        kind = SvgNodeKind.Group;
+                        break;
+                    case "symbol" when viewportOf != null:
                         kind = SvgNodeKind.Group;
                         break;
                     case "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon":
@@ -332,19 +419,83 @@ namespace BlazorNative.Images
                         kind = SvgNodeKind.Text;
                         break;
                     default:
-                        continue;                       // not rendered here (defs, title, gradients), or outside the subset
+                        return;                         // not rendered here (defs, title, gradients), or outside the subset
                 }
-                if (!kept.TryGetValue(child, out SvgNode node))
-                    node = new SvgNode { Element = child };
-                (node.Kind, node.Parent) = (kind, parentIndex);
+                SvgNode node = null;
+                if (host == null && !kept.TryGetValue(child, out node))
+                    node = null;
+                node ??= new SvgNode { Element = child };
+                (node.Kind, node.Parent, node.Host, node.ViewportOf) = (kind, parentIndex, host, viewportOf);
                 int index = _nodes.Count;
                 _nodes.Add(node);
-                _byElement[child] = node;
-                if (kind == SvgNodeKind.Group)
-                    AddChildren(child, index, kept);
-                else if (kind == SvgNodeKind.Text)
+                if (host == null)
+                    _byElement[child] = node;
+                else
+                {
+                    _instanced.Add(child);
+                    node.Dirty = true;
+                }
+                if (tag == "use")
+                {
+                    if (depth < MaxUseDepth && Referenced(child) is { } target && !Contains(target, child))
+                    {
+                        Instanced(target);
+                        AddNode(target, index, kept, host ?? child, depth + 1, atoms.Name(target.Tag) is "symbol" or "svg" ? child : null);
+                    }
+                }
+                else if (kind == SvgNodeKind.Group)
+                    AddChildren(child, index, kept, host, depth);
+                else if (kind == SvgNodeKind.Text && host == null)
                     AddTextParts(child, node);
                 node.End = _nodes.Count;
+            }
+        }
+
+        /// <summary>The element a use's href (or xlink:href) names by its id in the document: same-document fragments only.</summary>
+        internal static Element Referenced(Element use)
+        {
+            AtomTable atoms = use.Document.Atoms;
+            string href = Attribute(use, atoms, "href") ?? Attribute(use, atoms, "xlink:href");
+            return href is { Length: > 1 } && href[0] == '#' && use.IsConnected ? use.Document.GetElementById(href[1..]) is { Namespace: ElementNamespace.Svg } e ? e : null : null;
+        }
+
+        private static bool Contains(Element ancestor, Element element)
+        {
+            for (Node n = element; n != null; n = n.Parent)
+            {
+                if (n == ancestor)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>This scene draws <paramref name="target"/>: a change under its outer svg rebuilds the scene.</summary>
+        private void Instanced(Element target)
+        {
+            if (RootOf(target) is not { } root || root == Root)
+                return;
+            List<WeakReference<SvgScene>> list = Dependents.GetValue(root, static _ => new List<WeakReference<SvgScene>>());
+            foreach (WeakReference<SvgScene> w in list)
+            {
+                if (w.TryGetTarget(out SvgScene s) && s == this)
+                    return;
+            }
+            list.Add(new WeakReference<SvgScene>(this));
+        }
+
+        /// <summary>Something under <paramref name="root"/> changed: every scene that draws an element of it through a use is rebuilt and repainted.</summary>
+        private static void DependentsChanged(Element root)
+        {
+            if (root == null || !Dependents.TryGetValue(root, out List<WeakReference<SvgScene>> list))
+                return;
+            list.RemoveAll(w => !w.TryGetTarget(out _));
+            foreach (WeakReference<SvgScene> w in list)
+            {
+                if (w.TryGetTarget(out SvgScene scene) && scene.Root.IsConnected)
+                {
+                    scene._structureDirty = scene._changed = true;
+                    scene.Root.MarkDirty(NodeFlags.PaintDirty);
+                }
             }
         }
 
@@ -393,10 +544,18 @@ namespace BlazorNative.Images
             Element element = node.Element;
             AtomTable atoms = element.Document.Atoms;
             node.Local = Affine.Identity;
-            if (atoms.Name(element.Tag) == "svg")
-                node.Local = NestedViewport(element, atoms, vw, vh);
+            (vw, vh) = ViewportFor(node, vw, vh);
+            string tag = atoms.Name(element.Tag);
+            if (tag is "svg" or "symbol")
+                node.Local = NestedViewport(element, atoms, vw, vh, node.ViewportOf);
             else if (Attribute(element, atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
                 node.Local = own;
+            if (node.Parent >= 0 && _nodes[node.Parent].Element is { } use && atoms.Name(use.Tag) == "use" && node.Host != null)
+            {
+                // A use's x and y move its instance: a translation on the referenced element, not the use's own (SVG 2 §5.6.2).
+                float x = SvgParser.Length(Attribute(use, atoms, "x"), vw, out _), y = SvgParser.Length(Attribute(use, atoms, "y"), vh, out _);
+                node.Local = Affine.Translation(x, y).Then(node.Local);
+            }
             ReadStroke(node, atoms);
             if (node.Kind == SvgNodeKind.Text)
             {
@@ -448,14 +607,40 @@ namespace BlazorNative.Images
         }
 
         /// <summary>
+        /// The viewport <paramref name="node"/>'s percentages refer to, in user units: the nearest nested svg's or symbol's
+        /// viewBox, else its width and height, else the outer svg's (<paramref name="vw"/> × <paramref name="vh"/>).
+        /// </summary>
+        private (float, float) ViewportFor(SvgNode node, float vw, float vh)
+        {
+            for (int p = node.Parent; p >= 0; p = _nodes[p].Parent)
+            {
+                Element e = _nodes[p].Element;
+                AtomTable atoms = e.Document.Atoms;
+                if (atoms.Name(e.Tag) is not ("svg" or "symbol"))
+                    continue;
+                if (SvgParser.ViewBox(Attribute(e, atoms, "viewBox")) is var (_, _, w, h))
+                    return (w, h);
+                (float pw, float ph) = ViewportFor(_nodes[p], vw, vh);
+                Element sizer = _nodes[p].ViewportOf;
+                string ws = (sizer != null ? Attribute(sizer, atoms, "width") : null) ?? Attribute(e, atoms, "width");
+                string hs = (sizer != null ? Attribute(sizer, atoms, "height") : null) ?? Attribute(e, atoms, "height");
+                return (ws == null ? pw : SvgParser.Length(ws, pw, out _), hs == null ? ph : SvgParser.Length(hs, ph, out _));
+            }
+            return (vw, vh);
+        }
+
+        /// <summary>
         /// A nested <c>svg</c>'s new viewport (SVG 2 §8.2): moved to its x and y, its viewBox fitted into its width and height
         /// (100% of the viewport around it where absent) by its preserveAspectRatio. Its content is not clipped to it, and
         /// percentages inside it still refer to the outer viewport.
         /// </summary>
-        private static Affine NestedViewport(Element element, AtomTable atoms, float vw, float vh)
+        /// <remarks>A symbol, or an svg a use instances, takes the use's width and height where the use has them, and sits at 0, 0 (the use's x and y move it).</remarks>
+        private static Affine NestedViewport(Element element, AtomTable atoms, float vw, float vh, Element use)
         {
-            float x = SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), y = SvgParser.Length(Attribute(element, atoms, "y"), vh, out _);
-            string w = Attribute(element, atoms, "width"), h = Attribute(element, atoms, "height");
+            bool symbol = atoms.Name(element.Tag) == "symbol";
+            float x = symbol ? 0 : SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), y = symbol ? 0 : SvgParser.Length(Attribute(element, atoms, "y"), vh, out _);
+            string w = (use != null ? Attribute(use, atoms, "width") : null) ?? Attribute(element, atoms, "width");
+            string h = (use != null ? Attribute(use, atoms, "height") : null) ?? Attribute(element, atoms, "height");
             float width = w == null || w.Trim() == "auto" ? vw : SvgParser.Length(w, vw, out _), height = h == null || h.Trim() == "auto" ? vh : SvgParser.Length(h, vh, out _);
             Affine at = Affine.Translation(x, y);
             if (SvgParser.ViewBox(Attribute(element, atoms, "viewBox")) is not var (bx, by, bw, bh))
@@ -556,9 +741,17 @@ namespace BlazorNative.Images
         /// <paramref name="cssHeight"/> CSS px. The outer svg's box is its children's union in its user space, its matrix its
         /// viewBox's. False for an element the scene does not draw.
         /// </summary>
+        /// <remarks>
+        /// An element the scene does not draw (in <c>defs</c>, a <c>symbol</c>, a <c>clipPath</c>) has its geometry read on
+        /// the spot, its matrix through its ancestors' transforms, as Chromium answers <c>getBBox</c> for it; it is not
+        /// rendered (<paramref name="rendered"/> false), so its client rect is empty.
+        /// </remarks>
         internal bool TryGetGeometry(Element element, float cssWidth, float cssHeight, out (float X, float Y, float Width, float Height) box, out Affine ctm)
+            => TryGetGeometry(element, cssWidth, cssHeight, out box, out ctm, out _);
+
+        internal bool TryGetGeometry(Element element, float cssWidth, float cssHeight, out (float X, float Y, float Width, float Height) box, out Affine ctm, out bool rendered)
         {
-            (box, ctm) = (default, Affine.Identity);
+            (box, ctm, rendered) = (default, Affine.Identity, true);
             Measure(cssWidth, cssHeight);
             EnsureGeometry();
             Affine viewport = Viewport(cssWidth, cssHeight, 1);
@@ -568,7 +761,22 @@ namespace BlazorNative.Images
                 return true;
             }
             if (!_byElement.TryGetValue(element, out SvgNode node))
-                return false;
+            {
+                if (RootOf(element) != Root || !element.IsConnected)
+                    return false;
+                (float vw, float vh) = UserViewport();
+                SvgNode transient = Transient(element, vw, vh);
+                rendered = false;
+                box = (transient.BoxX, transient.BoxY, transient.BoxWidth, transient.BoxHeight);
+                Affine chain = transient.Local;
+                for (Element a = element.Parent as Element; a != null && a != Root; a = a.Parent as Element)
+                {
+                    if (Attribute(a, a.Document.Atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
+                        chain = own.Then(chain);
+                }
+                ctm = viewport.Then(chain);
+                return true;
+            }
             ctm = viewport.Then(ToRoot(node));
             if (!Rendered(node))
                 return true;
@@ -607,6 +815,46 @@ namespace BlazorNative.Images
             return true;
         }
 
+        /// <summary>A node read for an element the scene does not draw, its box its children's union for a container.</summary>
+        private SvgNode Transient(Element element, float vw, float vh, int depth = 0)
+        {
+            AtomTable atoms = element.Document.Atoms;
+            SvgNodeKind kind = atoms.Name(element.Tag) switch
+            {
+                "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" => SvgNodeKind.Shape,
+                "text" => SvgNodeKind.Text,
+                _ => SvgNodeKind.Group,
+            };
+            var node = new SvgNode { Element = element, Kind = kind, Parent = -1 };
+            Read(node, vw, vh);
+            if (atoms.Name(element.Tag) == "symbol")
+                node.Local = Affine.Identity;           // a symbol not instanced has no viewport of its own
+            if (kind != SvgNodeKind.Group)
+                return node;
+            bool any = false;
+            float left = 0, top = 0, right = 0, bottom = 0;
+            bool use = atoms.Name(element.Tag) == "use";
+            Element referenced = use && depth < MaxUseDepth ? Referenced(element) : null;
+            for (Element child = use ? referenced : element.FirstElementChild; child != null; child = use ? null : child.NextElementSibling)
+            {
+                if (child.Namespace != ElementNamespace.Svg || IsNotRendered(child.Style) || use && Contains(child, element)
+                    || !use && atoms.Name(child.Tag) is "symbol" or "clipPath" or "mask" or "marker" or "pattern" or "linearGradient" or "radialGradient")
+                    continue;                           // drawn only through a reference: no part of a container's box
+                SvgNode c = Transient(child, vw, vh, depth + 1);
+                if (!c.HasBox)
+                    continue;
+                Affine local = use
+                    ? Affine.Translation(SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), SvgParser.Length(Attribute(element, atoms, "y"), vh, out _)).Then(c.Local)
+                    : c.Local;
+                (float x0, float y0, float x1, float y1) = SvgBounds.Transformed(local, c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight);
+                (left, top, right, bottom) = any ? (MathF.Min(left, x0), MathF.Min(top, y0), MathF.Max(right, x1), MathF.Max(bottom, y1)) : (x0, y0, x1, y1);
+                any = true;
+            }
+            node.HasBox = any;
+            (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight) = any ? (left, top, right - left, bottom - top) : (0, 0, 0, 0);
+            return node;
+        }
+
         /// <summary>From <paramref name="node"/>'s user space to the root's: its own transform and every ancestor's.</summary>
         private Affine ToRoot(SvgNode node)
         {
@@ -635,6 +883,35 @@ namespace BlazorNative.Images
 
         /// <summary>Rows a hit test's path keeps: all of them (its coverage rows are never made, only its edges tested).</summary>
         private const int HitRows = 1 << 30;
+
+        private SvgPaint[] _paint = [];
+
+        /// <summary>Node <paramref name="index"/>'s paint as last worked out (<see cref="ComputePaints"/>).</summary>
+        internal ref readonly SvgPaint PaintOf(int index) => ref _paint[index];
+
+        /// <summary>Every node's paint, in tree order: an instance's from its parent node's where it inherits.</summary>
+        internal void ComputePaints()
+        {
+            if (_paint.Length < _nodes.Count)
+                _paint = new SvgPaint[_nodes.Count * 2];
+            ComputedStyle rootStyle = Root.Style;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                SvgNode node = _nodes[i];
+                if (node.Element.Style is not { } style)
+                {
+                    _paint[i] = default;
+                    continue;
+                }
+                if (node.Host == null)
+                    _paint[i] = SvgPaint.Of(style);
+                else
+                {
+                    SvgPaint parent = node.Parent >= 0 ? _paint[node.Parent] : rootStyle != null ? SvgPaint.Of(rootStyle) : default;
+                    _paint[i] = SvgPaint.Instanced(style, (node.Element.Parent as Element)?.Style, parent);
+                }
+            }
+        }
 
         private bool[] _rendered = [];
         private Affine[] _toDevice = [];
@@ -667,9 +944,9 @@ namespace BlazorNative.Images
             {
                 SvgNode node = _nodes[i];
                 if (node.Kind == SvgNodeKind.Shape && _rendered[i] && node.Verbs.Length > 0 && Hits(node, _toDevice[i], x, y))
-                    return node.Element;
+                    return node.Host ?? node.Element;
                 if (node.Kind == SvgNodeKind.Text && _rendered[i] && node.HasBox && HitsText(node, _toDevice[i], x, y) is { } hit)
-                    return hit;
+                    return node.Host ?? hit;
             }
             return null;
         }
@@ -755,6 +1032,7 @@ namespace BlazorNative.Images
                 whole = true;
             }
             Affine viewport = Viewport(width, height, _scale);
+            ComputePaints();
             PixelRect damage = Damage(viewport, width, height, whole || _restructured);
             _restructured = false;
             if (damage.Width <= 0 || damage.Height <= 0)
@@ -812,7 +1090,7 @@ namespace BlazorNative.Images
                     Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
                 if (node.Kind != SvgNodeKind.Group)
                 {
-                    ShapeBounds(node, _toDevice[i], diagonal, _scale);
+                    ShapeBounds(node, _toDevice[i], diagonal, _scale, _paint[i]);
                     if (changed)
                         Add(node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom);
                 }
@@ -842,14 +1120,14 @@ namespace BlazorNative.Images
         }
 
         /// <summary>A shape's drawn bounds through <paramref name="device"/>: its box's corners, grown by what its stroke can reach and a pixel of anti-aliasing.</summary>
-        private static void ShapeBounds(SvgNode node, Affine device, float diagonal, float scale)
+        private static void ShapeBounds(SvgNode node, Affine device, float diagonal, float scale, in SvgPaint paint)
         {
-            if (!node.HasBox || node.Element.Style is not { } style)
+            if (!node.HasBox || node.Element.Style == null)
             {
                 (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (0, 0, 0, 0);
                 return;
             }
-            float width = style.Stroke.IsKeyword(CssKeywords.None) ? 0 : SvgScenePainter.StrokeWidth(style, diagonal, scale);
+            float width = paint.Stroke.IsKeyword(CssKeywords.None) ? 0 : SvgScenePainter.StrokeWidth(paint.StrokeWidth, diagonal, scale);
             float reach = width / 2 * PathRasterizer.ScaleOf(device) * (node.Join == SvgLineJoin.Miter ? MathF.Max(1.5f, node.MiterLimit) : 1.5f) + 1;
             (float l, float t, float r, float b) = SvgBounds.Transformed(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight);
             (node.DrawnLeft, node.DrawnTop, node.DrawnRight, node.DrawnBottom) = (l - reach, t - reach, r + reach, b + reach);

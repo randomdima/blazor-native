@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG use and symbol</title>
+<style>
+/* SVG-Plan.md SV6: use and symbol, modelled on YouTube's markup: a hidden sprite svg of symbols and shapes in defs,
+   referenced by xlink:href and href from other svgs; fill="currentColor" and fill inherited from the use; a symbol's
+   viewBox fitted into the use's width and height; a use's x, y and transform; a use of a group of the same svg; a use
+   nested in a use. */
+body { margin: 16px; font-family: sans-serif; color: #0f0f0f; background: #ffffff; }
+.row { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; }
+.row svg { background: #f2f2f2; }
+.red { color: #cc0000; }
+.blue { color: #065fd4; }
+</style>
+</head>
+<body>
+<svg style="position: absolute; width: 0; height: 0;" aria-hidden="true">
+  <defs>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M21,6H3V5h18V6z M21,11H3v1h18V11z M21,17H3v1h18V17z"></path></symbol>
+    <symbol id="play" viewBox="0 0 24 24" preserveAspectRatio="xMinYMid meet"><path d="M8 5v14l11-7z" fill="currentColor"></path></symbol>
+    <path id="dot" d="M0 0h8v8H0z"></path>
+    <g id="pair"><circle cx="6" cy="6" r="5"></circle><circle cx="18" cy="6" r="5" fill="#1a7f37"></circle></g>
+    <symbol id="framed" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"></rect><use xlink:href="#play"></use></symbol>
+  </defs>
+</svg>
+<div class="row">
+  <svg width="24" height="24" class="red" fill="currentColor"><use xlink:href="#menu"></use></svg>
+  <svg width="48" height="48" class="blue"><use href="#menu" width="48" height="48" fill="currentColor"></use></svg>
+  <svg width="48" height="24" class="red"><use href="#play" width="48" height="24"></use></svg>
+  <svg width="40" height="40"><use href="#framed" width="40" height="40" class="blue" style="color: #065fd4"></use></svg>
+</div>
+<div class="row">
+  <svg width="120" height="40" viewBox="0 0 60 20">
+    <use href="#dot" x="2" y="2" fill="#cc0000"></use>
+    <use href="#dot" x="14" y="2" fill="#065fd4" transform="rotate(20 18 6)"></use>
+    <use href="#pair" x="30" y="4" fill="#8250df"></use>
+  </svg>
+  <svg width="120" height="40">
+    <g id="local"><rect x="4" y="4" width="20" height="20" fill="#bf8700"></rect></g>
+    <use href="#local" x="40"></use>
+    <use href="#local" x="80" y="10" opacity="0.5"></use>
+  </svg>
+</div>
+</body>
+</html>

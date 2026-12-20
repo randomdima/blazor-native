@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg and dashes (§9); §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg, dashes, use and symbol (§9); §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -224,4 +224,18 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` 3,347: 3,346 passed and `WebMirrorTests`' stalled viewer failed once (Tech-Debt S129); `UiReferenceCheck` 129 of 129 (with 82 regenerated for its svg's background, which `PaintTests` needs, and 81 and 86 at ratios 2 and 1.5); `Templates -p:TemplatesRun=true` passed; packed.
 
 **Left of SV6** (Tech-Debt E13): `use` and `symbol`, gradients and patterns, `clipPath`, `mask`, markers, `image`; `stroke-dasharray`, `-dashoffset`, `-linecap`, `-linejoin`, `-miterlimit`, `fill-rule` and `text-anchor` as CSS properties (adding them changes every reference page's style dump, so they come together); per-character text positions, `textPath`, baselines other than alphabetic. The stock chart defines six `clipPath`s it never references, and its labels draw now.
+
+### SV6, use and symbol (2026-12-20)
+
+**Instances.** A `use` is a group of its scene; the element its `href` or `xlink:href` names (by id, anywhere in the document: a hidden sprite svg of symbols is YouTube's pattern, and its illustrations reference masks and clip paths in another svg) is instanced under it as nodes of their own, a `symbol` or `svg` taking a viewport the use's `width` and `height` size (100% where absent) and its viewBox fits, the use's `x` and `y` a translation on the instance (so the use's `getCTM` leaves them out and its `getBBox` includes them, as Chromium's do). An instance's paint inherits from the use where the referenced element inherits from its own parent: the engine styles the referenced element where it is, not a copy under the use, so an inherited value is told by its equalling its parent's (`SvgPaint`; a value set equal to the parent's also takes the use's). A hit on an instance targets the use. Uses nest up to 16 deep; one that reaches itself is cut there. Any change under an svg whose elements another scene instances rebuilds and repaints that scene (a registry of dependents by outer svg); a change of an instanced element in the same svg rebuilds its own.
+
+**Geometry of what is not drawn.** An element in `defs`, a `symbol` not instanced, or a `use` inside one now answers `getBBox` and `getCTM` from its attributes read on the spot (its matrix through its ancestors' transforms), with an empty client rect, as Chromium does; a container's box leaves out what is drawn only through a reference (symbols, clip paths, masks, markers, patterns, gradients).
+
+**Percentages** inside a nested svg or an instanced symbol now refer to its viewport (its viewBox, else its width and height), not the outer svg's.
+
+**Reference page** `87-svg-use`: a hidden sprite svg of symbols, a shape and a group in `defs`, used from other svgs by `xlink:href` and `href`; `fill="currentColor"` and `fill` inherited from the use, a symbol's viewBox fitted into the use's size and by `preserveAspectRatio`, a use's `x`, `y`, `transform` and `opacity`, a use of a group of the same svg, and a use nested in a symbol. Its frame matches Chromium's within the budgets, and every element's geometry, the sprite's included, agrees with Chromium's (`GeometryMatchesChromiums`). `SvgSceneTests`: a symbol of another svg drawn through a use in the use's `currentColor`, redrawn when its path changes in the sprite; a hit on the instance targets the use.
+
+**Gates:** `Test` 3,390 of 3,391 (S129's stalled-viewer flake); `UiReferenceCheck` 131 of 131; `Templates -p:TemplatesRun=true` passed; packed.
+
+**Left:** an instance is styled where its element is, so a rule that matches only under the use (`use .x`) does not reach it, and `:hover` on an instance's elements is the original's; instances have no DOM for script (`instanceRoot` is not bound).
 
