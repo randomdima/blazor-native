@@ -311,7 +311,7 @@ namespace BlazorNative.Css
                 CssGrammar.Color => Color(start, end, out value),
                 CssGrammar.Alpha => Alpha(start, out value),
                 CssGrammar.SvgLength => NonNegativeNumber(start, out value) ? (value = CssValue.Length(value.Number, CssUnit.Px)).Kind == CssValueKind.Length : LengthPercentage(start, negative: false, out value),
-                CssGrammar.SvgPaint => KeywordOr(start, CssKeywords.None, out value) || Color(start, end, out value),
+                CssGrammar.SvgPaint => KeywordOr(start, CssKeywords.None, out value) || SvgPaintServer(start, end, out value) || Color(start, end, out value),
                 CssGrammar.FontSize => KeywordOf(start, FontSizeKeywords, out value) || LengthPercentage(start, negative: false, out value),
                 CssGrammar.FontWeight => FontWeight(start, out value),
                 CssGrammar.LineHeight => KeywordOr(start, CssKeywords.Normal, out value) || NonNegativeNumber(start, out value) || LengthPercentage(start, negative: false, out value),
@@ -2225,6 +2225,16 @@ namespace BlazorNative.Css
                 return true;
             }
             return Gradient(start, end, out value);
+        }
+
+        /// <summary>An SVG paint's server (SVG 2 §13.2): a <c>url()</c> of a gradient or pattern, kept with the sheet's location.</summary>
+        private bool SvgPaintServer(int start, int end, out CssValue value)
+        {
+            value = default;
+            if (Url(start, end) is not { } url)
+                return false;
+            value = CssValue.Image(new CssUrl(url, Location));
+            return true;
         }
 
         /// <summary>A <c>url()</c> token, or <c>url("…")</c> as a function with one string; null for anything else.</summary>

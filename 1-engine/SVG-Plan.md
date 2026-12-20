@@ -1,6 +1,6 @@
 # SVG-Plan — inline SVG as part of the document
 
-Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg, dashes, use and symbol (§9); §2's speed criterion adjusted by SV1's profile.
+Stages SV1–SV7. Results go in §9. **Status (2026-12-18):** SV1 to SV5 done (SV4 in the browser); SV6 in part: text, nested svg, dashes, use and symbol, gradients (§9); §2's speed criterion adjusted by SV1's profile.
 
 ## 1. Problem
 
@@ -238,4 +238,14 @@ SV4 to SV6 can run in parallel once SV2/SV3 land.
 **Gates:** `Test` 3,390 of 3,391 (S129's stalled-viewer flake); `UiReferenceCheck` 131 of 131; `Templates -p:TemplatesRun=true` passed; packed.
 
 **Left:** an instance is styled where its element is, so a rule that matches only under the use (`use .x`) does not reach it, and `:hover` on an instance's elements is the original's; instances have no DOM for script (`instanceRoot` is not bound).
+
+### SV6, gradients (2026-12-20)
+
+`fill` and `stroke` take a paint server's `url()` now (the `svg-paint` grammar; the url is kept as the value's object, as a background image's is). A `url()` naming a `linearGradient` or `radialGradient` by its fragment paints it (`SvgGradient`): its attributes and stops each from the first gradient of its `href` chain that has them; `gradientUnits` (the object bounding box's by default, so an empty box paints nothing), `gradientTransform`, `spreadMethod` pad, reflect and repeat; a radial gradient's centre, radius and focal point (a focal point outside the circle moved onto it); colours interpolated unpremultiplied and kept as a table of 256 premultiplied ones, each pixel's from its place in the gradient through the inverse of its shape's device transform. A `url()` naming nothing paints nothing. A stop's `stop-color` and `stop-opacity` are read from its attributes and style attribute until they are CSS properties. A change to a gradient, a stop or any element of the svg the scene does not draw now rebuilds and repaints the drawing whole. Painting covers through the gradient's sink as through the colour's, the rectangle paths included.
+
+**Reference page** `88-svg-gradients`: horizontal and vertical linear gradients, one by a class rule, userSpaceOnUse with a translucent stop, a rotated one, reflect and repeat (the latter taking the former's stops through `href`), a radial gradient, one with a focal point, a gradient stroke and a `url()` to nothing. Its frame matches Chromium's within the budgets.
+
+**Gates:** `Test` 3,411 passed; `UiReferenceCheck` 132 of 132; `Templates -p:TemplatesRun=true` passed; packed. The geometry test now passes over Chromium's nulls (a gradient or a stop is not an `SVGGraphicsElement`) and finds elements by tag without case (the strict parser keeps names lower case).
+
+**Left:** a paint's fallback colour (`url(#g) red`) is not read, so a missing server paints nothing rather than the fallback; `fr`; patterns.
 

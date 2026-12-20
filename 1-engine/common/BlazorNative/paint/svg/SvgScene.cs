@@ -22,26 +22,39 @@ namespace BlazorNative.Images
     internal struct SvgPaint
     {
         public CompactValue Fill, Stroke, StrokeWidth;
+        /// <summary>The gradient a <c>url()</c> fill or stroke names; null for a colour, or a reference to nothing (none).</summary>
+        public SvgGradient FillServer, StrokeServer;
         public uint Color;
         public float FillOpacity, StrokeOpacity;
         public bool Visible;
 
-        public static SvgPaint Of(ComputedStyle style) => new SvgPaint
+        public static SvgPaint Of(ComputedStyle style, Element element) => new SvgPaint
         {
             Fill = style.Fill, Stroke = style.Stroke, StrokeWidth = style.StrokeWidth, Color = style.Color.Rgba,
+            FillServer = Server(style.Fill, style, CssProperty.Fill, element), StrokeServer = Server(style.Stroke, style, CssProperty.Stroke, element),
             FillOpacity = style.FillOpacity.Number, StrokeOpacity = style.StrokeOpacity.Number, Visible = style.Visibility.Keyword == CssKeywords.Visible,
         };
 
-        /// <summary><paramref name="style"/>'s values, each that equals <paramref name="parent"/>'s taken from <paramref name="inherited"/> instead.</summary>
-        public static SvgPaint Instanced(ComputedStyle style, ComputedStyle parent, in SvgPaint inherited)
+        /// <summary>The gradient a url() paint names by its fragment, in the element's document; null for a colour or a reference to something else.</summary>
+        private static SvgGradient Server(CompactValue paint, ComputedStyle style, CssProperty property, Element element)
         {
-            SvgPaint own = Of(style);
+            if (paint.Kind != CssValueKind.Url || style[property].Data is not CssUrl url)
+                return null;
+            int hash = url.Url.IndexOf('#');
+            return hash >= 0 && hash < url.Url.Length - 1 && element.Document.GetElementById(url.Url[(hash + 1)..]) is { Namespace: ElementNamespace.Svg } target
+                ? SvgGradient.Resolve(target) : null;
+        }
+
+        /// <summary><paramref name="style"/>'s values, each that equals <paramref name="parent"/>'s taken from <paramref name="inherited"/> instead.</summary>
+        public static SvgPaint Instanced(ComputedStyle style, Element element, ComputedStyle parent, in SvgPaint inherited)
+        {
+            SvgPaint own = Of(style, element);
             if (parent == null)
                 return inherited with { };
             if (style.Fill.Equals(parent.Fill))
-                own.Fill = inherited.Fill;
+                (own.Fill, own.FillServer) = (inherited.Fill, inherited.FillServer);
             if (style.Stroke.Equals(parent.Stroke))
-                own.Stroke = inherited.Stroke;
+                (own.Stroke, own.StrokeServer) = (inherited.Stroke, inherited.StrokeServer);
             if (style.StrokeWidth.Equals(parent.StrokeWidth))
                 own.StrokeWidth = inherited.StrokeWidth;
             if (style.Color.Rgba == parent.Color.Rgba)
@@ -55,8 +68,12 @@ namespace BlazorNative.Images
             return own;
         }
 
-        public float FillAlpha => SvgScenePainter.PaintAlpha(Fill, Color) * Math.Clamp(FillOpacity, 0, 1);
-        public float StrokeAlpha => SvgScenePainter.PaintAlpha(Stroke, Color) * Math.Clamp(StrokeOpacity, 0, 1);
+        public float FillAlpha => Alpha(Fill, FillServer) * Math.Clamp(FillOpacity, 0, 1);
+        public float StrokeAlpha => Alpha(Stroke, StrokeServer) * Math.Clamp(StrokeOpacity, 0, 1);
+
+        /// <summary>A server paints at full alpha (its stops carry their own) where it has stops; a url() naming nothing paints nothing.</summary>
+        private float Alpha(CompactValue paint, SvgGradient server)
+            => paint.Kind == CssValueKind.Url ? server is { StopCount: > 0 } ? 1 : 0 : SvgScenePainter.PaintAlpha(paint, Color);
     }
 
     /// <summary>One rendered element of a scene: its place in the tree, its own transform and, for a shape, its path in its user units.</summary>
@@ -220,10 +237,10 @@ namespace BlazorNative.Images
             DependentsChanged(root);
             if (Find(root) is not { } scene)
                 return;
-            if (attribute is "href" or "xlink:href" or "id" || scene._instanced.Contains(element))
-                scene._structureDirty = true;
-            else if (scene._byElement.TryGetValue(element, out SvgNode node))
+            if (scene._byElement.TryGetValue(element, out SvgNode node) && attribute is not ("href" or "xlink:href" or "id"))
                 node.Dirty = true;
+            else
+                scene._structureDirty = true;           // an instanced element, a gradient, a stop, a clip path: drawn again whole
             scene._changed = true;
             element.MarkDirty(NodeFlags.PaintDirty);
         }
@@ -838,7 +855,7 @@ namespace BlazorNative.Images
             for (Element child = use ? referenced : element.FirstElementChild; child != null; child = use ? null : child.NextElementSibling)
             {
                 if (child.Namespace != ElementNamespace.Svg || IsNotRendered(child.Style) || use && Contains(child, element)
-                    || !use && atoms.Name(child.Tag) is "symbol" or "clipPath" or "mask" or "marker" or "pattern" or "linearGradient" or "radialGradient")
+                    || !use && atoms.Name(child.Tag).ToLowerInvariant() is "symbol" or "clippath" or "mask" or "marker" or "pattern" or "lineargradient" or "radialgradient")
                     continue;                           // drawn only through a reference: no part of a container's box
                 SvgNode c = Transient(child, vw, vh, depth + 1);
                 if (!c.HasBox)
@@ -904,11 +921,11 @@ namespace BlazorNative.Images
                     continue;
                 }
                 if (node.Host == null)
-                    _paint[i] = SvgPaint.Of(style);
+                    _paint[i] = SvgPaint.Of(style, node.Element);
                 else
                 {
-                    SvgPaint parent = node.Parent >= 0 ? _paint[node.Parent] : rootStyle != null ? SvgPaint.Of(rootStyle) : default;
-                    _paint[i] = SvgPaint.Instanced(style, (node.Element.Parent as Element)?.Style, parent);
+                    SvgPaint parent = node.Parent >= 0 ? _paint[node.Parent] : rootStyle != null ? SvgPaint.Of(rootStyle, Root) : default;
+                    _paint[i] = SvgPaint.Instanced(style, node.Element, (node.Element.Parent as Element)?.Style, parent);
                 }
             }
         }

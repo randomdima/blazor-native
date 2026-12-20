@@ -284,7 +284,7 @@ public class SvgGeometryTests
             Element child = element.FirstElementChild;
             for (int seen = -1; child != null; child = child.NextElementSibling)
             {
-                if (document.Atoms.Name(child.Tag) == tag && ++seen == index)
+                if (string.Equals(document.Atoms.Name(child.Tag), tag, StringComparison.OrdinalIgnoreCase) && ++seen == index)
                     break;
             }
             element = child!;
@@ -302,9 +302,12 @@ public class SvgGeometryTests
         {
             string path = entry.GetProperty("path").GetString()!;
             Element element = At(view.Document, path);
-            double[] Values(string name) => entry.GetProperty(name).EnumerateArray().Select(v => v.GetDouble()).ToArray();
+            double[] Values(string name) => entry.GetProperty(name).ValueKind == System.Text.Json.JsonValueKind.Array
+                ? entry.GetProperty(name).EnumerateArray().Select(v => v.GetDouble()).ToArray() : null;
             void Compare(string what, double[] theirs, double[] ours, double tolerance)
             {
+                if (theirs == null)
+                    return;                             // not an SVGGraphicsElement (a gradient, a stop): Chromium has none
                 compared++;
                 if (ours == null || theirs.Zip(ours).Any(p => Math.Abs(p.First - p.Second) > tolerance))
                     differences.Add($"{path} {what}: [{(ours == null ? "none" : string.Join(", ", ours.Select(v => v.ToString("0.###"))))}], Chromium [{string.Join(", ", theirs.Select(v => v.ToString("0.###")))}]");
@@ -339,6 +342,7 @@ public class SvgGeometryTests
     [InlineData("82-svg-chart")]
     [InlineData("86-svg-text-nested")]
     [InlineData("87-svg-use")]
+    [InlineData("88-svg-gradients")]
     public void GeometryMatchesChromiums(string page)
     {
         string differences = Differences(page);

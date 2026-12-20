@@ -82,7 +82,7 @@ mask-repeat | not | background | repeat-list | repeat | paint
 box-shadow | not | visual | shadow | none | paint
 visibility | inherited | visual | keyword: visible hidden | visible | paint
 # An inline svg's paint (SVG 2 §13, Web-Pages-Plan.md WE14): its scene reads it when drawn (SVG-Plan.md SV2), so paint.
-# svg-paint is none or a colour (currentcolor kept); a url() paint server is not read. svg-length also takes a number (px).
+# svg-paint is none, a colour (currentcolor kept) or a paint server's url() (SVG-Plan.md SV6: a gradient). svg-length also takes a number (px).
 fill | inherited | text | svg-paint | black | paint
 stroke | inherited | text | svg-paint | none | paint
 stroke-width | inherited | text | svg-length | 1px | paint

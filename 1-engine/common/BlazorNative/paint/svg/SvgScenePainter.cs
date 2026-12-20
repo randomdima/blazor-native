@@ -103,25 +103,21 @@ namespace BlazorNative.Images
                 if (layered && Layer(depth + 1) is byte[] shapeLayer)
                     into = shapeLayer;
                 ShapesPainted++;
-                if (fill > 0)
+                if (fill > 0 && Begin(into, paint.Fill, paint.FillServer, paint.Color, fill, node, own))
                 {
-                    BeginPath(into, PaintRgb(paint.Fill, paint.Color), fill);
                     if (node.IsRect && own.B == 0 && own.C == 0)
                         CoverBox(own, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight, 0, 0);
                     else
                     {
                         _path.Fill(node.Verbs, node.Points, own);
-                        _path.Cover(node.EvenOdd, _sink);
+                        _path.Cover(node.EvenOdd, _coverTo);
                     }
                 }
-                if (stroke > 0)
+                if (stroke > 0 && Begin(into, paint.Stroke, paint.StrokeServer, paint.Color, stroke, node, own)
+                    && (node.Dashes != null || !StrokeAsBox(node, own, strokeWidth)))
                 {
-                    BeginPath(into, PaintRgb(paint.Stroke, paint.Color), stroke);
-                    if (node.Dashes != null || !StrokeAsBox(node, own, strokeWidth))
-                    {
-                        _path.Stroke(node.Verbs, node.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit, node.Dashes, node.DashOffset));
-                        _path.Cover(false, _sink);
-                    }
+                    _path.Stroke(node.Verbs, node.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit, node.Dashes, node.DashOffset));
+                    _path.Cover(false, _coverTo);
                 }
                 if (!ReferenceEquals(into, target))
                     Composite(into, target, alpha);
@@ -136,24 +132,22 @@ namespace BlazorNative.Images
             {
                 if (run.Source.Style is not { } style || run.Verbs.Length == 0)
                     continue;
-                SvgPaint paint = run.Source == node.Element ? textPaint : SvgPaint.Of(style);
+                SvgPaint paint = run.Source == node.Element ? textPaint : SvgPaint.Of(style, run.Source);
                 if (!paint.Visible)
                     continue;
                 ShapesPainted++;
                 float fill = paint.FillAlpha * alpha;
-                if (fill > 0)
+                if (fill > 0 && Begin(target, paint.Fill, paint.FillServer, paint.Color, fill, node, own))
                 {
-                    BeginPath(target, PaintRgb(paint.Fill, paint.Color), fill);
                     _path.Fill(run.Verbs, run.Points, own);
-                    _path.Cover(false, _sink);
+                    _path.Cover(false, _coverTo);
                 }
                 float strokeWidth = StrokeWidth(paint.StrokeWidth, diagonal, scale);
                 float stroke = strokeWidth > 0 ? paint.StrokeAlpha * alpha : 0;
-                if (stroke > 0)
+                if (stroke > 0 && Begin(target, paint.Stroke, paint.StrokeServer, paint.Color, stroke, node, own))
                 {
-                    BeginPath(target, PaintRgb(paint.Stroke, paint.Color), stroke);
                     _path.Stroke(run.Verbs, run.Points, own, new StrokeStyle(strokeWidth, node.Cap, node.Join, node.MiterLimit));
-                    _path.Cover(false, _sink);
+                    _path.Cover(false, _coverTo);
                 }
             }
         }
@@ -168,7 +162,31 @@ namespace BlazorNative.Images
             _path.Clip(_clip);
             (_sink.Canvas, _sink.Width) = (canvas, _width);
             (_sink.R, _sink.G, _sink.B, _sink.Alpha) = (rgb >> 24, rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, alpha);
+            _coverTo = _sink;
         }
+
+        /// <summary>
+        /// A path begun in a paint: a colour, or a gradient placed by the node's box and <paramref name="device"/>. False when
+        /// it paints nothing (a gradient over an empty box), so there is nothing to cover.
+        /// </summary>
+        private bool Begin(byte[] canvas, CompactValue paint, SvgGradient server, uint color, float alpha, SvgNode node, Affine device)
+        {
+            if (server == null)
+            {
+                BeginPath(canvas, PaintRgb(paint, color), alpha);
+                return true;
+            }
+            if (server.DeviceToGradient(device, node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight) is not Affine toGradient)
+                return false;
+            _path.Begin(_width, _height);
+            _path.Clip(_clip);
+            (_gradient.Canvas, _gradient.Width, _gradient.Alpha, _gradient.Gradient, _gradient.ToGradient) = (canvas, _width, alpha, server, toGradient);
+            _coverTo = _gradient;
+            return true;
+        }
+
+        private readonly SvgGradient.Sink _gradient = new SvgGradient.Sink();
+        private ICoverageSink _coverTo;
 
         /// <summary>A box in user units through an axis-aligned <paramref name="m"/>, grown by half widths, less its inside when it is a stroke's.</summary>
         private void CoverBox(Affine m, float x, float y, float width, float height, float halfX, float halfY, bool ring = false)
@@ -178,7 +196,7 @@ namespace BlazorNative.Images
             float left = MathF.Min(ax, bx), right = MathF.Max(ax, bx), top = MathF.Min(ay, by), bottom = MathF.Max(ay, by);
             (float, float, float, float)? hole = ring && right - left > 2 * halfX && bottom - top > 2 * halfY
                 ? (left + halfX, top + halfY, right - halfX, bottom - halfY) : null;
-            _path.CoverRect(left - halfX, top - halfY, right + halfX, bottom + halfY, _sink, hole);
+            _path.CoverRect(left - halfX, top - halfY, right + halfX, bottom + halfY, _coverTo, hole);
         }
 
         /// <summary>
@@ -219,7 +237,7 @@ namespace BlazorNative.Images
                 float capX = node.Cap == SvgLineCap.Square && horizontal ? halfX : 0, capY = node.Cap == SvgLineCap.Square && vertical ? halfY : 0;
                 float left = MathF.Min(ax, bx) - (vertical ? halfX : capX), right = MathF.Max(ax, bx) + (vertical ? halfX : capX);
                 float top = MathF.Min(ay, by) - (horizontal ? halfY : capY), bottom = MathF.Max(ay, by) + (horizontal ? halfY : capY);
-                _path.CoverRect(left, top, right, bottom, _sink);
+                _path.CoverRect(left, top, right, bottom, _coverTo);
             }
             return true;
         }

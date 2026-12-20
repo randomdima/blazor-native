@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG gradients</title>
+<style>
+/* SVG-Plan.md SV6: linear and radial gradients as fill and stroke paint servers, by attribute and by a class rule; the
+   object bounding box's units and userSpaceOnUse; gradientTransform; pad, reflect and repeat; a focal point; stop
+   opacity; a gradient taking another's stops through href. */
+body { margin: 16px; font-family: sans-serif; background: #ffffff; }
+svg { display: block; background: #f6f8fa; }
+.sky { fill: url(#vertical); }
+</style>
+</head>
+<body>
+<svg width="600" height="360">
+  <defs>
+    <linearGradient id="horizontal"><stop offset="0" stop-color="#0969da"></stop><stop offset="1" stop-color="#cf222e"></stop></linearGradient>
+    <linearGradient id="vertical" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ddf4ff"></stop><stop offset="50%" stop-color="#54aeff"></stop><stop offset="100%" stop-color="#0550ae"></stop></linearGradient>
+    <linearGradient id="user" gradientUnits="userSpaceOnUse" x1="300" y1="0" x2="560" y2="0"><stop offset="0" stop-color="#1a7f37"></stop><stop offset="1" stop-color="#bf8700" stop-opacity="0.3"></stop></linearGradient>
+    <linearGradient id="turned" gradientTransform="rotate(45 0.5 0.5)"><stop offset="0" stop-color="#8250df"></stop><stop offset="1" stop-color="#fb8f44"></stop></linearGradient>
+    <linearGradient id="reflect" x2="0.25" spreadMethod="reflect"><stop offset="0" stop-color="#ffffff"></stop><stop offset="1" stop-color="#1f2328"></stop></linearGradient>
+    <linearGradient id="repeat" href="#reflect" spreadMethod="repeat"></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#fff8c5"></stop><stop offset="1" stop-color="#bf8700"></stop></radialGradient>
+    <radialGradient id="focal" fx="0.3" fy="0.3" r="0.6"><stop offset="0" stop-color="#ffffff"></stop><stop offset="0.7" stop-color="#0969da"></stop><stop offset="1" stop-color="#0550ae"></stop></radialGradient>
+  </defs>
+  <rect x="20" y="20" width="240" height="60" fill="url(#horizontal)"></rect>
+  <rect class="sky" x="280" y="20" width="60" height="140"></rect>
+  <rect x="300" y="190" width="260" height="40" fill="url(#user)"></rect>
+  <rect x="20" y="100" width="120" height="120" fill="url(#turned)"></rect>
+  <rect x="160" y="100" width="100" height="50" fill="url(#reflect)"></rect>
+  <rect x="160" y="170" width="100" height="50" fill="url(#repeat)"></rect>
+  <circle cx="420" cy="90" r="60" fill="url(#glow)"></circle>
+  <ellipse cx="90" cy="290" rx="70" ry="50" fill="url(#focal)"></ellipse>
+  <rect x="200" y="250" width="160" height="80" fill="none" stroke="url(#horizontal)" stroke-width="10"></rect>
+  <rect x="400" y="250" width="160" height="80" fill="url(#missing)" stroke="#1f2328"></rect>
+</svg>
+</body>
+</html>
