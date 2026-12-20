@@ -9,7 +9,7 @@ using BlazorNative.Style;
 
 namespace BlazorNative.Images
 {
-    internal enum SvgNodeKind : byte { Group, Shape, Text }
+    internal enum SvgNodeKind : byte { Group, Shape, Text, Image }
 
     /// <summary>
     /// The inherited properties a node is painted with: its style's, or for an element drawn through a use, the use's
@@ -22,8 +22,8 @@ namespace BlazorNative.Images
     internal struct SvgPaint
     {
         public CompactValue Fill, Stroke, StrokeWidth;
-        /// <summary>The gradient a <c>url()</c> fill or stroke names; null for a colour, or a reference to nothing (none).</summary>
-        public SvgGradient FillServer, StrokeServer;
+        /// <summary>The gradient or pattern a <c>url()</c> fill or stroke names; null for a colour, or a reference to nothing (none).</summary>
+        public SvgPaintServer FillServer, StrokeServer;
         public uint Color;
         public float FillOpacity, StrokeOpacity;
         public bool Visible;
@@ -35,14 +35,14 @@ namespace BlazorNative.Images
             FillOpacity = style.FillOpacity.Number, StrokeOpacity = style.StrokeOpacity.Number, Visible = style.Visibility.Keyword == CssKeywords.Visible,
         };
 
-        /// <summary>The gradient a url() paint names by its fragment, in the element's document; null for a colour or a reference to something else.</summary>
-        private static SvgGradient Server(CompactValue paint, ComputedStyle style, CssProperty property, Element element)
+        /// <summary>The paint server a url() paint names by its fragment, in the element's document; null for a colour or a reference to something else.</summary>
+        private static SvgPaintServer Server(CompactValue paint, ComputedStyle style, CssProperty property, Element element)
         {
             if (paint.Kind != CssValueKind.Url || style[property].Data is not CssUrl url)
                 return null;
             int hash = url.Url.IndexOf('#');
             return hash >= 0 && hash < url.Url.Length - 1 && element.Document.GetElementById(url.Url[(hash + 1)..]) is { Namespace: ElementNamespace.Svg } target
-                ? SvgGradient.Resolve(target) : null;
+                ? SvgPaintServer.Resolve(target) : null;
         }
 
         /// <summary><paramref name="style"/>'s values, each that equals <paramref name="parent"/>'s taken from <paramref name="inherited"/> instead.</summary>
@@ -71,9 +71,9 @@ namespace BlazorNative.Images
         public float FillAlpha => Alpha(Fill, FillServer) * Math.Clamp(FillOpacity, 0, 1);
         public float StrokeAlpha => Alpha(Stroke, StrokeServer) * Math.Clamp(StrokeOpacity, 0, 1);
 
-        /// <summary>A server paints at full alpha (its stops carry their own) where it has stops; a url() naming nothing paints nothing.</summary>
-        private float Alpha(CompactValue paint, SvgGradient server)
-            => paint.Kind == CssValueKind.Url ? server is { StopCount: > 0 } ? 1 : 0 : SvgScenePainter.PaintAlpha(paint, Color);
+        /// <summary>A server paints at full alpha (its stops or content carry their own) where it paints at all; a url() naming nothing paints nothing.</summary>
+        private float Alpha(CompactValue paint, SvgPaintServer server)
+            => paint.Kind == CssValueKind.Url ? server is { Paints: true } ? 1 : 0 : SvgScenePainter.PaintAlpha(paint, Color);
     }
 
     /// <summary>One rendered element of a scene: its place in the tree, its own transform and, for a shape, its path in its user units.</summary>
@@ -117,6 +117,12 @@ namespace BlazorNative.Images
         public Element Host;
         /// <summary>The clip its <c>clip-path</c> names (CSS Masking 1 §6), read with its geometry; null for none.</summary>
         public SvgClip Clip;
+        /// <summary>The <c>mask</c> element its <c>mask</c> names (CSS Masking 1 §7); null for none.</summary>
+        public Element Mask;
+        /// <summary>The markers at its vertices (SVG 2 §11.6): start, mid and end, from attributes inherited through the nodes.</summary>
+        public Element MarkerStart, MarkerMid, MarkerEnd;
+        /// <summary>An <c>image</c>'s decoded picture, straight RGBA; null where none could be read.</summary>
+        public DecodedImage Picture;
         /// <summary>A <c>symbol</c> or <c>svg</c> instanced by a use: the use, whose width and height size its viewport.</summary>
         public Element ViewportOf;
         /// <summary>A <c>text</c> element's glyphs, one run per piece of its text in one element's style (<see cref="SvgText"/>).</summary>
@@ -245,6 +251,20 @@ namespace BlazorNative.Images
                 scene._structureDirty = true;           // an instanced element, a gradient, a stop, a clip path: drawn again whole
             scene._changed = true;
             element.MarkDirty(NodeFlags.PaintDirty);
+        }
+
+        /// <summary>
+        /// An element inside an svg was restyled. A node sees its new style itself when drawn; an element drawn only through
+        /// a reference (a mask's, pattern's or marker's content, a stop, an instanced element) redraws the scenes it reaches whole.
+        /// </summary>
+        internal static void Restyled(Element element)
+        {
+            if (!element.IsConnected)
+                return;
+            Element root = RootOf(element);
+            DependentsChanged(root);
+            if (Find(root) is { } scene && !scene._byElement.ContainsKey(element))
+                scene._structureDirty = scene._changed = true;
         }
 
         /// <summary>
@@ -442,6 +462,9 @@ namespace BlazorNative.Images
                     case "text":
                         kind = SvgNodeKind.Text;
                         break;
+                    case "image":
+                        kind = SvgNodeKind.Image;
+                        break;
                     default:
                         return;                         // not rendered here (defs, title, gradients), or outside the subset
                 }
@@ -592,6 +615,21 @@ namespace BlazorNative.Images
                 SvgNode shape = Transient(e, vw, vh);
                 return (shape.Verbs, shape.Points);
             });
+            node.Mask = ById(Attribute(element, atoms, "mask") ?? DeclarationOf(element, atoms, "mask"), element, "mask");
+            SvgNode up = node.Parent >= 0 ? _nodes[node.Parent] : null;
+            node.MarkerStart = Marker("marker-start", up?.MarkerStart);
+            node.MarkerMid = Marker("marker-mid", up?.MarkerMid);
+            node.MarkerEnd = Marker("marker-end", up?.MarkerEnd);
+            Element Marker(string name, Element inherited)
+            {
+                string value = Attribute(element, atoms, name) ?? Attribute(element, atoms, "marker") ?? DeclarationOf(element, atoms, name);
+                return value == null ? inherited : value.Trim() == "none" ? null : ById(value, element, "marker");
+            }
+            if (node.Kind == SvgNodeKind.Image)
+            {
+                ReadImage(node, atoms, vw, vh);
+                return;
+            }
             if (node.Clip == null && port is var (px, py, pw, ph) && ClipsToViewport(element, atoms, tag))
                 node.Clip = SvgClip.Viewport(px, py, pw, ph, viewportLocal, node.Local);
             if (node.Kind == SvgNodeKind.Text)
@@ -650,6 +688,70 @@ namespace BlazorNative.Images
         private static bool ClipsToViewport(Element element, AtomTable atoms, string tag)
             => tag == "svg" ? element.Style is { } style && style.OverflowX.Keyword != CssKeywords.Visible
                 : Attribute(element, atoms, "overflow") is not ("visible" or "auto");
+
+        /// <summary>The element a <c>url(#id)</c> value names, if its tag is <paramref name="tag"/> (compared without case).</summary>
+        internal static Element ById(string value, Element context, string tag)
+        {
+            if (value == null)
+                return null;
+            int hash = value.IndexOf('#'), close = value.IndexOf(')');
+            if (!value.TrimStart().StartsWith("url(", StringComparison.OrdinalIgnoreCase) || hash < 0 || close < hash)
+                return null;
+            string id = value[(hash + 1)..close].Trim().TrimEnd('"', '\'');
+            return context.Document.GetElementById(id) is { Namespace: ElementNamespace.Svg } e
+                && string.Equals(e.Document.Atoms.Name(e.Tag), tag, StringComparison.OrdinalIgnoreCase) ? e : null;
+        }
+
+        /// <summary>A property's declaration in an element's style attribute, for properties the engine's CSS does not have.</summary>
+        private static string DeclarationOf(Element element, AtomTable atoms, string property)
+        {
+            if (Attribute(element, atoms, "style") is not string style || !style.Contains(property, StringComparison.Ordinal))
+                return null;
+            string value = null;
+            foreach (string declaration in style.Split(';'))
+            {
+                int colon = declaration.IndexOf(':');
+                if (colon > 0 && declaration[..colon].Trim() == property)
+                    value = declaration[(colon + 1)..].Trim();
+            }
+            return value;
+        }
+
+        /// <summary>
+        /// An <c>image</c> (SVG 2 §5.7): its rectangle in user units, its picture decoded from a <c>data:</c> URL (other URLs
+        /// are not fetched by the scene), its box the rectangle, its path the rectangle for hit-testing.
+        /// </summary>
+        private void ReadImage(SvgNode node, AtomTable atoms, float vw, float vh)
+        {
+            Element element = node.Element;
+            float x = SvgParser.Length(Attribute(element, atoms, "x"), vw, out _), y = SvgParser.Length(Attribute(element, atoms, "y"), vh, out _);
+            float w = SvgParser.Length(Attribute(element, atoms, "width"), vw, out _), h = SvgParser.Length(Attribute(element, atoms, "height"), vh, out _);
+            string href = Attribute(element, atoms, "href") ?? Attribute(element, atoms, "xlink:href");
+            node.Picture = null;
+            if (DataUrl.Is(href))
+            {
+                try
+                {
+                    node.Picture = ImageStore.Decode(DataUrl.Decode(href, out _));
+                }
+                catch (Exception e) when (e is System.IO.InvalidDataException or FormatException or ArgumentException)
+                {
+                    node.Picture = null;                // a broken image draws nothing
+                }
+            }
+            if (node.Picture is { Vector: not null })
+                node.Picture = null;                    // an SVG as an image inside an svg is left out
+            if (w <= 0 && node.Picture != null)
+                w = node.Picture.Width;
+            if (h <= 0 && node.Picture != null)
+                h = node.Picture.Height;
+            _path.Truncate(0, 0);
+            _path.AddRect(x, y, w, h, 0, 0);
+            node.Verbs = _path.Verbs.ToArray();
+            node.Points = _path.Points.ToArray();
+            node.HasBox = w > 0 && h > 0;
+            (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight) = node.HasBox ? (x, y, w, h) : (0, 0, 0, 0);
+        }
 
         /// <summary>An element's clip-path: its presentation attribute, or its style attribute's declaration (the property is not in the engine's CSS).</summary>
         private static string ClipPathOf(Element element, AtomTable atoms)
@@ -836,7 +938,8 @@ namespace BlazorNative.Images
                 Affine chain = transient.Local;
                 for (Element a = element.Parent as Element; a != null && a != Root; a = a.Parent as Element)
                 {
-                    if (Attribute(a, a.Document.Atoms, "transform") is string list && SvgParser.Transform(list) is Affine own)
+                    // A pattern's content is in the space its patternTransform gives, as Chromium's getCTM reports it.
+                    if ((Attribute(a, a.Document.Atoms, "transform") ?? Attribute(a, a.Document.Atoms, "patternTransform")) is string list && SvgParser.Transform(list) is Affine own)
                         chain = own.Then(chain);
                 }
                 ctm = viewport.Then(chain);
@@ -880,6 +983,20 @@ namespace BlazorNative.Images
             return true;
         }
 
+        /// <summary>A node read on the spot for an element drawn only through a reference: a mask's, pattern's or marker's content.</summary>
+        internal SvgNode Transient(Element element)
+        {
+            (float vw, float vh) = UserViewport();
+            return Transient(element, vw, vh);
+        }
+
+        /// <summary>A length attribute of <paramref name="element"/> in user units, a percentage of the outer viewport's width or height.</summary>
+        internal float Length(Element element, string name, bool horizontal)
+        {
+            (float vw, float vh) = UserViewport();
+            return SvgParser.Length(Attribute(element, element.Document.Atoms, name), horizontal ? vw : vh, out _);
+        }
+
         /// <summary>A node read for an element the scene does not draw, its box its children's union for a container.</summary>
         private SvgNode Transient(Element element, float vw, float vh, int depth = 0)
         {
@@ -888,6 +1005,7 @@ namespace BlazorNative.Images
             {
                 "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" => SvgNodeKind.Shape,
                 "text" => SvgNodeKind.Text,
+                "image" => SvgNodeKind.Image,
                 _ => SvgNodeKind.Group,
             };
             var node = new SvgNode { Element = element, Kind = kind, Parent = -1 };

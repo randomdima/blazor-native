@@ -259,3 +259,22 @@ An element's `clip-path` (its attribute, or its style attribute's declaration, a
 
 **Left:** a clip path's own `clip-path`, text in a clip path, a viewport clip beside an element's own clip-path (the latter wins), `clip-path` as a CSS property and its basic shapes (E31); a clip does not shrink the bounds damage and culling use.
 
+### SV6, masks, patterns, markers and images (2026-12-20)
+
+What is drawn only through a reference is painted on the spot from its elements (`SvgScenePainter.PaintSubtree`): shapes, text, groups (their opacity folded into their shapes), uses and images, each read as the geometry of what is not drawn is read; nested masks, markers and clips inside such content are left out.
+
+**Masks.** An element's `mask` (attribute or style attribute) naming a `mask` composites its layer through the mask's luminance times its alpha (`mask-type: luminance`, sRGB weights), inside the mask's region (`maskUnits`, by default 10% around the box) and with its content in the box's units for `maskContentUnits="objectBoundingBox"`; a clip path on the same element multiplies in.
+
+**Patterns.** A `url()` fill or stroke may name a `pattern` (`SvgPattern`; gradients and patterns share `SvgPaintServer`): its tile from `x`, `y`, `width`, `height` in `patternUnits` (the box's by default), `patternTransform`, a `viewBox` fitted by `preserveAspectRatio` or `patternContentUnits`, each from the first of its `href` chain that has it, the content from the first with children. The tile is painted once per shape at the device resolution of the pattern's space, clipped to the tile, then sampled bilinearly through the inverse of its placement and repeated both ways; patterns nest up to 4 deep.
+
+**Markers.** `marker-start`, `marker-mid`, `marker-end` and `marker` (attributes or style attribute, inherited down the tree) place a marker's content at a shape's vertices (`SvgMarkers`): at the start along the first segment, at the end along the last, between along the bisector; `orient` as an angle, `auto` or `auto-start-reverse`; scaled by the stroke width unless `markerUnits="userSpaceOnUse"`; its `viewBox` fitted into `markerWidth` × `markerHeight` with `refX`, `refY` at the vertex; clipped to that viewport unless its `overflow` is visible.
+
+**Images.** An `image` is a node of its own (`SvgNodeKind.Image`): its picture from a `data:` URL decoded by the image store, fitted into its rectangle by `preserveAspectRatio` (meet, slice, none; a missing width or height takes the picture's), sampled bilinearly, slice's samples kept inside the part drawn as Chromium's source rectangle keeps them.
+
+**Invalidation.** A restyle of an element inside an svg that is not one of its scene's nodes (mask, pattern or marker content, a stop, an instanced element) now rebuilds and repaints the drawing whole (`SvgScene.Restyled`, called by the style engine), so a change of a mask's fill by attribute or by a rule is followed.
+
+**Reference page** `90-svg-mask-pattern`: a luminance mask from a gradient, a mask with content in the box's units, patterns in the box's units, in user space under a patternTransform and with a viewBox, as fill and as stroke, start, mid and end markers with arrow, dot and square shapes in both marker units, and an image fitted by meet, slice and none. Its frame matches Chromium's within the budgets once the picture's colours are blocks: a 4 × 2 picture scaled 25 times showed Chromium's bilinear ramp to step every 8 px where ours is smooth (up to 7 of 255 off, 3% of pixels past 8). Its geometry agrees with Chromium's, which puts a pattern's content in the space its `patternTransform` gives. `SvgSceneTests`: a mask's luminance, a pattern's tile repeating, and each following a change of its content; a marker turned along a path; marker angles bisecting a vertex.
+
+**Gates:** `Test` 3,456 passed; `UiReferenceCheck` 134 of 134; `Templates -p:TemplatesRun=true` passed; packed.
+
+**Left:** `mask-type: alpha`, masks and markers inside referenced content, a mask's own mask; `image` from anything but a `data:` URL (the image store's fetches are not wired to the scene) and an SVG picture in it; patterns' `overflow: visible`; a marker's direction at a vertex is taken from the neighbouring vertices, not from a curve's tangent; hit-testing ignores masks; markers are outside a node's drawn bounds, so a repaint of part of the drawing may cut one; a picture is decoded again whenever its element is read again.

@@ -276,6 +276,61 @@ public class SvgSceneTests
         Assert.Equal(0x0969DAFFu, Pixel(scene, 75, 50));
     }
 
+    /// <summary>SV6: a luminance mask lets white through and black not, and a change of its content redraws the masked element.</summary>
+    [Fact]
+    public void AMaskLetsItsLuminanceThroughAndFollowsItsContent()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load("""
+            <html><head><style>body { margin: 0 } svg { display: block }</style></head><body>
+            <svg id="chart" width="100" height="100"><defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <rect width="50" height="100" fill="#ffffff"></rect><rect id="dark" x="50" width="50" height="100" fill="#000000"></rect></mask></defs>
+            <rect width="100" height="100" fill="#0969da" mask="url(#m)"></rect></svg></body></html>
+            """);
+        Assert.Equal((0x0969DAFFu, 0u), (Pixel(scene, 25, 50), Pixel(scene, 75, 50)));
+        document.GetElementById("dark")!.SetAttribute(document.Atoms.Intern("fill"), "#ffffff");
+        view.Update(400, 300);
+        Draw(view, svg);
+        Assert.Equal(0x0969DAFFu, Pixel(scene, 75, 50));
+    }
+
+    /// <summary>SV6: a pattern's tile repeats from its corner in the box's units, and a change of its content redraws what it fills.</summary>
+    [Fact]
+    public void APatternRepeatsItsTileAndFollowsItsContent()
+    {
+        (Document document, DocumentView view, Element svg, SvgScene scene) = Load("""
+            <html><head><style>body { margin: 0 } svg { display: block }</style></head><body>
+            <svg id="chart" width="100" height="100"><defs><pattern id="p" width="0.5" height="0.5">
+            <rect id="cell" width="25" height="50" fill="#cf222e"></rect></pattern></defs>
+            <rect width="100" height="100" fill="url(#p)"></rect></svg></body></html>
+            """);
+        Assert.Equal((0xCF222EFFu, 0u, 0xCF222EFFu, 0u), (Pixel(scene, 10, 10), Pixel(scene, 40, 10), Pixel(scene, 60, 90), Pixel(scene, 90, 90)));
+        document.GetElementById("cell")!.SetAttribute(document.Atoms.Intern("fill"), "#1a7f37");
+        view.Update(400, 300);
+        Draw(view, svg);
+        Assert.Equal(0x1A7F37FFu, Pixel(scene, 60, 90));
+    }
+
+    /// <summary>SV6: a marker drawn at a path's end, turned along it by orient="auto".</summary>
+    [Fact]
+    public void AMarkerIsDrawnAtTheEndAlongThePath()
+    {
+        (_, _, _, SvgScene scene) = Load("""
+            <html><head><style>body { margin: 0 } svg { display: block }</style></head><body>
+            <svg id="chart" width="100" height="100"><defs><marker id="k" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="10" refX="0" refY="5" orient="auto">
+            <rect width="20" height="10" fill="#0969da"></rect></marker></defs>
+            <path d="M50 10 L50 50" stroke="#000000" stroke-width="1" marker-end="url(#k)"></path></svg></body></html>
+            """);
+        // Turned to point down: the marker's 20 px run along y from 50, its 10 px across x from 45.
+        Assert.Equal((0x0969DAFFu, 0x0969DAFFu, 0u), (Pixel(scene, 48, 65), Pixel(scene, 52, 65), Pixel(scene, 60, 55)));
+    }
+
+    [Fact]
+    public void MarkerAnglesBisectTheSegmentsAtAVertex()
+    {
+        var vertices = SvgMarkers.Vertices([SvgVerb.Move, SvgVerb.Line, SvgVerb.Line], [0, 0, 10, 0, 10, 10]);
+        Assert.Equal([0f, 45f, 90f], vertices.ConvertAll(v => MathF.Round(v.Angle, 3)));
+    }
+
     [Fact]
     public void NothingChangedDrawsNothing()
     {
@@ -364,6 +419,7 @@ public class SvgGeometryTests
     [InlineData("87-svg-use")]
     [InlineData("88-svg-gradients")]
     [InlineData("89-svg-clip")]
+    [InlineData("90-svg-mask-pattern")]
     public void GeometryMatchesChromiums(string page)
     {
         string differences = Differences(page);

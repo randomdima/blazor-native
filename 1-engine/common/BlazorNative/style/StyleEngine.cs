@@ -823,7 +823,10 @@ namespace BlazorNative.Style
                                          || (Flipped(unrendered) && ReachesAnimator(element.Style, unrendered))))
                     CallRestyled(element, before, element.Style, unrendered);
                 if (change != StyleChange.None && Images.SvgScene.IsInside(element))
+                {
                     change = StyleChange.Paint;         // no CSS box: its svg's scene reads the new style when drawn (SVG-Plan.md SV2)
+                    Images.SvgScene.Restyled(element);
+                }
                 if (change == StyleChange.Layout)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
                 else if (change == StyleChange.Paint)

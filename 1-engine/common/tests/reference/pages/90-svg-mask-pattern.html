@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x400">
+<title>SVG masks, patterns, markers and images</title>
+<style>
+/* SVG-Plan.md SV6: a luminance mask from a gradient in user space and one with content in the box's units; patterns
+   with a tile in the box's units, in user space under a patternTransform, and with a viewBox, as fill and stroke;
+   markers at the start (auto-start-reverse), between vertices and at the end (auto), scaled by the stroke width and
+   in user space; an image from a data: URL fitted by meet, slice and none. All by attributes. */
+body { margin: 16px; font-family: sans-serif; background: #ffffff; }
+svg { display: block; background: #f6f8fa; }
+</style>
+</head>
+<body>
+<svg width="600" height="360">
+  <defs>
+    <linearGradient id="fade"><stop offset="0" stop-color="#ffffff"></stop><stop offset="1" stop-color="#000000"></stop></linearGradient>
+    <mask id="fading"><rect x="20" y="20" width="160" height="80" fill="url(#fade)"></rect></mask>
+    <mask id="hole" maskContentUnits="objectBoundingBox">
+      <rect x="0" y="0" width="1" height="1" fill="#ffffff"></rect>
+      <circle cx="0.5" cy="0.5" r="0.3" fill="#000000"></circle>
+    </mask>
+    <pattern id="dots" width="0.25" height="0.5">
+      <circle cx="10" cy="10" r="8" fill="#0969da"></circle>
+    </pattern>
+    <pattern id="stripes" patternUnits="userSpaceOnUse" width="12" height="12" patternTransform="rotate(30)">
+      <rect x="0" y="0" width="6" height="12" fill="#cf222e"></rect>
+    </pattern>
+    <pattern id="boxed" patternUnits="userSpaceOnUse" x="400" y="20" width="40" height="40" viewBox="0 0 10 10">
+      <rect x="0" y="0" width="5" height="5" fill="#1a7f37"></rect>
+      <rect x="5" y="5" width="5" height="5" fill="#8250df"></rect>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#cf222e"></path>
+    </marker>
+    <marker id="dot" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
+      <circle cx="5" cy="5" r="4" fill="#0969da"></circle>
+    </marker>
+    <marker id="square" markerWidth="2" markerHeight="2" refX="1" refY="1" orient="auto">
+      <rect x="0" y="0" width="2" height="2" fill="#bf8700"></rect>
+    </marker>
+  </defs>
+  <rect x="20" y="20" width="160" height="80" fill="#0550ae" mask="url(#fading)"></rect>
+  <rect x="200" y="20" width="160" height="80" fill="#cf222e" mask="url(#hole)"></rect>
+  <rect x="20" y="120" width="160" height="80" fill="url(#dots)" stroke="#57606a"></rect>
+  <circle cx="270" cy="160" r="40" fill="#fff8c5" stroke="url(#stripes)" stroke-width="16"></circle>
+  <rect x="400" y="20" width="180" height="100" fill="url(#boxed)"></rect>
+  <path d="M400 160 L470 140 L540 180" fill="none" stroke="#57606a" stroke-width="3" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+  <polyline points="20,240 80,280 140,230 200,290" fill="none" stroke="#57606a" stroke-width="2" marker-mid="url(#dot)" marker-end="url(#square)"></polyline>
+  <image x="240" y="230" width="100" height="100" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAT0lEQVR42mM4r6T3nxjMmXmLKCxVb04U3t/O0EAMZhh14KgDRx046sBRBw5yBzYF3P9PDCYWMDAwEIV/97sQhUcdOOrAUQeOOnDUgYPcgQCVIDaC/qL/ZgAAAABJRU5ErkJggg=="></image>
+  <image x="360" y="230" width="100" height="100" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAT0lEQVR42mM4r6T3nxjMmXmLKCxVb04U3t/O0EAMZhh14KgDRx046sBRBw5yBzYF3P9PDCYWMDAwEIV/97sQhUcdOOrAUQeOOnDUgYPcgQCVIDaC/qL/ZgAAAABJRU5ErkJggg=="></image>
+  <image x="480" y="230" width="100" height="100" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAT0lEQVR42mM4r6T3nxjMmXmLKCxVb04U3t/O0EAMZhh14KgDRx046sBRBw5yBzYF3P9PDCYWMDAwEIV/97sQhUcdOOrAUQeOOnDUgYPcgQCVIDaC/qL/ZgAAAABJRU5ErkJggg=="></image>
+</svg>
+</body>
+</html>

@@ -15,7 +15,7 @@ namespace BlazorNative.Images
     /// A stop's colour and opacity are read from its attributes and its style attribute (they become CSS properties with
     /// the stroke and text ones). A radial gradient's focal radius (<c>fr</c>) is taken as 0.
     /// </remarks>
-    internal sealed class SvgGradient
+    internal sealed class SvgGradient : SvgPaintServer
     {
         private const int Steps = 256;
 
@@ -29,8 +29,10 @@ namespace BlazorNative.Images
         /// <summary>With a single stop, or none: the paint is that colour, or nothing (SVG 2 §14.2.4).</summary>
         public int StopCount;
 
+        public override bool Paints => StopCount > 0;
+
         /// <summary>The gradient <paramref name="element"/> is; null for any other element.</summary>
-        public static SvgGradient Resolve(Element element)
+        public static new SvgGradient Resolve(Element element)
         {
             AtomTable atoms = element.Document.Atoms;
             string tag = atoms.Name(element.Tag).ToLowerInvariant();        // the strict parser keeps names lower case
@@ -91,7 +93,7 @@ namespace BlazorNative.Images
         }
 
         /// <summary>A length in user units for userSpaceOnUse, a fraction of the box (a number or a percentage) for objectBoundingBox.</summary>
-        private static float Coordinate(string value, bool userSpace)
+        internal static float Coordinate(string value, bool userSpace)
         {
             value = value.Trim();
             if (!userSpace)
