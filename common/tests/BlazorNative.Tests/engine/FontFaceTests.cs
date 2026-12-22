@@ -37,7 +37,7 @@ public class FontFaceTests
         CssFontFace face = Assert.Single(sheet.FontFaces);
         Assert.Equal("My Icons", face.Family);
         Assert.Equal([new CssFontSource("a.woff2", "woff2", null), new CssFontSource("b.ttf", "truetype", null), new CssFontSource(null, null, "Some Face")], face.Sources);
-        Assert.Equal((300, 700, true), (face.MinWeight, face.MaxWeight, face.Italic));
+        Assert.Equal((300, 700, true, FontDisplay.Swap), (face.MinWeight, face.MaxWeight, face.Italic, face.Display));
         Assert.Single(sheet.Rules);
         Assert.Equal(
             ["page.css:1:226: warning: @font-face descriptor 'unicode-range' is not supported; ignored",

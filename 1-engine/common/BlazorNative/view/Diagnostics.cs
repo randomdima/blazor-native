@@ -43,6 +43,13 @@ namespace BlazorNative
             Errors++;
         }
 
+        /// <summary>What <paramref name="other"/> reported, after what this did (a sheet parsed on another thread's).</summary>
+        public void AddRange(Diagnostics other)
+        {
+            _items.AddRange(other._items);
+            Errors += other.Errors;
+        }
+
         public List<Diagnostic>.Enumerator GetEnumerator() => _items.GetEnumerator();
     }
 }

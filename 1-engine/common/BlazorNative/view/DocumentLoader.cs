@@ -53,8 +53,8 @@ namespace BlazorNative
         /// <summary>
         /// <see cref="Load"/> over an asynchronous port (Browser-Requirements.md WR11, WR12), the document shown before its
         /// images arrive: what blocks rendering in a browser is awaited (the document's sheets, their imports, the TrueType and
-        /// OpenType sources of their <c>@font-face</c>s), then the view is made, its images fetched and placed as they
-        /// arrive (<see cref="ImageStore.Follow"/>), and sheets a later change links read when they arrive. Null, with the
+        /// OpenType sources of their <c>@font-face</c>s as their <c>font-display</c> says, <see cref="FaceFetches"/>), then the
+        /// view is made, a face not waited for swapped in when it arrives, its images fetched and placed as they arrive (<see cref="ImageStore.Follow"/>), and sheets a later change links read when they arrive. Null, with the
         /// parser's errors, for markup the strict parser refuses. A port that is not <see cref="IResourcePort.Asynchronous"/>
         /// loads as <see cref="Load"/> does.
         /// </summary>
@@ -87,24 +87,112 @@ namespace BlazorNative
             string name = Path.GetFileName(location);
             FetchedResources fetched = resources as FetchedResources ?? new FetchedResources(resources);
             var sheets = new DocumentSheets(document, location, name, fetched, diagnostics);
-            while (fetched.Pending > 0)
+            // Read again after the fetches settle, and once more at the end: a fetch the sheets began may have ended before
+            // the first look at Pending, and a read may begin more (an import).
+            do
             {
-                await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
-                sheets.Refresh();
+                while (fetched.Pending > 0)
+                    await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
             }
+            while (sheets.Refresh() || fetched.Pending > 0);
             // A first pass over the faces begins their fetches (a source still on its way counts as one that failed), the second reads them.
+            Task swapped = null;
             if (HasFontFaces(sheets.List))
             {
                 text.ForDocument(sheets.List, location, fetched, new Diagnostics());
-                await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
+                (Task blocking, Task shortBlock, swapped) = FaceFetches(sheets.List, location, fetched);
+                await blocking.WaitAsync(cancellation).ConfigureAwait(false);
+                await Task.WhenAny(shortBlock, Task.Delay(ShortBlockPeriod, cancellation)).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
             }
             var images = new ImageStore();
+            int facesVersion = fetched.Version;
             var view = new DocumentView(document, new StyleEngine(atoms, sheets.List, DefaultWidth, DefaultHeight, diagnostics),
                 new LayoutEngine(text.ForDocument(sheets.List, location, fetched, diagnostics), diagnostics) { Images = images }) { Sheets = sheets };
+            view.FacesRead(facesVersion, swapped);
             images.Follow(document, location, fetched, diagnostics);
             fetched.Arrived = () => images.Arrived?.Invoke();
+            // The faces drawn with a fallback meanwhile are swapped in together, at the update the host makes when told.
+            _ = swapped?.ContinueWith(static (_, f) => ((FetchedResources)f).Arrived?.Invoke(), fetched, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             view.Frames.Resolver = Resolver(location, text, fetched, diagnostics);
             return view;
+        }
+
+        // CSS Fonts 4 §4.9 recommends 100 ms or less for a short block period; Chromium waits 100 ms.
+        private static readonly TimeSpan ShortBlockPeriod = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// The fetches of the faces' sources by how long the first view waits for them (CSS Fonts 4 §4.9): all of an
+        /// <c>auto</c> or <c>block</c> face's; a <c>fallback</c> or <c>optional</c> face's for a short block period; none of a
+        /// <c>swap</c> face's. Each task completes when its fetches have ended, arrived or failed.
+        /// </summary>
+        /// <remarks>
+        /// A <c>fallback</c> or <c>optional</c> face that arrives later is swapped in as a <c>swap</c> face is: neither the
+        /// end of a swap period nor <c>optional</c>'s "not at all" is kept (Tech-Debt E53).
+        /// </remarks>
+        private static (Task Blocking, Task ShortBlock, Task Swapped) FaceFetches(List<CssStyleSheet> sheets, string location, FetchedResources fetched)
+        {
+            List<Task> blocking = null, shortBlock = null, later = null;
+            foreach (CssStyleSheet sheet in sheets)
+            {
+                foreach (CssFontFace face in sheet.FontFaces)
+                {
+                    foreach (CssFontSource source in face.Sources)
+                    {
+                        if (source.IsLocal || DataUrl.Is(source.Url) || source.Format is not (null or "truetype" or "opentype"))
+                            continue;                   // what the text port reads (FontScope)
+                        Task fetch = fetched.FetchAsync(source.Url, sheet.Location ?? location, ResourceDestination.Font, CancellationToken.None);
+                        switch (face.Display)
+                        {
+                            case FontDisplay.Swap:
+                                (later ??= []).Add(fetch);
+                                break;
+                            case FontDisplay.Fallback or FontDisplay.Optional:
+                                (shortBlock ??= []).Add(fetch);
+                                (later ??= []).Add(fetch);
+                                break;
+                            default:
+                                (blocking ??= []).Add(fetch);
+                                break;
+                        }
+                    }
+                }
+            }
+            return (Ended(blocking), Ended(shortBlock), later == null ? null : Ended(later));
+        }
+
+        /// <summary>Completes once every task has, whether it succeeded or not.</summary>
+        private static Task Ended(List<Task> tasks)
+            => tasks == null ? Task.CompletedTask : Task.WhenAll(tasks).ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        /// <summary>
+        /// Follows <paramref name="document"/> while it is parsed and after: each <c>link rel="stylesheet"</c> without a
+        /// <c>media</c> that enters its tree has its sheet fetched and parsed on the thread pool at once
+        /// (<see cref="FetchedResources.PrepareSheet"/>), so that <see cref="LoadAsync(string, Document, ITextPort, IResourcePort, Diagnostics, CancellationToken)"/>
+        /// over <paramref name="resources"/>, and the view's later reads, take it parsed; those in the tree now too.
+        /// </summary>
+        /// <remarks>
+        /// Called, and the document changed, on the thread that uses its <see cref="Document.Atoms"/> (a browser's parser and
+        /// scripts), which are shared while a sheet is parsed. A browser's parser meets a page's sheets before most of its
+        /// scripts; parsing them meanwhile is what keeps a large sheet off the way to the first view (Web-Pages-Plan.md WE32).
+        /// </remarks>
+        public static void PrepareSheets(Document document, string location, FetchedResources resources)
+        {
+            ArgumentNullException.ThrowIfNull(document);
+            ArgumentNullException.ThrowIfNull(resources);
+            document.LinkConnected = link => PrepareSheet(link, location, resources);
+            for (Node node = document.FirstChild; node != null; node = FlatTree.NextInShadow(node, document))
+            {
+                if (node is Element { Tag: KnownAtoms.Link } link)
+                    PrepareSheet(link, location, resources);
+            }
+        }
+
+        private static void PrepareSheet(Element link, string location, FetchedResources resources)
+        {
+            if (link.GetAttribute(KnownAtoms.Rel) == "stylesheet" && link.GetAttribute(KnownAtoms.Href) is { Length: > 0 } href
+                && link.GetAttribute("media") == null && link.IsConnected)
+                resources.PrepareSheet(href, location, link.Document.Atoms);
         }
 
         private static bool HasFontFaces(List<CssStyleSheet> sheets)
@@ -167,6 +255,12 @@ namespace BlazorNative
 
         private static void LoadSheet(string href, string location, IResourcePort resources, AtomTable atoms, Diagnostics diagnostics, List<CssStyleSheet> sheets, int depth, List<string> pending, CssMedia media = null)
         {
+            if (depth == 0 && media == null && resources is FetchedResources fetched && !DataUrl.Is(href)
+                && fetched.TakeSheet(resources.Locate(href, location), diagnostics, out CssStyleSheet prepared))
+            {
+                AddSheet(prepared, resources, atoms, diagnostics, sheets, depth, pending);
+                return;
+            }
             if (Text(resources, href, location, diagnostics, pending) is not { } text)
                 return;
             string at = resources.Locate(href, location);
@@ -186,12 +280,18 @@ namespace BlazorNative
             sheets.Add(sheet);
         }
 
+        /// <summary>A sheet's or a document's bytes as text: UTF-8, a byte order mark dropped.</summary>
+        internal static string Decode(byte[] bytes)
+        {
+            string text = Encoding.UTF8.GetString(bytes);
+            return text.StartsWith('﻿') ? text[1..] : text;
+        }
+
         private static string Text(IResourcePort resources, string url, string location, Diagnostics diagnostics, List<string> pending = null)
         {
             try
             {
-                string text = Encoding.UTF8.GetString(resources.Load(url, location));
-                return text.StartsWith('﻿') ? text[1..] : text;
+                return Decode(resources.Load(url, location));
             }
             catch (ResourcePendingException e)
             {

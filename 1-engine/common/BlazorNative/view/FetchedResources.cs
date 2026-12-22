@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using BlazorNative.Css;
 using BlazorNative.Images;
 
 namespace BlazorNative.Images
@@ -66,6 +67,15 @@ namespace BlazorNative
         private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
         private TaskCompletionSource _settled;
         private int _pending, _arrivals;
+        private readonly Dictionary<string, PreparedSheet> _sheets = new Dictionary<string, PreparedSheet>(StringComparer.Ordinal);
+
+        /// <summary>A sheet parsed ahead (<see cref="PrepareSheet"/>): its fetch, and its parse once that arrived, with what the parse reported.</summary>
+        private sealed class PreparedSheet(Task<ResourceResponse> fetch)
+        {
+            public readonly Task<ResourceResponse> Fetch = fetch;
+            public readonly Diagnostics Diagnostics = new Diagnostics();
+            public Task<CssStyleSheet> Parse;
+        }
 
         private sealed class Fetch
         {
@@ -138,6 +148,78 @@ namespace BlazorNative
                     return Task.CompletedTask;
                 return (_settled ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             }
+        }
+
+        /// <summary>
+        /// Begins reading the sheet a document's <c>link</c> names, before its sheets are read (<see cref="DocumentSheets"/>):
+        /// fetched, then parsed on the thread pool into <paramref name="atoms"/> as soon as it arrives, its faces' first
+        /// sources fetched then. The document's sheets take the parsed sheet when they read the link, waiting for a parse
+        /// still running but never for the network (<see cref="TakeSheet"/>). A location prepared already is not again.
+        /// </summary>
+        /// <remarks>
+        /// Called on the thread that uses <paramref name="atoms"/>, which is shared until the parse ends
+        /// (<see cref="AtomTable.BeginShared"/>). A browser parses a sheet its parser meets while the page's scripts run; a
+        /// large one (YouTube's is 3.9 MB) then costs nothing on the way to the first view.
+        /// </remarks>
+        public void PrepareSheet(string href, string documentLocation, AtomTable atoms)
+        {
+            if (DataUrl.Is(href))
+                return;
+            string location = Locate(href, documentLocation);
+            PreparedSheet sheet;
+            lock (_lock)
+            {
+                if (_sheets.ContainsKey(location))
+                    return;
+                _sheets.Add(location, sheet = new PreparedSheet(Begin(href, documentLocation, location, ResourceDestination.Style)));
+            }
+            atoms.BeginShared();
+            sheet.Parse = ParseAsync(sheet, location, atoms);
+        }
+
+        private async Task<CssStyleSheet> ParseAsync(PreparedSheet prepared, string location, AtomTable atoms)
+        {
+            try
+            {
+                ResourceResponse response = await prepared.Fetch.ConfigureAwait(false);
+                await Task.Yield();             // off the fetch's continuation
+                CssStyleSheet sheet = CssStyleSheet.Parse(DocumentLoader.Decode(response.Body), System.IO.Path.GetFileName(location), CssOrigin.Author, atoms, prepared.Diagnostics, location);
+                foreach (CssFontFace face in sheet.FontFaces)
+                {
+                    if (Array.Find(face.Sources, s => !s.IsLocal && s.Format is null or "truetype" or "opentype") is { Url: { } url })
+                        _ = FetchAsync(url, location, ResourceDestination.Font, CancellationToken.None);
+                }
+                return sheet;
+            }
+            catch (Exception)
+            {
+                return null;                    // read as any sheet is, which reports what failed
+            }
+            finally
+            {
+                atoms.EndShared();
+            }
+        }
+
+        /// <summary>
+        /// The sheet <see cref="PrepareSheet"/> parsed at <paramref name="location"/>, once, its diagnostics added to
+        /// <paramref name="diagnostics"/>; false while its bytes are on their way, or when it was not prepared or failed. A parse
+        /// still running is waited for.
+        /// </summary>
+        internal bool TakeSheet(string location, Diagnostics diagnostics, out CssStyleSheet sheet)
+        {
+            sheet = null;
+            PreparedSheet prepared;
+            lock (_lock)
+            {
+                if (!_sheets.TryGetValue(location, out prepared) || prepared?.Parse == null || !prepared.Fetch.IsCompleted)
+                    return false;
+                _sheets[location] = null;       // taken: a second link to it parses its own
+            }
+            if ((sheet = prepared.Parse.GetAwaiter().GetResult()) == null)
+                return false;
+            diagnostics.AddRange(prepared.Diagnostics);
+            return true;
         }
 
         /// <summary>Ends the fetches still on their way, which fail; later ones fail at once.</summary>

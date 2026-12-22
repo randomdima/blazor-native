@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace BlazorNative
 {
@@ -11,7 +12,8 @@ namespace BlazorNative
     /// <remarks>
     /// Atoms are case-sensitive: the parser folds HTML's tag and attribute names to lower case before interning, and
     /// ids and classes stay as written. Every table starts with <see cref="KnownAtoms"/> and <see cref="Css.CssKeywords"/>, so their ids are constants.
-    /// One UI thread uses a table (§3.2); it is not synchronised.
+    /// One UI thread uses a table (§3.2); it is not synchronised, but while it is shared (<see cref="BeginShared"/>) a
+    /// thread more may intern and find, each call then under a lock.
     /// </remarks>
     public sealed class AtomTable
     {
@@ -45,8 +47,41 @@ namespace BlazorNative
 
         public int Count { get; private set; }
 
+        private readonly Lock _lock = new Lock();
+        private int _sharers;
+
+        /// <summary>
+        /// Lets another thread intern and find (a sheet parsed on the thread pool while the document is parsed and its
+        /// scripts run, <see cref="FetchedResources.PrepareSheet"/>) until it calls <see cref="EndShared"/>.
+        /// </summary>
+        /// <remarks>
+        /// Called on the thread that uses the table, before the other thread begins: that thread's calls lock from then on,
+        /// and once the last sharer ended they no longer do, its changes seen through the count's fences.
+        /// </remarks>
+        public void BeginShared() => Interlocked.Increment(ref _sharers);
+
+        /// <summary>Called by a sharer once it no longer uses the table (<see cref="BeginShared"/>).</summary>
+        public void EndShared() => Interlocked.Decrement(ref _sharers);
+
         /// <summary>The atom of <paramref name="name"/>, made if new.</summary>
         public int Intern(ReadOnlySpan<char> name)
+        {
+            if (Volatile.Read(ref _sharers) == 0)
+                return InternCore(name);
+            lock (_lock)
+                return InternCore(name);
+        }
+
+        /// <summary>The atom of <paramref name="name"/> if it was interned, else <see cref="None"/>: a name never interned matches nothing.</summary>
+        public int Find(ReadOnlySpan<char> name)
+        {
+            if (Volatile.Read(ref _sharers) == 0)
+                return FindCore(name);
+            lock (_lock)
+                return FindCore(name);
+        }
+
+        private int InternCore(ReadOnlySpan<char> name)
         {
             int hash = Hash(name);
             int mask = _slots.Length - 1;
@@ -67,8 +102,7 @@ namespace BlazorNative
             }
         }
 
-        /// <summary>The atom of <paramref name="name"/> if it was interned, else <see cref="None"/>: a name never interned matches nothing.</summary>
-        public int Find(ReadOnlySpan<char> name)
+        private int FindCore(ReadOnlySpan<char> name)
         {
             int hash = Hash(name);
             int mask = _slots.Length - 1;
@@ -83,6 +117,10 @@ namespace BlazorNative
             }
         }
 
+        /// <remarks>
+        /// Safe beside a sharer's <see cref="Intern"/> for an atom this thread has: a growing array is copied before it
+        /// replaces the old one, which keeps the atom's characters.
+        /// </remarks>
         public ReadOnlySpan<char> Span(int atom) => new ReadOnlySpan<char>(_chars, _starts[atom], _lengths[atom]);
 
         public string Name(int atom) => _strings[atom] ??= new string(Span(atom));

@@ -16,8 +16,8 @@ namespace BlazorNative
     /// <remarks>
     /// <see cref="List"/> is the list a <see cref="Style.StyleEngine"/> is made with; after a <see cref="Refresh"/> that
     /// returns true the engine is told (<see cref="Style.StyleEngine.SheetsChanged"/>), which <see cref="DocumentView"/>
-    /// does for a view that follows its sheets. A <c>@font-face</c> in a sheet read later is not loaded (fonts are read when
-    /// the layout's text port is made).
+    /// does for a view that follows its sheets, its faces then read again (<see cref="DocumentView.RefreshSheets"/>). A link
+    /// whose sheet was parsed ahead (<see cref="DocumentLoader.PrepareSheets"/>) is taken parsed.
     /// </remarks>
     public sealed class DocumentSheets
     {

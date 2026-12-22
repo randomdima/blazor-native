@@ -13,14 +13,23 @@ namespace BlazorNative.Css
         public bool IsLocal => Local != null;
     }
 
+    /// <summary>A face's <c>font-display</c> (CSS Fonts 4 §4.9): whether text waits for it or is drawn with a fallback until it arrives.</summary>
+    public enum FontDisplay : byte
+    {
+        Auto,
+        Block,
+        Swap,
+        Fallback,
+        Optional,
+    }
+
     /// <summary>
     /// An <c>@font-face</c> rule (CSS Fonts 4 §4): the family it defines, its sources in order of preference, and the
     /// weights and slant it serves. Loading is the text library's (<c>FontScope</c>).
     /// </summary>
     /// <remarks>
     /// The descriptors of the subset are <c>font-family</c>, <c>src</c>, <c>font-weight</c> (one weight or a range) and
-    /// <c>font-style</c> (oblique taken as italic). <c>font-display</c> is accepted and has no effect, as faces load before
-    /// the first layout; every other descriptor is reported and ignored. A <c>src</c> component with <c>tech()</c> is
+    /// <c>font-style</c> (oblique taken as italic) and <c>font-display</c> (<see cref="Display"/>); every other descriptor is reported and ignored. A <c>src</c> component with <c>tech()</c> is
     /// dropped, as the engine claims no font technology.
     /// </remarks>
     public sealed class CssFontFace(string family, CssFontSource[] sources, int minWeight, int maxWeight, bool italic, SourceLocation location)
@@ -32,6 +41,12 @@ namespace BlazorNative.Css
         public bool Italic { get; } = italic;
         public SourceLocation Location { get; } = location;
 
+        /// <summary>
+        /// Whether a document's first view waits for the face (<c>auto</c> and <c>block</c>, as browsers take <c>auto</c>) or is
+        /// made with a fallback, the face swapped in when it arrives (<c>DocumentLoader.LoadAsync</c>).
+        /// </summary>
+        public FontDisplay Display { get; init; }
+
         /// <summary>The rule from its declarations, or null (reported) when it lacks a family or a usable source.</summary>
         internal static CssFontFace Parse(CssSyntax syntax, CssRuleSyntax rule, Diagnostics diagnostics)
         {
@@ -40,6 +55,7 @@ namespace BlazorNative.Css
             CssFontSource[] sources = null;
             (int min, int max) = (400, 400);
             bool italic = false;
+            FontDisplay display = FontDisplay.Auto;
             foreach (CssDeclarationSyntax declaration in rule.Declarations)
             {
                 ReadOnlySpan<char> name = syntax.Value(declaration.Name);
@@ -53,7 +69,9 @@ namespace BlazorNative.Css
                     valid = Weights(syntax, start, end, ref min, ref max);
                 else if (name.Equals("font-style", StringComparison.OrdinalIgnoreCase))
                     valid = Style(syntax, start, end, ref italic);
-                else if (!name.Equals("font-display", StringComparison.OrdinalIgnoreCase))
+                else if (name.Equals("font-display", StringComparison.OrdinalIgnoreCase))
+                    valid = end - start == 1 && syntax.Tokens[start].Kind == CssTokenKind.Ident && Enum.TryParse(syntax.Value(start), ignoreCase: true, out display);
+                else
                 {
                     diagnostics.Warn(syntax.Locate(declaration.Name), $"@font-face descriptor '{name}' is not supported; ignored");
                     continue;
@@ -66,7 +84,7 @@ namespace BlazorNative.Css
                 diagnostics.Warn(location, $"@font-face without {(family == null ? "a font-family" : "a usable src")}; ignored");
                 return null;
             }
-            return new CssFontFace(family, sources, min, max, italic, location);
+            return new CssFontFace(family, sources, min, max, italic, location) { Display = display };
         }
 
         private static (int Start, int End) Trim(CssSyntax syntax, int start, int end)

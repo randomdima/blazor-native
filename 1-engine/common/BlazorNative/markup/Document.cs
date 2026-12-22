@@ -177,6 +177,9 @@ namespace BlazorNative.Dom
         /// </summary>
         internal int SheetElementsVersion { get; set; }
 
+        /// <summary>Called with each <c>link</c> element that enters the document's tree (<see cref="DocumentLoader.PrepareSheets"/>).</summary>
+        internal Action<Element> LinkConnected { get; set; }
+
         /// <summary>Whether an element of the document ever had a shadow root attached: dirty marks and style walk the flat tree from then on.</summary>
         public bool HasShadowRoots { get; internal set; }
 

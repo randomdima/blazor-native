@@ -248,7 +248,7 @@ namespace BlazorNative.Dom
             else
                 LastChild = child;
             ChildrenChanged();
-            SheetElementsMayChange(child);
+            SheetElementsMayChange(child, inserted: true);
             (child as Element)?.HasMayChange();
             if (OwnerDocument.HasShadowRoots)
                 ShadowAssignmentsMayChange(child);
@@ -394,8 +394,12 @@ namespace BlazorNative.Dom
                 FirstChild = child;
             LastChild = child;
             ChildrenChanged();
-            if (child is Element { Tag: KnownAtoms.Style or KnownAtoms.Link })
+            if (child is Element { Tag: KnownAtoms.Style or KnownAtoms.Link } sheet)
+            {
                 OwnerDocument.SheetElementsVersion++;
+                if (sheet.Tag == KnownAtoms.Link)
+                    OwnerDocument.LinkConnected?.Invoke(sheet);
+            }
             child.Flags = NodeFlags.StyleDirty | NodeFlags.LayoutDirty | NodeFlags.PaintDirty;
             Flags |= NodeFlags.ChildStyleDirty | NodeFlags.ChildLayoutDirty;
         }
@@ -448,16 +452,24 @@ namespace BlazorNative.Dom
         /// <paramref name="child"/>, linked into or out of the document's own tree (not a shadow tree's or a detached one's),
         /// is or holds a <c>style</c> or <c>link</c> element.
         /// </summary>
-        private void SheetElementsMayChange(Node child)
+        /// <remarks>An inserted <c>link</c> is told to <see cref="Document.LinkConnected"/>.</remarks>
+        private void SheetElementsMayChange(Node child, bool inserted = false)
         {
             if (child is not Element element || !InDocumentTree())
                 return;
+            bool counted = false;
+            Action<Element> linkConnected = inserted ? OwnerDocument.LinkConnected : null;
             for (Node node = element; node != null; node = FlatTree.NextInShadow(node, element))
             {
-                if (node is Element { Tag: KnownAtoms.Style or KnownAtoms.Link })
+                if (node is Element { Tag: KnownAtoms.Style or KnownAtoms.Link } sheet)
                 {
-                    OwnerDocument.SheetElementsVersion++;
-                    return;
+                    if (!counted)
+                        OwnerDocument.SheetElementsVersion++;
+                    counted = true;
+                    if (linkConnected == null)
+                        return;
+                    if (sheet.Tag == KnownAtoms.Link)
+                        linkConnected(sheet);
                 }
             }
         }

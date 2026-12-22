@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using BlazorNative.Dom;
+using BlazorNative.Html;
 using BlazorNative.Images;
 using BlazorNative.Layout;
 using BlazorNative.Paint;
@@ -25,6 +26,9 @@ public class AsyncResourceTests
 
         public HashSet<string> Immediate { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Files served as they are (fonts), beside the text ones.</summary>
+        public Dictionary<string, byte[]> Binary { get; } = new(StringComparer.Ordinal);
+
         public string[] Asked => [.. _asked];
 
         public bool Asynchronous => true;
@@ -43,6 +47,8 @@ public class AsyncResourceTests
             _asked.Enqueue(location);
             if (!Immediate.Contains(location))
                 await Gate(location).Task.WaitAsync(cancellation);
+            if (Binary.TryGetValue(location, out byte[] bytes))
+                return new ResourceResponse(location, bytes);
             return files.TryGetValue(location, out string text)
                 ? new ResourceResponse(location, Encoding.UTF8.GetBytes(text)) { ContentType = "text/plain" }
                 : throw new FileNotFoundException($"{location}: HTTP 404", location);
@@ -186,5 +192,96 @@ public class AsyncResourceTests
         await fetched.WhenSettled();
         Assert.Equal(0, fetched.Pending);
         Assert.Throws<IOException>(() => fetched.Load("b.css", Base));
+    }
+
+    /// <summary>
+    /// A sheet whose link the parser meets is fetched and parsed then, on the thread pool, into the document's atoms
+    /// (Web-Pages-Plan.md WE32): the view takes it parsed, with what its parse reported; a link with a <c>media</c> is read
+    /// as before, and so is a link that enters the tree later, which is prepared too.
+    /// </summary>
+    [Fact]
+    public async Task ASheetIsParsedAsTheParserMeetsItsLink()
+    {
+        var port = new GatedPort(new()
+        {
+            [Base + "a.css"] = ".ahead, .parsed-ahead { color: rgb(1, 2, 3); } p { colour: red; }",
+            [Base + "print.css"] = "p { color: rgb(4, 5, 6); }",
+            [Base + "late.css"] = ".later, .parsed-later { background-color: rgb(7, 8, 9); }",
+        });
+        port.Immediate.UnionWith([Base + "a.css", Base + "print.css", Base + "late.css"]);
+        var fetched = new FetchedResources(port);
+        var parser = new HtmlDocumentParser("page.html");
+        Document document = parser.Document;
+        DocumentLoader.PrepareSheets(document, Base + "page.html", fetched);
+        parser.Append("<!DOCTYPE html><html><head><link rel=stylesheet href=a.css><link rel=stylesheet href=print.css media=print></head><body><p id=p class=\"ahead later\">text</p>");
+        parser.Run();
+        await Until(() => document.Atoms.Find("parsed-ahead") != AtomTable.None);   // parsed before the parser ended, by no reader
+        Assert.Equal([Base + "a.css"], port.Asked);
+
+        Element link = document.CreateElement("link");
+        link.SetAttribute("rel", "stylesheet");
+        link.SetAttribute("href", "late.css");
+        document.DocumentElement!.FirstElementChild!.AppendChild(link);
+        await Until(() => document.Atoms.Find("parsed-later") != AtomTable.None);
+        parser.Append("</body></html>");
+        parser.Close();
+        parser.Run();
+
+        var diagnostics = new Diagnostics();
+        DocumentView view = (await DocumentLoader.LoadAsync(Base + "page.html", document, TextPorts.Vendored, fetched, diagnostics).WaitAsync(TimeSpan.FromSeconds(10)))!;
+        view.Update(400, 300);
+        Element p = view.Document.GetElementById("p")!;
+        Assert.Equal(0x010203FFu, p.Style!.Color.Rgba);
+        Assert.Equal(0x070809FFu, p.Style!.BackgroundColor.Rgba);
+        Assert.Equal([Base + "a.css", Base + "late.css", Base + "print.css"], port.Asked);
+        Assert.Single(Messages(diagnostics), m => m.Contains("colour"));
+    }
+
+    /// <summary>
+    /// A <c>font-display: swap</c> face does not hold the first view back: its text is laid out with the fallback, and the
+    /// face swapped in once it arrives; an <c>auto</c> face is waited for, as before (CSS Fonts 4 §4.9).
+    /// </summary>
+    [Fact]
+    public async Task ASwapFaceIsDrawnWithAFallbackUntilItArrives()
+    {
+        var port = new GatedPort(new()
+        {
+            [Base + "a.css"] = """
+                @font-face { font-family: Swapped; src: url(swap.ttf); font-weight: 900; font-display: swap; }
+                @font-face { font-family: Awaited; src: url(block.ttf); font-weight: 900; }
+                """,
+        });
+        byte[] icons = File.ReadAllBytes(Repository.ReferencePages("fa-solid-900.ttf"));
+        port.Binary[Base + "swap.ttf"] = icons;
+        port.Binary[Base + "block.ttf"] = icons;
+        port.Immediate.Add(Base + "a.css");                                 // ends before the loader first looks: read all the same
+        var diagnostics = new Diagnostics();
+        const string Icons = "\uf015\uf007\uf015";
+        Task<DocumentView> loading = DocumentLoader.LoadAsync(Base + "page.html", $"""
+            <!DOCTYPE html>
+            <html><head><link rel="stylesheet" href="a.css" /></head><body><span id="s" style="font-family: Swapped, Liberation Mono; font-weight: 900">{Icons}</span></body></html>
+            """, TextPorts.Vendored, port, diagnostics);
+        await Until(() => port.Asked.Contains(Base + "swap.ttf") && port.Asked.Contains(Base + "block.ttf"), () => $"{string.Join(", ", port.Asked)}; {loading.Status}");
+        await Task.Delay(50);
+        Assert.False(loading.IsCompleted);                                  // the auto face is waited for
+        port.Release(Base + "block.ttf");
+        DocumentView view = await loading.WaitAsync(TimeSpan.FromSeconds(10));   // the swap face is not
+        view.Update(640, 400);
+        Assert.Equal("Awaited 900", Assert.Single(Assert.IsType<BlazorNative.Text.FontScope>(view.Layout.Text).Faces).ToString());
+        Element span = view.Document.GetElementById("s")!;
+        float fallback = view.Layout.BoxOf(span).Width;
+        Assert.DoesNotContain(Messages(diagnostics), m => m.Contains("Swapped"));   // on its way, not missing
+
+        port.Release(Base + "swap.ttf");
+        await Until(() => { view.Update(640, 400); return view.Layout.Text is BlazorNative.Text.FontScope { Faces.Count: 2 }; });
+        Assert.NotEqual(fallback, view.Layout.BoxOf(span).Width);
+    }
+
+    private static List<string> Messages(Diagnostics diagnostics)
+    {
+        var messages = new List<string>();
+        foreach (Diagnostic diagnostic in diagnostics)
+            messages.Add(diagnostic.Message);
+        return messages;
     }
 }

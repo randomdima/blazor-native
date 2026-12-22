@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Images;
@@ -119,6 +120,14 @@ namespace BlazorNative
         }
 
         private int _facesCheckedAt = -1;
+        private Task _facesSwapped;
+
+        /// <summary>
+        /// The view's text port was made from the faces in at its port's <paramref name="version"/>; those drawn with a
+        /// fallback until <paramref name="swapped"/> completes (<c>font-display: swap</c>) are swapped in together then, in
+        /// one layout, not one a face (<see cref="DocumentLoader.LoadAsync(string, Document, ITextPort, IResourcePort, Diagnostics, CancellationToken)"/>).
+        /// </summary>
+        internal void FacesRead(int version, Task swapped) => (_facesCheckedAt, _facesSwapped) = (version, swapped);
 
         /// <summary>
         /// The document's <c>@font-face</c> faces brought up to date after its sheets changed, or a resource arrived while
@@ -128,6 +137,8 @@ namespace BlazorNative
         /// <remarks>The text port the view was made with is taken as right for the sheets of the first refresh.</remarks>
         private bool RefreshFaces(bool sheetsChanged)
         {
+            if (!sheetsChanged && _facesSwapped is { IsCompleted: false })
+                return false;
             int version = Sheets.Resources.Version;
             bool first = _facesCheckedAt < 0;
             if (first || (!sheetsChanged && version == _facesCheckedAt) || (!sheetsChanged && !HasFontFaces(Sheets.List)))

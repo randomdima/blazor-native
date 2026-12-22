@@ -50,6 +50,7 @@ namespace BlazorNative.Text
 
         private static Font LoadFirst(TextPort port, CssFontFace rule, string location, IResourcePort resources, Diagnostics diagnostics)
         {
+            bool pending = false;
             foreach (CssFontSource source in rule.Sources)
             {
                 if (source.IsLocal)
@@ -70,13 +71,19 @@ namespace BlazorNative.Text
                     if (font != null)
                         return port.LoadedFaces[key] = font;
                 }
+                catch (ResourcePendingException)
+                {
+                    pending = true;                 // read again when it arrives (DocumentView.RefreshFaces)
+                    continue;
+                }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or UriFormatException or ArgumentException or NotSupportedException)
                 {
                     error = e.Message;
                 }
                 diagnostics.Warn(rule.Location, $"@font-face '{rule.Family}': {source.Url}: {error.TrimEnd('.')}; the next source is tried");
             }
-            diagnostics.Warn(rule.Location, $"@font-face '{rule.Family}': no source loaded; the family is not defined");
+            if (!pending)
+                diagnostics.Warn(rule.Location, $"@font-face '{rule.Family}': no source loaded; the family is not defined");
             return null;
         }
 
