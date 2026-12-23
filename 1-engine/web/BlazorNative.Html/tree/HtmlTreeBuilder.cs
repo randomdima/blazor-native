@@ -354,6 +354,16 @@ namespace BlazorNative.Html
         }
 
         /// <summary>Flush pending text (§13.2.6.1): appended to a text node just before its place, or inserted as a new one.</summary>
+        /// <summary>Lets go of the text buffers once the document is parsed (Memory-Plan.md ME4); the tokenizer's are its own.</summary>
+        internal long HeldCapacity => _pendingText.Capacity + _tableText.Capacity + _fake.TextBuffer.Length;
+
+        public void Release()
+        {
+            _pendingText.Clear().Capacity = 0;
+            _tableText.Clear().Capacity = 0;
+            _fake.Release();
+        }
+
         public void FlushPendingText()
         {
             if (_pendingText.Length == 0)

@@ -101,10 +101,15 @@ namespace BlazorNative.Html
         private readonly AtomTable _atoms;
         private readonly HtmlToken _token = new HtmlToken();
 
-        private char[] _chars = new char[4096];
+        private const int InitialCapacity = 4096;
+
+        // The input from _dropped on: positions in the fields are in _chars, those the class takes and gives (Position,
+        // Limit, Insert's) count from the input's start (DropConsumed).
+        private char[] _chars = new char[InitialCapacity];
         private int _length;
         private int _position;
         private int _limit = int.MaxValue;
+        private int _dropped;
         private bool _closed;
         private bool _lastWasCr;
 
@@ -147,7 +152,7 @@ namespace BlazorNative.Html
         public int ErrorCount { get; private set; }
 
         /// <summary>Where the next token begins: the insertion point <c>document.write</c> inserts at.</summary>
-        public int Position => _position;
+        public int Position => _dropped + _position;
 
         /// <summary>
         /// Where reading stops as if the input had run dry: a <c>document.write</c>'s insertion point, which the parser
@@ -155,8 +160,8 @@ namespace BlazorNative.Html
         /// </summary>
         public int Limit
         {
-            get => _limit;
-            set => _limit = value;
+            get => _limit == int.MaxValue ? int.MaxValue : _dropped + _limit;
+            set => _limit = value == int.MaxValue ? int.MaxValue : value - _dropped;
         }
 
         /// <summary>Appends <paramref name="text"/> to the input, CR and CR LF made LF (a CR LF split between two appends too).</summary>
@@ -174,6 +179,7 @@ namespace BlazorNative.Html
         /// </summary>
         public int Insert(int at, ReadOnlySpan<char> text)
         {
+            at -= _dropped;
             if (at < _position || at > _length)
                 throw new ArgumentOutOfRangeException(nameof(at));
             bool cr = false;
@@ -183,18 +189,18 @@ namespace BlazorNative.Html
             Array.Copy(_chars, at, _chars, at + count, _length - at);
             normalized.AsSpan(0, count).CopyTo(_chars.AsSpan(at));
             _length += count;
-            return at + count;
+            return _dropped + at + count;
         }
 
         /// <summary>The end of the input: what is still unread is read to its end-of-file token.</summary>
         public void Close() => _closed = true;
 
-        /// <summary>Whether the first <paramref name="count"/> characters are <paramref name="other"/>'s.</summary>
+        /// <summary>Whether the first <paramref name="count"/> characters are <paramref name="other"/>'s; false once either dropped any (<see cref="DropConsumed"/>).</summary>
         public bool SameAs(HtmlTokenizer other, int count)
-            => count <= _length && count <= other._length && _chars.AsSpan(0, count).SequenceEqual(other._chars.AsSpan(0, count));
+            => _dropped == 0 && other._dropped == 0 && count <= _length && count <= other._length && _chars.AsSpan(0, count).SequenceEqual(other._chars.AsSpan(0, count));
 
         /// <summary>The characters from <paramref name="start"/> on.</summary>
-        public ReadOnlySpan<char> Rest(int start) => _chars.AsSpan(start, _length - start);
+        public ReadOnlySpan<char> Rest(int start) => _chars.AsSpan(start - _dropped, _length - (start - _dropped));
 
         /// <summary>
         /// Replaces the characters from <paramref name="at"/> on, unread, with <paramref name="text"/>: the parser decoded
@@ -202,6 +208,7 @@ namespace BlazorNative.Html
         /// </summary>
         public void ReplaceRest(int at, ReadOnlySpan<char> text)
         {
+            at -= _dropped;
             if (at < _position || at > _length)
                 throw new ArgumentOutOfRangeException(nameof(at));
             _length = at;
@@ -210,10 +217,54 @@ namespace BlazorNative.Html
             _length += Normalize(text, _chars.AsSpan(_length), ref _lastWasCr);
         }
 
+        /// <summary>Consumed input dropped below this many characters is not worth the copy.</summary>
+        private const int MinDropped = 16384;
+
+        /// <summary>
+        /// Forgets the input read so far, between tokens, once it is at least as long as what is still unread (so each
+        /// character is copied a bounded number of times), and makes the buffer smaller where it is mostly empty. For the
+        /// parser where nothing will read the consumed input again: no insertion point lies before <see cref="Position"/>,
+        /// and an encoding no longer tentative compares nothing (<see cref="SameAs"/>).
+        /// </summary>
+        /// <remarks>Without it the buffer held the whole document for the parser's life (Memory-Plan.md ME4).</remarks>
+        public void DropConsumed()
+        {
+            int consumed = Math.Min(_position, _length);
+            int unread = _length - consumed;
+            if (consumed < MinDropped || consumed < unread)
+                return;
+            int capacity = _chars.Length > 4 * Math.Max(unread, InitialCapacity) ? Math.Max(2 * unread, InitialCapacity) : _chars.Length;
+            char[] into = capacity == _chars.Length ? _chars : new char[capacity];
+            Array.Copy(_chars, consumed, into, 0, unread);
+            _chars = into;
+            _dropped += consumed;
+            _position -= consumed;
+            _length = unread;
+            if (_limit != int.MaxValue)
+                _limit -= consumed;
+        }
+
+        /// <summary>
+        /// Lets go of every buffer once the document is parsed: nothing reads on after the end-of-file token, and a
+        /// <c>document.write</c> then opens a new document (Memory-Plan.md ME4).
+        /// </summary>
+        /// <summary>The characters the input's, the token's and the gathering buffers can hold now.</summary>
+        internal long HeldCapacity => _chars.Length + _token.TextBuffer.Length + _value.Capacity + _temporary.Capacity;
+
+        public void Release()
+        {
+            _dropped += _length;
+            (_chars, _length, _position) = ([], 0, 0);
+            _limit = int.MaxValue;
+            _token.Release();
+            _value.Clear().Capacity = 0;
+            _temporary.Clear().Capacity = 0;
+        }
+
         private void EnsureSpace(int count)
         {
             if (_length + 2 * count > _chars.Length)
-                Array.Resize(ref _chars, Math.Max(_chars.Length * 2, _length + 2 * count));
+                Array.Resize(ref _chars, Math.Max(Math.Max(_chars.Length * 2, InitialCapacity), _length + 2 * count));
         }
 
         private static int Normalize(ReadOnlySpan<char> text, Span<char> into, ref bool lastWasCr)
@@ -353,7 +404,7 @@ namespace BlazorNative.Html
         {
             HtmlToken token = _token;
             if (token.TextLength == token.TextBuffer.Length)
-                Array.Resize(ref token.TextBuffer, token.TextBuffer.Length * 2);
+                Array.Resize(ref token.TextBuffer, Math.Max(token.TextBuffer.Length * 2, 16));
             token.TextBuffer[token.TextLength++] = c;
         }
 

@@ -107,6 +107,9 @@ namespace BlazorNative.Html
 
         public bool IsDone => _done;
 
+        /// <summary>The characters (and bytes) the parser's buffers can hold now, for tests of what it keeps.</summary>
+        internal long HeldCapacity => _tokenizer.HeldCapacity + _builder.HeldCapacity + _decoded.Length + _bytes.Length;
+
         /// <summary>Appends text, already decoded: the input is then text, its encoding the caller's.</summary>
         public void Append(ReadOnlySpan<char> text)
         {
@@ -263,6 +266,10 @@ namespace BlazorNative.Html
             _tokenizer.Limit = int.MaxValue;
             HtmlParseStatus status = Parse(nested: false);
             _builder.FlushPendingText();
+            if (_done)
+                Release();
+            else if (EncodingCertain)
+                _tokenizer.DropConsumed();
             return status;
         }
 
@@ -326,6 +333,19 @@ namespace BlazorNative.Html
             _tokenizer.Limit = limit;
             _builder.FlushPendingText();
             return true;
+        }
+
+        /// <summary>
+        /// Every buffer let go once the document is parsed: the input, the decoder's, the tokenizer's and the tree builder's.
+        /// A caller that keeps the parser (a browser's page, for <c>document.write</c>) kept them all for the document's
+        /// life: 2–6.6 MB a document on GitHub, Wikipedia and YouTube (Memory-Plan.md §9).
+        /// </summary>
+        private void Release()
+        {
+            _tokenizer.Release();
+            _builder.Release();
+            _decoded = [];
+            ForgetBytes();
         }
 
         /// <summary>The token loop: to the input's end, or (<paramref name="nested"/>, a write's) to the insertion point.</summary>

@@ -138,6 +138,80 @@ public class HtmlParserTests
         Assert.True(parser.IsDone);
     }
 
+    /// <summary>Memory-Plan ME4: the parser kept its whole input and its largest token in its buffers for the document's life.</summary>
+    [Fact]
+    public void AParsedDocumentsBuffersAreLetGo()
+    {
+        string script = "<script>" + new string('s', 300_000) + "</script>";
+        string markup = "<!DOCTYPE html><body>" + script + string.Concat(Enumerable.Repeat("<p class=a>some text &amp; more</p>", 20_000));
+        var parser = new HtmlDocumentParser();
+        parser.Append(Encoding.UTF8.GetBytes(markup));
+        Assert.True(parser.HeldCapacity > markup.Length, $"{parser.HeldCapacity}");
+        parser.Close();
+        Assert.Equal(HtmlParseStatus.Done, parser.Run());
+        Assert.True(parser.HeldCapacity < 1024, $"{parser.HeldCapacity} characters held after the parse");
+        Assert.Equal(20_001, Tags(Body(parser.Document)).Count);
+        Assert.False(parser.Write("late"));
+    }
+
+    /// <summary>
+    /// Memory-Plan ME4: input that arrives in pieces is dropped once read, the buffer bounded by the pieces, not the
+    /// document; scripts that write at their insertion point between drops give the tree a whole parse gives.
+    /// </summary>
+    [Fact]
+    public void ConsumedInputIsDroppedAndWritesStillInsertAtTheirPoint()
+    {
+        var markup = new StringBuilder("<!DOCTYPE html><body>");
+        for (int i = 0; i < 2_000; i++)
+            markup.Append("<p id=p").Append(i).Append(">paragraph ").Append(i).Append(" with some text</p>").Append(i % 100 == 0 ? $"<script>w{i}</script>" : "");
+        string text = markup.ToString();
+
+        Document whole = Parse(text, piece: text.Length, paused: false, out _);
+        foreach (bool paused in new[] { false, true })
+        {
+            Document pieces = Parse(text, piece: 4096, paused, out long held);
+            Assert.Equal(HtmlSerializer.Serialize(whole.DocumentElement!), HtmlSerializer.Serialize(pieces.DocumentElement!));
+            Assert.NotNull(pieces.GetElementById("written1900"));
+            Assert.True(held < 64 * 1024, $"{held} characters held at most while parsing {text.Length}");
+        }
+
+        // paused: each script waits for the caller (an external script's way), which writes between BeginScript and EndScript.
+        static Document Parse(string text, int piece, bool paused, out long held)
+        {
+            var parser = new HtmlDocumentParser { Scripting = true };
+            if (!paused)
+                parser.ScriptReached = script => parser.Write(Written(script));
+            held = 0;
+            for (int at = 0; at < text.Length; at += piece)
+            {
+                parser.Append(text.AsSpan(at, Math.Min(piece, text.Length - at)));
+                RunToInput(parser);
+                held = Math.Max(held, parser.HeldCapacity);
+            }
+            parser.Close();
+            Assert.Equal(HtmlParseStatus.Done, RunToInput(parser));
+            return parser.Document;
+        }
+
+        static HtmlParseStatus RunToInput(HtmlDocumentParser parser)
+        {
+            HtmlParseStatus status;
+            while ((status = parser.Run()) == HtmlParseStatus.Script)
+            {
+                Element script = parser.BeginScript();
+                Assert.True(parser.Write(Written(script)));
+                parser.EndScript();
+            }
+            return status;
+        }
+
+        static string Written(Element script)
+        {
+            string name = ((TextNode)script.FirstChild!).Data;
+            return $"<span id=written{name[1..]}>{name}</span>";
+        }
+    }
+
     [Fact]
     public void WhatArrivesAfterAStylePassIsMarkedForIt()
     {

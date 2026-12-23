@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME3 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME3 and ME4 done (§9).
 
 ## 1. Problem
 
@@ -230,3 +230,26 @@ The score is within noise at a load average of 3–6. The browser's own share of
 | Bytes reachable from `Diagnostics` | 7,685 KiB in 31,833 objects | 208 KiB in 703 objects |
 
 Expected −7 to −8 MB; measured −7.3 MB.
+
+### ME4: the HTML parser lets go (2026-12-23)
+
+**What changed** (`1-engine/web/BlazorNative.Html`):
+- **Consumed input dropped while parsing.** After each `Run` that does not finish the document, once the encoding is certain, the tokenizer forgets the input read so far (`HtmlTokenizer.DropConsumed`). It does so between tokens, once the consumed part is at least 16,384 characters and at least as long as what is still unread, so each character is copied a bounded number of times. The buffer is made smaller where it is mostly empty. Positions the tokenizer gives and takes (`Position`, `Limit`, `Insert`'s) still count from the input's start, so insertion points and `document.write` are unaffected. While the encoding is tentative nothing is dropped: a `meta` changing it compares everything read so far.
+- **Every buffer released at the end.** Once the document is parsed (`IsDone`), the parser lets go of the tokenizer's input, its token's text and attribute values, its gathering builders, the tree builder's pending and table text and its own decoded characters and kept bytes (`HtmlDocumentParser.Release`). Nothing reads on after the end-of-file token, and `Write` then returns false, as before.
+- **The browser needs no change.** What a parser kept after the parse is now 2–3 KiB, so `PageScripting` keeping its parser for `document.write` costs nothing worth a change there.
+
+**Tests** (both failed without the change, at 4.6 M characters held after a parse and 131,663 at most while parsing 88,229 in pieces):
+- `HtmlParserTests.AParsedDocumentsBuffersAreLetGo`: a 1 MB document with a 300,000-character script holds under 1,024 characters after the parse.
+- `ConsumedInputIsDroppedAndWritesStillInsertAtTheirPoint`: a document in 4,096-character pieces, with scripts that write at their insertion point, both run at once and paused (`BeginScript`, `Write`, `EndScript`), gives the tree a whole parse gives, and holds under 64 K characters at any point.
+
+html5lib-tests are at their baseline (tokenizer 7,032 of 7,032, tree construction 1,788 of 1,792, chunked 1,596 of 1,600). `parse-bench.cs`, alternated twice at a load average of 5–10: allocations the same (3.2 MB text, 3.6 MB bytes in pieces), times within noise (text 5.25 and 7.15 ms against 7.22 and 7.10; pieces 4.94 and 5.23 against 6.48 and 3.25).
+
+**Measured** in the browser at `e5ec079`, headless, a heap dump at 40 s: the bytes reachable from the pages' `HtmlDocumentParser` objects (with ME3 before, and with ME4 after; packages packed from the change in a private worktree):
+
+| Page | Before | After |
+|---|---|---|
+| YouTube (8 parsers) | 11,347 KiB | 18 KiB |
+| GitHub | 1,676 KiB | 3 KiB |
+| Wikipedia, World War II | 4,420 KiB | 3 KiB |
+
+Expected −2 to −6.6 MB a document; measured −1.6 to −4.4 MB a document, −11 MB on YouTube's eight.

@@ -65,6 +65,14 @@ namespace BlazorNative.Html
             AttributeValues[AttributeCount++] = value;
         }
 
+        /// <summary>Lets go of the text and values the last token held, once the document is parsed.</summary>
+        public void Release()
+        {
+            (TextBuffer, TextStart, TextLength) = ([], 0, 0);
+            Array.Clear(AttributeValues);
+            (AttributeCount, Data, PublicId, SystemId) = (0, null, null, null);
+        }
+
         /// <summary>Makes this a start or end tag named <paramref name="name"/> with no attributes, as the tree builder's own tokens are.</summary>
         public HtmlToken AsTag(HtmlTokenKind kind, int name)
         {
