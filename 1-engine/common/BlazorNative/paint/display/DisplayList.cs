@@ -229,9 +229,13 @@ namespace BlazorNative.Paint
 
         internal void TransformsWereRewritten() => TransformsRewritten++;
 
+        /// <summary>Paints in a row in which some side array held more than four times what it used (<see cref="GiveBack"/>).</summary>
+        private int _oversizedPaints;
+
         public void Clear()
         {
             Painted++;
+            GiveBack();
             Commands.Clear();
             Partitions.Clear();
             Borders.Clear();
@@ -247,6 +251,33 @@ namespace BlazorNative.Paint
             Transforms.Clear();
             _transforms.Clear();
             Frames.Clear();
+        }
+
+        /// <summary>
+        /// Lets the side arrays shrink after a document does (Tech-Debt S62): once some list has held more than four times what
+        /// it used for 8 paints in a row, each such list falls to twice its last use. Kept at their largest otherwise, so a
+        /// frame allocates nothing (Design.md §3.2).
+        /// </summary>
+        private void GiveBack()
+        {
+            const int Floor = 64, Paints = 8;
+            bool oversized = Oversized(Commands) || Oversized(Partitions) || Oversized(Borders) || Oversized(Gradients) || Oversized(Shadows)
+                || Oversized(Stops) || Oversized(Tilings) || Oversized(Runs) || Oversized(Glyphs) || Oversized(HitRegions) || Oversized(Transforms)
+                || Oversized(RoundedClips) || Oversized(Frames);
+            _oversizedPaints = oversized ? _oversizedPaints + 1 : 0;
+            if (_oversizedPaints < Paints)
+                return;
+            _oversizedPaints = 0;
+            Shrink(Commands); Shrink(Partitions); Shrink(Borders); Shrink(Gradients); Shrink(Shadows); Shrink(Stops); Shrink(Tilings);
+            Shrink(Runs); Shrink(Glyphs); Shrink(HitRegions); Shrink(Transforms); Shrink(RoundedClips); Shrink(Frames);
+
+            static bool Oversized<T>(List<T> list) => list.Capacity > Floor && list.Capacity > 4 * list.Count;
+
+            static void Shrink<T>(List<T> list)
+            {
+                if (Oversized(list))
+                    list.Capacity = Math.Max(2 * list.Count, Floor);
+            }
         }
 
         /// <summary>

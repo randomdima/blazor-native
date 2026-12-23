@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Images;
@@ -228,7 +229,7 @@ namespace BlazorNative.Layout
                     childBox.TablePart = PartOf(display);
                     AddChildren(childBox, child, lastOrdinal);
                 }
-                if (kind == BoxKind.Inline && childBox.Children.Exists(IsInFlowBlock))
+                if (kind == BoxKind.Inline && Any(childBox.Children, IsInFlowBlock))
                     SplitAroundBlocks(children, childBox);
                 else
                     children.Add(childBox);
@@ -257,7 +258,7 @@ namespace BlazorNative.Layout
         {
             _split.Clear();
             _split.AddRange(inline.Children);
-            inline.Children.Clear();
+            inline.ClearChildren();
             inline.FloatsInside = false;
             children.Add(inline);
             LayoutBox part = inline;
@@ -345,7 +346,7 @@ namespace BlazorNative.Layout
             bool hasBlocks = children.Exists(IsInFlowBlock);
             if (!hasBlocks)
             {
-                if (!MakesNoLine(children))
+                if (!MakesNoLine(CollectionsMarshal.AsSpan(children)))
                 {
                     if (box.Kind == BoxKind.Block)
                         box.Kind = BoxKind.InlineContainer;
@@ -798,14 +799,14 @@ namespace BlazorNative.Layout
                 Adopt(box, child);
             }
             Flush(box, run);
-            SortByOrder(box.Children);
+            SortByOrder(box.ChildrenToReorder);
         }
 
         // Scratch for SortByOrder: each item's order above its position, so the sort is stable without allocating.
         private long[] _orderKeys = new long[16];
         private LayoutBox[] _orderItems = new LayoutBox[16];
 
-        private void SortByOrder(List<LayoutBox> items)
+        private void SortByOrder(Span<LayoutBox> items)
         {
             int previous = int.MinValue;
             bool sorted = true;
@@ -817,7 +818,7 @@ namespace BlazorNative.Layout
             }
             if (sorted)
                 return;
-            int count = items.Count;
+            int count = items.Length;
             if (_orderKeys.Length < count)
             {
                 _orderKeys = new long[Math.Max(count, 2 * _orderKeys.Length)];
@@ -840,11 +841,21 @@ namespace BlazorNative.Layout
         /// <summary>A block box in flow, whatever its content (blocks, or lines of inline content).</summary>
         private static bool IsInFlowBlock(LayoutBox box) => box.Kind is BoxKind.Block or BoxKind.InlineContainer && !PositionedLayout.IsOutOfFlow(box);
 
+        private static bool Any(ReadOnlySpan<LayoutBox> boxes, Predicate<LayoutBox> test)
+        {
+            foreach (LayoutBox box in boxes)
+            {
+                if (test(box))
+                    return true;
+            }
+            return false;
+        }
+
         private void Flush(LayoutBox box, List<LayoutBox> run)
         {
             if (run.Count == 0)
                 return;
-            if (!MakesNoLine(run))
+            if (!MakesNoLine(CollectionsMarshal.AsSpan(run)))
             {
                 LayoutBox anonymous = Rent(BoxKind.InlineContainer, null, box.Style);
                 Adopt(anonymous, run);
@@ -879,7 +890,7 @@ namespace BlazorNative.Layout
         {
             counters.Adopted();
             child.Parent = parent;
-            parent.Children.Add(child);
+            parent.AddChild(child);
             if (child.FloatsInside || FloatContext.IsFloat(child))
                 parent.FloatsInside = true;
         }
@@ -890,14 +901,14 @@ namespace BlazorNative.Layout
         /// such text (CSS 2.1 §9.4.2: a line of them is zero-height; Chromium makes none, as for the <c>blazor-focus-on-navigate</c>
         /// element FocusOnNavigate renders, or for <c>content: ""</c>). A list marker makes one, empty or not, as in Chromium.
         /// </summary>
-        private static bool MakesNoLine(List<LayoutBox> run)
+        private static bool MakesNoLine(ReadOnlySpan<LayoutBox> run)
         {
             foreach (LayoutBox box in run)
             {
                 if (PositionedLayout.IsOutOfFlow(box))
                     continue;
                 if (box.Kind == BoxKind.Inline && box.Element != null && box.Generated != PseudoElement.Marker && !HasInlineEdges(box.Style)
-                    && !box.Children.Exists(PositionedLayout.IsOutOfFlow) && MakesNoLine(box.Children))
+                    && !Any(box.Children, PositionedLayout.IsOutOfFlow) && MakesNoLine(box.Children))
                     continue;
                 if (box.Kind != BoxKind.Text)
                     return false;

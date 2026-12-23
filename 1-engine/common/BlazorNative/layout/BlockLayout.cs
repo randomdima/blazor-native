@@ -189,20 +189,20 @@ namespace BlazorNative.Layout
             }
             if (box.HasEllipses)
             {
-                foreach (ref TextFragment ellipsis in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(box.EllipsisList))
+                foreach (ref TextFragment ellipsis in box.EllipsesToMove)
                     ellipsis = ellipsis with { Rect = ellipsis.Rect with { Y = ellipsis.Rect.Y + dy } };
             }
             if (box.FirstBaseline >= 0)
                 box.FirstBaseline += dy;
             if (box.LastBaseline >= 0)
                 box.LastBaseline += dy;
-            box.Memo.Last.Pass = box.Memo.Sizing.Pass = 0;
+            box.ForgetContentLayouts();
 
             static void MoveInline(LayoutBox item, int dy)
             {
                 if (item.Kind == BoxKind.Text)
                 {
-                    foreach (ref TextFragment fragment in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(item.FragmentList))
+                    foreach (ref TextFragment fragment in item.FragmentsToMove)
                         fragment = fragment with { Rect = fragment.Rect with { Y = fragment.Rect.Y + dy } };
                     return;
                 }
@@ -211,7 +211,7 @@ namespace BlazorNative.Layout
                     item.Y += dy;
                     return;
                 }
-                foreach (ref LayoutRect piece in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(item.PieceList))
+                foreach (ref LayoutRect piece in item.PiecesToMove)
                     piece = piece with { Y = piece.Y + dy };
                 foreach (LayoutBox child in item.Children)
                 {
@@ -236,7 +236,7 @@ namespace BlazorNative.Layout
             box.CollapsedTop = default(CollapsedMargin).With(box.MarginTop);
             box.CollapsedBottom = default(CollapsedMargin).With(box.MarginBottom);
             LayoutContentAndHeight(box, content, containingHeight, forcedHeight, sizing);
-            if (box.Kind == BoxKind.Block && box.Children.Count == 0 && Resolve(box.Style.Height, containingHeight) == null)
+            if (box.Kind == BoxKind.Block && box.Children.Length == 0 && Resolve(box.Style.Height, containingHeight) == null)
                 box.CollapsesThrough = box.Height == 0 && !EstablishesContext(box);
             if (box.CollapsesThrough)
                 box.CollapsedTop = box.CollapsedBottom = box.CollapsedTop.With(box.CollapsedBottom);

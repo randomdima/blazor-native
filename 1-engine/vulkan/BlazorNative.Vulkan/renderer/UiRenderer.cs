@@ -187,6 +187,9 @@ namespace BlazorNative.Vulkan
         private const int TexturesPerPool = 64;
         private readonly Slot[] _slots = new Slot[Slots];
 
+        /// <summary>Whole builds in a row in which some instance list held more than four times what it used (<see cref="GiveBack"/>).</summary>
+        private int _oversizedBuilds;
+
         private readonly List<QuadInstance> _quads = new List<QuadInstance>();
         private readonly List<GlyphInstance> _glyphInstances = new List<GlyphInstance>();
         private readonly List<ImageInstance> _imageInstances = new List<ImageInstance>();
@@ -501,6 +504,7 @@ namespace BlazorNative.Vulkan
                     _placedArea = 0;
                     if (whole)
                     {
+                        GiveBack();
                         _quads.Clear();
                         _glyphInstances.Clear();
                         _imageInstances.Clear();
@@ -549,6 +553,31 @@ namespace BlazorNative.Vulkan
             Version++;
 
             static void Truncate<T>(List<T> list, int count) => list.RemoveRange(count, list.Count - count);
+        }
+
+        /// <summary>
+        /// Lets the instance lists shrink after the page does (Tech-Debt S62), as the display list's do: once some list has held
+        /// more than four times what the last whole build used for 8 whole builds in a row, each such list falls to twice that.
+        /// </summary>
+        private void GiveBack()
+        {
+            const int Floor = 64, Builds = 8;
+            bool oversized = Oversized(_quads) || Oversized(_glyphInstances) || Oversized(_imageInstances) || Oversized(_stops)
+                || Oversized(_batches) || Oversized(_transformInstances) || Oversized(_transformPlacesText) || Oversized(_roundedClips);
+            _oversizedBuilds = oversized ? _oversizedBuilds + 1 : 0;
+            if (_oversizedBuilds < Builds)
+                return;
+            _oversizedBuilds = 0;
+            Shrink(_quads); Shrink(_glyphInstances); Shrink(_imageInstances); Shrink(_stops);
+            Shrink(_batches); Shrink(_transformInstances); Shrink(_transformPlacesText); Shrink(_roundedClips);
+
+            static bool Oversized<T>(List<T> list) => list.Capacity > Floor && list.Capacity > 4 * list.Count;
+
+            static void Shrink<T>(List<T> list)
+            {
+                if (Oversized(list))
+                    list.Capacity = Math.Max(2 * list.Count, Floor);
+            }
         }
 
         /// <summary>

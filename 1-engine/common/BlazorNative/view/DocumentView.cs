@@ -553,7 +553,7 @@ namespace BlazorNative
             // Scrolled out of the viewport since the press, so not painted: where it would be.
             if (painted == null && TryGetClientRect(control.Element, out LayoutRect client))
                 painted = PixelRect.Snap(client.X, client.Y, client.Width, client.Height);
-            if (box == null || painted == null || box.Children.Count == 0 || box.Children[0].Placeholder)
+            if (box == null || painted == null || box.Children.Length == 0 || box.Children[0].Placeholder)
                 return control.Value.Length;
             (int scrollX, int scrollY) = control.Kind == ControlKind.TextArea ? Scroll.Offset(control.Element) : (control.ScrollX, 0);
             int lx = (x - painted.Value.X + scrollX) * LayoutUnits.PerPixel, ly = (y - painted.Value.Y + scrollY) * LayoutUnits.PerPixel;

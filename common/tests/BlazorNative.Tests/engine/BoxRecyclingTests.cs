@@ -30,49 +30,45 @@ public class BoxRecyclingTests
         var fresh = new LayoutBox(BoxKind.Text, element, element.Style, text);
         var recycled = new LayoutBox(BoxKind.Block, null, null);
         recycled.Poison();
-        foreach (FieldInfo field in BoxTreeDump.Fields)
-            SetAway(recycled, field, field.GetValue(fresh));
+        foreach (BoxField field in BoxTreeDump.Fields)
+            SetAway(recycled, field, field.Get(fresh));
         recycled.Reset(BoxKind.Text, element, element.Style, text);
-        foreach (FieldInfo field in BoxTreeDump.Fields)
+        foreach (BoxField field in BoxTreeDump.Fields)
         {
-            object expected = field.GetValue(fresh), actual = field.GetValue(recycled);
-            if (field.FieldType.IsValueType)
+            object expected = field.Get(fresh), actual = field.Get(recycled);
+            if (field.Type.IsValueType)
                 Assert.True(Equals(expected, actual), $"{field.Name}: {actual}, a new box has {expected}");
-            else if (typeof(IList).IsAssignableFrom(field.FieldType))
+            else if (field.Count != null || typeof(IList).IsAssignableFrom(field.Type))
                 Assert.True(((IList)actual)?.Count is null or 0, $"{field.Name} is not emptied");
             else
                 Assert.True(ReferenceEquals(expected, actual), $"{field.Name} is not reset");
         }
     }
 
-    private static void SetAway(LayoutBox box, FieldInfo field, object fresh)
+    private static void SetAway(LayoutBox box, BoxField field, object fresh)
     {
-        Type type = field.FieldType;
-        object value = field.GetValue(box);
+        Type type = field.Type;
         if (type == typeof(int))
-            field.SetValue(box, (int)fresh! + 7777);
+            field.Set(box, (int)fresh! + 7777);
         else if (type == typeof(bool))
-            field.SetValue(box, !(bool)fresh!);
+            field.Set(box, !(bool)fresh!);
         else if (type == typeof(byte))
-            field.SetValue(box, (byte)((byte)fresh! ^ 0xFF));
+            field.Set(box, (byte)((byte)fresh! ^ 0xFF));
         else if (type.IsEnum)
-            field.SetValue(box, Enum.GetValues(type).Cast<object>().First(v => !v.Equals(fresh)));
+            field.Set(box, Enum.GetValues(type).Cast<object>().First(v => !v.Equals(fresh)));
         else if (type == typeof(CollapsedMargin))
-            field.SetValue(box, new CollapsedMargin(3, -4));
+            field.Set(box, new CollapsedMargin(3, -4));
         else if (type == typeof(LayoutMemo))
-            field.SetValue(box, new LayoutMemo { MeasuredPass = 1, Last = new ContentLayout { Pass = 1 }, Sizing = new ContentLayout { Pass = 1 }, DeferredPass = 1, RangeKnown = true });
-        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+            field.Set(box, new LayoutMemo { MeasuredPass = 1, Last = new ContentLayout { Pass = 1 }, Sizing = new ContentLayout { Pass = 1 }, DeferredPass = 1, RangeKnown = true });
+        else if (field.Count != null)
         {
-            var list = (IList)(value ?? Activator.CreateInstance(type)!);
-            Type item = type.GetGenericArguments()[0];
-            list.Add(item == typeof(LayoutBox) ? new LayoutBox(BoxKind.Block, null, null) : Activator.CreateInstance(item));
-            if (!field.IsInitOnly)
-                field.SetValue(box, list);
+            Type item = type.GetElementType()!;
+            field.Set(box, item == typeof(LayoutBox) ? new LayoutBox(BoxKind.Block, null, null) : Activator.CreateInstance(item));
         }
         else if (type == typeof(LayoutBox))
-            field.SetValue(box, new LayoutBox(BoxKind.Block, null, null));
+            field.Set(box, new LayoutBox(BoxKind.Block, null, null));
         else if (!type.IsValueType)
-            field.SetValue(box, null);
+            field.Set(box, null);
         else
             Assert.Fail($"{field.Name}: a field of type {type.Name}, which this test cannot set away from a new box's value: teach it");
     }
@@ -144,6 +140,59 @@ public class BoxRecyclingTests
         body.RemoveChild(rows);
         view.Update(400, 300);
         return new WeakReference(rows.FirstChild);
+    }
+
+    /// <summary>
+    /// A box holds its common fields only (Memory-Plan.md ME6): rare ones and a laid-out block's work are side objects, and a
+    /// text box makes neither, nor a children array; 416 bytes before.
+    /// </summary>
+    [Fact]
+    public void ABoxIsSmallAndATextBoxMakesNoSideObjects()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var box = new LayoutBox(BoxKind.Block, null, null);
+        long size = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(size <= 216, $"a box takes {size} B");
+        GC.KeepAlive(box);
+
+        (Document document, DocumentView view) = MarkupPage.Load("<!DOCTYPE html><html><body><p>one <b>two</b> three</p></body></html>");
+        foreach (LayoutBox text in PreOrder(view.Layout.Root).Where(b => b.Kind == BoxKind.Text))
+        {
+            foreach (string side in new[] { "_rare", "_work", "_children" })
+                Assert.Null(typeof(LayoutBox).GetField(side, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text));
+        }
+    }
+
+    /// <summary>
+    /// Scratch gives back after a document shrinks (Tech-Debt S62): a recycled box's children array falls to twice its use
+    /// once more than four times larger, and the display list's arrays fall after 8 paints that used a quarter of them.
+    /// </summary>
+    [Fact]
+    public void ListsKeptAtTheirLargestShrinkAfterTheDocumentDoes()
+    {
+        (Document document, DocumentView view) = MarkupPage.Load("<!DOCTYPE html><html><body><div id=\"list\"></div></body></html>",
+            before: v => v.Layout.PoisonRecycledBoxes = false);
+        Element list = document.GetElementById("list")!;
+        for (int i = 0; i < 2000; i++)
+        {
+            Element item = document.CreateElement(document.Atoms.Intern("div"));
+            item.SetAttribute(document.Atoms.Intern("style"), "height: 1px; background: red");
+            list.AppendChild(item);
+        }
+        view.Update(400, 300);
+        LayoutBox listBox = view.Layout.BoxFor(list)!;
+        FieldInfo children = typeof(LayoutBox).GetField("_children", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.True(((LayoutBox[])children.GetValue(listBox)!).Length >= 2000);
+        int commands = view.List.Commands.Capacity;
+        while (list.FirstChild!.NextSibling != null)
+            list.RemoveChild(list.FirstChild);
+        for (int i = 0; i < 10; i++)
+        {
+            list.SetAttribute(document.Atoms.Intern("style"), i % 2 == 0 ? "padding-left: 1px" : "padding-left: 2px");
+            view.Update(400, 300);
+        }
+        Assert.True(((LayoutBox[])children.GetValue(view.Layout.BoxFor(list)!)!).Length <= 2);
+        Assert.True(view.List.Commands.Capacity < commands / 4, $"{view.List.Commands.Capacity} of {commands} kept");
     }
 
     private static List<LayoutBox> PreOrder(LayoutBox root)

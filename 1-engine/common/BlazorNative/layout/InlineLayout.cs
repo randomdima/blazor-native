@@ -1266,9 +1266,9 @@ namespace BlazorNative.Layout
                     item.Box.HiddenByEllipsis = true;
                 if (text)
                 {
-                    List<TextFragment> fragments = item.Box.FragmentList;
-                    TextFragment whole = fragments[^1];
-                    fragments[^1] = whole with { Hidden = true };
+                    ref TextFragment last = ref item.Box.FragmentsToMove[^1];
+                    TextFragment whole = last;
+                    last = whole with { Hidden = true };
                     int keep = placed.From;
                     if (!cut)
                     {
@@ -1281,7 +1281,7 @@ namespace BlazorNative.Layout
                     if (keep > placed.From)
                     {
                         int width = TextWidth(item, placed.From, keep);
-                        fragments.Add(new TextFragment(whole.Rect with { Width = width }, whole.Start, _sourceOffsets[keep - 1] + 1)
+                        item.Box.AddFragment(new TextFragment(whole.Rect with { Width = width }, whole.Start, _sourceOffsets[keep - 1] + 1)
                         {
                             Font = whole.Font, Size = whole.Size, Ascent = whole.Ascent, Glyphs = GlyphsOf(item, placed.From, keep),
                         });
@@ -1294,7 +1294,7 @@ namespace BlazorNative.Layout
             int ascent = LayoutUnits.FromPixels(metrics.Ascent);
             var rect = new LayoutRect(container.ContentLeft + indent + end, container.LastBaseline - ascent, shaped.Width,
                 LayoutUnits.FromPixels(metrics.Ascent + metrics.Descent));
-            container.EllipsisList.Add(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
+            container.AddEllipsis(new TextFragment(rect, 0, 0) { Font = font, Size = size, Ascent = ascent, Glyphs = shaped.Glyphs });
         }
 
         /// <summary>Where text-align puts a line; one too long to fit is start-aligned and overflows the end (CSS Text 3 §7.1).</summary>
@@ -1381,7 +1381,7 @@ namespace BlazorNative.Layout
                         var rect = new LayoutRect(container.ContentLeft + offset + placed.X, container.ContentTop + baseline - contentAscent, placed.Width, contentHeight);
                         int start = item.Kind == ItemKind.ForcedBreak ? item.BreakSource : _sourceOffsets[placed.From];
                         int end = item.Kind == ItemKind.ForcedBreak ? start + 1 : placed.To > placed.From ? _sourceOffsets[placed.To - 1] + 1 : start;
-                        item.Box.FragmentList.Add(new TextFragment(rect, start, end)
+                        item.Box.AddFragment(new TextFragment(rect, start, end)
                         {
                             Font = item.Font, Size = item.Style.FontSize, Ascent = contentAscent,
                             Glyphs = item.Kind == ItemKind.Text ? GlyphsOf(item, placed.From, placed.To) : default,
@@ -1423,7 +1423,7 @@ namespace BlazorNative.Layout
                 int r = right == int.MinValue ? lineEnd : right;
                 var rect = new LayoutRect(container.ContentLeft + left, container.ContentTop + baseline - contentAscent - inline.PaddingTop - inline.BorderTop,
                     r - left, contentHeight + inline.PaddingTop + inline.BorderTop + inline.PaddingBottom + inline.BorderBottom);
-                inline.PieceList.Add(rect);
+                inline.AddPiece(rect);
             }
             container.LastBaseline = container.ContentTop + baseline;
             if (container.FirstBaseline < 0)

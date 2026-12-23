@@ -40,7 +40,7 @@ namespace BlazorNative.Paint
                     TableGrid table = TableOf(box);
                     if (table == null)
                         return false;
-                    if (!table.Collapsed && box.Children.Count == 0 && box.Style.EmptyCells.Keyword == CssKeywords.Hide)
+                    if (!table.Collapsed && box.Children.Length == 0 && box.Style.EmptyCells.Keyword == CssKeywords.Hide)
                         return true;
                     if ((box.PaintFlags & Decorated) != 0)
                         Decorate(box, x, y, box.Width, box.Height, background: true, borders: !table.Collapsed);

@@ -15,10 +15,6 @@ namespace BlazorNative.Layout
     public sealed class LayoutEngine
     {
         private readonly Dictionary<Element, LayoutRect> _boxes = new Dictionary<Element, LayoutRect>();
-        // Every text node's fragments in page coordinates, in one array reused by each pass; a node's are a range of it.
-        private readonly Dictionary<TextNode, (int Start, int Count)> _fragments = new Dictionary<TextNode, (int, int)>();
-        private TextFragment[] _placed = new TextFragment[256];
-        private int _placedCount;
         private readonly Dictionary<Element, LayoutBox> _principal = new Dictionary<Element, LayoutBox>();
 
         public LayoutEngine(ITextPort text, Diagnostics diagnostics)
@@ -117,8 +113,6 @@ namespace BlazorNative.Layout
             ViewportWidth = LayoutUnits.FromPixels(viewportWidth);
             ViewportHeight = LayoutUnits.FromPixels(viewportHeight);
             _boxes.Clear();
-            _fragments.Clear();
-            _placedCount = 0;
             _principal.Clear();
             bool measured = PerformanceDiagnostics.Enabled;
             if (measured)
@@ -168,14 +162,7 @@ namespace BlazorNative.Layout
         private void Shift(LayoutBox box, int dx, int dy)
         {
             if (box.Kind == BoxKind.Text)
-            {
-                if (_fragments.TryGetValue(box.Text, out (int Start, int Count) range))
-                {
-                    foreach (ref TextFragment fragment in _placed.AsSpan(range.Start, range.Count))
-                        fragment = fragment with { Rect = fragment.Rect with { X = fragment.Rect.X + dx, Y = fragment.Rect.Y + dy } };
-                }
-                return;
-            }
+                return;                                             // its fragments are in its container's coordinates, which move
             if (box.Element != null && box.Generated == Css.PseudoElement.None && _boxes.TryGetValue(box.Element, out LayoutRect rect))
                 _boxes[box.Element] = rect with { X = rect.X + dx, Y = rect.Y + dy };
             foreach (LayoutBox child in box.Children)
@@ -260,10 +247,48 @@ namespace BlazorNative.Layout
                 Refresh(child, box.Style);
         }
 
-        /// <summary>The pieces of <paramref name="text"/> on each line, in the page.</summary>
-        /// <remarks>Valid until the next <see cref="Layout"/>, which reuses the array behind it.</remarks>
-        public ArraySegment<TextFragment> FragmentsOf(TextNode text)
-            => _fragments.TryGetValue(text, out (int Start, int Count) range) ? new ArraySegment<TextFragment>(_placed, range.Start, range.Count) : default;
+        /// <summary>The pieces of <paramref name="text"/> on each line, in the page: a new array, found by walking the tree, for tests and tools.</summary>
+        /// <remarks>A text box's fragments are kept in its container's coordinates only (Memory-Plan.md ME6).</remarks>
+        public TextFragment[] FragmentsOf(TextNode text)
+        {
+            LayoutBox box = Root == null ? null : Find(Root);
+            if (box == null)
+                return [];
+            (int x, int y) = Origin(Container(box));
+            var fragments = box.Fragments.ToArray();
+            foreach (ref TextFragment f in fragments.AsSpan())
+                f = f with { Rect = f.Rect with { X = x + f.Rect.X, Y = y + f.Rect.Y } };
+            return fragments;
+
+            LayoutBox Find(LayoutBox b)
+            {
+                if (b.Kind == BoxKind.Text)
+                    return b.Text == text ? b : null;
+                foreach (LayoutBox child in b.Children)
+                {
+                    if (Find(child) is { } found)
+                        return found;
+                }
+                return null;
+            }
+
+            static LayoutBox Container(LayoutBox b)
+            {
+                do
+                    b = b.Parent;
+                while (b != null && b.Kind is BoxKind.Inline or BoxKind.Text);
+                return b;
+            }
+
+            // As Place and PlaceSticky put a box that is not inline: its container's corner, its offsets and its sticky offset.
+            static (int X, int Y) Origin(LayoutBox b)
+            {
+                if (b == null)
+                    return (0, 0);
+                (int x, int y) = Origin(Container(b));
+                return (x + b.X + b.RelativeX + b.StickyX, y + b.Y + b.RelativeY + b.StickyY);
+            }
+        }
 
         /// <summary>The border box of <paramref name="element"/> in the page (an inline element's spans its pieces on every line); empty when it generated no box.</summary>
         public LayoutRect BoxOf(Element element) => _boxes.TryGetValue(element, out LayoutRect rect) ? rect : default;
@@ -354,16 +379,7 @@ namespace BlazorNative.Layout
         {
             if (box.Kind == BoxKind.Text)
             {
-                ReadOnlySpan<TextFragment> fragments = box.Fragments;
-                if (_placedCount + fragments.Length > _placed.Length)
-                    Array.Resize(ref _placed, Math.Max(_placed.Length * 2, _placedCount + fragments.Length));
-                _fragments[box.Text] = (_placedCount, fragments.Length);      // a text node has one box
-                foreach (TextFragment fragment in fragments)
-                {
-                    LayoutRect r = fragment.Rect;
-                    _placed[_placedCount++] = fragment with { Rect = new LayoutRect(containerX + r.X, containerY + r.Y, r.Width, r.Height) };
-                }
-                return;
+                return;                                             // in its container's coordinates (FragmentsOf)
             }
             foreach (LayoutRect r in box.Pieces)
             {

@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3 and ME4 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6 done (§9).
 
 ## 1. Problem
 
@@ -282,3 +282,32 @@ The static copies (htmlview at 8 s, the same engine): Wikipedia 52.9 MiB of engi
 The 96 reference pages hold 3.4–8.4 MiB of engine each, median 4.5, nearly all of it the text port's fonts and caches; the largest are the SVG pages (`90-svg-mask-pattern` 8.4).
 
 **UiDemo's two scenarios of S61**, as static pages of the same markup and CSS (htmlview; Razor's and Blazor's state not included): 10,000 arrows (a div and its `::after` each, in flex rows) hold 49.9 MiB of engine: layout 11.3, style 13.7 (each arrow's `--x` its own custom properties and groups), paint 9.8 and Vulkan 5.8 (the display list's and the renderer's arrays at their size), Dom 4.7. A matrix of 1,000 rows of 10 inputs holds 28.7 MiB: layout 17.6 (1.7 KB an input: its box, its text's box and their lists), Dom 5.8.
+
+### ME6: layout boxes slimmed (2026-12-23)
+
+**What changed** (`1-engine/common/BlazorNative/layout/LayoutBox.cs`):
+- **A box is 208 bytes, from 416.** Fields few boxes write moved to two side objects, made on the first write of a value other than the field's default and kept by a recycled box:
+  - `BoxRare` (96 B): a relative or sticky offset, a replaced box's image id, intrinsic sizes and size hints, a control's white-space, a table part's index and grid, a split inline, the ellipses and the painter's transform entry;
+  - `BoxWork` (184 B): the memo (140 B of it), the margins collapsing through the box's edges, its content's block size and an out-of-flow box's static position. Only boxes laid out or measured as blocks make one: on Wikipedia's copy 1,983 of 33,603 boxes, and 892 a `BoxRare`.
+- **Lists are arrays grown from one item,** no `List<T>` objects: a box's children, a text box's fragments, an inline box's pieces. A leaf has no children array, a text box no pieces. A recycled box drops a list its new kind does not keep (a text box's children, a block's fragments): in the browser, where boxes change roles between layouts, the review counted 26,384 fragment arrays for 18,101 text nodes.
+- **Fragments are stored once.** `LayoutEngine` kept every text fragment again in page coordinates (`_placed`) and a dictionary from text node to its range; the page coordinates are now derived where asked (`FragmentsOf`, which only tests and tools call, walks the tree). Sticky boxes move nothing for text.
+- **Scratch gives back after a document shrinks** (S62): at a box's reset, an array more than four times larger than its last use (and over 4 items) falls to twice that use; the display list's side arrays and the renderer's instance lists fall to twice their use once they have held more than four times what 8 paints in a row used. Blazor's `RenderBatchBuilder`, which S62 also counted, is Blazor's own and keeps its size. The renderer's GPU buffers per frame slot keep theirs too (S141).
+- `LayoutBox.Children` is a `ReadOnlySpan<LayoutBox>` (it was a `List<LayoutBox>`), and `LayoutEngine.FragmentsOf` returns a new array. Neither the browser nor os.net calls either.
+
+**Tests.** `BoxRecyclingTests.ABoxIsSmallAndATextBoxMakesNoSideObjects`: a new box allocates at most 216 B (416 before), and a laid-out text box has no side object or children array. `ListsKeptAtTheirLargestShrinkAfterTheDocumentDoes`: 2,000 children removed, the list's children array falls to 2 or fewer after the next layout, and the display list's commands to under a quarter after 10 paints (`List<T>.Clear` kept both at their largest before). The box tree dump and the recycling test read the side objects' fields as the box's own (`BoxField`), so a field added to either is compared and reset-checked as before.
+
+**Measured.** The browser (as ME1, built against the change packed as `0.1.0-me6`, at 40 s):
+
+| Page | Engine before | after | Layout before | after |
+|---|---|---|---|---|
+| Wikipedia, World War II | 71.4 | 54.2 | 32.8 | 15.6 |
+| github.com | 73.1 | 73.4 | 2.2 | 1.7 |
+| youtube.com | 51.8 | 51.6 | 0.8 | 0.5 |
+
+Expected Wikipedia's 33 MB under 18; measured 15.6 MiB. The static copies through htmlview (exact run to run): Wikipedia's layout 26.0 → 14.0 MiB (`LayoutBox` 13.3 → 6.7 MiB, `TextFragment[]` 3.7 → 1.0 with the page-coordinate copy among them, children 2.5 → 1.2, the dictionary of text nodes' ranges 0.4 → 0), GitHub's 1.7 → 1.3, YouTube's 0.4 → 0.3. UiDemo's markup as static pages: 10,000 inputs' layout 17.6 → 12.3 MiB (1.7 → 1.2 KB an input); 10,000 arrows 11.3 → 10.9 MiB, every arrow and its `::after` being laid out as blocks, so each keeps a `BoxWork`.
+
+**Time.** Layout got faster, not slower: smaller boxes and no dictionary inserts while placing. pagebench, the stage before (a worktree at `1401883`) and this one alternated, three runs each: a relayout of Wikipedia's copy 56.3–56.4 ms → 42.9–43.9 ms (load average 17); the spike page's layout change on `section#p4` 2.17–3.00 → 2.05–2.25 ms; one row's text in 10,000 rows 6.8–9.6 → 5.8–6.4 ms (load average 6–7). The Perf target's set, run once each, moved within its noise. No allocation per change was added (`LayoutTests`' bounds pass; pagebench's changes allocate as before).
+
+**Rendering unchanged:** UiReferenceCheck (134 of 134 pages match), Templates with `TemplatesRun`, `BlazorNative.Tests` (3,466); and the 96 reference pages, the three static copies and the two UiDemo pages drawn by htmlview before and after are identical byte for byte (`--offscreen --dump`).
+
+**S61 closed:** the engine's bytes an input and an arrow hold are measured by type (above and ME1), the box shrunk as planned. UiDemo's largest sizes (100,000 rows of 10 inputs, 1,000,000 arrows) stay beyond what an app needs; they are not supported sizes and the limits are kept. Blazor's own state per component (about 3 KB a row, Engineering-Notes) is Blazor's.

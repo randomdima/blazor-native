@@ -1228,7 +1228,7 @@ namespace BlazorNative.Paint
             if (!field.RevealCaret)
                 return;
             field.RevealCaret = false;
-            LayoutBox text = box.Children.Count > 0 ? box.Children[0] : null;
+            LayoutBox text = box.Children.Length > 0 ? box.Children[0] : null;
             if (text == null || text.Kind != BoxKind.Text || text.Fragments.Length == 0 || text.Placeholder)
             {
                 field.ScrollX = 0;
