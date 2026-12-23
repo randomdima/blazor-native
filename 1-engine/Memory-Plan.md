@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME3 and ME4 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3 and ME4 done (§9).
 
 ## 1. Problem
 
@@ -253,3 +253,32 @@ html5lib-tests are at their baseline (tokenizer 7,032 of 7,032, tree constructio
 | Wikipedia, World War II | 4,420 KiB | 3 KiB |
 
 Expected −2 to −6.6 MB a document; measured −1.6 to −4.4 MB a document, −11 MB on YouTube's eight.
+
+### ME1: the measurement as a tool (2026-12-23)
+
+**The tool** is `common/tools/mem.cs`, a file-based program (ClrMD and `Microsoft.Diagnostics.NETCore.Client`, both MIT), the review's throwaway made permanent:
+- `run` starts an app, samples its `/proc` memory every 0.5 s and writes heap dumps at set times;
+- `analyse` reads a dump as the review did: what is reachable from the roots, each object owned by the nearest engine, browser or Blazor type on its path, the engine's bytes by subsystem (the namespace's second part: `Layout`, `Css`, `Style`, …; `(root)` for `BlazorNative` itself), types, owners, large objects with their paths, the engine's duplicated strings, and the dead objects a collection has not taken yet (by type, with the large object heap's share). `--from TYPE` adds the bytes reachable from every instance of a type, as ME3 and ME4 measured `Diagnostics` and the parser;
+- `table` runs an app once per item (a URL, a page's path), dumps each at a set time and writes one row per item: resident set, GC heap committed, live, the engine's bytes and its subsystems, in MiB. The dumps are deleted unless `--keep`;
+- `chromium` sums the PSS of headless Chromium's processes by type, for comparison.
+
+Engineering-Notes, "Measuring", has the command lines. Three ways in:
+- **The browser on the live sites.** The browser must be built against the engine measured: a browser built against older packages runs a newer engine's assemblies without an error and shows no page (ME3 changed `Diagnostics`' enumerator). The packages are packed in a private worktree under another version and the browser built against it (Engineering-Notes).
+- **Static copies of the same pages** through htmlview, headless: Chromium's DOM after load, scripts taken out, the sheets saved beside it (Engineering-Notes, "A page's layout without its script"). No network, no script: the same bytes run after run, so a stage's change to layout or style reads exactly. The same files give pagebench a relayout time for each page.
+- **The reference pages** through htmlview.
+
+**Baseline** (MiB at 40 s, the browser at `7a5e865` built against this engine at `1401883`, packed as `0.1.0-me0`; headless at 1280×800, a fresh profile per run):
+
+| Page | RSS | GC committed | Live | Engine | Layout | Css | Style | Images | Text | Dom |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Wikipedia, World War II | 373 | 178 | 139 | 71.4 | 32.8 | 1.9 | 4.0 | 10.9 | 9.0 | 10.7 |
+| github.com | 1,057 | 749 | 438 | 73.1 | 2.2 | 22.4 | 9.8 | 29.5 | 4.3 | 2.2 |
+| youtube.com | 1,311 | 951 | 705 | 51.8 | 0.8 | 20.9 | 8.8 | 4.9 | 8.1 | 4.1 |
+
+The review's figures hold, less ME3's and ME4's savings on YouTube: Wikipedia's layout 32.8 MiB (34.3 then), GitHub's images 29.5 and its sheets 22.4, YouTube's sheets 20.9.
+
+The static copies (htmlview at 8 s, the same engine): Wikipedia 52.9 MiB of engine (layout 26.0, Dom 10.7, Text 8.8, Style 3.8), GitHub 43.7 (Css 24.5, Style 7.8), YouTube 31.8 (Css 16.7, Style 6.9). They hold less than the live pages (no images over the network, no script's own DOM), with the same split.
+
+The 96 reference pages hold 3.4–8.4 MiB of engine each, median 4.5, nearly all of it the text port's fonts and caches; the largest are the SVG pages (`90-svg-mask-pattern` 8.4).
+
+**UiDemo's two scenarios of S61**, as static pages of the same markup and CSS (htmlview; Razor's and Blazor's state not included): 10,000 arrows (a div and its `::after` each, in flex rows) hold 49.9 MiB of engine: layout 11.3, style 13.7 (each arrow's `--x` its own custom properties and groups), paint 9.8 and Vulkan 5.8 (the display list's and the renderer's arrays at their size), Dom 4.7. A matrix of 1,000 rows of 10 inputs holds 28.7 MiB: layout 17.6 (1.7 KB an input: its box, its text's box and their lists), Dom 5.8.
