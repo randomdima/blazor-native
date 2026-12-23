@@ -1,0 +1,194 @@
+# Memory-Plan — what the engine keeps, and how to keep less
+
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; no stage started.
+
+## 1. Problem
+
+Nothing measures the engine's memory today. Tech-Debt S61 records UiDemo's largest sizes running out of memory, and S62 scratch kept after a document shrinks; neither split the bytes by subsystem. The browser (`../blazor-native-browser`) now loads real sites, and on os.net's device it shares a small RAM with everything else.
+
+The review of 2026-12-23 measured the browser on four sites, alone and in one session (§9 has the method and every number). What it found:
+
+- **The engine's own live memory is modest.** 17 MB on jsfiddle, 70 MB on YouTube, 76 MB on GitHub, 76 MB on a long Wikipedia article. That is 4–18% of the live managed heap on script-heavy pages (the browser's JavaScript holds 59–672 MB) and half of it on Wikipedia. Chromium's renderer for the same pages is 125–168 MB PSS in all, V8 included.
+- **The process is two to three times larger than what is live.** RSS is 421–1,413 MB at 40 s. A session of five navigations ends at 2,672 MB RSS, with 2,081 MB of GC heap committed, 133 MB of it live and 920 MB free space. Chromium's whole set of processes holds 514–570 MB PSS on the same pages.
+- **Within the engine, a few things dominate,** and each depends on the kind of page:
+  - **Decoded images kept after upload.** GitHub: 25 MB of RGBA for 123 images, on top of the GPU's copies (`DecodedImage.Rgba`, `paint/codecs/PngDecoder.cs`; read only by `UiRenderer.UploadImages`, the canvas and SVG pictures). The encoded bytes stay too, in `FetchedResources`, beside the browser's HTTP cache copy of the same response.
+  - **Layout boxes.** Wikipedia: 33 MB for 33,627 boxes, about 1 KB a box.
+    - A `LayoutBox` is 416 bytes: some 70 fields, most of them rare (table, sticky, replaced, ellipsis, memo, hints).
+    - A text box keeps its fragments in a `List<TextFragment>` (64-byte records). It keeps their rectangles again in `_pieces`, and `LayoutEngine._placed` holds a third copy in page coordinates.
+    - Every box has its own children list, leaves included.
+  - **Style sheets and the rule index.** GitHub and YouTube: about 30 MB each for 27,500–31,500 rules:
+    - `CssDeclaration[]` 5.5–5.8 MB, a 56-byte record per declaration;
+    - each `Selector` with its own `SimpleSelector[]`, `Combinator[]` and `Selector[]`, 8–9 MB;
+    - `RuleEntry` and the buckets, 4–5 MB;
+    - `UnresolvedValue` text copied per declaration (`var(--base-size-16)` 939 times on GitHub).
+  - **Diagnostics without a bound.** YouTube: 7.7 MB in 31,818 objects. Every unsupported declaration gets a newly formatted message (`CssStyleSheet.cs` lines 450 and 477, `CssValueParser.cs` line 1197), and `Diagnostics` (`view/Diagnostics.cs`) appends every one for the document's life. "'-webkit-box-orient' is not a property the engine supports" alone is held 2,793 times.
+  - **The HTML parser's input kept whole.** `HtmlTokenizer._chars` grows to hold the entire document and never drops what it has consumed (`EnsureSpace`, `Append`). The tokenizer, `HtmlDocumentParser._decoded` and the tree builder's `StringBuilder`s stay reachable for the document's life through the browser's `PageScripting`. That is 2 MB (GitHub), 4.3 MB (Wikipedia) and 6.6 MB (YouTube).
+  - **Text shaped and broken into lines twice, the text copied as keys.**
+    - `TextPort` keeps `ShapedGlyph[]` per font by text and break opportunities by text (16,384 runs, then cleared).
+    - `InlineLayout` keeps `TextGlyph[]` per font and size, and break opportunities again, in `TextCache`.
+    - Each cache's key is a fresh copy of the run's string. Wikipedia: 4.75 MB under `TextPort`, 1.3 MB under the layout caches, 3.5 MB of `ShapedGlyph[]` against 2.2 MB of `TextGlyph[]`.
+- **Transient allocation inflates the heap the GC keeps.** Parsing YouTube's 3.86 M-character sheet allocates 132 MB (Web-Pages-Plan §6, WE32). Its two `CssToken[]` arrays (10 MB) land on the large object heap and were still there, dead, at 40 s. GitHub's heap had 102 MB of free space between live objects.
+- **On this desktop the lavapipe driver is loaded beside RADV.** `libLLVM` and `libvulkan_lvp` hold 26 MB of RSS in a process that draws on the RX 9070 XT. The Vulkan loader opens every installed driver to enumerate devices, and the engine never uses lavapipe outside the test suite.
+
+What the engine does not hold, and the review checked: no document survives a navigation. The last dump of the session (about:blank after five sites) holds no `Document`, `LayoutBox` or `CssStyleRule` of a page left; Tech-Debt J38's fixes in the browser hold. What stays engine-side across pages is the text port's fonts and caches (15.5 MB) and the glyph atlas (1 MB). GPU mirrors cost little in RSS on a discrete GPU: the host-visible buffers are not among the large mappings, and `Paint` and `Vulkan` objects are under 0.5 MB. On os.net's APU, though, texture memory is system memory, so every image held decoded is held twice in the same RAM.
+
+## 2. Goal
+
+- The engine holds what a shown document needs, once, and gives back what it no longer reads.
+- A document's memory follows what the page shows, not what its parsers met on the way.
+- The host returns freed memory to the system after a document goes.
+
+Success criteria (measured as in §9, same pages, same build of the browser apart from the engine):
+- The engine-owned live heap falls by at least a third on each of GitHub (76 MB), Wikipedia (76 MB) and YouTube (70 MB).
+- RSS at the end of §9's five-site session falls from 2,672 MB to under 1,200 MB. The part of this that is the browser's (realms alive at a collection, JIT code) is reported apart, not counted against the engine.
+- Nothing is lost:
+  - UiReferenceCheck, Templates and `BlazorNative.Tests` pass;
+  - frame time and the cost of a restyle or relayout do not regress beyond noise (pagebench, pointerbench, the Perf target);
+  - Design.md §3.2 still holds: no allocation per frame.
+
+## 3. Options
+
+| Option | For | Against |
+|---|---|---|
+| A. Host-level only: GC settings (`ConserveMemory`, a heap limit) and a compacting collection when a document closes | Small, no engine change; ConserveMemory 7 alone took the session from 2,672 to 1,784 MB | Does not touch what is live; a limit risks out-of-memory on a heavy page; forced collections cost pauses. Measured: compacting collections at each navigation ended the session at 1,857 MB, as much was still live then or not returned |
+| B. Targeted reductions, measured one by one: release what has been consumed (decoded pixels, parser input, diagnostics), store layout and style data once and compactly, keep transients off the large object heap | Each step is small and measurable; together they reach §2 on every page kind; no change to the engine's model | Several stages, each touching a hot path (layout, cascade) that must not slow down |
+| C. Redesign for density: a struct-of-arrays box tree and DOM, styles and selectors as flat tables, an arena per document | Largest possible saving; very cache-friendly | A rewrite of layout and style, against the measured share: the engine is a minority of the heap on script-heavy pages; months of risk for what B gets most of |
+| D. Lazy work: decode only images near the viewport, build boxes only for what is shown, compile only rules whose key is in the document | Saves on long pages and big sheets | Each changes behaviour and timing (layout of the unseen, script-observable geometry); worth it only after B, page by page |
+
+**Recommendation: B, with A's host part as its first stage.** The review shows the waste is in specific places: kept-after-use buffers, triple-stored fragments, per-declaration copies, transients. A pays off at once for the RSS that users see, and it is independent of the rest. C is not justified by the measured share. D's image half is folded into ME5, where it is cheap (decode on first paint, which the engine already nearly does); the rest of D stays an open decision (§8) until B's results are in.
+
+## 4. Design constraints
+
+- **Design.md §3.2 holds.** Sealed classes, structs, arrays and spans; nothing allocated per frame. A saving that moves an allocation into the frame loop is rejected.
+- **Measured before and after.** Each stage records the same pages' engine-owned bytes (§9's method), and the time measurements of the paths it touches.
+- **Releasing must be safe to undo.**
+  - What is dropped after use (pixels, encoded bytes, parser input) must be recoverable when it is needed again: a canvas `drawImage`, a device loss, `document.write` after the load.
+  - Recovery may be slow, but it must be correct, and it must not happen per frame.
+- **No runtime is special.**
+  - GC policy belongs to the app host (`UiHost`, `BlazorNative.Sdk`) and the app (the browser), never to an engine type.
+  - Whatever is set must work on os.net's NativeAOT runtime as well as CoreCLR.
+- **The browser drives what lives.** What the browser keeps alive (`PageScripting`'s parser, realms awaiting collection, its HTTP cache) is its to fix. The engine offers what it needs to let go: a parser that releases its buffers, resources whose bytes can be dropped. A need found there goes to the browser's Browser-Plan §4.2 and Tech-Debt, not into a workaround here.
+- **Bounded caches.** Every cache the engine keeps across documents has a bound and a stated policy (as `TextCache` and the glyph atlas do). Diagnostics are a cache too.
+- **Portable IL only;** it runs on os.net.
+
+## 5. Stages
+
+| Stage | What | Layer | Size | Depends |
+|---|---|---|---|---|
+| ME1 | Measurement as a tool: a host-side heap walk that reports engine-owned bytes by subsystem and type for a page (headless), and a memory column for the reference pages and UiDemo's scenarios, so each stage has a before and after. Closes S61's "split not measured" | tools | S | — |
+| ME2 | The host gives memory back: a GC policy for UI apps in `BlazorNative.Sdk` (ConserveMemory or equivalent, measured), and a compacting full collection, large object heap included, when a document is closed and the loop is idle (`DocumentFrames.Close`, the browser's navigation). Measured on §9's session; the browser told what stays its own (S140) | framework | S | ME1 |
+| ME3 | Diagnostics bounded: one entry per distinct message and source, with a count; a cap per document; messages formatted when read, not when found (S139). Expected: −7 to −8 MB on YouTube | engine | S | ME1 |
+| ME4 | The HTML parser lets go: consumed input dropped while parsing where no insertion point needs it, and every buffer released at end of input. The browser then drops its parser reference (its item) (S138). Expected: −2 to −6.6 MB a document | engine | S | ME1 |
+| ME5 | Images held once: RGBA dropped once on the GPU and decoded again from the encoded bytes on demand (canvas, SVG picture, device loss); encoded bytes held by the image store, not as a second copy beside the port's; decode on first paint, not on arrival (S137). Expected: −25 MB on GitHub, −10 MB on Wikipedia | engine | M | ME1 |
+| ME6 | Layout boxes slimmed: rare fields of `LayoutBox` moved to side objects created on use (table, sticky, replaced, ellipsis, memo, hints); a text box's fragments stored once, page coordinates derived; no list for a box without children; exact-size arrays after a pass where it does not cost the next pass (S61, S62). Expected: Wikipedia's 33 MB to under 18 MB | engine | M | ME1 |
+| ME7 | Text cached once: one shaping cache and one break cache for port and layout together, keyed so a hit and an insert copy no text where the run is a whole text node; bounded as `TextCache` is. Expected: −3 to −5 MB on Wikipedia | engine | S | ME1 |
+| ME8 | Style data compact: a smaller declaration record; one selector representation in a flat array per rule rather than nested arrays; identical declaration blocks and unresolved texts shared within a sheet; `RuleEntry` slimmed. Expected: −8 to −12 MB on GitHub and YouTube | engine | M | ME1 |
+| ME9 | Transients off the large object heap: the CSS tokenizer's and parser's buffers pooled or chunked, the 132 MB parse of YouTube's sheet halved at least; the same check for the HTML parser and image decoders. Measured as allocated bytes and as the committed heap after load | engine | M | ME1 |
+
+ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
+
+## 6. Risks
+
+- **Hot paths.** ME6 and ME8 touch layout and the cascade. Side objects add a pointer hop, and a flattened selector changes the matcher's loops. Each is measured with pagebench, pointerbench and the Perf target, and reverted where it costs time.
+- **Recovery paths are rarely run.**
+  - Re-decoding after a device loss, or for a canvas, is cold code.
+  - Test it deliberately (a forced device loss, a `drawImage` of a dropped image), or it rots.
+- **Script-visible behaviour.** Decoding on first paint changes when `img.decode()` and `load` can complete. The browser's bindings must keep their meaning: decode when asked, and drop the pixels after upload.
+- **GC policy trades time for memory.**
+  - ConserveMemory compacts more often.
+  - A forced collection pauses the UI thread, on os.net several times longer than here.
+  - Measure pauses (`BLAZOR_NATIVE_METRICS`), and collect only when idle.
+- **Attribution limits.** §9's owner attribution follows the shortest path from a root. An object shared by the engine and the browser counts where the walk met it first, so the engine's share is approximate to a few MB.
+- **The browser's share dominates the totals.** Even with every stage done, a script-heavy page stays 2–4 times Chromium's memory. That gap is the JavaScript engine's: its compiler state, AST and JIT code, which another review covers.
+
+## 7. Test intentions
+
+- **Engine-owned bytes per page** before and after each stage, with ME1's tool:
+  - the four sites of §9;
+  - the reference pages;
+  - UiDemo's input matrix and pointer scenario at 10,000.
+- **Release paths:**
+  - a canvas draws an image whose pixels were dropped;
+  - a device loss re-uploads every shown image;
+  - `document.write` after the parser released its buffers still works (html5lib-tests and the browser's WPT subsets);
+  - the HTML parser's speed is unchanged (`parse-bench.cs`).
+- **Caches are bounded:** a page with 100,000 distinct unsupported declarations holds at most the cap; a long text-heavy page shapes each run once.
+- **No regression:** UiReferenceCheck, Templates with `TemplatesRun`, `Html5Lib`, `BlazorNative.Tests`; frame and change costs within noise.
+- **On target:** os.net's device runs the browser on the same sites before and after ME2 and ME5. Those stages depend most on the runtime's GC and on an APU's shared memory.
+
+## 8. Open decisions (to implementation)
+
+- ME2: ConserveMemory's level against a heap hard limit, or only collections when a document closes; where the policy lives (the Sdk's props, `UiHost`, an API the browser calls on navigation).
+- ME5: whether dropped pixels are recovered from the image store's encoded bytes or fetched again through the port (and the browser's cache); whether images far below the viewport are decoded at all before they near it (option D).
+- ME6: which fields are rare enough to move, decided from a count over the reference pages; side object per box or a table keyed by box index.
+- ME7: whether the shared cache lives in the text port (process-wide) or the document (bounded with it).
+- ME8: whether declaration blocks are shared across sheets; whether rules whose rightmost compound cannot match the document's atoms are compiled lazily (option D).
+- Not loading the lavapipe driver beside a hardware device (26 MB of RSS on this desktop). The loader's driver selection could do it, but the test suite runs on lavapipe on purpose; desktop-only, so it waits for the user's call.
+- Interning repeated attribute values (Wikipedia's `mw:WikiLink` 3,428 times): small, 1–2 MB, taken only if ME1 shows it larger elsewhere.
+
+## 9. Results
+
+### Review (2026-12-23): the baseline
+
+**Method.** The browser's Release build (`blazor-native-browser` at `e33d9bf`, Blazor Native at `93c75bf` as packed), copied to `.tmp/`, ran headless (`BLAZOR_NATIVE_PLATFORM=Headless`, 1280×800 at ratio 1, RADV on the RX 9070 XT) with a fresh profile per run. A throwaway file-based program sampled `/proc/PID/smaps_rollup` every 0.5 s. It wrote heap dumps at 10 s and 40 s (`DiagnosticsClient.WriteDump`, `DumpType.WithHeap`), and read them with ClrMD (`Microsoft.Diagnostics.Runtime`, MIT), as the browser's Engineering-Notes, "What keeps a page left", describes:
+- reachability from the roots, breadth first;
+- each object owned by the nearest engine, browser or Blazor type on its path (an array or string by the object holding it);
+- strings grouped by content to find duplicates.
+
+`dotnet-gcdump` and `dotnet-counters` are not installed here, and the dump covers what they would. Chromium 159 ran `--headless=new` with a fresh profile, the PSS of its processes summed by type after 40 s. Its renderers' V8 and Blink parts were not split.
+
+**Per page at 40 s** (MiB; live = reachable from roots; engine = owned by `BlazorNative.*` types outside the browser's namespaces; JS = the browser's JavaScript engine and Acornima):
+
+| Page | RSS | PSS | GC committed | Live | Engine | JS | Chromium all PSS | Chromium page renderer PSS |
+|---|---|---|---|---|---|---|---|---|
+| about:blank | 132 | — | 10 | 8 | 5 | 3 | 430 | 34 |
+| jsfiddle.net | 864 | 754 | 540 | 449 | 17 | 408 | 537 | 138 |
+| youtube.com | 1,413 | 1,303 | 1,021 | 769 | 70 | 672 | 570 | 168 |
+| github.com | 1,028 | 918 | 721 | 399 | 76 | 292 | 551 | 166 |
+| Wikipedia, World War II | 421 | 313 | 197 | 146 | 76 | 59 | 514 | 125 |
+
+Outside the GC heap the RSS is file mappings (managed assemblies 48 MB, `libLLVM` 24 MB for lavapipe, the RADV and runtime libraries), the JIT's code (36 MB on Wikipedia, 76 MB on jsfiddle, `memfd:doublemapper`), and native allocations of 20–40 MB.
+
+**The session.** jsfiddle, GitHub, Wikipedia, YouTube, jsfiddle, then about:blank, 30 s each, in one process. RSS at each step: 861, 1,735, 1,929, 2,563, 2,673, and 2,673 MB on about:blank (peak 2,704). The last dump has 2,081 MB of GC heap committed: 133 MB live, 920 MB free space and about 1,000 MB dead objects not yet collected. Of the 133 MB live, the engine's is 17 MB: the text port's fonts (8.7 MB) and caches (5.4 MB), the glyph atlas (1.2 MB) and live images (0.5 MB). No page's document, boxes or rules are left.
+
+Two variants of the same session:
+- **`DOTNET_GCConserveMemory=7`:** ended at 1,784 MB, peak 1,908.
+- **The browser's `--Browser:MeasureTabs=true`** (three compacting full collections at each navigation): ended at 1,857 MB, peak 1,985. Its log shows 399–957 MB still live at those collections, 7–14 realms alive, so part of what is not given back is the browser's pages not yet let go when the collection runs.
+
+**Engine-owned bytes by subsystem** (KiB live at 40 s; owner attribution as above):
+
+| Subsystem | jsfiddle | YouTube | GitHub | Wikipedia |
+|---|---|---|---|---|
+| Layout (boxes, fragments, layout caches) | 1,100 | 813 | 2,324 | 34,327 |
+| Images (decoded, image store, fetched bytes) | 1,589 | 5,029 | 30,201 | 11,206 |
+| Css (sheets, rules, selectors, values) | 3,198 | 21,369 | 22,928 | 1,970 |
+| Style (rule index, styles, invalidation) | 2,778 | 9,054 | 10,726 | 4,101 |
+| Text (fonts, shaping, atlas) | 6,333 | 8,345 | 4,460 | 9,169 |
+| Dom | 823 | 4,250 | 2,226 | 10,992 |
+| Html (the parser) | 444 | 11,572 | 2,177 | 4,423 |
+| Root namespace (view, diagnostics, atoms) | 1,327 | 11,254 | 2,611 | 1,519 |
+| Paint, Vulkan, App | 388 | 424 | 597 | 522 |
+
+**Top single consumers found** (all live at 40 s):
+- Wikipedia (16,964 elements, 18,101 text nodes, 33,627 boxes):
+  - `LayoutBox` 13.7 MB, 416 B each;
+  - `TextFragment[]` 7.7 MB;
+  - children `LayoutBox[]` and lists 3.8 MB;
+  - `_pieces` `LayoutRect[]` and lists 3.3 MB;
+  - `LayoutEngine`'s maps and `_placed` 1.9 MB;
+  - decoded images 10 MB (161 images);
+  - `Element` 4.0 MB, 234 B each before attributes;
+  - `TextPort` caches 4.75 MB, fonts 3.1 MB;
+  - the HTML tokenizer's input 4 MB.
+- GitHub:
+  - decoded images 25.2 MB (123 images, the largest 7.3 MB);
+  - `CssStyleRule` and owned 9.5 MB, `Selector` and owned 8.8 MB, `UnresolvedValue` 3.3 MB, `RuleBuckets` 3.5 MB, `RuleEntry` 2.7 MB;
+  - encoded responses held by `FetchedResources` 2.9 MB, beside the browser's HTTP cache copies;
+  - 4.1 MB of engine-owned strings duplicated.
+- YouTube (4,125 elements):
+  - `Diagnostics` 7.7 MB (31,818 objects; the messages make 7.1 of the 8.2 MB of engine-owned strings duplicates);
+  - `CssDeclaration[]` 5.8 MB;
+  - selectors 8.8 MB;
+  - the HTML parser 11.6 MB, two tokenizers' inputs of 3.7 and 2.8 MB among it;
+  - web fonts 7.1 MB.
+- jsfiddle (1,549 elements): fonts and text 6.3 MB, the rest under 3.2 MB per subsystem.
