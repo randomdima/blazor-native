@@ -16,7 +16,25 @@ namespace BlazorNative.Style
     {
         public Selector Selector { get; } = selector;
         public CssStyleRule Rule { get; } = rule;
-        public CssOrigin Origin { get; } = origin;
+        public CssOrigin Origin => (CssOrigin)_origin;
+
+        // Packed (Memory-Plan.md ME8: a sheet's every selector has an entry): the origin, the important passes' layer rank, the flags.
+        private readonly byte _origin = (byte)origin, _importantLayer = (byte)(unlayered - layer);
+        private readonly Flags _flags = (layer != unlayered ? Flags.Layered : 0)
+            | (Array.Exists(rule.Declarations, d => d.Important) ? Flags.HasImportant : 0)
+            | (Array.Exists(rule.Declarations, d => d.IsCustom) ? Flags.HasCustom : 0)
+            | (Array.Exists(rule.Declarations, d => !d.IsCustom) ? Flags.HasLonghands : 0)
+            | (Array.Exists(rule.Declarations, d => !d.IsCustom && d.Value.Kind is CssValueKind.Inherit or CssValueKind.Unset && !CssProperties.IsInherited(d.Property)) ? Flags.InheritsNonInherited : 0);
+
+        [Flags]
+        private enum Flags : byte
+        {
+            Layered = 1,
+            HasImportant = 2,
+            HasCustom = 4,
+            HasLonghands = 8,
+            InheritsNonInherited = 16,
+        }
 
         /// <summary>Its place in the rule set, which the matched-properties cache keys on.</summary>
         public int Index { get; } = index;
@@ -25,16 +43,16 @@ namespace BlazorNative.Style
         public long Priority { get; } = (long)origin << 61 | (long)context << 59 | (long)layer << 52 | (long)selector.Specificity << 22 | (uint)order;
 
         /// <summary>The same with the layers reversed, the unlayered rules lowest: the order of important declarations (CSS Cascade 5 §6.4).</summary>
-        public long ImportantPriority { get; } = (long)origin << 61 | (long)context << 59 | (long)(unlayered - layer) << 52 | (long)selector.Specificity << 22 | (uint)order;
+        public long ImportantPriority => (Priority & ~(0x7FL << 52)) | (long)_importantLayer << 52;
 
-        public bool Layered { get; } = layer != unlayered;
+        public bool Layered => (_flags & Flags.Layered) != 0;
 
         /// <summary>Whether any declaration is !important: the cascade's important passes skip the rule otherwise.</summary>
-        public bool HasImportant { get; } = Array.Exists(rule.Declarations, d => d.Important);
+        public bool HasImportant => (_flags & Flags.HasImportant) != 0;
 
         /// <summary>Whether any declaration sets a custom property, and any a longhand: the cascade's passes skip the rule for what it lacks.</summary>
-        public bool HasCustom { get; } = Array.Exists(rule.Declarations, d => d.IsCustom);
-        public bool HasLonghands { get; } = Array.Exists(rule.Declarations, d => !d.IsCustom);
+        public bool HasCustom => (_flags & Flags.HasCustom) != 0;
+        public bool HasLonghands => (_flags & Flags.HasLonghands) != 0;
 
         /// <summary>A bit per ancestor atom, hashed into 64 (<see cref="AncestorBit"/>): one AND rejects most selectors before their atoms are counted.</summary>
         public ulong AncestorSignature { get; } = Signature(selector.AncestorAtoms);
@@ -50,8 +68,7 @@ namespace BlazorNative.Style
         }
 
         /// <summary>A declaration of the rule needs its parent's non-inherited values (inherit on a non-inherited property), which the cache does not key on.</summary>
-        public bool InheritsNonInherited { get; } = Array.Exists(rule.Declarations, d => !d.IsCustom && d.Value.Kind is CssValueKind.Inherit or CssValueKind.Unset
-                                                                                       && !CssProperties.IsInherited(d.Property));
+        public bool InheritsNonInherited => (_flags & Flags.InheritsNonInherited) != 0;
     }
 
     /// <summary>
@@ -259,6 +276,34 @@ namespace BlazorNative.Style
     /// </summary>
     internal sealed class RuleSet
     {
+        /// <summary>
+        /// Each sheet's last place in <paramref name="sheets"/>; null when none comes twice. A sheet a page links twice is one
+        /// object (DocumentSheets), and its rules at an earlier place lose to the same rules at the later one in every
+        /// comparison (same origin, layer and specificity, later order), so only the last place is indexed. Layers keep the
+        /// order of their first appearance (<see cref="LayerOrder"/> sees every place).
+        /// </summary>
+        private static Dictionary<CssStyleSheet, int> LastPlaces(IReadOnlyList<CssStyleSheet> sheets)
+        {
+            Dictionary<CssStyleSheet, int> last = null;
+            for (int i = 0; i < sheets.Count; i++)
+            {
+                for (int j = 0; j < i; j++)
+                {
+                    if (sheets[j] == sheets[i])
+                    {
+                        last ??= new Dictionary<CssStyleSheet, int>(ReferenceEqualityComparer.Instance);
+                        break;
+                    }
+                }
+            }
+            if (last != null)
+            {
+                for (int i = 0; i < sheets.Count; i++)
+                    last[sheets[i]] = i;
+            }
+            return last;
+        }
+
         /// <param name="indexBase">Where its entries' indices start: a shadow tree's rules are numbered apart from the document's, as the matched-properties cache keys on them.</param>
         public RuleSet(IReadOnlyList<CssStyleSheet> sheets, float viewportWidth, float viewportHeight, MediaPreferences preferences, int indexBase = 0)
         {
@@ -269,8 +314,15 @@ namespace BlazorNative.Style
             var reaches = new List<Css.SiblingReach>();
             Invalidation = new StyleInvalidation();
             int order = 0;
-            foreach (CssStyleSheet sheet in sheets)
+            Dictionary<CssStyleSheet, int> last = LastPlaces(sheets);
+            for (int place = 0; place < sheets.Count; place++)
             {
+                CssStyleSheet sheet = sheets[place];
+                if (last != null && last[sheet] != place)
+                {
+                    order += sheet.Rules.Length;                    // a later place of the same sheet wins wherever this one would (Memory-Plan.md ME8)
+                    continue;
+                }
                 foreach (CssStyleRule rule in sheet.Rules)
                 {
                     if (rule.Media != null && !rule.Media.Matches(viewportWidth, viewportHeight, preferences))

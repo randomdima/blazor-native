@@ -94,8 +94,50 @@ namespace BlazorNative.Css
     /// value; a functional pseudo-class's selector list (<see cref="Arguments"/>), and the <c>An+B</c> of an <c>nth</c> one
     /// (<see cref="Step"/> A, <see cref="Offset"/> B).
     /// </summary>
-    public readonly record struct SimpleSelector(SimpleSelectorKind Kind, int Atom = AtomTable.None, string Value = null, bool IgnoreCase = false,
-        Selector[] Arguments = null, int Step = 0, int Offset = 0);
+    /// <remarks>
+    /// 16 bytes (Memory-Plan.md ME8): an attribute selector's value, a functional pseudo-class's arguments or an
+    /// <c>nth</c> one's step, offset and arguments share one reference, as no test has two of them.
+    /// </remarks>
+    public readonly struct SimpleSelector : IEquatable<SimpleSelector>
+    {
+        private readonly object _data;
+        private readonly int _atom;
+        private readonly SimpleSelectorKind _kind;
+        private readonly bool _ignoreCase;
+
+        public SimpleSelector(SimpleSelectorKind Kind, int Atom = AtomTable.None, string Value = null, bool IgnoreCase = false,
+            Selector[] Arguments = null, int Step = 0, int Offset = 0)
+        {
+            _kind = Kind;
+            _atom = Atom;
+            _ignoreCase = IgnoreCase;
+            _data = Step != 0 || Offset != 0 || (Value != null && Arguments != null) ? new Rare(Value, Arguments, Step, Offset) : Value ?? (object)Arguments;
+        }
+
+        /// <summary>What a test with more than one of a value, arguments and an <c>An+B</c> keeps.</summary>
+        private sealed record Rare(string Value, Selector[] Arguments, int Step, int Offset);
+
+        public SimpleSelectorKind Kind => _kind;
+        public int Atom => _atom;
+        public bool IgnoreCase => _ignoreCase;
+        public string Value => _data as string ?? (_data as Rare)?.Value;
+        public Selector[] Arguments => _data as Selector[] ?? (_data as Rare)?.Arguments;
+        public int Step => (_data as Rare)?.Step ?? 0;
+        public int Offset => (_data as Rare)?.Offset ?? 0;
+
+        public bool Equals(SimpleSelector other)
+            => _kind == other._kind && _atom == other._atom && _ignoreCase == other._ignoreCase && Value == other.Value
+               && Arguments == other.Arguments && Step == other.Step && Offset == other.Offset;
+
+        public override bool Equals(object obj) => obj is SimpleSelector other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(_kind, _atom, _ignoreCase, Value, Arguments, Step, Offset);
+
+        public static bool operator ==(SimpleSelector left, SimpleSelector right) => left.Equals(right);
+        public static bool operator !=(SimpleSelector left, SimpleSelector right) => !left.Equals(right);
+
+        public override string ToString() => $"{Kind} {Atom} {Value}";
+    }
 
     /// <summary>The pseudo-element a selector's subject is, if any (CSS Pseudo-Elements 4): what it styles instead of the element.</summary>
     public enum PseudoElement : byte

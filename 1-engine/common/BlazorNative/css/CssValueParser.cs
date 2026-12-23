@@ -67,7 +67,7 @@ namespace BlazorNative.Css
                 return Fail(start, "the value is empty");
             if (ContainsVar(start, end))
             {
-                value = CssValue.Pending(new UnresolvedValue(Text(start, end)));
+                value = CssValue.Pending(Unresolved(start, end, -1));
                 return true;
             }
             if (WideKeyword(start, end, out value))
@@ -77,7 +77,7 @@ namespace BlazorNative.Css
                 return false;
             // Checked now, chosen per element by its colour scheme as var() is substituted.
             if (!ForElement && ContainsLightDark(start, end))
-                value = CssValue.Pending(new UnresolvedValue(Text(start, end)));
+                value = CssValue.Pending(Unresolved(start, end, -1));
             return true;
         }
 
@@ -131,7 +131,7 @@ namespace BlazorNative.Css
                 return Fail(start, "the value is empty");
             if (ContainsVar(start, end))
             {
-                var pending = CssValue.Pending(new UnresolvedValue(Text(start, end), shorthand));
+                var pending = CssValue.Pending(Unresolved(start, end, shorthand));
                 foreach (CssProperty longhand in longhands)
                     output.Add((longhand, pending));
                 return true;
@@ -147,7 +147,7 @@ namespace BlazorNative.Css
                 int checkedFrom = output.Count;
                 if (!ParseShorthandGrammar(shorthand, start, end, output))
                     return false;
-                var pending = CssValue.Pending(new UnresolvedValue(Text(start, end), shorthand));
+                var pending = CssValue.Pending(Unresolved(start, end, shorthand));
                 for (int i = checkedFrom; i < output.Count; i++)
                     output[i] = (output[i].Property, pending);
                 return true;
@@ -185,6 +185,25 @@ namespace BlazorNative.Css
         }
 
         // ---- components ----
+
+        // The sheet's values with var() by their shorthand and text, so a text written many times is held once and compiled once
+        // (Memory-Plan.md ME8: GitHub writes var(--base-size-16) 939 times); one parser parses one sheet, on one thread.
+        private Dictionary<string, UnresolvedValue> _unresolved;
+        private char[] _unresolvedKey = new char[64];
+
+        private UnresolvedValue Unresolved(int start, int end, int shorthand)
+        {
+            int from = _tokens[start].Start, length = _tokens[end - 1].Start + _tokens[end - 1].Length - from;
+            if (_unresolvedKey.Length < length + 1)
+                _unresolvedKey = new char[Math.Max(length + 1, 2 * _unresolvedKey.Length)];
+            _unresolvedKey[0] = (char)(shorthand + 1);
+            _syntax.Text.AsSpan(from, length).CopyTo(_unresolvedKey.AsSpan(1));
+            ReadOnlySpan<char> key = _unresolvedKey.AsSpan(0, length + 1);
+            Dictionary<string, UnresolvedValue>.AlternateLookup<ReadOnlySpan<char>> lookup = (_unresolved ??= new Dictionary<string, UnresolvedValue>()).GetAlternateLookup<ReadOnlySpan<char>>();
+            if (!lookup.TryGetValue(key, out UnresolvedValue value))
+                lookup[key] = value = new UnresolvedValue(Text(start, end), shorthand);
+            return value;
+        }
 
         private string Text(int start, int end) => _syntax.Text.Substring(_tokens[start].Start, _tokens[end - 1].Start + _tokens[end - 1].Length - _tokens[start].Start);
 

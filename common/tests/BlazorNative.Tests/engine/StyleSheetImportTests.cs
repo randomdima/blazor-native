@@ -160,4 +160,53 @@ public class StyleSheetImportTests
         style.Style(document);
         Assert.NotEqual(0x0A0B0CFFu, p.Style!.Color.Rgba);
     }
+
+    /// <summary>
+    /// A sheet linked twice is one object, parsed once (Memory-Plan.md ME8: GitHub links one 838 KB sheet four times), and
+    /// only its last place is indexed: its rules there win over a sheet between, as they did at both places.
+    /// </summary>
+    [Fact]
+    public void ASheetLinkedTwiceIsParsedOnceAndItsLastPlaceWins()
+    {
+        var resources = new MemoryResources(new Dictionary<string, string>
+        {
+            ["https://app.invalid/a.css"] = "@layer base, top; @layer top { #x { height: 3px; } } #x { color: rgb(1, 2, 3); width: 10px; }",
+            ["https://app.invalid/b.css"] = "@layer base { #x { height: 5px !important; } } #x { color: rgb(4, 5, 6); width: 20px !important; }",
+        });
+        Document document = HtmlParser.Parse("""
+            <!DOCTYPE html><html><head><link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">
+            <link rel="stylesheet" href="a.css"></head><body><div id="x"></div></body></html>
+            """);
+        DocumentView view = DocumentLoader.Load("https://app.invalid/index.html", document, TextPorts.Vendored, resources, new Diagnostics());
+        view.Update(800, 600);
+        List<CssStyleSheet> sheets = view.Sheets!.List;
+        Assert.Same(sheets[1], sheets[3]);
+        Element x = document.GetElementById("x")!;
+        Assert.Equal(0x010203FFu, x.Style!.Color.Rgba);
+        Assert.Equal(20f, x.Style!.Width.Number);
+        Assert.Equal(5f, x.Style!.Height.Number);
+    }
+
+    /// <summary>
+    /// Within a sheet, blocks written the same share one declaration array, and values with var() written the same one
+    /// object (Memory-Plan.md ME8); a block that reported something is parsed where it is met, so its reports repeat.
+    /// </summary>
+    [Fact]
+    public void BlocksAndUnresolvedValuesWrittenTheSameAreShared()
+    {
+        var diagnostics = new Diagnostics();
+        CssStyleSheet sheet = CssStyleSheet.Parse("""
+            .a { color: var(--c); margin: 0 var(--m); }
+            .b { color: var(--c); margin: 0 var(--m); }
+            .c { color: var(--c); padding: 1px; }
+            .d { -webkit-box-orient: vertical; }
+            .e { -webkit-box-orient: vertical; }
+            """, "app.css", CssOrigin.Author, new AtomTable(), diagnostics);
+        Assert.Same(sheet.Rules[0].Declarations, sheet.Rules[1].Declarations);
+        Assert.NotSame(sheet.Rules[0].Declarations, sheet.Rules[2].Declarations);
+        Assert.Same(sheet.Rules[0].Declarations[0].Value.Data, sheet.Rules[2].Declarations[0].Value.Data);
+        Assert.Equal(2, diagnostics.Reported);
+        Assert.Equal(24, System.Runtime.CompilerServices.Unsafe.SizeOf<CssDeclaration>());
+        Assert.Equal(16, System.Runtime.CompilerServices.Unsafe.SizeOf<SimpleSelector>());
+    }
 }

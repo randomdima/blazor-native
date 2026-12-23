@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4, ME6 and ME7 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME8 done (§9).
 
 ## 1. Problem
 
@@ -326,3 +326,28 @@ Expected Wikipedia's 33 MB under 18; measured 15.6 MiB. The static copies throug
 **Measured.** The static copies (htmlview, exact): Wikipedia's engine 41.0 → 36.4 MiB, its text subsystem 8.8 → 4.4 (`TextPort` and its caches 4.6 MiB → 44 KiB), layout's own caches unchanged (its runs' glyphs 2.0 MiB) but for the break arrays the port held a second time; GitHub's and YouTube's text 4.3 → 4.1 and 4.2 → 4.1 (their text is mostly web fonts). The browser at 40 s (built against `0.1.0-me7`): Wikipedia's engine 54.2 → 49.5 MiB, text 9.0 → 4.4; GitHub's text 4.3 → 4.1; YouTube's 8.1 unchanged (7.1 MiB of it web fonts). Expected −3 to −5 MB on Wikipedia; measured −4.6 MiB.
 
 **Time.** A relayout of Wikipedia's copy, ME6's build and this one alternated, three runs each: 44.7–48.2 ms against 45.7–47.1 (load average 12); the spike page's layout change 4.1–4.2 against 3.3–3.8 ms. Hits are what they were; only a miss shapes in the port uncached, which it did anyway on a first sight. Rendering unchanged: the 101 pages drawn by htmlview identical byte for byte to ME6's.
+
+### ME8: style data compact (2026-12-23)
+
+**Decisions (§8):** declaration blocks are shared within a sheet, not across sheets (another sheet resolves its URLs against its own location); a sheet a page names twice is shared whole instead. Rules are still compiled when the sheet is read (option D not taken).
+
+**What changed** (`1-engine/common/BlazorNative/css`, `style/RuleSet.cs`, `view/DocumentSheets.cs`):
+- **A sheet named twice is parsed once.** GitHub's home page links one 838 KB sheet four times and four theme sheets twice each. Elements of the same kind naming the same URL or text with the same `media` now share their sheets (`DocumentSheets.Read`), and the rule index indexes a repeated sheet at its last place only: its rules there beat a sheet between as they did at both places, the same origin, layer and specificity with a later order, and layers keep the order of their first appearance (`RuleSet.LastPlaces`).
+- **Blocks written the same share one array.** About half the declaration blocks of GitHub's and YouTube's sheets repeat one written before in the same sheet (YouTube's 3.86 M-character sheet: 10,078 of 20,444). A sheet's blocks are keyed by their declarations' text, each part after its length, and parsed once (`CssStyleSheet.DeclarationBlocks`); a block that reported something is parsed wherever it is met, so its reports and their counts stay.
+- **Values with var() written the same are one object** within a sheet (`CssValueParser.Unresolved`), compiled once for typed substitution.
+- **Smaller records:** a `CssDeclaration` is 24 bytes, from 40 (the value's fields with the property and flags in its padding; a custom property's name and text in the keyword and data); a `SimpleSelector` 16, from 32 (an attribute value, arguments or `An+B` share one reference); a `RuleEntry` 56, from 72 (origin, flags and the important passes' layer rank packed, `ImportantPriority` derived). A selector of one compound shares its compound starts, and has no combinators array.
+- Not done: one flat selector representation per rule. Selectors stay the largest share on YouTube (6.9 MiB live in the browser), with the rule index (4.7 MiB); Tech-Debt S142.
+
+**Tests** (`StyleSheetImportTests`): a sheet linked twice around another is one object in the document's list and its last place wins, layers and `!important` included; blocks and var() values written the same are shared, a block with an unsupported property is reported each time it is met; the two records' sizes.
+
+**Measured.** The browser at 40 s (built against `0.1.0-me8`):
+
+| Page | Engine before | after | Css before | after | Style before | after |
+|---|---|---|---|---|---|---|
+| github.com | 73.2 | 56.9 | 22.4 | 8.5 | 10.5 | 8.3 |
+| youtube.com | 51.5 | 45.0 | 20.9 | 14.7 | 8.8 | 8.4 |
+| Wikipedia, World War II | 49.5 | 49.0 | 1.9 | 1.4 | 4.0 | 4.0 |
+
+Expected −8 to −12 MB on GitHub and YouTube: GitHub −16.3 MiB, YouTube −6.5 MiB, under the range (its sheets have no repeats across elements; its selectors and rule index are left, S142). The static copies, exact: GitHub's with its repeated links kept as one file each (as the live page names them) 43.1 → 26.2 MiB of engine, its sheets 24.5 → 9.1; YouTube's 31.7 → 26.1, its sheets 16.7 → 11.5.
+
+**Time.** A full restyle (every element dirty, the cache empty) of GitHub's copy, ME7's build and this one alternated: 155–158 ms → 81–86 ms, the rule index half as large; its load 472–479 → 333–342 ms and first update 310–321 → 227–230 ms. YouTube's copy within noise: a full restyle 10.9–11.1 against 10.9–11.6 ms. Parsing YouTube's large sheet alone, 20 runs: 210–213 ms → 202–210 ms, allocating 115.3 MiB, from 125.9. Rendering unchanged: UiReferenceCheck (134 of 134), Templates with `TemplatesRun`, `BlazorNative.Tests` (3,469), and the 101 pages htmlview draws identical byte for byte to ME7's.

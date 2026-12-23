@@ -13,9 +13,55 @@ namespace BlazorNative.Css
     /// A declaration with its value typed: a longhand (a shorthand is expanded into its longhands where it is written),
     /// or a custom property, whose value stays text until var() substitutes it.
     /// </summary>
-    public readonly record struct CssDeclaration(CssProperty Property, CssValue Value, bool Important, int CustomName = AtomTable.None, string CustomText = null)
+    /// <remarks>
+    /// 24 bytes (Memory-Plan.md ME8): the value's fields, with the property and the flags in what would be its padding; a
+    /// custom property keeps its name in the keyword and its text in the data. A sheet holds one per longhand written.
+    /// </remarks>
+    public readonly struct CssDeclaration : IEquatable<CssDeclaration>
     {
-        public bool IsCustom => CustomName != AtomTable.None;
+        private const byte ImportantFlag = 1, CustomFlag = 2;
+
+        private readonly object _data;
+        private readonly float _number;
+        private readonly int _keyword;
+        private readonly uint _rgba;
+        private readonly CssValueKind _kind;
+        private readonly CssUnit _unit;
+        private readonly CssProperty _property;
+        private readonly byte _flags;
+
+        public CssDeclaration(CssProperty property, CssValue value, bool important, int customName = AtomTable.None, string customText = null)
+        {
+            bool custom = customName != AtomTable.None;
+            (_data, _number, _keyword, _rgba, _kind, _unit) = custom
+                ? (customText, 0, customName, 0, default, default)
+                : (value.Data, value.Number, value.Keyword, value.Rgba, value.Kind, value.Unit);
+            _property = custom ? default : property;
+            _flags = (byte)((important ? ImportantFlag : 0) | (custom ? CustomFlag : 0));
+        }
+
+        public CssProperty Property => _property;
+        public CssValue Value => IsCustom ? default : CssValue.Of(_kind, _number, _unit, _keyword, _rgba, _data);
+        public bool Important => (_flags & ImportantFlag) != 0;
+        public bool IsCustom => (_flags & CustomFlag) != 0;
+
+        /// <summary>A custom property's name as an atom; <see cref="AtomTable.None"/> for a longhand.</summary>
+        public int CustomName => IsCustom ? _keyword : AtomTable.None;
+
+        /// <summary>A custom property's value as written; null for a longhand.</summary>
+        public string CustomText => IsCustom ? (string)_data : null;
+
+        public bool Equals(CssDeclaration other)
+            => _flags == other._flags && _property == other._property && CustomName == other.CustomName && CustomText == other.CustomText && Value.Equals(other.Value);
+
+        public override bool Equals(object obj) => obj is CssDeclaration other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(_property, _flags, Value, CustomName, CustomText);
+
+        public static bool operator ==(CssDeclaration left, CssDeclaration right) => left.Equals(right);
+        public static bool operator !=(CssDeclaration left, CssDeclaration right) => !left.Equals(right);
+
+        public override string ToString() => IsCustom ? $"--{CustomName}: {CustomText}" : $"{Property}: {Value}{(Important ? " !important" : "")}";
     }
 
     /// <summary>
@@ -109,6 +155,7 @@ namespace BlazorNative.Css
         {
             CssSyntax syntax = CssSyntax.ParseStyleSheet(text, source, diagnostics);
             var values = new CssValueParser(syntax, atoms) { Location = location };
+            var blocks = new DeclarationBlocks();
             var rules = new List<CssStyleRule>();
             var keyframes = new List<Keyframes>();
             var media = new List<CssMedia>();
@@ -204,7 +251,7 @@ namespace BlazorNative.Css
                 }
                 if (selectors == null)
                     return;
-                CssDeclaration[] declarations = Declarations(syntax, values, rule.Declarations, atoms, diagnostics);
+                CssDeclaration[] declarations = blocks.Of(syntax, values, rule.Declarations, atoms, diagnostics);
                 rules.Add(new CssStyleRule(selectors, declarations, rules.Count, syntax.Locate(rule.PreludeStart), within, layer));
                 if (rule.Rules.Length == 0)
                     return;
@@ -216,7 +263,7 @@ namespace BlazorNative.Css
             {
                 if (rule.IsNestedDeclarations)
                 {
-                    rules.Add(new CssStyleRule(parent.Selectors, Declarations(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
+                    rules.Add(new CssStyleRule(parent.Selectors, blocks.Of(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
                         syntax.Locate(Math.Min(rule.PreludeStart, syntax.Tokens.Length - 1)), within, layer));
                     return;
                 }
@@ -253,7 +300,7 @@ namespace BlazorNative.Css
                 }
                 // Declarations straight inside a nested at-rule apply with the parent's selectors (§3.2).
                 if (rule.Declarations.Length > 0)
-                    rules.Add(new CssStyleRule(parent.Selectors, Declarations(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
+                    rules.Add(new CssStyleRule(parent.Selectors, blocks.Of(syntax, values, rule.Declarations, atoms, diagnostics), rules.Count,
                         syntax.Locate(rule.AtKeyword), within, layer));
                 foreach (CssRuleSyntax nested in rule.Rules)
                     AddNested(nested, within, layer, parent);
@@ -481,6 +528,60 @@ namespace BlazorNative.Css
 
         private static string Text(CssSyntax syntax, int start, int end)
             => syntax.Text.Substring(syntax.Tokens[start].Start, syntax.Tokens[end - 1].Start + syntax.Tokens[end - 1].Length - syntax.Tokens[start].Start);
+
+        private static ReadOnlySpan<char> Span(CssSyntax syntax, int start, int end)
+            => start >= end ? default : syntax.Text.AsSpan(syntax.Tokens[start].Start, syntax.Tokens[end - 1].Start + syntax.Tokens[end - 1].Length - syntax.Tokens[start].Start);
+
+        /// <summary>
+        /// A sheet's declaration blocks, each parsed once and its array shared by every block of the sheet written the same
+        /// (Memory-Plan.md ME8: about half of GitHub's and YouTube's blocks repeat one written before). Arrays are never
+        /// written once made. A block that reported something is parsed again wherever it is met, so its reports stay.
+        /// </summary>
+        private sealed class DeclarationBlocks
+        {
+            private readonly Dictionary<string, CssDeclaration[]> _blocks = new Dictionary<string, CssDeclaration[]>();
+            private char[] _key = new char[256];
+
+            public CssDeclaration[] Of(CssSyntax syntax, CssValueParser values, CssDeclarationSyntax[] declarations, AtomTable atoms, Diagnostics diagnostics)
+            {
+                if (declarations.Length == 0)
+                    return [];
+                // Each part after its length, so no two blocks share a key whatever their values hold.
+                int length = 0;
+                foreach (CssDeclarationSyntax declaration in declarations)
+                {
+                    int value = Span(syntax, declaration.ValueStart, declaration.ValueEnd).Length;
+                    if (value >= char.MaxValue || syntax.Value(declaration.Name).Length >= char.MaxValue)
+                        return Declarations(syntax, values, declarations, atoms, diagnostics);
+                    length += syntax.Value(declaration.Name).Length + value + 3;
+                }
+                if (_key.Length < length)
+                    _key = new char[Math.Max(length, 2 * _key.Length)];
+                int at = 0;
+                foreach (CssDeclarationSyntax declaration in declarations)
+                {
+                    at += Append(syntax.Value(declaration.Name), at);
+                    _key[at++] = declaration.Important ? '!' : ':';
+                    at += Append(Span(syntax, declaration.ValueStart, declaration.ValueEnd), at);
+                }
+                ReadOnlySpan<char> key = _key.AsSpan(0, at);
+                Dictionary<string, CssDeclaration[]>.AlternateLookup<ReadOnlySpan<char>> lookup = _blocks.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (lookup.TryGetValue(key, out CssDeclaration[] found))
+                    return found;
+                int reported = diagnostics.Reported;
+                found = Declarations(syntax, values, declarations, atoms, diagnostics);
+                if (diagnostics.Reported == reported)
+                    lookup[key] = found;
+                return found;
+            }
+
+            private int Append(ReadOnlySpan<char> text, int at)
+            {
+                _key[at] = (char)text.Length;
+                text.CopyTo(_key.AsSpan(at + 1));
+                return text.Length + 1;
+            }
+        }
     }
 
     /// <summary>

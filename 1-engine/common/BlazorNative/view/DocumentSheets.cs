@@ -103,6 +103,9 @@ namespace BlazorNative
             return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
         }
 
+        private static bool SameSheet(ElementSheet sheet, Element element, string key, string media)
+            => sheet.Element.Tag == element.Tag && sheet.Key == key && sheet.Media == media;
+
         /// <summary>A sheet element's <c>media</c> attribute: its sheet applies only while it matches (a <c>print</c> sheet never).</summary>
         private static string MediaOf(Element element) => element.GetAttribute("media");
 
@@ -159,6 +162,11 @@ namespace BlazorNative
                     continue;
                 string mediaText = MediaOf(element);
                 ElementSheet sheet = Array.Find(previous, p => p.Element == element && p.Key == key && p.Media == mediaText && !Stale(p));
+                // Another element of the same kind naming the same text or URL with the same media shares its sheets (Memory-Plan.md
+                // ME8: a page may link one sheet several times). The rule index still counts each occurrence at its own place.
+                ElementSheet same = sheet ?? _sheets.Find(s => SameSheet(s, element, key, mediaText)) ?? Array.Find(previous, p => SameSheet(p, element, key, mediaText) && !Stale(p));
+                if (sheet == null && same != null)
+                    sheet = new ElementSheet(element, key, mediaText, same.Sheets, same.Versions, same.Pending);
                 if (sheet == null)
                 {
                     loaded.Clear();

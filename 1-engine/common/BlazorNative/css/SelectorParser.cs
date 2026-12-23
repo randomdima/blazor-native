@@ -135,7 +135,7 @@ namespace BlazorNative.Css
             int count = compounds.Count;
             var simples = new List<SimpleSelector>();
             var starts = new int[count + 1];
-            var combinators = new Combinator[count - 1];
+            Combinator[] combinators = count == 1 ? [] : new Combinator[count - 1];
             var ancestors = new List<int>();
             for (int c = 0; c < count; c++)
             {
@@ -157,7 +157,23 @@ namespace BlazorNative.Css
                 }
             }
             starts[count] = simples.Count;
+            if (count == 1 && simples.Count < SingleCompoundStarts.Length)
+                starts = SingleCompoundStarts[simples.Count];
             return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray(), pseudoElement, slotted, part);
+        }
+
+        /// <summary>
+        /// A selector of one compound's starts, [0, n], shared by every such selector of n simples (Memory-Plan.md ME8: most of a
+        /// sheet's selectors are one compound); never written.
+        /// </summary>
+        private static readonly int[][] SingleCompoundStarts = Starts(16);
+
+        private static int[][] Starts(int count)
+        {
+            var starts = new int[count][];
+            for (int n = 0; n < count; n++)
+                starts[n] = [0, n];
+            return starts;
         }
 
         /// <summary>A compound: an optional type or '*', then ids, classes, attributes and pseudo-classes with nothing between them.</summary>

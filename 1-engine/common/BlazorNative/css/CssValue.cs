@@ -231,6 +231,9 @@ namespace BlazorNative.Css
     /// </summary>
     public readonly struct CssValue : IEquatable<CssValue>
     {
+        /// <summary>A value from its fields, as a declaration keeps them (<see cref="CssDeclaration"/>).</summary>
+        internal static CssValue Of(CssValueKind kind, float number, CssUnit unit, int keyword, uint rgba, object data) => new CssValue(kind, number, unit, keyword, rgba, data);
+
         private CssValue(CssValueKind kind, float number = 0, CssUnit unit = CssUnit.Px, int keyword = AtomTable.None, uint rgba = 0, object data = null)
         {
             Kind = kind;
