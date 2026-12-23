@@ -38,11 +38,16 @@ namespace BlazorNative.Layout
             return true;
         }
 
-        public void Add(ReadOnlySpan<char> text, int pass, T value)
+        /// <summary>Adds <paramref name="value"/> for <paramref name="text"/>, keyed by <paramref name="whole"/> where it is the same text as a string already kept (a text node's), else by a copy.</summary>
+        public void Add(ReadOnlySpan<char> text, int pass, T value, string whole = null)
         {
             if (_entries.Count >= _limit)
                 Sweep(pass);
-            _entries.GetAlternateLookup<ReadOnlySpan<char>>()[text] = new Entry { Value = value, Pass = pass };
+            var entry = new Entry { Value = value, Pass = pass };
+            if (whole != null)
+                _entries[whole] = entry;
+            else
+                _entries.GetAlternateLookup<ReadOnlySpan<char>>()[text] = entry;
         }
 
         private void Sweep(int pass)

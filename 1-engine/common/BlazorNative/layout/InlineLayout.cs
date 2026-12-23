@@ -715,7 +715,7 @@ namespace BlazorNative.Layout
                 }
                 int start = head.Start, end = _items[last].End;
                 ReadOnlySpan<char> run = text.Slice(start, end - start);
-                TextGlyph[] glyphs = engine.Inline._runGlyphs.Get(engine, head.Font, head.Style.FontSize, run);
+                TextGlyph[] glyphs = engine.Inline._runGlyphs.Get(engine, head.Font, head.Style.FontSize, run, head);
                 for (int i = first; i <= last; i++)
                 {
                     if (_items[i].Kind == ItemKind.Text)
@@ -843,7 +843,7 @@ namespace BlazorNative.Layout
             private readonly Dictionary<(int Font, float Size), TextCache<TextGlyph[]>> _bySize = new Dictionary<(int, float), TextCache<TextGlyph[]>>();
             private readonly List<TextGlyph> _shaped = new List<TextGlyph>();
 
-            public TextGlyph[] Get(LayoutEngine engine, int font, float size, ReadOnlySpan<char> run)
+            public TextGlyph[] Get(LayoutEngine engine, int font, float size, ReadOnlySpan<char> run, Item head)
             {
                 if (!_bySize.TryGetValue((font, size), out TextCache<TextGlyph[]> runs))
                     _bySize[(font, size)] = runs = new TextCache<TextGlyph[]>();
@@ -851,7 +851,7 @@ namespace BlazorNative.Layout
                     return glyphs;
                 engine.Text.Shape(font, size, run, _shaped);
                 glyphs = _shaped.ToArray();
-                runs.Add(run, engine.Pass, glyphs);
+                runs.Add(run, engine.Pass, glyphs, WholeText(head, run));
                 return glyphs;
             }
         }
@@ -865,12 +865,18 @@ namespace BlazorNative.Layout
             if (!cache.TryGet(text, engine.Pass, out BreakOpportunity[] found))
             {
                 engine.Text.FindBreaks(text, _breaks);
-                cache.Add(text, engine.Pass, _breaks.ToArray());
+                cache.Add(text, engine.Pass, _breaks.ToArray(), _items.Count == 1 && _items[0].Kind == ItemKind.Text ? WholeText(_items[0], text) : null);
                 return;
             }
             _breaks.Clear();
             _breaks.AddRange(found);
         }
+
+        /// <summary>
+        /// The text node's string when <paramref name="run"/> is all of it as white-space processing left it, for the caches to
+        /// keep as their key instead of a copy (Memory-Plan.md ME7); null for a run of several items or of changed text.
+        /// </summary>
+        private static string WholeText(Item item, ReadOnlySpan<char> run) => item.Box.Text?.Data is { } data && run.SequenceEqual(data) ? data : null;
 
         /// <summary>The width of characters [from, to) of a text item, rounded up to the layout unit as Chromium snaps a text fragment's width.</summary>
         private static int TextWidth(Item item, int from, int to)

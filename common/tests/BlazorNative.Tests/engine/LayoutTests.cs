@@ -1,5 +1,6 @@
 using BlazorNative.Dom;
 using BlazorNative.Layout;
+using BlazorNative.Parsing;
 using Xunit.Abstractions;
 
 namespace BlazorNative.Tests;
@@ -436,5 +437,73 @@ public class LayoutTests(ITestOutputHelper output)
             <body><div class="f"><span id="s">a long unbreakable item</span><span>b</span></div></body></html>
             """);
         Assert.Equal(161.4375f, view.Layout.BoxOf(Tree.ById(document, "s")).Width / 64f);
+    }
+
+    /// <summary>
+    /// Text is cached once, by layout (Memory-Plan.md ME7): each run and each container's breaks are worked out once a
+    /// document, not again on later passes, and the port keeps nothing; a run that is a whole text node is keyed by the
+    /// node's own string, not a copy.
+    /// </summary>
+    [Fact]
+    public void ARunIsShapedOnceADocumentAndKeyedByItsNodesString()
+    {
+        const string Text = "a paragraph long enough to wrap over several lines in a narrow column of the page";
+        var port = new CountingPort(TextPorts.Vendored);
+        Document document = MarkupParser.Parse($"<!DOCTYPE html><html><body><p style=\"width: 80px\">{Text}</p></body></html>", "test.html", new AtomTable(), new Diagnostics())!;
+        var diagnostics = new Diagnostics();
+        var sheets = new List<Css.CssStyleSheet> { Css.UserAgentStyleSheet.Parse(document.Atoms, diagnostics) };
+        var view = new DocumentView(document, new Style.StyleEngine(document.Atoms, sheets, 400, 300, diagnostics), new LayoutEngine(port, diagnostics));
+        view.Update(400, 300);
+        Element p = document.DocumentElement!.LastElementChild()!.FirstElementChild!;
+        for (int i = 0; i < 3; i++)
+        {
+            p.SetAttribute(document.Atoms.Intern("style"), $"width: {81 + i}px");
+            Assert.Equal(ViewChange.LaidOut, view.Update(400, 300));
+        }
+        Assert.Equal(1, port.Shaped.Count(t => t == Text));
+        Assert.Equal(1, port.Broken.Count(t => t == Text));
+        string data = ((TextNode)p.FirstChild!).Data;
+        Assert.Contains(RunKeys(view.Layout), key => ReferenceEquals(key, data));
+    }
+
+    /// <summary>The keys of the layout's shaped runs, by reflection: font and size, then text.</summary>
+    private static IEnumerable<string> RunKeys(LayoutEngine layout)
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object inline = typeof(LayoutEngine).GetProperty("Inline", Private | System.Reflection.BindingFlags.Public)!.GetValue(layout)!;
+        object runs = inline.GetType().GetField("_runGlyphs", Private)!.GetValue(inline)!;
+        var bySize = (System.Collections.IDictionary)runs.GetType().GetField("_bySize", Private)!.GetValue(runs)!;
+        foreach (object cache in bySize.Values)
+        {
+            var entries = (System.Collections.IDictionary)cache.GetType().GetField("_entries", Private)!.GetValue(cache)!;
+            foreach (object key in entries.Keys)
+                yield return (string)key;
+        }
+    }
+
+    /// <summary>The vendored port, counting the texts shaped and broken.</summary>
+    private sealed class CountingPort(ITextPort inner) : ITextPort
+    {
+        public readonly List<string> Shaped = new List<string>(), Broken = new List<string>();
+
+        public int MatchFont(Css.FontFamily[] families, int weight, bool italic) => inner.MatchFont(families, weight, italic);
+        public FontMetrics Metrics(int font, float size) => inner.Metrics(font, size);
+        public string FontName(int font) => inner.FontName(font);
+        public string GlyphName(int font, int glyph) => inner.GlyphName(font, glyph);
+
+        public void Shape(int font, float size, ReadOnlySpan<char> text, List<TextGlyph> glyphs)
+        {
+            Shaped.Add(text.ToString());
+            inner.Shape(font, size, text, glyphs);
+        }
+
+        public void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks)
+        {
+            Broken.Add(text.ToString());
+            inner.FindBreaks(text, breaks);
+        }
+
+        public ITextPort ForDocument(IReadOnlyList<Css.CssStyleSheet> sheets, string location, Images.IResourcePort resources, Diagnostics diagnostics)
+            => inner.ForDocument(sheets, location, resources, diagnostics) == inner ? this : throw new InvalidOperationException("a page with faces");
     }
 }

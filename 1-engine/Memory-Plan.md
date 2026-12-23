@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4, ME6 and ME7 done (§9).
 
 ## 1. Problem
 
@@ -311,3 +311,18 @@ Expected Wikipedia's 33 MB under 18; measured 15.6 MiB. The static copies throug
 **Rendering unchanged:** UiReferenceCheck (134 of 134 pages match), Templates with `TemplatesRun`, `BlazorNative.Tests` (3,466); and the 96 reference pages, the three static copies and the two UiDemo pages drawn by htmlview before and after are identical byte for byte (`--offscreen --dump`).
 
 **S61 closed:** the engine's bytes an input and an arrow hold are measured by type (above and ME1), the box shrunk as planned. UiDemo's largest sizes (100,000 rows of 10 inputs, 1,000,000 arrows) stay beyond what an app needs; they are not supported sizes and the limits are kept. Blazor's own state per component (about 3 KB a row, Engineering-Notes) is Blazor's.
+
+### ME7: text cached once (2026-12-23)
+
+**Decision (§8):** the one cache is layout's, per document, bounded by its passes as `TextCache` is; the text port keeps nothing. Layout already kept every run it shapes, scaled to its size, and its fragments slice those arrays, so they live as long as the document's fragments whatever a cache holds; the port's caches only served a layout's misses, holding the same runs again in font units (`ShapedGlyph[]`, up to 16,384 a font, then emptied) and the same break opportunities (16,384, then emptied), for the process's life. A process-wide cache would have kept a page's runs after it was left (the review's session ended with 5.4 MB of them on about:blank).
+
+**What changed:**
+- `TextPort.Shape` and `FindBreaks` shape and break the text they are given; neither caches (`1-engine/text/BlazorNative.Text/TextPort.cs`).
+- Layout's caches key a run that is a whole text node's text, as white-space processing left it, by the node's own string instead of a copy (`InlineLayout.WholeText`, `TextCache.Add`); a run of several nodes, or of collapsed or transformed text, is still copied. A hit copies nothing, as before.
+- The other callers of the port (a canvas's `fillText`, SVG text, a select's open list, `ch` units) shape each time they draw: warm, shaping all 11,476 runs of Wikipedia's article (185,146 characters) takes 6 ms and breaking them 5 ms (a probe through the port), so a canvas's labels cost microseconds. What a document loses is the port's runs from an earlier document of the same process: a page opened again shapes its text again, about 11 ms for that article, against a first layout of about 250 ms.
+
+**Test.** `LayoutTests.ARunIsShapedOnceADocumentAndKeyedByItsNodesString`: a paragraph laid out four times at different widths through a counting port is shaped and broken once, and layout's cache holds the text node's own string as its key (a copy before).
+
+**Measured.** The static copies (htmlview, exact): Wikipedia's engine 41.0 → 36.4 MiB, its text subsystem 8.8 → 4.4 (`TextPort` and its caches 4.6 MiB → 44 KiB), layout's own caches unchanged (its runs' glyphs 2.0 MiB) but for the break arrays the port held a second time; GitHub's and YouTube's text 4.3 → 4.1 and 4.2 → 4.1 (their text is mostly web fonts). The browser at 40 s (built against `0.1.0-me7`): Wikipedia's engine 54.2 → 49.5 MiB, text 9.0 → 4.4; GitHub's text 4.3 → 4.1; YouTube's 8.1 unchanged (7.1 MiB of it web fonts). Expected −3 to −5 MB on Wikipedia; measured −4.6 MiB.
+
+**Time.** A relayout of Wikipedia's copy, ME6's build and this one alternated, three runs each: 44.7–48.2 ms against 45.7–47.1 (load average 12); the spike page's layout change 4.1–4.2 against 3.3–3.8 ms. Hits are what they were; only a miss shapes in the port uncached, which it did anyway on a first sight. Rendering unchanged: the 101 pages drawn by htmlview identical byte for byte to ME6's.

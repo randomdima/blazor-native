@@ -27,7 +27,6 @@ namespace BlazorNative.Text
         private readonly Dictionary<Font, int> _faceIds = new Dictionary<Font, int>(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(int CodePoint, int Weight, bool Italic), int> _fallbacks = new Dictionary<(int, int, bool), int>();
         private readonly List<ShapedGlyph> _shaped = new List<ShapedGlyph>(), _merged = new List<ShapedGlyph>(), _segment = new List<ShapedGlyph>();
-        private readonly List<BreakOpportunity> _breaks = new List<BreakOpportunity>();
         private readonly List<Font> _chainFaces = new List<Font>();
         private string[] _names = new string[8];
 
@@ -213,26 +212,17 @@ namespace BlazorNative.Text
         public string GlyphName(int font, int glyph)
             => glyph >> FaceShift == 0 ? glyph.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{glyph & GlyphMask}/{Face(font, glyph, out _).PostScriptName}";
 
-        /// <summary>Shapes through a cache per font keyed by the text (a layout shapes the same runs every pass); a hit allocates nothing.</summary>
+        /// <summary>Shapes the run; it allocates nothing.</summary>
         /// <remarks>
+        /// Not cached here: layout keeps the runs it shapes, by font, size and text, bounded by its passes (Memory-Plan.md ME7).
         /// A shaped glyph's offset is dropped: layout places glyphs by their advances alone. Only a font whose kerning moves
         /// glyphs off their pens has offsets (<see cref="Kerning.Places"/>), and the vendored ones have none (Tech-Debt S93).
         /// </remarks>
         public void Shape(int font, float size, ReadOnlySpan<char> text, List<TextGlyph> glyphs)
         {
             Chain chain = _chains[font];
-            while (_shapeCaches.Count <= font)
-                _shapeCaches.Add(new Dictionary<string, ShapedGlyph[]>());
-            Dictionary<string, ShapedGlyph[]> cache = _shapeCaches[font];
-            Dictionary<string, ShapedGlyph[]>.AlternateLookup<ReadOnlySpan<char>> lookup = cache.GetAlternateLookup<ReadOnlySpan<char>>();
-            if (!lookup.TryGetValue(text, out ShapedGlyph[] shaped))
-            {
-                Shaper.Shape(chain.Primary, text, _shaped);
-                shaped = (FallBack(chain, text) ? _merged : _shaped).ToArray();
-                if (cache.Count >= MaxCachedRuns)
-                    cache.Clear();
-                lookup[text] = shaped;
-            }
+            Shaper.Shape(chain.Primary, text, _shaped);
+            List<ShapedGlyph> shaped = FallBack(chain, text) ? _merged : _shaped;
             glyphs.Clear();
             float scale = size / chain.Primary.UnitsPerEm;
             foreach (ShapedGlyph glyph in shaped)
@@ -321,28 +311,8 @@ namespace BlazorNative.Text
             _ => true,
         };
 
-        /// <summary>Runs kept per font; past this the cache starts again (a page's distinct runs number in the thousands).</summary>
-        private const int MaxCachedRuns = 16384;
-
-        private readonly List<Dictionary<string, ShapedGlyph[]>> _shapeCaches = new List<Dictionary<string, ShapedGlyph[]>>();
-
-        /// <summary>Breaks through a cache keyed by the text, as <see cref="Shape"/>: they depend on nothing else.</summary>
-        public void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks)
-        {
-            Dictionary<string, BreakOpportunity[]>.AlternateLookup<ReadOnlySpan<char>> lookup = _breakCache.GetAlternateLookup<ReadOnlySpan<char>>();
-            if (!lookup.TryGetValue(text, out BreakOpportunity[] found))
-            {
-                LineBreaker.FindBreaks(text, _breaks);
-                found = _breaks.ToArray();
-                if (_breakCache.Count >= MaxCachedRuns)
-                    _breakCache.Clear();
-                lookup[text] = found;
-            }
-            breaks.Clear();
-            breaks.AddRange(found);
-        }
-
-        private readonly Dictionary<string, BreakOpportunity[]> _breakCache = new Dictionary<string, BreakOpportunity[]>();
+        /// <summary>The run's break opportunities, not cached here: layout keeps them by text (Memory-Plan.md ME7).</summary>
+        public void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks) => LineBreaker.FindBreaks(text, breaks);
 
         public ITextPort ForDocument(IReadOnlyList<Css.CssStyleSheet> sheets, string location, Images.IResourcePort resources, Diagnostics diagnostics)
             => FontScope.Load(this, sheets, location, resources, diagnostics);
