@@ -10,7 +10,7 @@ public class CssSyntaxTests
     private static string Tokens(string css)
     {
         string text = CssTokenizer.Preprocess(css);
-        return string.Join(" ", CssTokenizer.Tokenize(text).SkipLast(1).Select(t => Describe(t, text)));
+        return string.Join(" ", CssTokenizer.Tokenize(text).ToArray().SkipLast(1).Select(t => Describe(t, text)));
     }
 
     private static string Describe(CssToken t, string text)
@@ -68,7 +68,7 @@ public class CssSyntaxTests
     }
 
     private static string Range(CssSyntax syntax, int start, int end)
-        => string.Join(" ", syntax.Tokens[start..end].Select(t => Describe(t, syntax.Text)));
+        => string.Join(" ", syntax.Tokens.ToArray()[start..end].Select(t => Describe(t, syntax.Text)));
 
     [Fact]
     public void RulesHaveTheirPreludesAndDeclarations()
@@ -162,5 +162,26 @@ public class CssSyntaxTests
         Assert.Equal(2, declarations.Length);
         Assert.True(declarations[1].Important);
         Assert.Equal("int(0)", Range(syntax, declarations[1].ValueStart, declarations[1].ValueEnd));
+    }
+
+    /// <summary>
+    /// A large sheet's tokens are kept in chunks under the large object heap's threshold and allocated once (Memory-Plan.md
+    /// ME9): a list presized to a quarter of the text, grown and copied out made two arrays of up to 36 MB for YouTube's sheet.
+    /// </summary>
+    [Fact]
+    public void ALargeSheetsTokensAreAllocatedOnceInSmallChunks()
+    {
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < 20000; i++)
+            text.Append(".c").Append(i).Append(" { color: red; margin: 0 1px }\n");
+        string css = CssTokenizer.Preprocess(text.ToString());
+        CssTokenizer.Tokenize(css);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        CssTokens tokens = CssTokenizer.Tokenize(css);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        int size = System.Runtime.CompilerServices.Unsafe.SizeOf<CssToken>();
+        Assert.True(2048 * size < 85000);
+        Assert.True(allocated < (long)tokens.Length * size * 11 / 10 + 64 * 1024, $"{allocated} B for {tokens.Length} tokens of {size} B");
+        Assert.Equal(CssTokenKind.EndOfFile, tokens[tokens.Length - 1].Kind);
     }
 }

@@ -8,6 +8,7 @@ using BlazorNative.Style;
 namespace BlazorNative.Tests;
 
 /// <summary>The style engine (UI-Engine-Plan.md §4.5) against Chromium's computed styles of the reference pages.</summary>
+[Collection(TextPorts.Collection)]
 public class StyleTests
 {
     /// <summary>Properties whose CSSOM resolved value is the used value once laid out: compared only when ours is already absolute.</summary>
@@ -264,6 +265,7 @@ internal static class ChromiumFormat
 }
 
 /// <summary>The cascade's own rules, and that the ancestor filter and the matched-properties cache change no result.</summary>
+[Collection(TextPorts.Collection)]
 public class CascadeTests
 {
     private const string Page = """

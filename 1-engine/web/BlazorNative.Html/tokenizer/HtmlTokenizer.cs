@@ -263,8 +263,9 @@ namespace BlazorNative.Html
 
         private void EnsureSpace(int count)
         {
-            if (_length + 2 * count > _chars.Length)
-                Array.Resize(ref _chars, Math.Max(Math.Max(_chars.Length * 2, InitialCapacity), _length + 2 * count));
+            // Doubled as it fills, not to twice what is appended (Memory-Plan.md ME9): a page given whole took an array of twice its text.
+            if (_length + count > _chars.Length)
+                Array.Resize(ref _chars, Math.Max(Math.Max(_chars.Length * 2, InitialCapacity), _length + count));
         }
 
         private static int Normalize(ReadOnlySpan<char> text, Span<char> into, ref bool lastWasCr)

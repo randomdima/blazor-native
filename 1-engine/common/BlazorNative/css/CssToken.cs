@@ -62,3 +62,51 @@ namespace BlazorNative.Css
             => Kind == kind && Value(source).Equals(value, StringComparison.OrdinalIgnoreCase);
     }
 }
+
+namespace BlazorNative.Css
+{
+    /// <summary>
+    /// A text's tokens, in chunks of 2,048 (80 KB) so that none lands on the large object heap (Memory-Plan.md ME9): one
+    /// array for YouTube's 3.86 M-character sheet was 24 MB, its growth another 36, garbage after the parse that only a
+    /// full collection takes. Indexed as an array; tokens are only appended.
+    /// </summary>
+    public sealed class CssTokens
+    {
+        private const int Shift = 11, ChunkLength = 1 << Shift, Mask = ChunkLength - 1;
+
+        private CssToken[][] _chunks = new CssToken[4][];
+
+        public int Length { get; private set; }
+
+        public ref CssToken this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)Length)
+                    throw new System.IndexOutOfRangeException();
+                return ref _chunks[index >> Shift][index & Mask];
+            }
+        }
+
+        /// <summary>The tokens copied out, for tests and tools.</summary>
+        public CssToken[] ToArray()
+        {
+            var tokens = new CssToken[Length];
+            for (int i = 0; i < Length; i++)
+                tokens[i] = this[i];
+            return tokens;
+        }
+
+        internal void Add(in CssToken token)
+        {
+            int chunk = Length >> Shift;
+            if (chunk == _chunks.Length)
+                System.Array.Resize(ref _chunks, 2 * _chunks.Length);
+            CssToken[] items = _chunks[chunk] ??= new CssToken[Length == 0 ? 64 : ChunkLength];
+            if ((Length & Mask) == items.Length)
+                System.Array.Resize(ref _chunks[chunk], ChunkLength);
+            _chunks[chunk][Length & Mask] = token;
+            Length++;
+        }
+    }
+}

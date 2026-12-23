@@ -16,9 +16,13 @@ namespace BlazorNative.Css
         public const int SchemeLight = 1, SchemeDark = 2, SchemeOnly = 4;
 
         private readonly CssSyntax _syntax;
-        private readonly CssToken[] _tokens;
+        private readonly CssTokens _tokens;
         private readonly AtomTable _atoms;
         private readonly List<(int Start, int End)> _components = new List<(int, int)>();
+
+        /// <summary>Lists a sheet's declaration blocks are gathered in, one block at a time (not reentrant).</summary>
+        internal List<CssDeclaration> DeclarationScratch { get; } = new List<CssDeclaration>();
+        internal List<(CssProperty Property, CssValue Value)> ExpandedScratch { get; } = new List<(CssProperty, CssValue)>();
         private readonly char[] _lower = new char[64];
 
         // A template's parse (ParseTemplate): var()s in math functions become slots, and each math function holding one a

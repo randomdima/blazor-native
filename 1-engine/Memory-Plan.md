@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME8 done (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME9 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -351,3 +351,33 @@ Expected Wikipedia's 33 MB under 18; measured 15.6 MiB. The static copies throug
 Expected −8 to −12 MB on GitHub and YouTube: GitHub −16.3 MiB, YouTube −6.5 MiB, under the range (its sheets have no repeats across elements; its selectors and rule index are left, S142). The static copies, exact: GitHub's with its repeated links kept as one file each (as the live page names them) 43.1 → 26.2 MiB of engine, its sheets 24.5 → 9.1; YouTube's 31.7 → 26.1, its sheets 16.7 → 11.5.
 
 **Time.** A full restyle (every element dirty, the cache empty) of GitHub's copy, ME7's build and this one alternated: 155–158 ms → 81–86 ms, the rule index half as large; its load 472–479 → 333–342 ms and first update 310–321 → 227–230 ms. YouTube's copy within noise: a full restyle 10.9–11.1 against 10.9–11.6 ms. Parsing YouTube's large sheet alone, 20 runs: 210–213 ms → 202–210 ms, allocating 115.3 MiB, from 125.9. Rendering unchanged: UiReferenceCheck (134 of 134), Templates with `TemplatesRun`, `BlazorNative.Tests` (3,469), and the 101 pages htmlview draws identical byte for byte to ME7's.
+
+### ME9: transients off the large object heap (2026-12-23)
+
+**Measured first** (a probe parsing one input after two warm-ups, allocations by type from `GCAllocationTick`): parsing YouTube's 3.86 M-character sheet allocated 125.9 MiB before ME8 (115.3 after it), 60 MiB of it two token arrays on the large object heap: a list presized to a quarter of the text (36 MiB) and its exact copy (24 MiB). The browser's heap dumps held them dead at 40 s: 19.0 MiB of `CssToken[]` on GitHub, 10.1 on YouTube.
+
+**What changed:**
+- **Tokens in chunks** (`css/CssToken.cs`, `CssTokens`): 2,048 tokens (80 KB) a chunk, allocated once each as the tokenizer goes, never copied; indexed as the array was, so the parsers did not change.
+- **Lists reused, arrays sized before they are filled:** a block's declarations in the syntax layer (one list per nesting depth), the declarations a block parses to and the longhands a shorthand expands to (the value parser's lists), a selector's simples and ancestor atoms (counted first, the atoms on the stack); each result is copied out exactly once.
+- **No 64-character buffer per selector list:** selector names are lower-cased on the stack.
+- **The HTML tokenizer's input buffer doubles as it fills,** where it grew to twice what was appended: a page given whole (`HtmlParser.Parse(string)`) took an array of twice its text (9.7 MiB for Wikipedia's 2.5 M characters, now 4.8). A page from the network comes in pieces and its buffer stays small (ME4).
+- **PNG scanlines are unfiltered as they are inflated:** the whole image was inflated into a growing stream, copied out, and only then unfiltered; for a 3000×2000 RGB image that was 81 MiB besides its 23 MiB of pixels. JPEG decoding allocates its pixels and little else (1280×873: 4.3 MiB, its 4.5 MB of RGBA); WebP and GIF were not measured (no large sample here).
+
+**Tests:** `CssSyntaxTests.ALargeSheetsTokensAreAllocatedOnceInSmallChunks` (a 20,000-rule sheet's tokens allocate within 10% of their size, in chunks under 85,000 bytes); `PngDecoderTests.AnImageIsDecodedAsItIsInflated` (a 1200×800 image allocates its pixels plus at most 256 KB; data short of the image is still invalid).
+
+**A test race ME7 exposed:** `CascadeTests` failed once in `Kerning.Apply` (an index out of range) while another class shaped through the shared vendored port. Since ME7 every shaping call writes the port's scratch lists, where most calls used to hit its cache; the port belongs to one thread at a time, and six test classes that lay out text through `MarkupPage` or `ReferencePages` were outside `TextPorts.Collection`. They are in it now. Nothing outside the tests shapes from two threads.
+
+**Measured:**
+
+| | Before | After |
+|---|---|---|
+| Parsing YouTube's large sheet | 125.9 MiB (115.3 after ME8), 60 MiB on the large object heap | 61.3 MiB, none there |
+| Parsing GitHub's 838 KB sheet | 23.0 MiB | 11.8 MiB |
+| `HtmlParser.Parse` of Wikipedia's article (2.5 M characters) | 24.3 MiB, 9.7 MiB on the large object heap | 19.5 MiB, 4.8 there (the input) |
+| parse-bench: the article / its generated page as text / in 16 KB pieces | 31.6 / 3.2 / 3.6 MB | 26.7 / 2.9 / 3.1 MB |
+| Decoding a 3000×2000 RGB PNG | 104.1 MiB | 23.0 MiB (its pixels) |
+| Dead `CssToken[]` in the browser's dumps at 40 s (GitHub, YouTube) | 19.0, 10.1 MiB | none |
+
+Expected: the 132 MB parse halved at least; measured 61.3 MiB, 49% of the 125.9 measured before ME8. The committed heap at 40 s moved within run-to-run noise (GitHub 701 → 682 MiB, YouTube 893 → 886): what these pages leave committed is the browser's JavaScript heap.
+
+**Time,** ME8's build and this one alternated at a load average of 17–22, so wide: parsing YouTube's sheet 276–357 ms against 295–393; GitHub's large sheet 58.9 against 55.6 ms; parse-bench's article 22.4–25.4 ms against 25.0–26.7, its text 9.6–10.9 against 8.5 ms. html5lib-tests at their baseline (tokenizer 7,032 of 7,032, tree construction 1,788 of 1,792, chunked 1,596 of 1,600). Rendering unchanged: UiReferenceCheck, Templates with `TemplatesRun`, and the 101 pages htmlview draws identical byte for byte to ME8's. `BlazorNative.Tests` passed (3,471); a second run failed S126's producer-thread test, recorded there, and Tech-Debt S129's stalled-viewer test failed under load at ME8's commit as often as with this change.

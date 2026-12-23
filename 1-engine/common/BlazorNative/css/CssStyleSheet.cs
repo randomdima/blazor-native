@@ -479,8 +479,10 @@ namespace BlazorNative.Css
 
         private static CssDeclaration[] Declarations(CssSyntax syntax, CssValueParser values, CssDeclarationSyntax[] declarations, AtomTable atoms, Diagnostics diagnostics)
         {
-            var result = new List<CssDeclaration>(declarations.Length);
-            var expanded = new List<(CssProperty Property, CssValue Value)>();
+            // The parser's lists, reused from block to block of a sheet (Memory-Plan.md ME9); the result is copied out exactly.
+            List<CssDeclaration> result = values.DeclarationScratch;
+            result.Clear();
+            List<(CssProperty Property, CssValue Value)> expanded = values.ExpandedScratch;
             Span<char> lower = stackalloc char[64];
             foreach (CssDeclarationSyntax declaration in declarations)
             {

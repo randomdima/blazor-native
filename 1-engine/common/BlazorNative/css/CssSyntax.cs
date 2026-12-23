@@ -51,7 +51,7 @@ namespace BlazorNative.Css
         private readonly Diagnostics _diagnostics;
         private readonly LineMap _lines;
 
-        private CssSyntax(string text, CssToken[] tokens, LineMap lines, Diagnostics diagnostics)
+        private CssSyntax(string text, CssTokens tokens, LineMap lines, Diagnostics diagnostics)
         {
             Text = text;
             Tokens = tokens;
@@ -62,7 +62,7 @@ namespace BlazorNative.Css
         /// <summary>The preprocessed source the tokens refer to.</summary>
         public string Text { get; }
 
-        public CssToken[] Tokens { get; }
+        public CssTokens Tokens { get; }
         public CssRuleSyntax[] Rules { get; private set; } = [];
         public LineMap Lines => _lines;
 
@@ -252,7 +252,26 @@ namespace BlazorNative.Css
         /// </summary>
         private (CssDeclarationSyntax[] Declarations, CssRuleSyntax[] Rules) ConsumeBlockContents(int i, int end)
         {
-            var declarations = new List<CssDeclarationSyntax>();
+            // A list per nesting depth, reused (Memory-Plan.md ME9): a block's own list grew and was copied for every rule.
+            if (_blockDepth == _blockLists.Count)
+                _blockLists.Add(new List<CssDeclarationSyntax>());
+            List<CssDeclarationSyntax> declarations = _blockLists[_blockDepth++];
+            declarations.Clear();
+            try
+            {
+                return ConsumeBlockContents(i, end, declarations);
+            }
+            finally
+            {
+                _blockDepth--;
+            }
+        }
+
+        private readonly List<List<CssDeclarationSyntax>> _blockLists = new List<List<CssDeclarationSyntax>>();
+        private int _blockDepth;
+
+        private (CssDeclarationSyntax[] Declarations, CssRuleSyntax[] Rules) ConsumeBlockContents(int i, int end, List<CssDeclarationSyntax> declarations)
+        {
             List<CssRuleSyntax> rules = null;
             List<CssDeclarationSyntax> run = declarations;
             while (i < end)

@@ -42,8 +42,8 @@ namespace BlazorNative.Images
                 throw new InvalidDataException("not a PNG");
             int width = 0, height = 0, depth = 0, colourType = -1, interlace = 0;
             byte[] palette = null, transparency = null;
-            var compressed = new MemoryStream();
             int at = 8;
+            var compressed = new MemoryStream(IdatLength(data));
             while (at + 12 <= data.Length)
             {
                 int length = BinaryPrimitives.ReadInt32BigEndian(data[at..]);
@@ -78,27 +78,29 @@ namespace BlazorNative.Images
                 throw new InvalidDataException("a palette PNG without PLTE");
 
             compressed.Position = 0;
-            byte[] raw;
+            var format = new Format(colourType, depth, channels, palette, transparency);
+            var rgba = new byte[width * height * 4];
+            // Scanlines are unfiltered as they are inflated (Memory-Plan.md ME9): inflating the whole image first held its
+            // filtered bytes and the stream's doubling copies, 64 MiB of garbage for a 3000x2000 RGB image beside its 23 of pixels.
             using (var inflate = new ZLibStream(compressed, CompressionMode.Decompress))
             {
-                var inflated = new MemoryStream();
-                inflate.CopyTo(inflated);
-                raw = inflated.ToArray();
-            }
-            var format = new Format(colourType, depth, channels, palette, transparency);
-            if (DataLength(width, height, channels * depth, interlace) > raw.Length)
-                throw new InvalidDataException("a PNG's image data is short");
-            var rgba = new byte[width * height * 4];
-            int offset = 0;
-            if (interlace == 0)
-                Pass(raw, ref offset, format, rgba, width, 0, 0, 1, 1, width, height);
-            else
-            {
-                foreach ((int px, int py, int dx, int dy) in Adam7)
+                try
                 {
-                    int w = (width - px + dx - 1) / dx, h = (height - py + dy - 1) / dy;
-                    if (w > 0 && h > 0)
-                        Pass(raw, ref offset, format, rgba, width, px, py, dx, dy, w, h);
+                    if (interlace == 0)
+                        Pass(inflate, format, rgba, width, 0, 0, 1, 1, width, height);
+                    else
+                    {
+                        foreach ((int px, int py, int dx, int dy) in Adam7)
+                        {
+                            int w = (width - px + dx - 1) / dx, h = (height - py + dy - 1) / dy;
+                            if (w > 0 && h > 0)
+                                Pass(inflate, format, rgba, width, px, py, dx, dy, w, h);
+                        }
+                    }
+                }
+                catch (EndOfStreamException)
+                {
+                    throw new InvalidDataException("a PNG's image data is short");
                 }
             }
             return new DecodedImage(width, height, rgba);
@@ -112,27 +114,28 @@ namespace BlazorNative.Images
         /// <summary>A scanline's bytes, its filter byte left out; in a long, as a 16-bit RGBA row of over 33 million pixels passes an int's range.</summary>
         private static long Stride(int width, int bitsPerPixel) => ((long)width * bitsPerPixel + 7) / 8;
 
-        /// <summary>The inflated bytes an image of this size holds, every scanline with its filter byte.</summary>
-        private static long DataLength(int width, int height, int bitsPerPixel, int interlace)
+        /// <summary>The IDAT chunks' bytes, so the compressed stream is made at its size; chunks are checked as they are read.</summary>
+        private static int IdatLength(ReadOnlySpan<byte> data)
         {
-            if (interlace == 0)
-                return (Stride(width, bitsPerPixel) + 1) * height;
             long length = 0;
-            foreach ((int px, int py, int dx, int dy) in Adam7)
+            for (int at = 8; at + 12 <= data.Length;)
             {
-                int w = (width - px + dx - 1) / dx, h = (height - py + dy - 1) / dy;
-                if (w > 0 && h > 0)
-                    length += (Stride(w, bitsPerPixel) + 1) * h;
+                int chunk = BinaryPrimitives.ReadInt32BigEndian(data[at..]);
+                if (chunk < 0 || at + 12L + chunk > data.Length)
+                    break;
+                if (data.Slice(at + 4, 4).SequenceEqual("IDAT"u8))
+                    length += chunk;
+                at += 12 + chunk;
             }
-            return length;
+            return (int)Math.Min(length, int.MaxValue);
         }
 
         /// <summary>
         /// Unfilters one (sub-)image's <paramref name="height"/> scanlines of <paramref name="width"/> pixels from
         /// <paramref name="raw"/>, converts each to RGBA and places its pixels at (x0 + i·dx, y0 + j·dy).
         /// </summary>
-        /// <remarks><paramref name="raw"/> holds the scanlines (<see cref="DataLength"/>).</remarks>
-        private static void Pass(byte[] raw, ref int offset, Format format, byte[] rgba, int imageWidth, int x0, int y0, int dx, int dy, int width, int height)
+        /// <remarks><paramref name="raw"/> gives the scanlines, each its filter byte and <see cref="Stride"/> bytes.</remarks>
+        private static void Pass(Stream raw, Format format, byte[] rgba, int imageWidth, int x0, int y0, int dx, int dy, int width, int height)
         {
             int bitsPerPixel = format.Channels * format.Depth;
             int stride = (int)Stride(width, bitsPerPixel);
@@ -142,9 +145,10 @@ namespace BlazorNative.Images
             var converted = new byte[width * 4];
             for (int y = 0; y < height; y++)
             {
-                int filter = raw[offset];
-                raw.AsSpan(offset + 1, stride).CopyTo(row);
-                offset += stride + 1;
+                int filter = raw.ReadByte();
+                if (filter < 0)
+                    throw new EndOfStreamException();
+                raw.ReadExactly(row);
                 for (int i = 0; i < stride; i++)
                 {
                     int left = i >= bytesPerPixel ? row[i - bytesPerPixel] : 0, up = previous[i], upLeft = i >= bytesPerPixel ? previous[i - bytesPerPixel] : 0;

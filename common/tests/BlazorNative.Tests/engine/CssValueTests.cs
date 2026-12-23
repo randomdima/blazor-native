@@ -5,6 +5,7 @@ using BlazorNative.Parsing;
 namespace BlazorNative.Tests;
 
 /// <summary>The property registry, typed values, shorthands and stylesheets of U1's subset (UI-Engine-Plan.md §4.4).</summary>
+[Collection(TextPorts.Collection)]
 public class CssValueTests
 {
     private readonly AtomTable _atoms = new AtomTable();

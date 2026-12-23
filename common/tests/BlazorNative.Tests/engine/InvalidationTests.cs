@@ -10,6 +10,7 @@ namespace BlazorNative.Tests;
 /// Style invalidation (Performance-Plan.md P3): after each change, restyled only as far as the dirty flags reach, every
 /// element's computed styles (its own, its ::before's, ::after's and marker's) equal a full restyle of the document.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class InvalidationTests
 {
     private const string Synthetic = """

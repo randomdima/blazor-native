@@ -5,6 +5,7 @@ using BlazorNative.Parsing;
 namespace BlazorNative.Tests;
 
 /// <summary>The strict markup parser (UI-Engine-Plan.md §4.3): what it accepts, what it refuses and where, and its trees against Chromium's.</summary>
+[Collection(TextPorts.Collection)]
 public class MarkupParserTests
 {
     private static (Document Document, Diagnostics Diagnostics) Parse(string markup)

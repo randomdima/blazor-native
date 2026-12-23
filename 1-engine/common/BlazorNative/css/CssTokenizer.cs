@@ -64,16 +64,16 @@ namespace BlazorNative.Css
         }
 
         /// <summary>The tokens of <paramref name="text"/> (already preprocessed), ending with one EOF token.</summary>
-        public static CssToken[] Tokenize(string text)
+        public static CssTokens Tokenize(string text)
         {
             var tokenizer = new CssTokenizer(text);
-            var tokens = new List<CssToken>(text.Length / 4 + 1);
+            var tokens = new CssTokens();
             while (true)
             {
                 CssToken token = tokenizer.Next();
                 tokens.Add(token);
                 if (token.Kind == CssTokenKind.EndOfFile)
-                    return tokens.ToArray();
+                    return tokens;
             }
         }
 

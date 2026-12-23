@@ -7,6 +7,7 @@ namespace BlazorNative.Tests;
 /// The Chromium references (1-engine/common/tests/harness/ui-reference.cs) are complete and as the manifest says: every page has its screenshot
 /// and geometry, every value is on Chromium's 1/64 px grid, and they were made with the vendored fonts as they are now.
 /// </summary>
+[Collection(TextPorts.Collection)]
 public class ReferenceSetTests
 {
     private static readonly string References = Repository.ReferenceExpected();

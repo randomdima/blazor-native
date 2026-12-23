@@ -15,10 +15,9 @@ namespace BlazorNative.Css
     {
 
         private readonly CssSyntax _syntax;
-        private readonly CssToken[] _tokens;
+        private readonly CssTokens _tokens;
         private readonly AtomTable _atoms;
         private readonly Diagnostics _diagnostics;
-        private readonly char[] _lower = new char[64];
         private int _end;
         private int _i;
         private PseudoElement _pseudoElement;
@@ -132,16 +131,22 @@ namespace BlazorNative.Css
 
         private static Selector Compile(List<List<SimpleSelector>> compounds, List<Combinator> leftToRight, PseudoElement pseudoElement, Selector[] slotted = null, string part = null)
         {
-            int count = compounds.Count;
-            var simples = new List<SimpleSelector>();
+            // Sized before they are filled (Memory-Plan.md ME9): growing lists and copying them out made two or three arrays a selector.
+            int count = compounds.Count, total = 0;
+            foreach (List<SimpleSelector> compound in compounds)
+                total += compound.Count;
+            var simples = new SimpleSelector[total];
+            int filled = 0;
             var starts = new int[count + 1];
             Combinator[] combinators = count == 1 ? [] : new Combinator[count - 1];
-            var ancestors = new List<int>();
+            Span<int> ancestorBuffer = stackalloc int[16];
+            var ancestors = new AtomBuffer(ancestorBuffer);
             for (int c = 0; c < count; c++)
             {
-                starts[c] = simples.Count;
+                starts[c] = filled;
                 List<SimpleSelector> compound = compounds[count - 1 - c];
-                simples.AddRange(compound);
+                compound.CopyTo(simples, filled);
+                filled += compound.Count;
                 if (c > 0)
                 {
                     combinators[c - 1] = leftToRight[count - 1 - c];
@@ -156,10 +161,32 @@ namespace BlazorNative.Css
                     }
                 }
             }
-            starts[count] = simples.Count;
-            if (count == 1 && simples.Count < SingleCompoundStarts.Length)
-                starts = SingleCompoundStarts[simples.Count];
-            return new Selector(simples.ToArray(), starts, combinators, ancestors.ToArray(), pseudoElement, slotted, part);
+            starts[count] = filled;
+            if (count == 1 && filled < SingleCompoundStarts.Length)
+                starts = SingleCompoundStarts[filled];
+            return new Selector(simples, starts, combinators, ancestors.ToArray(), pseudoElement, slotted, part);
+        }
+
+        /// <summary>The ancestor atoms a selector gathers, on the stack until there are more than its buffer holds.</summary>
+        private ref struct AtomBuffer(Span<int> buffer)
+        {
+            private Span<int> _items = buffer;
+            private int _count;
+
+            public readonly bool Contains(int atom) => _items[.._count].Contains(atom);
+
+            public void Add(int atom)
+            {
+                if (_count == _items.Length)
+                {
+                    var grown = new int[2 * _items.Length];
+                    _items.CopyTo(grown);
+                    _items = grown;
+                }
+                _items[_count++] = atom;
+            }
+
+            public readonly int[] ToArray() => _count == 0 ? [] : _items[.._count].ToArray();
         }
 
         /// <summary>
@@ -577,9 +604,9 @@ namespace BlazorNative.Css
         /// <summary>HTML's tag and attribute names match without regard to ASCII case: interned lower-cased, as the parser interns them.</summary>
         private int InternLower(ReadOnlySpan<char> name)
         {
-            if (name.Length > _lower.Length)
+            if (name.Length > 64)
                 return _atoms.Intern(name.ToString().ToLowerInvariant());
-            Span<char> lower = _lower.AsSpan(0, name.Length);
+            Span<char> lower = stackalloc char[name.Length];
             for (int i = 0; i < name.Length; i++)
                 lower[i] = char.IsAsciiLetterUpper(name[i]) ? (char)(name[i] | 0x20) : name[i];
             return _atoms.Intern(lower);
