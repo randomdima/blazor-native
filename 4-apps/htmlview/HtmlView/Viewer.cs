@@ -37,7 +37,7 @@ public static class Viewer
         UiPage page = UiHost.LoadPage(app, options.Path, fonts: options.Fonts, display: !options.Offscreen);
         hooks?.Loaded?.Invoke(page);
         page.DeviceScale = options.Ratio;
-        Console.WriteLine($"{app}: {options.Path}: {page.Diagnostics.Errors} errors, {page.Diagnostics.Count - page.Diagnostics.Errors} warnings, loaded in {clock.Elapsed.TotalMilliseconds:F1} ms");
+        Console.WriteLine($"{app}: {options.Path}: {page.Diagnostics.Errors} errors, {page.Diagnostics.Reported - page.Diagnostics.Errors} warnings, loaded in {clock.Elapsed.TotalMilliseconds:F1} ms");
         if (options.Check && page.Diagnostics.Errors > 0)
             return 1;
 

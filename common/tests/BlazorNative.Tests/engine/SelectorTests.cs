@@ -156,8 +156,8 @@ public class SelectorTests
         var diagnostics = new Diagnostics();
         Selector selector = Assert.Single(Parse(":is(h2, a::before, :unknown).title", diagnostics));
         Assert.Equal("h2.title(Display)", Matching(":is(h2, a::before, :unknown).title"));
-        Assert.Equal(2, diagnostics.Count);
-        Assert.Equal("test.css:1:9: warning: an argument of ':is()' is not a selector the engine reads; it is ignored", diagnostics[0].ToString());
+        Assert.Equal(1, diagnostics.Count);                                         // two arguments, one message (Memory-Plan ME3)
+        Assert.Equal("test.css:1:9: warning: an argument of ':is()' is not a selector the engine reads; it is ignored (and 1 more times in this source)", diagnostics[0].ToString());
         Assert.Equal("", Matching(":where(::before)"));                            // nothing left: matches nothing
         Assert.True(selector.Specificity > 0);
     }

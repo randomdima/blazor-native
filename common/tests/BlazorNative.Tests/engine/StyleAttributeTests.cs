@@ -152,11 +152,11 @@ public class StyleAttributeTests
             (Document document, StyleEngine engine, Diagnostics diagnostics) = LoadSynthetic(cache: true, attributes);
             int style = document.Atoms.Intern("style");
             List<Element> paragraphs = Tree.Elements(document.DocumentElement!, "html:0").Select(e => e.Element).Where(e => e.Tag == KnownAtoms.P).ToList();
-            int before = diagnostics.Count;
+            int before = diagnostics.Reported;
             foreach (Element p in paragraphs)
                 p.SetAttribute(style, new string("width: bogus; color: #00ff00".AsSpan()));
             engine.Style(document);
-            Assert.Equal(paragraphs.Count, diagnostics.Count - before);
+            Assert.Equal(paragraphs.Count, diagnostics.Reported - before);       // one entry, repeated (Memory-Plan ME3)
             Assert.All(paragraphs, p => Assert.Equal(0x00ff00ffu, p.Style!.Color.Rgba));
         }
     }

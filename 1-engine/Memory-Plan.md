@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents (§9).
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME3 done (§9).
 
 ## 1. Problem
 
@@ -211,3 +211,22 @@ Two variants of the same session:
 | Score | 9.79 ± 1.8 and 10.5 ± 1.7 | 10.3 ± 1.6 and 10.3 ± 1.7 |
 
 The score is within noise at a load average of 3–6. The browser's own share of the old leak (its inline caches) was fixed on its side at `e33d9bf`.
+
+### ME3: diagnostics bounded (2026-12-23)
+
+**What changed** (`view/Diagnostics.cs`):
+- One entry per severity, message and source (its file or URL): a message reported again for that source is counted in its first entry's `Diagnostic.Repeats`, and shown as "(and N more times in this source)".
+- At most `Diagnostics.MaxEntries` (1,000) distinct entries per document; past them a new message is only counted (`Dropped`).
+- The three reports a sheet makes per declaration (a property the engine does not support, twice, and an invalid value) pass a format and its arguments, formatted when read (`Warn(location, format, argument0, argument1)`), so a repeat allocates its property name at most.
+- `Count` is the distinct entries kept; `Reported` counts every report, which is what the style attribute cache now reads to tell a text that reported something (it read `Count`, which a repeat no longer moves). `Errors` still counts every error.
+- `GetEnumerator` returns the class's own enumerator, which formats each entry as it is read: source-compatible, but a consumer compiled against the old packages must be built again.
+
+**Tests.** `BoundedDiagnosticsTests`: repeats in one source make one entry with its count, another source or severity another entry; a sheet of 100,000 distinct unsupported declarations keeps 1,000 entries, the rest counted as dropped, and one repeated declaration's 100,000 reports one entry. Three tests that counted repeats as entries now count them as repeats.
+
+**Measured** on YouTube's home page, headless, a heap dump at 40 s, the bytes reachable from the document's `Diagnostics` objects (the browser at `e5ec079`, the engine with the adoption fix before, and with ME3 after, the browser built against packages packed from the change):
+
+| | Before | After |
+|---|---|---|
+| Bytes reachable from `Diagnostics` | 7,685 KiB in 31,833 objects | 208 KiB in 703 objects |
+
+Expected −7 to −8 MB; measured −7.3 MB.

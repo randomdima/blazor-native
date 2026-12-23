@@ -107,8 +107,7 @@ public class CssSyntaxTests
         // In a block, what is neither a declaration nor a rule with a block is a bad declaration up to its ';' (CSS Syntax 3 §5.5.4).
         Assert.Equal(
             [
-                "test.css:2:3: warning: neither a declaration nor a nested rule: dropped up to the next ';'",
-                "test.css:3:3: warning: neither a declaration nor a nested rule: dropped up to the next ';'",
+                "test.css:2:3: warning: neither a declaration nor a nested rule: dropped up to the next ';' (and 1 more times in this source)",
                 "test.css:7:1: warning: a rule without a block: dropped",
             ],
             Enumerable.Range(0, diagnostics.Count).Select(i => diagnostics[i].ToString()));

@@ -447,7 +447,7 @@ namespace BlazorNative.Css
                 }
                 if (name.Length > lower.Length)
                 {
-                    diagnostics.Warn(syntax.Locate(declaration.Name), $"'{name}' is not a property the engine supports; ignored");
+                    diagnostics.Warn(syntax.Locate(declaration.Name), "'{0}' is not a property the engine supports; ignored", name.ToString());
                     continue;
                 }
                 Span<char> folded = lower[..name.Length];
@@ -458,7 +458,7 @@ namespace BlazorNative.Css
                     if (values.ParseLonghand((CssProperty)longhand, declaration.ValueStart, declaration.ValueEnd, out CssValue value))
                         result.Add(new CssDeclaration((CssProperty)longhand, value, declaration.Important));
                     else
-                        diagnostics.Warn(syntax.Locate(values.ErrorToken), $"invalid value for '{folded}': {values.Error}; ignored");
+                        diagnostics.Warn(syntax.Locate(values.ErrorToken), "invalid value for '{0}': {1}; ignored", CssProperties.Name((CssProperty)longhand), values.Error);
                     continue;
                 }
                 int shorthand = CssProperties.FindShorthand(folded);
@@ -471,10 +471,10 @@ namespace BlazorNative.Css
                             result.Add(new CssDeclaration(property, value, declaration.Important));
                     }
                     else
-                        diagnostics.Warn(syntax.Locate(values.ErrorToken), $"invalid value for '{folded}': {values.Error}; ignored");
+                        diagnostics.Warn(syntax.Locate(values.ErrorToken), "invalid value for '{0}': {1}; ignored", CssProperties.ShorthandName(shorthand), values.Error);
                     continue;
                 }
-                diagnostics.Warn(syntax.Locate(declaration.Name), $"'{folded}' is not a property the engine supports (Design.md §3.4); ignored");
+                diagnostics.Warn(syntax.Locate(declaration.Name), "'{0}' is not a property the engine supports (Design.md §3.4); ignored", folded.ToString());
             }
             return result.ToArray();
         }

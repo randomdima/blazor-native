@@ -1310,11 +1310,11 @@ namespace BlazorNative.Style
         private CssDeclaration[] ParseStyleAttribute(Element element, string text)
         {
             PhaseStart start = PhaseStart.Now();
-            int reported = _diagnostics.Count;
+            int reported = _diagnostics.Reported;
             string source = (element.Document.Source ?? "(document)") + " style attribute";
             CssDeclaration[] declarations = CssStyleSheet.ParseStyleAttribute(text, source, _atoms, _diagnostics, out bool viewportUnits);
             _attributesUseViewportUnits |= viewportUnits;
-            if (UseStyleAttributeCache && _diagnostics.Count == reported)
+            if (UseStyleAttributeCache && _diagnostics.Reported == reported)
                 KeepAttributeBlock(text, declarations);
             if (PerformanceDiagnostics.Enabled)
                 _attributeParsing = _attributeParsing.Add(start);
