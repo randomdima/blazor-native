@@ -371,7 +371,7 @@ namespace BlazorNative
             long start = Stopwatch.GetTimestamp();
             DisplayList host = _host.List, target = _composed;
             ImageStore images = _host.Layout.Images ??= new ImageStore();
-            if (_viewsChanged)
+            if (_viewsChanged || images.SourcesReleased)
                 ForgetLeftImages(images);
             target.Clear();
             (target.Width, target.Height) = (host.Width, host.Height);
@@ -416,7 +416,8 @@ namespace BlazorNative
 
         /// <summary>
         /// Has the host's store forget the images it adopted from documents no frame holds any more (left, removed or
-        /// closed); a frame hidden but kept keeps its document's.
+        /// closed), and those a frame's store released (its own frames' left, its svgs and canvases gone); a frame hidden
+        /// but kept keeps its document's.
         /// </summary>
         private void ForgetLeftImages(ImageStore images)
         {

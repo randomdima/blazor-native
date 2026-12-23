@@ -275,6 +275,48 @@ public class FrameTests(ITestOutputHelper output)
         Assert.False(images.TakeReleased(released));
     }
 
+    /// <summary>
+    /// A frame inside a frame: once the inner frame shows another document, the outer document's store releases what it
+    /// adopted from it, and the host's store forgets its adoption of those ids. The host kept them, and through an inline
+    /// svg's scene the document left: the browser chrome held 41 of Speedometer's left realms so (Memory-Plan §9).
+    /// </summary>
+    [Fact]
+    public void ADocumentAFrameInAFrameLeftIsNotHeldThroughTheHostsImages()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["nested.html"] = Nested,
+            ["page.html"] = """
+                <!DOCTYPE html>
+                <html><head><style>body { margin: 0; } iframe { display: block; border: 0; }</style></head>
+                <body><iframe src="pictures.html"></iframe></body></html>
+                """,
+            ["pictures.html"] = """
+                <!DOCTYPE html>
+                <html><head><style>body { margin: 0; }</style></head>
+                <body><svg width="20" height="20"><rect width="20" height="20" fill="#268bd2"/></svg></body></html>
+                """,
+        };
+        (Document document, DocumentView view, _) = Load(Host("""<iframe src="page.html"></iframe>"""), files);
+        DocumentView page = view.Frames.ViewOf(Frame(document))!;
+        Element inner = Frame(page.Document);
+        ImageStore images = view.Layout.Images!;
+        Assert.Contains(Enumerable.Range(0, images.Count), id => images[id].Scene != null);
+        WeakReference left = WeakDocumentOf(page, inner);
+
+        inner.SetAttribute("src", "nested.html");
+        view.Update(400, 300);
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.DoesNotContain(Enumerable.Range(0, images.Count), id => images[id].Scene != null);
+        Assert.False(left.IsAlive, "the document the inner frame left is still held");
+        var released = new List<int>();
+        Assert.True(images.TakeReleased(released));
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference WeakDocumentOf(DocumentView view, Element frame) => new WeakReference(view.Frames.ViewOf(frame)!.Document);
 

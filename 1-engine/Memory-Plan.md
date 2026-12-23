@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; no stage started.
+Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents (§9).
 
 ## 1. Problem
 
@@ -192,3 +192,22 @@ Two variants of the same session:
   - the HTML parser 11.6 MB, two tokenizers' inputs of 3.7 and 2.8 MB among it;
   - web fonts 7.1 MB.
 - jsfiddle (1,549 elements): fonts and text 6.3 MB, the rest under 3.2 MB per subsystem.
+
+### The image store's adoption chains (2026-12-23)
+
+**Found by** the browser's Speedometer work (its Speedometer-Plan, "W46, second step"; Browser-Plan §4.2): a heap dump 80 s into a default run had 41 of 80 realms reachable through the browser chrome's `ImageStore`.
+
+**The path.** The chrome's store adopts the page's images, and the page's store its frames' (`DocumentFrames.Append`, `ImageStore.Adopt`). When Speedometer's frame left a suite's document, the page's store released what it had adopted from it (`ForgetAdoptedExcept`). The chrome's store kept its own adoption of those ids under the page's store, which stays, and with it the `DecodedImage` of every inline `svg` the frame drew: its `Scene` → the `svg` element → the document → its realm.
+
+**The fix.** A store counts the ids it stops holding: a release, and a scene forgotten when its `svg` left the document. At a compose, a host whose source stores counted one since its last sweep forgets every adoption whose source id no longer holds the image it adopted, transitively, as its own release is counted in turn (`ImageStore.SourcesReleased`, `ForgetAdoptedExcept`). An idle compose reads one counter per source store and allocates nothing. `FrameTests.ADocumentAFrameInAFrameLeftIsNotHeldThroughTheHostsImages` (a frame in a frame showing an inline svg, then another document) failed before the change: the host's store still held the scene.
+
+**Measured** on the browser at `e5ec079` (Release, headless, a fresh profile each run, `https://browserbench.org/Speedometer3.1/?startAutomatically` with the browser's probe), its packaged engine (`93c75bf`) against the same build with only `BlazorNative.dll` swapped for this change:
+
+| | Before | After |
+|---|---|---|
+| Realms reachable at 80 s (heap dump, the browser's `dump.cs`) | 96, 94 of them through the chrome's store | 5 (the page's, its frame's and the event loop's) |
+| Heap dump at 80 s | 6.2 GB | 1.6 GB |
+| Peak RSS over a default run (VmHWM), two runs each, alternated | 5,680 and 5,731 MB | 2,415 and 2,469 MB |
+| Score | 9.79 ± 1.8 and 10.5 ± 1.7 | 10.3 ± 1.6 and 10.3 ± 1.7 |
+
+The score is within noise at a load average of 3–6. The browser's own share of the old leak (its inline caches) was fixed on its side at `e33d9bf`.

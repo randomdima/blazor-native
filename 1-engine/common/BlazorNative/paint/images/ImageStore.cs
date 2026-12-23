@@ -76,6 +76,8 @@ namespace BlazorNative.Images
         private readonly Dictionary<Element, int> _ids = new Dictionary<Element, int>();
         private readonly Dictionary<string, int> _bySource = new Dictionary<string, int>();
         private Dictionary<(ImageStore Store, int Id), int> _adopted;
+        private Dictionary<ImageStore, int> _adoptedFrom;           // each store adopted from, and its _releases when last swept
+        private int _releases;                                      // grows whenever an id stops holding its image
         private readonly Dictionary<Element, string> _sourceOf = new Dictionary<Element, string>();     // the src each element's id is for
         private readonly List<(Element Element, string Source, Task<DecodedImage> Decoding)> _loading = new List<(Element, string, Task<DecodedImage>)>();
         private readonly Dictionary<string, Task<DecodedImage>> _decoding = new Dictionary<string, Task<DecodedImage>>();
@@ -131,27 +133,53 @@ namespace BlazorNative.Images
                 own = _images.Count;
                 _images.Add(other[id]);
                 _adopted.Add((other, id), own);
+                (_adoptedFrom ??= new Dictionary<ImageStore, int>()).TryAdd(other, other._releases);
             }
             return own;
         }
 
+        /// <summary>Whether a store this one adopted from has released an id since <see cref="ForgetAdoptedExcept"/> last ran.</summary>
+        internal bool SourcesReleased
+        {
+            get
+            {
+                if (_adoptedFrom == null)
+                    return false;
+                foreach ((ImageStore store, int seen) in _adoptedFrom)
+                {
+                    if (store._releases != seen)
+                        return true;
+                }
+                return false;
+            }
+        }
+
         /// <summary>
-        /// Forgets what was adopted from stores not in <paramref name="kept"/>, and the rasters made of it: the frames whose
-        /// documents they belong to are gone or show another. Their ids draw nothing from now on (ids only grow) and the
-        /// renderer frees their textures (<see cref="TakeReleased"/>).
+        /// Forgets what was adopted from stores not in <paramref name="kept"/>, or from an id its store has since released,
+        /// and the rasters made of it: the frames whose documents they belong to are gone or show another. Their ids draw
+        /// nothing from now on (ids only grow) and the renderer frees their textures (<see cref="TakeReleased"/>).
         /// </summary>
-        /// <remarks>Without it the host's store held every store its frames ever showed, and through each its document: a
-        /// browser's left pages, their scripts and compiled code included (blazor-native-browser Tech-Debt J38).</remarks>
+        /// <remarks>
+        /// Without it the host's store held every store its frames ever showed, and through each its document: a browser's
+        /// left pages, their scripts and compiled code included (blazor-native-browser Tech-Debt J38). An adoption of an
+        /// adoption is forgotten by its released source id: the browser chrome's store kept the images its page had adopted
+        /// from frames the page had left, each inline svg's scene holding its document and realm (41 of 80 realms alive in
+        /// a Speedometer run, Memory-Plan §9).
+        /// </remarks>
         public void ForgetAdoptedExcept(HashSet<ImageStore> kept)
         {
             if (_adopted is not { Count: > 0 })
-                return;
-            List<(ImageStore, int)> gone = null;
-            foreach (((ImageStore Store, int Id) key, int _) in _adopted)
             {
-                if (!kept.Contains(key.Store))
+                _adoptedFrom?.Clear();
+                return;
+            }
+            List<(ImageStore, int)> gone = null;
+            foreach (((ImageStore Store, int Id) key, int own) in _adopted)
+            {
+                if (!kept.Contains(key.Store) || !ReferenceEquals(key.Store._images[key.Id], _images[own]))
                     (gone ??= new List<(ImageStore, int)>()).Add(key);
             }
+            NoteSourcesSwept(kept);
             if (gone == null)
                 return;
             foreach ((ImageStore, int) key in gone)
@@ -174,6 +202,23 @@ namespace BlazorNative.Images
                 _rasters.Remove(key);
         }
 
+        private void NoteSourcesSwept(HashSet<ImageStore> kept)
+        {
+            List<ImageStore> left = null;
+            foreach (ImageStore store in _adoptedFrom.Keys)
+            {
+                if (!kept.Contains(store))
+                    (left ??= new List<ImageStore>()).Add(store);
+            }
+            foreach (ImageStore store in left ?? [])
+                _adoptedFrom.Remove(store);
+            foreach (ImageStore store in kept)
+            {
+                if (_adoptedFrom.ContainsKey(store))
+                    _adoptedFrom[store] = store._releases;
+            }
+        }
+
         /// <summary>What a released id holds: nothing to draw.</summary>
         private static readonly DecodedImage Released = new DecodedImage(0, 0, []);
         private List<int> _released;
@@ -181,6 +226,7 @@ namespace BlazorNative.Images
         private void Release(int id)
         {
             _images[id] = Released;
+            _releases++;
             (_released ??= new List<int>()).Add(id);
         }
 
@@ -309,6 +355,7 @@ namespace BlazorNative.Images
             {
                 int id = _sceneIds[scene];
                 _images[id] = new DecodedImage(0, 0, []);
+                _releases++;
                 _sceneIds.Remove(scene);
             }
         }
