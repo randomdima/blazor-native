@@ -33,7 +33,7 @@ internal static class BoxTreeDump
             foreach (BoxField field in Fields)
             {
                 if (!Structural.Contains(field.Name))
-                    text.Append(field.Name).Append('=').Append(Format(field.Get(box) ?? Empty(field.Type), paths)).Append(' ');
+                    text.Append(field.Name).Append('=').Append(Format(field.Get(box) ?? Empty(field.Type), paths, layout.Text)).Append(' ');
             }
             text.AppendLine();
             foreach (LayoutBox child in box.Children)
@@ -44,19 +44,20 @@ internal static class BoxTreeDump
     /// <summary>A lazy list not made reads as an empty one; any other null stays null.</summary>
     private static object Empty(Type type) => type.IsArray || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) ? Array.Empty<object>() : null;
 
-    internal static string Format(object value, IReadOnlyDictionary<Element, string> paths) => value switch
+    /// <param name="fonts">Names a fragment's font, whose id is a document's own where it has <c>@font-face</c> faces.</param>
+    internal static string Format(object value, IReadOnlyDictionary<Element, string> paths, ITextPort fonts = null) => value switch
     {
         null => "null",
         string s => s,
         Element element => paths != null && paths.TryGetValue(element, out string path) ? path : "(element " + element.Tag + ")",
         TextNode node => "\"" + node.Data + "\"",
-        TextFragment fragment => Fragment(fragment),
-        IEnumerable list => "[" + string.Join(", ", list.Cast<object>().Select(item => Format(item, paths))) + "]",
+        TextFragment fragment => Fragment(fragment, fonts),
+        IEnumerable list => "[" + string.Join(", ", list.Cast<object>().Select(item => Format(item, paths, fonts))) + "]",
         _ => value.ToString(),
     };
 
-    private static string Fragment(TextFragment f)
-        => $"{f.Rect} {f.Start}-{f.End} hidden={f.Hidden} font={f.Font} size={f.Size} ascent={f.Ascent} glyphs=({(f.Glyphs.Array == null ? "" : string.Join(" ", f.Glyphs))})";
+    private static string Fragment(TextFragment f, ITextPort fonts)
+        => $"{f.Rect} {f.Start}-{f.End} hidden={f.Hidden} font={fonts?.FontName(f.Font) ?? f.Font.ToString()} size={f.Size} ascent={f.Ascent} glyphs=({(f.Glyphs.Array == null ? "" : string.Join(" ", f.Glyphs))})";
 }
 
 /// <summary>

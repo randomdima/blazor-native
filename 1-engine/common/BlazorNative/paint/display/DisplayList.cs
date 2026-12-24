@@ -207,6 +207,12 @@ namespace BlazorNative.Paint
         /// <summary>The frame elements painted, in paint order: what <see cref="DisplayCommandKind.Frame"/> commands index.</summary>
         public List<DisplayFrame> Frames { get; } = new List<DisplayFrame>();
 
+        /// <summary>
+        /// The text ports whose fonts the runs name. A port with a document's own faces is what keeps them (Memory-Plan.md
+        /// ME13): a list drawn after its view matched its text anew, or went, still has its glyphs.
+        /// </summary>
+        internal List<Layout.ITextPort> Fonts { get; } = new List<Layout.ITextPort>();
+
         // The transforms pushed and not popped, innermost last, and where the clip stack stood when each was pushed.
         private readonly List<(int Transform, int Clips)> _transforms = new List<(int, int)>();
 
@@ -245,6 +251,7 @@ namespace BlazorNative.Paint
             Tilings.Clear();
             Runs.Clear();
             Glyphs.Clear();
+            Fonts.Clear();
             HitRegions.Clear();
             RoundedClips.Clear();
             _clips.Clear();

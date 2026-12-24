@@ -1007,6 +1007,13 @@
       "style_sha256": "93591a3324d3fd74566ed6d6747ff6cf515da38233b7387fe520ae79e71d2a16",
       "svg_sha256": "773c88a576d35d98ad50fe6004b01caa1822a7526cc404cf955a91c279784980",
       "viewport": [640,400]
+    },
+    "91-unicode-range": {
+      "geometry_sha256": "1e4cfc31634c6eee501ff4c44d088c450dc4117320f9ea905b45f0d0015dff9c",
+      "nodes": 21,
+      "png_sha256": "7517a81552f01d0873a6fb6ea284478e03892c842da25a9f5ea053f146cb0e9d",
+      "style_sha256": "d917ed39c8433f1957f1428f5a57a1d796929994c8d0f9ddb50f5b4e73a0ba7f",
+      "viewport": [640,240]
     }
   },
   "preferences": {

@@ -42,6 +42,11 @@ namespace BlazorNative.Text
         /// <summary>The glyphs of the first code points, looked up once each (-1: not yet).</summary>
         private readonly int[] _latin = new int[0x250];
 
+        private static int _made;
+
+        /// <summary>A number no other font of the process has: what is kept by font past a document's end holds this, not the font.</summary>
+        internal int Id { get; } = System.Threading.Interlocked.Increment(ref _made);
+
         private Font(FontFile file)
         {
             _file = file;

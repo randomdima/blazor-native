@@ -1,0 +1,27 @@
+{
+  "page": "91-unicode-range",
+  "viewport": [640,240],
+  "nodes": [
+    {"path":"html:0","tag":"html","box":[0,0,640,152]},
+    {"path":"html:0>head:0","tag":"head","box":[0,0,0,0]},
+    {"path":"html:0>head:0>meta:0","tag":"meta","box":[0,0,0,0]},
+    {"path":"html:0>head:0>title:0","tag":"title","box":[0,0,0,0]},
+    {"path":"html:0>head:0>style:0","tag":"style","box":[0,0,0,0]},
+    {"path":"html:0>body:0","tag":"body","box":[8,8,624,136]},
+    {"path":"html:0>body:0>div:0","tag":"div","box":[8,8,624,24]},
+    {"path":"html:0>body:0>div:0>#text:0","text":"Capitals Bold, Digits 0123456789 and E in Mono; the rest: Sans.","lines":[[8,11,473.4375,17]]},
+    {"path":"html:0>body:0>div:1","tag":"div","box":[8,32,624,24]},
+    {"path":"html:0>body:0>div:1>#text:0","text":"Only 2026-12-24 from the face, AV To at 10:45.","lines":[[8,35,341.390625,17]]},
+    {"path":"html:0>body:0>div:2","tag":"div","box":[8,56,624,32]},
+    {"path":"html:0>body:0>div:2>#text:0","text":"\uF015 home \uF007 42 users","lines":[[8,61,185.171875,22]]},
+    {"path":"html:0>body:0>div:3","tag":"div","box":[8,88,624,24]},
+    {"path":"html:0>body:0>div:3>#text:0","text":"Not fetched: no text needs it.","lines":[[8,91,288.046875,18]]},
+    {"path":"html:0>body:0>div:4","tag":"div","box":[8,112,624,32]},
+    {"path":"html:0>body:0>div:4>span:0","tag":"span","box":[8,118,30.0625,24]},
+    {"path":"html:0>body:0>div:4>span:0>#text:0","text":"Aa1","lines":[[8,121,30.0625,17]]},
+    {"path":"html:0>body:0>div:4>span:1","tag":"span","box":[42.515625,118,32.546875,24]},
+    {"path":"html:0>body:0>div:4>span:1>#text:0","text":"11 a","lines":[[42.515625,121,32.546875,17]]},
+    {"path":"html:0>body:0>div:4>span:2","tag":"span","box":[79.515625,112,40,32]},
+    {"path":"html:0>body:0>div:4>span:2>#text:0","text":"\uF015\uF007","lines":[[79.515625,117,40,22]]}
+  ]
+}

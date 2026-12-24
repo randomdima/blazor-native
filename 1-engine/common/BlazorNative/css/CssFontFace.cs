@@ -29,7 +29,8 @@ namespace BlazorNative.Css
     /// </summary>
     /// <remarks>
     /// The descriptors of the subset are <c>font-family</c>, <c>src</c>, <c>font-weight</c> (one weight or a range) and
-    /// <c>font-style</c> (oblique taken as italic) and <c>font-display</c> (<see cref="Display"/>); every other descriptor is reported and ignored. A <c>src</c> component with <c>tech()</c> is
+    /// <c>font-style</c> (oblique taken as italic), <c>font-display</c> (<see cref="Display"/>) and <c>unicode-range</c>
+    /// (<see cref="UnicodeRange"/>); every other descriptor is reported and ignored. A <c>src</c> component with <c>tech()</c> is
     /// dropped, as the engine claims no font technology.
     /// </remarks>
     public sealed class CssFontFace(string family, CssFontSource[] sources, int minWeight, int maxWeight, bool italic, SourceLocation location)
@@ -47,6 +48,22 @@ namespace BlazorNative.Css
         /// </summary>
         public FontDisplay Display { get; init; }
 
+        /// <summary>The characters the face is for (CSS Fonts 4 §4.5), each range's first and last; null for all.</summary>
+        public (int First, int Last)[] UnicodeRange { get; init; }
+
+        /// <summary>Whether <paramref name="codePoint"/> is in the face's <see cref="UnicodeRange"/>.</summary>
+        public bool Covers(int codePoint)
+        {
+            if (UnicodeRange == null)
+                return true;
+            foreach ((int first, int last) in UnicodeRange)
+            {
+                if (codePoint >= first && codePoint <= last)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>The rule from its declarations, or null (reported) when it lacks a family or a usable source.</summary>
         internal static CssFontFace Parse(CssSyntax syntax, CssRuleSyntax rule, Diagnostics diagnostics)
         {
@@ -56,6 +73,7 @@ namespace BlazorNative.Css
             (int min, int max) = (400, 400);
             bool italic = false;
             FontDisplay display = FontDisplay.Auto;
+            (int, int)[] range = null;
             foreach (CssDeclarationSyntax declaration in rule.Declarations)
             {
                 ReadOnlySpan<char> name = syntax.Value(declaration.Name);
@@ -71,6 +89,8 @@ namespace BlazorNative.Css
                     valid = Style(syntax, start, end, ref italic);
                 else if (name.Equals("font-display", StringComparison.OrdinalIgnoreCase))
                     valid = end - start == 1 && syntax.Tokens[start].Kind == CssTokenKind.Ident && Enum.TryParse(syntax.Value(start), ignoreCase: true, out display);
+                else if (name.Equals("unicode-range", StringComparison.OrdinalIgnoreCase))
+                    valid = Ranges(end > start ? syntax.Text.AsSpan(syntax.Tokens[start].Start, syntax.Tokens[end - 1].Start + syntax.Tokens[end - 1].Length - syntax.Tokens[start].Start) : "", ref range);
                 else
                 {
                     diagnostics.Warn(syntax.Locate(declaration.Name), $"@font-face descriptor '{name}' is not supported; ignored");
@@ -84,7 +104,7 @@ namespace BlazorNative.Css
                 diagnostics.Warn(location, $"@font-face without {(family == null ? "a font-family" : "a usable src")}; ignored");
                 return null;
             }
-            return new CssFontFace(family, sources, min, max, italic, location) { Display = display };
+            return new CssFontFace(family, sources, min, max, italic, location) { Display = display, UnicodeRange = range };
         }
 
         private static (int Start, int End) Trim(CssSyntax syntax, int start, int end)
@@ -206,6 +226,39 @@ namespace BlazorNative.Css
                 return false;
             (min, max) = count == 1 ? (weights[0], weights[0]) : (Math.Min(weights[0], weights[1]), Math.Max(weights[0], weights[1]));
             return true;
+        }
+
+        /// <summary>
+        /// Comma-separated <c>U+26</c>, <c>U+0-7F</c> or <c>U+4??</c> (CSS Syntax 3 §7's &lt;urange&gt;), read from the text, as
+        /// the tokenizer splits them into numbers and identifiers; none valid makes the descriptor invalid.
+        /// </summary>
+        private static bool Ranges(ReadOnlySpan<char> text, ref (int, int)[] ranges)
+        {
+            var read = new List<(int, int)>();
+            foreach (Range part in text.Split(','))
+            {
+                ReadOnlySpan<char> range = text[part].Trim(" \t\r\n\f");
+                if (!range.StartsWith("U+", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                range = range[2..];
+                int dash = range.IndexOf('-'), wild = range.IndexOf('?');
+                ReadOnlySpan<char> from = dash >= 0 ? range[..dash] : range, to = dash >= 0 ? range[(dash + 1)..] : range;
+                if (from.Length is 0 or > 6 || to.Length is 0 or > 6 || (wild >= 0 && (dash >= 0 || range[wild..].ContainsAnyExcept('?'))))
+                    return false;
+                if (!Hex(from, '0', out int first) || !Hex(to, 'F', out int last) || last > 0x10FFFF || first > last)
+                    return false;
+                read.Add((first, last));
+            }
+            ranges = read.ToArray();
+            return true;
+
+            static bool Hex(ReadOnlySpan<char> digits, char wildcard, out int value)
+            {
+                Span<char> all = stackalloc char[digits.Length];
+                digits.CopyTo(all);
+                all.Replace('?', wildcard);
+                return int.TryParse(all, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out value);
+            }
         }
 
         /// <summary><c>normal</c>, <c>italic</c>, or <c>oblique</c> with its angles, which are not kept: an oblique face serves italic text.</summary>

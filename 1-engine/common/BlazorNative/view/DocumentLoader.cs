@@ -52,10 +52,10 @@ namespace BlazorNative
 
         /// <summary>
         /// <see cref="Load"/> over an asynchronous port (Browser-Requirements.md WR11, WR12), the document shown before its
-        /// images arrive: what blocks rendering in a browser is awaited (the document's sheets, their imports, the TrueType and
-        /// OpenType sources of their <c>@font-face</c>s as their <c>font-display</c> says, <see cref="FaceFetches"/>), then the
-        /// view is made, a face not waited for swapped in when it arrives, its images fetched and placed as they arrive (<see cref="ImageStore.Follow"/>), and sheets a later change links read when they arrive. Null, with the
-        /// parser's errors, for markup the strict parser refuses. A port that is not <see cref="IResourcePort.Asynchronous"/>
+        /// images arrive: what blocks rendering in a browser is awaited (the document's sheets and their imports), then the view
+        /// is made, its images fetched and placed as they arrive (<see cref="ImageStore.Follow"/>), its <c>@font-face</c> faces
+        /// fetched once text needs them and swapped in as their <c>font-display</c> says (<see cref="ITextPort.FacesDueMilliseconds"/>),
+        /// and sheets a later change links read when they arrive. Null, with the parser's errors, for markup the strict parser refuses. A port that is not <see cref="IResourcePort.Asynchronous"/>
         /// loads as <see cref="Load"/> does.
         /// </summary>
         /// <remarks>
@@ -95,75 +95,14 @@ namespace BlazorNative
                     await fetched.WhenSettled().WaitAsync(cancellation).ConfigureAwait(false);
             }
             while (sheets.Refresh() || fetched.Pending > 0);
-            // A first pass over the faces begins their fetches (a source still on its way counts as one that failed), the second reads them.
-            Task swapped = null;
-            if (HasFontFaces(sheets.List))
-            {
-                text.ForDocument(sheets.List, location, fetched, new Diagnostics());
-                (Task blocking, Task shortBlock, swapped) = FaceFetches(sheets.List, location, fetched);
-                await blocking.WaitAsync(cancellation).ConfigureAwait(false);
-                await Task.WhenAny(shortBlock, Task.Delay(ShortBlockPeriod, cancellation)).ConfigureAwait(false);
-                cancellation.ThrowIfCancellationRequested();
-            }
             var images = new ImageStore();
-            int facesVersion = fetched.Version;
             var view = new DocumentView(document, new StyleEngine(atoms, sheets.List, DefaultWidth, DefaultHeight, diagnostics),
                 new LayoutEngine(text.ForDocument(sheets.List, location, fetched, diagnostics), diagnostics) { Images = images }) { Sheets = sheets };
-            view.FacesRead(facesVersion, swapped);
             images.Follow(document, location, fetched, diagnostics);
             fetched.Arrived = () => images.Arrived?.Invoke();
-            // The faces drawn with a fallback meanwhile are swapped in together, at the update the host makes when told.
-            _ = swapped?.ContinueWith(static (_, f) => ((FetchedResources)f).Arrived?.Invoke(), fetched, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             view.Frames.Resolver = Resolver(location, text, fetched, diagnostics);
             return view;
         }
-
-        // CSS Fonts 4 §4.9 recommends 100 ms or less for a short block period; Chromium waits 100 ms.
-        private static readonly TimeSpan ShortBlockPeriod = TimeSpan.FromMilliseconds(100);
-
-        /// <summary>
-        /// The fetches of the faces' sources by how long the first view waits for them (CSS Fonts 4 §4.9): all of an
-        /// <c>auto</c> or <c>block</c> face's; a <c>fallback</c> or <c>optional</c> face's for a short block period; none of a
-        /// <c>swap</c> face's. Each task completes when its fetches have ended, arrived or failed.
-        /// </summary>
-        /// <remarks>
-        /// A <c>fallback</c> or <c>optional</c> face that arrives later is swapped in as a <c>swap</c> face is: neither the
-        /// end of a swap period nor <c>optional</c>'s "not at all" is kept (Tech-Debt E53).
-        /// </remarks>
-        private static (Task Blocking, Task ShortBlock, Task Swapped) FaceFetches(List<CssStyleSheet> sheets, string location, FetchedResources fetched)
-        {
-            List<Task> blocking = null, shortBlock = null, later = null;
-            foreach (CssStyleSheet sheet in sheets)
-            {
-                foreach (CssFontFace face in sheet.FontFaces)
-                {
-                    foreach (CssFontSource source in face.Sources)
-                    {
-                        if (source.IsLocal || DataUrl.Is(source.Url) || source.Format is not (null or "truetype" or "opentype"))
-                            continue;                   // what the text port reads (FontScope)
-                        Task fetch = fetched.FetchAsync(source.Url, sheet.Location ?? location, ResourceDestination.Font, CancellationToken.None);
-                        switch (face.Display)
-                        {
-                            case FontDisplay.Swap:
-                                (later ??= []).Add(fetch);
-                                break;
-                            case FontDisplay.Fallback or FontDisplay.Optional:
-                                (shortBlock ??= []).Add(fetch);
-                                (later ??= []).Add(fetch);
-                                break;
-                            default:
-                                (blocking ??= []).Add(fetch);
-                                break;
-                        }
-                    }
-                }
-            }
-            return (Ended(blocking), Ended(shortBlock), later == null ? null : Ended(later));
-        }
-
-        /// <summary>Completes once every task has, whether it succeeded or not.</summary>
-        private static Task Ended(List<Task> tasks)
-            => tasks == null ? Task.CompletedTask : Task.WhenAll(tasks).ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
         /// <summary>
         /// Follows <paramref name="document"/> while it is parsed and after: each <c>link rel="stylesheet"</c> without a
@@ -193,16 +132,6 @@ namespace BlazorNative
             if (link.GetAttribute(KnownAtoms.Rel) == "stylesheet" && link.GetAttribute(KnownAtoms.Href) is { Length: > 0 } href
                 && link.GetAttribute("media") == null && link.IsConnected)
                 resources.PrepareSheet(href, location, link.Document.Atoms);
-        }
-
-        private static bool HasFontFaces(List<CssStyleSheet> sheets)
-        {
-            foreach (CssStyleSheet sheet in sheets)
-            {
-                if (sheet.FontFaces.Length > 0)
-                    return true;
-            }
-            return false;
         }
 
         // A frame's default object size (HTML §15.4.1): the viewport a nested document is styled at until its first update.

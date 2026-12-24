@@ -164,8 +164,7 @@ namespace BlazorNative
 
         /// <summary>
         /// Begins reading the sheet a document's <c>link</c> names, before its sheets are read (<see cref="DocumentSheets"/>):
-        /// fetched, then parsed on the thread pool into <paramref name="atoms"/> as soon as it arrives, its faces' first
-        /// sources fetched then. The document's sheets take the parsed sheet when they read the link, waiting for a parse
+        /// fetched, then parsed on the thread pool into <paramref name="atoms"/> as soon as it arrives. The document's sheets take the parsed sheet when they read the link, waiting for a parse
         /// still running but never for the network (<see cref="TakeSheet"/>). A location prepared already is not again.
         /// </summary>
         /// <remarks>
@@ -196,11 +195,6 @@ namespace BlazorNative
                 ResourceResponse response = await prepared.Fetch.ConfigureAwait(false);
                 await Task.Yield();             // off the fetch's continuation
                 CssStyleSheet sheet = CssStyleSheet.Parse(DocumentLoader.Decode(response.Body), System.IO.Path.GetFileName(location), CssOrigin.Author, atoms, prepared.Diagnostics, location);
-                foreach (CssFontFace face in sheet.FontFaces)
-                {
-                    if (Array.Find(face.Sources, s => !s.IsLocal && s.Format is null or "truetype" or "opentype") is { Url: { } url })
-                        _ = FetchAsync(url, location, ResourceDestination.Font, CancellationToken.None);
-                }
                 return sheet;
             }
             catch (Exception)

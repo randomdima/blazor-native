@@ -64,7 +64,7 @@ namespace BlazorNative.Text
         }
 
         /// <summary>A glyph's mask: upright (the linear map's terms 0), or under a linear map in steps of <see cref="MatrixStep"/>.</summary>
-        private readonly record struct GlyphKey(Font Font, int Glyph, int SizeIn64ths, int Subpixel, int A = 0, int B = 0, int C = 0, int D = 0);
+        private readonly record struct GlyphKey(int Font, int Glyph, int SizeIn64ths, int Subpixel, int A = 0, int B = 0, int C = 0, int D = 0);
 
         /// <summary>Steps per unit of a linear map's terms in a mask's key: on a 100 px glyph, a step moves an outline 0.025 px at most.</summary>
         public const int MatrixStep = 4096;
@@ -87,7 +87,7 @@ namespace BlazorNative.Text
         /// </summary>
         public GlyphSprite? Get(Font font, int glyph, float pixelsPerEm, int subpixel)
         {
-            var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixel);
+            var key = new GlyphKey(font.Id, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixel);
             if (_entries.TryGetValue(key, out GlyphSprite entry))
                 return Known(entry);
             return Add(key, _rasterizer.Rasterize(font, glyph, pixelsPerEm, (float)subpixel / Steps));
@@ -101,7 +101,7 @@ namespace BlazorNative.Text
         /// </summary>
         public GlyphSprite? Get(Font font, int glyph, float pixelsPerEm, float a, float b, float c, float d, int subpixelX, int subpixelY)
         {
-            var key = new GlyphKey(font, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixelX + subpixelY * Steps,
+            var key = new GlyphKey(font.Id, glyph, (int)MathF.Round(pixelsPerEm * 64), subpixelX + subpixelY * Steps,
                 Step(a), Step(b), Step(c), Step(d));
             if (_entries.TryGetValue(key, out GlyphSprite entry))
                 return Known(entry);

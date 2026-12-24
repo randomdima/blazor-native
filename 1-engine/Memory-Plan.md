@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME12. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME12 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME13. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME13 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -87,6 +87,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME10 | The rule index lets go of what it was built from: the maps and lists `RuleBuckets` and `StyleInvalidation` fill are dropped once their arrays by atom are made. Expected (counted in dumps): −2.3 MiB on YouTube, −1.5 on GitHub | engine | XS | ME1 |
 | ME11 | A recycled box that becomes text or an inline drops the side objects its new kind does not use (ME6's leftover). Expected: −1.2 MiB on Wikipedia | engine | XS | ME6 |
 | ME12 | Images nothing shows any more are released: pixels, the renderer's textures and the port's encoded bytes, after a grace period. Expected: nothing on a page at rest; about 3.8 MiB an 800×600 image (CPU and GPU) on a page that changes its images, which kept every one | engine | S | ME1 |
+| ME13 | `@font-face` files loaded when text first needs them, `unicode-range` and `font-display` kept as CSS Fonts 4 has them, and let go with the document. Expected: −3 to −3.5 MiB on YouTube; −5.4 MiB after a session of five sites | text, engine | M | ME1 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -457,3 +458,29 @@ The four pages at 40 s are unchanged (Images 10.9 MiB on Wikipedia, 29.5 on GitH
 **Not covered:** S141's instance buffers do not shrink by this; a canvas's and a live image's buffers live as long as their producers.
 
 **Gates:** `Test` (3,479), UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`.
+
+### ME13: web fonts loaded on use, unloaded with their document (2026-12-24)
+
+**Before.** Every `@font-face` of every sheet was fetched, some as soon as the sheet was parsed, and the first view waited for the `auto` and `block` ones; `unicode-range` was ignored. The text port kept each loaded face for the process's life. YouTube fetched 57 files, 3.8 MiB.
+
+**What changed** (`1-engine/text/BlazorNative.Text`: `DocumentFace.cs`, new, `FontScope.cs`, `TextPort.cs`):
+- **On use (CSS Fonts 4 §4.2).** A face is asked for when text meets a character of its `unicode-range`, in a style its rule is its family's best for, that no face before it in the font list has; also when it is the first available font, whose metrics the line takes (the first whose range has the space). Sources are tried one after another, the next only once one failed. Nothing is fetched ahead (`FetchedResources.PrepareSheet` did).
+- **`font-display` (§4.9).** Text whose face is on its way is laid out in the next face of the list and drawn without ink during the block period: 3 s for `auto` and `block`, 100 ms for `fallback` and `optional`, none for `swap`. Before, the first view as a whole waited for `auto` and `block` faces, without limit, whether text used them or not; it now comes at once, as in browsers. Faces arriving within 100 ms of each other are swapped in by one layout. As before, a face that arrives late is swapped in whatever its `font-display` (E53).
+- **`unicode-range`** is parsed into `CssFontFace.UnicodeRange` and tested before a face's glyphs.
+- **Unloading.** The port holds a document's faces, and the font ids made of them, weakly; the document's `FontScope` holds them. They go with the document at the next collection, and two documents using one URL share the face while either lives. A display list keeps the ports its runs name (`DisplayList.Fonts`), so one drawn after its view matched its text anew, or went, still has its glyphs. A font id is never given again; a face's id (15 bits of a glyph id) is, once the face is gone. The glyph atlas keys masks by a number of the font's, not by the font.
+- Not changed: a mirror's guest still sends its host every face of a frame document's sheets, and the browser's mirrored tabs prefetch them (Tech-Debt E17).
+
+**Tests.** `AsyncResourceTests`: only the faces text needs are fetched, one more once its text comes; text waits for its face as each `font-display` says; a face goes with the last document that uses it. The reference page `91-unicode-range` (ranges cutting a face, overlapping, without the space, and a face no text needs), drawn as Chromium draws it. `FontFaceTests` load a face by matching it.
+
+**Measured.** The browser at 40 s, as for ME10 (load average 17–39):
+
+| Page | Text before | after | Engine before | after |
+|---|---|---|---|---|
+| youtube.com | 8.1 | 5.0 | 42.5 | 39.4 |
+| Wikipedia, World War II | 4.4 | 4.3 | 47.7 | 47.7 |
+| github.com | 4.3 | 4.3 | 55.3 | 55.3 |
+| jsfiddle.net | 5.8 | 5.7 | 16.3 | 15.1 |
+
+YouTube −3.1 MiB, as expected; its home page after 25 s is drawn byte for byte as before. GitHub's faces are WOFF2 only, which the engine does not read. jsfiddle's other 1.1 MiB is what its advertisement had loaded. What a session keeps of the pages it left was not measured again: the test shows a face collected with its document.
+
+**Gates:** UiReferenceCheck (135 of 135, `91-unicode-range` new), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,500 of 3,501, failing Tech-Debt S129's stalled-viewer test. Alone, at a load average of 25–28, it failed 6 of 16 runs here and 5 of 16 at ME9's commit, alternated, so this did not bring it.

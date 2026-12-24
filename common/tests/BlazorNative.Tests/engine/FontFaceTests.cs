@@ -28,7 +28,7 @@ public class FontFaceTests
     {
         var diagnostics = new Diagnostics();
         CssStyleSheet sheet = Sheet("""
-            @font-face { font-family: My Icons; src: url(a.woff2) format("woff2"), url("b.ttf") format(truetype), local("Some Face"), url(c.ttf) tech(variations), bad; font-weight: 300 700; font-style: oblique 10deg; font-display: swap; unicode-range: U+0-FF; }
+            @font-face { font-family: My Icons; src: url(a.woff2) format("woff2"), url("b.ttf") format(truetype), local("Some Face"), url(c.ttf) tech(variations), bad; font-weight: 300 700; font-style: oblique 10deg; font-display: swap; unicode-range: U+0-FF, u+4??, U+1F600; size-adjust: 90%; }
             @font-face { font-family: "Only Family"; }
             @font-face { font-family: serif; src: url(x.ttf); }
             @media (min-width: 1px) { @font-face { font-family: Inner; src: url(x.ttf); } }
@@ -38,9 +38,10 @@ public class FontFaceTests
         Assert.Equal("My Icons", face.Family);
         Assert.Equal([new CssFontSource("a.woff2", "woff2", null), new CssFontSource("b.ttf", "truetype", null), new CssFontSource(null, null, "Some Face")], face.Sources);
         Assert.Equal((300, 700, true, FontDisplay.Swap), (face.MinWeight, face.MaxWeight, face.Italic, face.Display));
+        Assert.Equal([(0, 0xFF), (0x400, 0x4FF), (0x1F600, 0x1F600)], face.UnicodeRange);
         Assert.Single(sheet.Rules);
         Assert.Equal(
-            ["page.css:1:226: warning: @font-face descriptor 'unicode-range' is not supported; ignored",
+            ["page.css:1:265: warning: @font-face descriptor 'size-adjust' is not supported; ignored",
              "page.css:2:1: warning: @font-face without a usable src; ignored",
              "page.css:3:14: warning: invalid @font-face 'font-family'; ignored",
              "page.css:3:1: warning: @font-face without a font-family; ignored",
@@ -58,6 +59,10 @@ public class FontFaceTests
             @font-face { font-family: Local Bold; src: local(LiberationSans-Bold); }
             """, diagnostics);
         var scope = Assert.IsType<FontScope>(FontScope.Load((TextPort)TextPorts.Vendored, [sheet], null, new FileResources(), diagnostics));
+        Assert.Empty(scope.Faces);                                          // read once text needs them
+        Assert.Equal(0, diagnostics.Count);
+        foreach (string family in new[] { "Icons", "Nothing", "Local Bold" })
+            scope.MatchFont([new FontFamily(family)], 400, false);
         Assert.Equal(["Icons 900", "Local Bold 400"], scope.Faces.Select(f => f.ToString()));
         Assert.Equal("Font Awesome 6 Free", scope.Faces[0].Font.FamilyName);
         Assert.Equal("Liberation Sans", scope.Faces[1].Font.FamilyName);
@@ -94,8 +99,9 @@ public class FontFaceTests
     public void AFramedDocumentHasItsOwnFaces()
     {
         var diagnostics = new Diagnostics();
-        const string Markup = "<!DOCTYPE html><html><head><style>@font-face { font-family: Icons; src: url(fa-solid-900.ttf); }</style></head><body><p>x</p></body></html>";
+        const string Markup = "<!DOCTYPE html><html><head><style>@font-face { font-family: Icons; src: url(fa-solid-900.ttf); } p { font-family: Icons; }</style></head><body><p>x</p></body></html>";
         DocumentView view = DocumentLoader.Load(Repository.ReferencePages("framed.html"), Markup, TextPorts.Vendored, new FileResources(), diagnostics)!;
+        view.Update(300, 150);
         Assert.Equal(0, diagnostics.Count);
         var scope = Assert.IsType<FontScope>(view.Layout.Text);
         Assert.Equal("Icons 400", Assert.Single(scope.Faces).ToString());

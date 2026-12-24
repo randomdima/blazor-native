@@ -114,6 +114,7 @@ public class AsyncResourceTests
             <html><head><style>#d { width: 40px; height: 20px; background-image: url(bg.svg); }</style></head><body><div id="d"></div></body></html>
             """, TextPorts.Vendored, port, new Diagnostics()))!;
         view.Update(400, 300);
+        await Until(() => port.Asked.Length > 0);                           // a fetch begins on the pool
         Assert.Equal([Base + "bg.svg"], port.Asked);
         int images = Commands(view);
         Assert.True(view.Loading);
@@ -237,44 +238,168 @@ public class AsyncResourceTests
         Assert.Single(Messages(diagnostics), m => m.Contains("colour"));
     }
 
-    /// <summary>
-    /// A <c>font-display: swap</c> face does not hold the first view back: its text is laid out with the fallback, and the
-    /// face swapped in once it arrives; an <c>auto</c> face is waited for, as before (CSS Fonts 4 §4.9).
-    /// </summary>
-    [Fact]
-    public async Task ASwapFaceIsDrawnWithAFallbackUntilItArrives()
+    private const string Icons = "\uf015\uf007\uf015";
+
+    /// <summary>A page of faces, its text in one of them each, over a port that gives a font when released.</summary>
+    private static async Task<(GatedPort Port, DocumentView View, Diagnostics Diagnostics)> Faces(string css, string body)
     {
-        var port = new GatedPort(new()
-        {
-            [Base + "a.css"] = """
-                @font-face { font-family: Swapped; src: url(swap.ttf); font-weight: 900; font-display: swap; }
-                @font-face { font-family: Awaited; src: url(block.ttf); font-weight: 900; }
-                """,
-        });
+        var port = new GatedPort(new() { [Base + "a.css"] = css });
         byte[] icons = File.ReadAllBytes(Repository.ReferencePages("fa-solid-900.ttf"));
-        port.Binary[Base + "swap.ttf"] = icons;
-        port.Binary[Base + "block.ttf"] = icons;
+        foreach (string name in new[] { "swap", "block", "short", "unused", "latin", "icons" })
+            port.Binary[$"{Base}{name}.ttf"] = icons;
         port.Immediate.Add(Base + "a.css");                                 // ends before the loader first looks: read all the same
         var diagnostics = new Diagnostics();
-        const string Icons = "\uf015\uf007\uf015";
-        Task<DocumentView> loading = DocumentLoader.LoadAsync(Base + "page.html", $"""
-            <!DOCTYPE html>
-            <html><head><link rel="stylesheet" href="a.css" /></head><body><span id="s" style="font-family: Swapped, Liberation Mono; font-weight: 900">{Icons}</span></body></html>
-            """, TextPorts.Vendored, port, diagnostics);
-        await Until(() => port.Asked.Contains(Base + "swap.ttf") && port.Asked.Contains(Base + "block.ttf"), () => $"{string.Join(", ", port.Asked)}; {loading.Status}");
-        await Task.Delay(50);
-        Assert.False(loading.IsCompleted);                                  // the auto face is waited for
-        port.Release(Base + "block.ttf");
-        DocumentView view = await loading.WaitAsync(TimeSpan.FromSeconds(10));   // the swap face is not
-        view.Update(640, 400);
-        Assert.Equal("Awaited 900", Assert.Single(Assert.IsType<BlazorNative.Text.FontScope>(view.Layout.Text).Faces).ToString());
-        Element span = view.Document.GetElementById("s")!;
-        float fallback = view.Layout.BoxOf(span).Width;
-        Assert.DoesNotContain(Messages(diagnostics), m => m.Contains("Swapped"));   // on its way, not missing
+        DocumentView view = await DocumentLoader.LoadAsync(Base + "page.html",
+            $"<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"a.css\" /></head><body>{body}</body></html>", TextPorts.Vendored, port, diagnostics).WaitAsync(TimeSpan.FromSeconds(10));
+        view!.Update(640, 400);
+        return (port, view, diagnostics);
+    }
 
+    private static string[] Fonts(GatedPort port) => [.. port.Asked.Where(a => a.EndsWith(".ttf", StringComparison.Ordinal)).Select(a => a[Base.Length..]).Order()];
+
+    /// <summary>Whether any glyph of <paramref name="id"/>'s text has ink.</summary>
+    private static bool Inked(DocumentView view, string id)
+    {
+        var steps = new List<GlyphOutlineStep>();
+        foreach (TextFragment fragment in view.Layout.FragmentsOf((TextNode)view.Document.GetElementById(id)!.FirstChild!))
+        {
+            foreach (TextGlyph glyph in fragment.Glyphs)
+                view.Layout.Text.GlyphOutline(fragment.Font, glyph.Glyph, 16, steps);
+        }
+        return steps.Count > 0;
+    }
+
+    /// <summary>
+    /// A face is fetched once text needs it (CSS Fonts 4 §4.2, Memory-Plan.md ME13): a style its rule is the best of its
+    /// family for, a character of its <c>unicode-range</c>; a face no text needs never is.
+    /// </summary>
+    [Fact]
+    public async Task OnlyTheFacesTextNeedsAreFetched()
+    {
+        (GatedPort port, DocumentView view, _) = await Faces("""
+            @font-face { font-family: A; src: url(unused.ttf); font-weight: 400; }
+            @font-face { font-family: A; src: url(block.ttf); font-weight: 900; }
+            @font-face { font-family: Unused; src: url(unused.ttf); }
+            @font-face { font-family: Split; src: url(icons.ttf); unicode-range: U+F000-F8FF; }
+            @font-face { font-family: Split; src: url(latin.ttf); unicode-range: U+0-FF; }
+            @font-face { font-family: Split; src: url(unused.ttf); unicode-range: U+400-4FF; }
+            """, "<p id=\"a\" style=\"font-family: A; font-weight: 900\">text</p><p id=\"s\" style=\"font-family: Split\">text</p>");
+        await Until(() => Fonts(port).Length == 2, () => string.Join(", ", port.Asked));
+        Assert.Equal(["block.ttf", "latin.ttf"], Fonts(port));
+
+        ((TextNode)view.Document.GetElementById("s")!.FirstChild!).Data = "text " + Icons;
+        view.Update(640, 400);
+        await Until(() => Fonts(port).Length == 3, () => string.Join(", ", port.Asked));
+        Assert.Equal(["block.ttf", "icons.ttf", "latin.ttf"], Fonts(port));
+    }
+
+    /// <summary>
+    /// <c>font-display</c> (CSS Fonts 4 §4.9): text whose face is on its way is laid out in the next one, seen at once for a
+    /// <c>swap</c> face, after a short block period for <c>fallback</c> and <c>optional</c>, and after 3 s for <c>auto</c> and
+    /// <c>block</c>; the face swapped in once it arrives.
+    /// </summary>
+    [Fact]
+    public async Task TextWaitsForItsFaceAsFontDisplaySays()
+    {
+        (GatedPort port, DocumentView view, Diagnostics diagnostics) = await Faces("""
+            @font-face { font-family: Swapped; src: url(swap.ttf); font-display: swap; }
+            @font-face { font-family: Short; src: url(short.ttf); font-display: fallback; }
+            @font-face { font-family: Awaited; src: url(block.ttf); }
+            """, $"""
+            <span id="swap" style="font-family: Swapped, Liberation Mono">text {Icons}</span>
+            <span id="short" style="font-family: Short, Liberation Mono">text {Icons}</span>
+            <span id="block" style="font-family: Awaited, Liberation Mono">text {Icons}</span>
+            """);
+        await Until(() => Fonts(port).Length == 3);
+        Assert.Equal(["block.ttf", "short.ttf", "swap.ttf"], Fonts(port));
+        Assert.True(Inked(view, "swap"));
+        Assert.False(Inked(view, "block"));
+        float fallback = Width("block");
+        Assert.InRange(Width("swap"), fallback - 1, fallback + 1);          // laid out alike, seen or not
+        await Until(() => { view.Update(640, 400); return Inked(view, "short"); });
+        Assert.False(Inked(view, "block"));
+        Assert.Equal(0, diagnostics.Count);                                 // on their way, not missing
+
+        port.Release(Base + "block.ttf");
+        await Until(() => { view.Update(640, 400); return Inked(view, "block"); });
+        Assert.NotEqual(fallback, Width("block"));
+        Assert.InRange(Width("swap"), fallback - 1, fallback + 1);
         port.Release(Base + "swap.ttf");
-        await Until(() => { view.Update(640, 400); return view.Layout.Text is BlazorNative.Text.FontScope { Faces.Count: 2 }; });
-        Assert.NotEqual(fallback, view.Layout.BoxOf(span).Width);
+        port.Release(Base + "short.ttf");
+        await Until(() => { view.Update(640, 400); return view.Layout.Text is BlazorNative.Text.FontScope { Faces.Count: 3 }; });
+        Assert.Equal(Width("block"), Width("swap"));
+        Assert.Equal(int.MaxValue, view.NextFrameMilliseconds);             // nothing waited for any more
+
+        float Width(string id) => view.Layout.BoxOf(view.Document.GetElementById(id)!).Width;
+    }
+
+    /// <summary>A display list keeps the faces it draws with, whatever became of its view: its glyphs do not vanish from a frame drawn again.</summary>
+    [Fact]
+    public void AListStillHasItsFacesAfterItsViewIsGone()
+    {
+        DisplayList list = Painted();
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        GlyphRun run = Assert.Single(list.Runs);
+        Assert.Equal("Font Awesome 6 Free", ((BlazorNative.Text.TextPort)TextPorts.Vendored).Face(run.Font, 0, out _)?.FamilyName);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static DisplayList Painted()
+        {
+            DocumentView view = DocumentLoader.Load(Repository.ReferencePages("list.html"),
+                $"<!DOCTYPE html><html><head><style>@font-face {{ font-family: F; src: url(fa-solid-900.ttf); }} p {{ font-family: F; }}</style></head><body><p>{Icons}</p></body></html>",
+                TextPorts.Vendored, new FileResources(), new Diagnostics())!;
+            view.Update(300, 150);
+            return view.FrameList;
+        }
+    }
+
+    /// <summary>The process's port keeps a document's faces only while the document lives (Tech-Debt E17); two documents share one.</summary>
+    [Fact]
+    public void AFaceGoesWithTheDocumentsThatUseIt()
+    {
+        var port = (BlazorNative.Text.TextPort)TextPorts.Vendored;
+        string key = Repository.ReferencePages("faces.html") + "\nfa-solid-900.ttf";
+        var second = new List<DocumentView>();
+        WeakReference first = Two(second);
+        Collect();
+        Assert.False(first.IsAlive);
+        Assert.NotNull(port.Loaded(key));
+        second.Clear();
+        Collect();
+        Assert.Null(port.Loaded(key));
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference Two(List<DocumentView> second)
+        {
+            (DocumentView a, DocumentView b) = (Page(), Page());
+            Assert.Same(Font(a), Font(b));
+            second.Add(b);
+            return new WeakReference(a);
+        }
+
+        static BlazorNative.Text.Font Font(DocumentView view) => Assert.Single(((BlazorNative.Text.FontScope)view.Layout.Text).Faces).Font;
+
+        static DocumentView Page()
+        {
+            DocumentView view = DocumentLoader.Load(Repository.ReferencePages("faces.html"),
+                "<!DOCTYPE html><html><head><style>@font-face { font-family: F; src: url(fa-solid-900.ttf); } p { font-family: F; }</style></head><body><p>x</p></body></html>",
+                TextPorts.Vendored, new FileResources(), new Diagnostics())!;
+            view.Update(300, 150);
+            return view;
+        }
+
+        static void Collect()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
     }
 
     private static List<string> Messages(Diagnostics diagnostics)

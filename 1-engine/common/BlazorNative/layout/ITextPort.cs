@@ -54,18 +54,25 @@ namespace BlazorNative.Layout
         void FindBreaks(ReadOnlySpan<char> text, List<BreakOpportunity> breaks);
 
         /// <summary>
-        /// The port for a document styled by <paramref name="sheets"/>: the process's port with their <c>@font-face</c> faces,
-        /// loaded through <paramref name="resources"/> relative to each sheet (<paramref name="location"/> for one without a
-        /// location of its own), what fails reported; the process's port itself when they define none. A document's faces
-        /// are its own: a nested document's port does not see its parent's.
-        /// </summary>
-        /// <summary>
         /// Appends the outline of <paramref name="glyph"/> (a glyph of font <paramref name="font"/>'s runs, as
         /// <see cref="Shape"/> gives it) at <paramref name="size"/> px to <paramref name="steps"/>; false when the port has
         /// no outlines (a canvas then draws no text: Web-Pages-Plan.md WE23).
         /// </summary>
         bool GlyphOutline(int font, int glyph, float size, List<GlyphOutlineStep> steps) => false;
 
+        /// <summary>
+        /// Milliseconds until faces the document's text waits for change what it shows (one arrived, or its text is to be seen
+        /// in another meanwhile): 0 once they have, <see cref="ForDocument"/> then giving a port the text is matched through
+        /// anew; <see cref="int.MaxValue"/> while nothing is waited for.
+        /// </summary>
+        int FacesDueMilliseconds => int.MaxValue;
+
+        /// <summary>
+        /// The port for a document styled by <paramref name="sheets"/>: the process's port with their <c>@font-face</c> faces,
+        /// each loaded once text needs it, through <paramref name="resources"/> relative to its sheet (<paramref name="location"/>
+        /// for one without a location of its own), what fails reported; the process's port itself when they define none. A
+        /// document's faces are its own: a nested document's port does not see its parent's.
+        /// </summary>
         ITextPort ForDocument(IReadOnlyList<CssStyleSheet> sheets, string location, Images.IResourcePort resources, Diagnostics diagnostics);
     }
 }

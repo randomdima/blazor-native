@@ -116,6 +116,7 @@ namespace BlazorNative.Paint
         {
             _list = list;
             list.Clear();
+            list.Fonts.Add(layout.Text);
             _textHits.Clear();
             _transformSources.Clear();
             _openTransforms.Clear();

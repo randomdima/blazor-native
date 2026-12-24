@@ -47,4 +47,4 @@ These are in [common/Tech-Debt.md](common/Tech-Debt.md):
   - page text selection is minimal (E38).
 - **Accessibility:** no accessibility tree (E8).
 - **Platforms:** Windows and X11 are built but have never run (W1, W20).
-- **Known flaky tests:** S86, S126, S128, S129, S134 and S135; each is rerun when it fails.
+- **Known flaky tests:** S86, S126, S128, S129 and S134; each is rerun when it fails.

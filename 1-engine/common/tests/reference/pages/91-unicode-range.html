@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="bn-viewport" content="640x240">
+<title>unicode-range</title>
+<style>
+/* @font-face with unicode-range (CSS Fonts 4 §4.5, Memory-Plan ME13): faces of one family that each serve some characters
+   though their fonts have others, a later rule first where ranges overlap; a character no range has comes from the next
+   family; metrics from the first face whose range has the space. Line heights are set, as in 40-font-face. */
+@font-face { font-family: Split; src: local("Liberation Sans"); }
+@font-face { font-family: Split; src: local("Liberation Sans Bold"); unicode-range: U+41-5A; }
+@font-face { font-family: Split; src: local("Liberation Mono"); unicode-range: U+3?, U+0045; }
+@font-face { font-family: Digits; src: local("Liberation Mono"); unicode-range: U+30-39; }
+@font-face { font-family: Icons; src: url(fa-solid-900.ttf); unicode-range: U+F015, U+F007; }
+@font-face { font-family: Missing; src: url(no-such-font.ttf); unicode-range: U+4E00-9FFF; }
+body { margin: 8px; font: 16px/24px "Liberation Sans"; color: #1f2937; background: white; }
+.split { font-family: Split; }
+.digits { font-family: Digits, "Liberation Sans"; }
+.icons { font-family: Icons, Digits, "Liberation Sans"; font-size: 20px; line-height: 32px; }
+.missing { font-family: Missing, "Liberation Mono"; }
+.box { display: inline-block; background: #fef2f2; }
+</style>
+</head>
+<body>
+<div class="split">Capitals Bold, Digits 0123456789 and E in Mono; the rest: Sans.</div>
+<div class="digits">Only 2026-12-24 from the face, AV To at 10:45.</div>
+<div class="icons">&#xf015; home &#xf007; 42 users</div>
+<div class="missing">Not fetched: no text needs it.</div>
+<div><span class="box split">Aa1</span> <span class="box digits">11 a</span> <span class="box icons">&#xf015;&#xf007;</span></div>
+</body>
+</html>

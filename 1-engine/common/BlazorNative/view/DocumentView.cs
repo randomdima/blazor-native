@@ -89,8 +89,9 @@ namespace BlazorNative
         /// <summary>Whether images of the document, or of a shown frame's, are still on their way (<see cref="ImageStore.Pending"/>): the host draws again when they arrive.</summary>
         public bool Loading => layout.Images is { Pending: > 0 } || Frames.Loading;
 
-        /// <summary>How long until a frame can show something new, the shown nested documents' motion included (<see cref="Animation.Animations.NextFrameMilliseconds"/>).</summary>
-        public int NextFrameMilliseconds => Math.Min(Animations.NextFrameMilliseconds, Frames.NextFrameMilliseconds);
+        /// <summary>How long until a frame can show something new, the shown nested documents' motion included (<see cref="Animation.Animations.NextFrameMilliseconds"/>), or a face text waits for.</summary>
+        public int NextFrameMilliseconds
+            => Math.Min(Sheets == null ? int.MaxValue : layout.Text.FacesDueMilliseconds, Math.Min(Animations.NextFrameMilliseconds, Frames.NextFrameMilliseconds));
 
         /// <summary>The scroll offsets this view paints with (Interaction-Plan.md §4.6).</summary>
         public ScrollState Scroll { get; }
@@ -119,36 +120,16 @@ namespace BlazorNative
             return RefreshFaces(changed) | changed;
         }
 
-        private int _facesCheckedAt = -1;
-        private Task _facesSwapped;
-
         /// <summary>
-        /// The view's text port was made from the faces in at its port's <paramref name="version"/>; those drawn with a
-        /// fallback until <paramref name="swapped"/> completes (<c>font-display: swap</c>) are swapped in together then, in
-        /// one layout, not one a face (<see cref="DocumentLoader.LoadAsync(string, Document, ITextPort, IResourcePort, Diagnostics, CancellationToken)"/>).
+        /// The document's <c>@font-face</c> faces brought up to date after its sheets changed, or once faces its text waits for
+        /// change what it shows (<see cref="ITextPort.FacesDueMilliseconds"/>): one that arrived then serves its family, the text matched
+        /// and laid out again (Tech-Debt S99). Whether they changed.
         /// </summary>
-        internal void FacesRead(int version, Task swapped) => (_facesCheckedAt, _facesSwapped) = (version, swapped);
-
-        /// <summary>
-        /// The document's <c>@font-face</c> faces brought up to date after its sheets changed, or a resource arrived while
-        /// a sheet has faces (one may be a face's file): a face a sheet added later, or whose file came after the first
-        /// layout, then serves its family, the text matched and laid out again (Tech-Debt S99). Whether they changed.
-        /// </summary>
-        /// <remarks>The text port the view was made with is taken as right for the sheets of the first refresh.</remarks>
         private bool RefreshFaces(bool sheetsChanged)
         {
-            if (!sheetsChanged && _facesSwapped is { IsCompleted: false })
+            if (!sheetsChanged && layout.Text.FacesDueMilliseconds > 0)
                 return false;
-            int version = Sheets.Resources.Version;
-            bool first = _facesCheckedAt < 0;
-            if (first || (!sheetsChanged && version == _facesCheckedAt) || (!sheetsChanged && !HasFontFaces(Sheets.List)))
-            {
-                _facesCheckedAt = version;
-                return false;
-            }
-            _facesCheckedAt = version;
-            // Reported when the view was made; a source still on its way is tried again at the next arrival.
-            ITextPort text = layout.Text.ForDocument(Sheets.List, Sheets.BaseLocation, Sheets.Resources, new Diagnostics());
+            ITextPort text = layout.Text.ForDocument(Sheets.List, Sheets.BaseLocation, Sheets.Resources, layout.Diagnostics);
             if (text.Equals(layout.Text))
                 return false;
             layout.ChangeText(text);
@@ -159,16 +140,6 @@ namespace BlazorNative
                 node.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);
             root?.MarkDirty(NodeFlags.StyleDirty);                  // ch and ex resolve through the new faces
             return true;
-        }
-
-        private static bool HasFontFaces(List<CssStyleSheet> sheets)
-        {
-            foreach (CssStyleSheet sheet in sheets)
-            {
-                if (sheet.FontFaces.Length > 0)
-                    return true;
-            }
-            return false;
         }
 
         /// <summary>

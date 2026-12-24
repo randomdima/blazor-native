@@ -384,6 +384,7 @@ namespace BlazorNative
             target.Tilings.AddRange(host.Tilings);
             target.Runs.AddRange(host.Runs);
             target.Glyphs.AddRange(host.Glyphs);
+            target.Fonts.AddRange(host.Fonts);
             target.Transforms.AddRange(host.Transforms);
             _sources.Clear();
             _sources.Add(new Source { List = host, Painted = host.Painted, Rewritten = host.TransformsRewritten, HostTransform = -1 });
@@ -454,6 +455,7 @@ namespace BlazorNative
             target.Stops.AddRange(list.Stops);
             foreach (ShadowFill s in list.Shadows)
                 target.Shadows.Add(s with { X = s.X + x, Y = s.Y + y, Cut = Moved(s.Cut, x, y) });
+            target.Fonts.AddRange(list.Fonts);
             foreach (GlyphRun run in list.Runs)
                 target.Runs.Add(run with { FirstGlyph = run.FirstGlyph + glyphs });
             foreach (ImageTiling t in list.Tilings)
