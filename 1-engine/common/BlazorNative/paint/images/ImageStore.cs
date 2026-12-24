@@ -717,6 +717,7 @@ namespace BlazorNative.Images
         private readonly Dictionary<(int Image, int Width, int Height), int> _rasters = new Dictionary<(int, int, int), int>();
         private readonly Dictionary<int, List<int>> _rastersOf = new Dictionary<int, List<int>>();
         private SvgRasterizer _rasterizer;
+        private SvgScenePainter _scenePainter;
 
         /// <summary>
         /// The id to draw image <paramref name="id"/> by into <paramref name="width"/> × <paramref name="height"/> device px:
@@ -727,7 +728,7 @@ namespace BlazorNative.Images
         {
             if (id >= 0 && _images[id].Scene is SvgScene scene)
             {
-                scene.Render(width, height);
+                scene.Render(width, height, _scenePainter ??= new SvgScenePainter());
                 (_images[id].Width, _images[id].Height) = scene.Image.Size;
                 return id;
             }

@@ -1139,13 +1139,12 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// A live image's texture: the version it shows, and either its own image (B8G8R8A8 read opaque, or a canvas's
-        /// premultiplied R8G8B8A8, uploaded through a staging buffer per slot) or a GPU frame the source gave, sampled in place through a view of the renderer's
+        /// premultiplied R8G8B8A8, uploaded through the slot's staging) or a GPU frame the source gave, sampled in place through a view of the renderer's
         /// (Mirror-Plan.md N8). <see cref="Set"/> draws whichever it shows.
         /// </summary>
         private sealed class LiveTexture(Images.LiveImage source)
         {
             public readonly Images.LiveImage Source = source;
-            public readonly GpuBuffer[] Staging = new GpuBuffer[Slots];
             public GpuImage Image;
             public VkDescriptorSet Set;
             public int Version;
@@ -1162,12 +1161,15 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// What <see cref="Images.LiveImage.Read"/> copies into: the texture made anew at a new size (the old one retired),
-        /// and the slot's staging buffer, grown to the changed rectangle (the slot is idle).
+        /// and room for the changed rectangle in the slot's staging.
         /// </summary>
         private sealed class LiveTarget(UiRenderer renderer) : Images.ILiveImageTarget
         {
             public LiveTexture Texture;
-            public int Id, Slot;
+            public LiveStaging Staging;
+            public int Id;
+            public GpuBuffer Buffer;
+            public ulong Offset;
             public PixelRect Changed;
             public bool Copied;
 
@@ -1179,7 +1181,7 @@ namespace BlazorNative.Vulkan
                     if (texture.OnGpu)
                         renderer.Hold(texture);
                     else
-                        renderer.Retire(texture.Image, texture.Set, null);
+                        renderer.Retire(texture.Image, texture.Set);
                     // A canvas's frames are premultiplied RGBA with alpha (Web-Pages-Plan.md WE23); the others' alpha is ignored.
                     bool translucent = texture.Source.Format == Images.LiveFrameFormat.PremultipliedRgba;
                     texture.Image = new GpuImage(renderer._gpu, new VkExtent2D(width, height), translucent ? VkFormat.R8G8B8A8Unorm : VkFormat.B8G8R8A8Unorm,
@@ -1190,23 +1192,79 @@ namespace BlazorNative.Vulkan
                     changed = new PixelRect(0, 0, width, height);
                 }
                 ulong bytes = (ulong)changed.Width * (ulong)changed.Height * 4;
-                ref GpuBuffer staging = ref texture.Staging[Slot];
-                if (staging == null || staging.Size < bytes)
-                {
-                    staging?.Dispose();
-                    staging = renderer._gpu.CreateBuffer(Math.Max(bytes, 64 * 1024), hostVisible: true, VkBufferUsageFlags.TransferSrc);
-                }
+                Buffer = Staging.Take(renderer._gpu, bytes, out Offset);
                 (Changed, Copied) = (changed, true);
-                return new Span<byte>(staging.Mapped, (int)bytes);
+                return new Span<byte>(Buffer.Mapped + Offset, (int)bytes);
             }
         }
 
-        // The live images the batches draw (ids), their textures by id, textures and staging waiting for the frames that may
+        /// <summary>
+        /// A frame slot's staging for every live image it uploads, one after another in shared buffers (Memory-Plan.md ME14):
+        /// a buffer an image and slot held 64 KiB for each of a page's icons. They go once they are more than four times
+        /// what the slot's last frames took, as the instance lists do.
+        /// </summary>
+        private sealed class LiveStaging
+        {
+            private const int KeepFrames = 8;
+            private const ulong Least = 64 * 1024;
+
+            private readonly List<GpuBuffer> _buffers = new List<GpuBuffer>();
+            private int _current, _frames;
+            private ulong _offset, _taken, _most;
+
+            /// <summary>The slot is idle: its next frame fills the buffers from the start.</summary>
+            public void Begin()
+            {
+                (_most, _taken) = (Math.Max(_most, _taken), 0);
+                if (++_frames >= KeepFrames)
+                {
+                    if (Bytes > 4 * Math.Max(_most, Least))
+                        Free();
+                    (_frames, _most) = (0, 0);
+                }
+                (_current, _offset) = (0, 0);
+            }
+
+            public GpuBuffer Take(Gpu gpu, ulong bytes, out ulong offset)
+            {
+                while (_current < _buffers.Count && _buffers[_current].Size - _offset < bytes)
+                    (_current, _offset) = (_current + 1, 0);
+                if (_current == _buffers.Count)
+                    _buffers.Add(gpu.CreateBuffer(Math.Max(bytes, Least), hostVisible: true, VkBufferUsageFlags.TransferSrc));
+                offset = _offset;
+                _offset += bytes;
+                _taken += bytes;
+                return _buffers[_current];
+            }
+
+            public void Free()
+            {
+                foreach (GpuBuffer buffer in _buffers)
+                    buffer.Dispose();
+                _buffers.Clear();
+                (_current, _offset) = (0, 0);
+            }
+
+            /// <summary>Bytes of its buffers (for tests).</summary>
+            public ulong Bytes
+            {
+                get
+                {
+                    ulong bytes = 0;
+                    foreach (GpuBuffer buffer in _buffers)
+                        bytes += buffer.Size;
+                    return bytes;
+                }
+            }
+        }
+
+        // The live images the batches draw (ids), their textures by id, textures waiting for the frames that may
         // still read them, GPU frames waiting for the GPU to finish their last reads, and descriptor sets of retired
         // textures, written anew for the next texture.
         private readonly List<int> _liveDrawn = new List<int>();
         private readonly Dictionary<int, LiveTexture> _live = new Dictionary<int, LiveTexture>();
-        private readonly List<(GpuImage Image, VkDescriptorSet Set, GpuBuffer[] Staging, int Frame)> _retired = new List<(GpuImage, VkDescriptorSet, GpuBuffer[], int)>();
+        private readonly List<(GpuImage Image, VkDescriptorSet Set, int Frame)> _retired = new List<(GpuImage, VkDescriptorSet, int)>();
+        private readonly LiveStaging[] _liveStaging = [new LiveStaging(), new LiveStaging(), new LiveStaging()];
         private readonly List<HeldFrame> _held = new List<HeldFrame>();
         private readonly Stack<VkDescriptorSet> _spareSets = new Stack<VkDescriptorSet>();
         private LiveTarget _liveTarget;
@@ -1217,6 +1275,9 @@ namespace BlazorNative.Vulkan
         /// <summary>Live image uploads recorded and their bytes, since the renderer was made: what tests count.</summary>
         internal int LiveUploads { get; private set; }
         internal long LiveBytesUploaded { get; private set; }
+
+        /// <summary>The live images' staging, every slot's (for tests).</summary>
+        internal long LiveStagingBytes => (long)(_liveStaging[0].Bytes + _liveStaging[1].Bytes + _liveStaging[2].Bytes);
 
         /// <summary>GPU frames taken and released since the renderer was made: what tests count.</summary>
         internal int GpuFramesTaken { get; private set; }
@@ -1309,15 +1370,17 @@ namespace BlazorNative.Vulkan
         {
             ReleaseRetired();
             ReleaseHeld();
+            _liveStaging[slotIndex].Begin();
             if (_liveDrawn.Count == 0)
                 return;
             LiveTarget target = _liveTarget ??= new LiveTarget(this);
+            target.Staging = _liveStaging[slotIndex];
             foreach (int id in _liveDrawn)
             {
                 if (!_live.TryGetValue(id, out LiveTexture texture))
                     _live[id] = texture = new LiveTexture(_images[id].Live);
                 if (!TakeGpuFrame(commands, id, texture) && !texture.Source.OnGpu)
-                    UploadRows(commands, id, texture, target, slotIndex);
+                    UploadRows(commands, id, texture, target);
                 if (texture.OnGpu)
                     texture.LastRead = _frame;
             }
@@ -1341,7 +1404,7 @@ namespace BlazorNative.Vulkan
                 Hold(texture);
             else if (texture.Image != null)
             {
-                Retire(texture.Image, texture.Set, null);
+                Retire(texture.Image, texture.Set);
                 texture.Image = null;
             }
             bool general = frame.Layout == Images.LiveGpuLayout.General;
@@ -1369,9 +1432,9 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>Uploads the rows changed since the texture's version, into its own image (made anew at a new size, or after GPU frames).</summary>
-        private void UploadRows(VkCommandBuffer commands, int id, LiveTexture texture, LiveTarget target, int slotIndex)
+        private void UploadRows(VkCommandBuffer commands, int id, LiveTexture texture, LiveTarget target)
         {
-            (target.Texture, target.Id, target.Slot, target.Copied) = (texture, id, slotIndex, false);
+            (target.Texture, target.Id, target.Copied) = (texture, id, false);
             int version = texture.Source.Read(texture.Version, target);
             target.Texture = null;
             if (!target.Copied)
@@ -1385,11 +1448,12 @@ namespace BlazorNative.Vulkan
                 VkPipelineStageFlags2.FragmentShader, VkAccessFlags2.ShaderSampledRead, VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite);
             var region = new VkBufferImageCopy
             {
+                bufferOffset = target.Offset,
                 imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
                 imageOffset = new VkOffset3D(r.X, r.Y, 0),
                 imageExtent = new VkExtent3D(r.Width, r.Height, 1),
             };
-            _gpu.Api.vkCmdCopyBufferToImage(commands, texture.Staging[slotIndex].Buffer, texture.Image.Image, VkImageLayout.TransferDstOptimal, 1, &region);
+            _gpu.Api.vkCmdCopyBufferToImage(commands, target.Buffer.Buffer, texture.Image.Image, VkImageLayout.TransferDstOptimal, 1, &region);
             Barriers.Image(_gpu, commands, texture.Image.Image, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal,
                 VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite, VkPipelineStageFlags2.FragmentShader, VkAccessFlags2.ShaderSampledRead);
             texture.Ready = true;
@@ -1438,7 +1502,7 @@ namespace BlazorNative.Vulkan
                 LiveTexture texture = _live[id];
                 if (texture.OnGpu)
                     Hold(texture);
-                Retire(texture.Image, texture.Set, texture.Staging);
+                Retire(texture.Image, texture.Set);
                 _live.Remove(id);
                 _textures.Remove(id);
             }
@@ -1467,16 +1531,16 @@ namespace BlazorNative.Vulkan
             foreach (int id in _releasedImages)
             {
                 if (!_live.ContainsKey(id) && _textures.Remove(id, out (GpuImage Image, VkDescriptorSet Set) texture))
-                    Retire(texture.Image, texture.Set, null);
+                    Retire(texture.Image, texture.Set);
             }
             _releasedImages.Clear();
         }
 
-        /// <summary>Keeps <paramref name="image"/>, its set and its staging until no frame in flight can read them.</summary>
-        private void Retire(GpuImage image, VkDescriptorSet set, GpuBuffer[] staging)
+        /// <summary>Keeps <paramref name="image"/>, and its set until no frame in flight can read them.</summary>
+        private void Retire(GpuImage image, VkDescriptorSet set)
         {
-            if (image != null || set != VkDescriptorSet.Null || staging != null)
-                _retired.Add((image, set, staging, _frame));
+            if (image != null || set != VkDescriptorSet.Null)
+                _retired.Add((image, set, _frame));
         }
 
         /// <summary>Frees what was retired and no unfinished frame can read: the frames up to its last known finished, or a full round of slots ago.</summary>
@@ -1484,12 +1548,10 @@ namespace BlazorNative.Vulkan
         {
             for (int i = _retired.Count - 1; i >= 0; i--)
             {
-                (GpuImage image, VkDescriptorSet set, GpuBuffer[] staging, int frame) = _retired[i];
+                (GpuImage image, VkDescriptorSet set, int frame) = _retired[i];
                 if (frame > Math.Max(_finished, _frame - Slots))
                     continue;
                 image?.Dispose();
-                foreach (GpuBuffer buffer in staging ?? [])
-                    buffer?.Dispose();
                 if (set != VkDescriptorSet.Null)
                     _spareSets.Push(set);
                 _retired.RemoveAt(i);
@@ -1499,21 +1561,17 @@ namespace BlazorNative.Vulkan
         /// <summary>Every live texture and what was retired, freed at once, and every GPU frame taken released: the device is idle.</summary>
         private void FreeLive()
         {
+            foreach (LiveStaging staging in _liveStaging)
+                staging.Free();
             foreach (LiveTexture texture in _live.Values)
             {
-                foreach (GpuBuffer buffer in texture.Staging)
-                    buffer?.Dispose();
                 if (texture.OnGpu)
                     Hold(texture);
             }
             _finished = _frame;
             ReleaseHeld();
-            foreach ((GpuImage image, VkDescriptorSet _, GpuBuffer[] staging, int _) in _retired)
-            {
+            foreach ((GpuImage image, VkDescriptorSet _, int _) in _retired)
                 image?.Dispose();
-                foreach (GpuBuffer buffer in staging ?? [])
-                    buffer?.Dispose();
-            }
             _live.Clear();
             _liveDrawn.Clear();
             _retired.Clear();

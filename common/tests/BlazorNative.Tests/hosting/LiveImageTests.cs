@@ -103,6 +103,38 @@ public sealed class LiveImageTests
         Assert.Equal(0, page.Diagnostics.Count);
     }
 
+    /// <summary>
+    /// A page's inline svgs upload through staging they share (Memory-Plan.md ME14), where each held 64 KiB of its own a frame
+    /// slot, and what a large drawing needed goes once no frame has for a while.
+    /// </summary>
+    [Fact]
+    public void ManySvgsShareTheirStaging()
+    {
+        if (RenderDevice.Get() is not { } device)
+            return;
+        string icons = string.Concat(Enumerable.Range(0, 40).Select(i => $"<svg width=\"10\" height=\"10\" style=\"position: absolute; left: 0; top: {i % 4}px\"><rect id=\"r{i}\" width=\"10\" height=\"10\" fill=\"#0000ff\"></rect></svg>"));
+        var text = (TextPort)TextPorts.Vendored;
+        var page = new UiPage("svgs.html", $"<!DOCTYPE html><html><body style=\"margin: 0\">{icons}<svg id=\"large\" width=\"600\" height=\"400\"><rect id=\"big\" width=\"600\" height=\"400\" fill=\"#00ff00\"></rect></svg></body></html>",
+            text, new GlyphCache(text));
+        using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new UiOffscreen(device, Width, Height);
+        int fill = page.Document.Atoms.Intern("fill");
+        page.Render(renderer, Width, Height);
+        uint[] pixels = Draw(target, renderer);
+        Assert.Equal((0x0000FFu, 0x00FF00u), (pixels[0], pixels[Width - 1]));
+        Assert.Equal(41, renderer.LiveUploads);
+        Assert.InRange(renderer.LiveStagingBytes, 600 * 400 * 4, 600 * 400 * 4 + 2 * 64 * 1024);
+
+        for (int frame = 0; frame < 60; frame++)
+        {
+            page.Document.GetElementById("r39")!.SetAttribute(fill, frame % 2 == 0 ? "#ff0000" : "#0000ff");
+            page.Render(renderer, Width, Height);
+            pixels = Draw(target, renderer);
+            Assert.Equal(frame % 2 == 0 ? 0xFF0000u : 0x0000FFu, pixels[5 * Width]);
+        }
+        Assert.InRange(renderer.LiveStagingBytes, 1, 3 * 64 * 1024);
+    }
+
     /// <summary>At a ratio a live image's natural size is still its frame's in device px: half as many CSS px at 2.</summary>
     [Fact]
     public void AtARatioTheNaturalSizeIsTheFramesDevicePixels()

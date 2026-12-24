@@ -176,8 +176,6 @@ namespace BlazorNative.Images
         private bool _restructured;
         private int _width, _height;
         private float _scale = 1, _viewWidth = 300, _viewHeight = 150;
-        private byte[] _pixels = [];
-        private SvgScenePainter _painter;
         private ITextPort _text;
 
         private SvgScene(Element root)
@@ -1091,7 +1089,9 @@ namespace BlazorNative.Images
 
         private bool[] _rendered = [];
         private Affine[] _toDevice = [];
-        private readonly PathRasterizer _hit = new PathRasterizer();
+        // Made for the first svg pointed at: a page has many that never are.
+        private PathRasterizer _hit;
+        private PathRasterizer Hit => _hit ??= new PathRasterizer();
 
         /// <summary>
         /// The topmost element drawn at (<paramref name="x"/>, <paramref name="y"/>), in device px from the top left of a
@@ -1139,9 +1139,9 @@ namespace BlazorNative.Images
                 bool inside = false;
                 foreach ((SvgVerb[] verbs, float[] points, Affine local, bool evenOdd) in clip.Shapes)
                 {
-                    _hit.Begin(1, HitRows);
-                    _hit.Fill(verbs, points, toDevice.Then(local));
-                    if (inside = _hit.Contains(x, y, evenOdd))
+                    Hit.Begin(1, HitRows);
+                    Hit.Fill(verbs, points, toDevice.Then(local));
+                    if (inside = Hit.Contains(x, y, evenOdd))
                         break;
                 }
                 if (!inside)
@@ -1189,16 +1189,16 @@ namespace BlazorNative.Images
                 return x >= left && x <= right && y >= top && y <= bottom;
             if (fill)
             {
-                _hit.Begin(1, HitRows);
-                _hit.Fill(node.Verbs, node.Points, device);
-                if (_hit.Contains(x, y, node.EvenOdd))
+                Hit.Begin(1, HitRows);
+                Hit.Fill(node.Verbs, node.Points, device);
+                if (Hit.Contains(x, y, node.EvenOdd))
                     return true;
             }
             if (stroke && width > 0)
             {
-                _hit.Begin(1, HitRows);
-                _hit.Stroke(node.Verbs, node.Points, device, new StrokeStyle(width, node.Cap, node.Join, node.MiterLimit));
-                return _hit.Contains(x, y);
+                Hit.Begin(1, HitRows);
+                Hit.Stroke(node.Verbs, node.Points, device, new StrokeStyle(width, node.Cap, node.Join, node.MiterLimit));
+                return Hit.Contains(x, y);
             }
             return false;
         }
@@ -1209,11 +1209,12 @@ namespace BlazorNative.Images
         /// The drawing at <paramref name="width"/> × <paramref name="height"/> device px, the svg's content box: rasterised
         /// again when its size or anything in it changed since the last, its frame set on <see cref="Image"/>.
         /// </summary>
-        public void Render(int width, int height)
+        /// <param name="painter">What draws it, its scratch shared by every scene drawn with it (<see cref="ImageStore"/>'s).</param>
+        internal void Render(int width, int height, SvgScenePainter painter)
         {
             if (width <= 0 || height <= 0)
                 return;
-            bool whole = _structureDirty || _restructured || width != _width || height != _height;
+            bool whole = _structureDirty || _restructured || Image.Size != (width, height);
             if (width != _width || height != _height)
             {
                 (_width, _height) = (width, height);
@@ -1224,29 +1225,25 @@ namespace BlazorNative.Images
                 return;
             _changed = false;
             EnsureGeometry();
-            int bytes = width * height * 4;
-            if (_pixels.Length < bytes)
-            {
-                _pixels = new byte[bytes];
-                whole = true;
-            }
             Affine viewport = Viewport(width, height, _scale);
             ComputePaints();
             PixelRect damage = Damage(viewport, width, height, whole || _restructured);
             _restructured = false;
             if (damage.Width <= 0 || damage.Height <= 0)
                 return;
-            (_painter ??= new SvgScenePainter()).Paint(this, _pixels, width, height, viewport, damage);
+            int painted = painter.ShapesPainted;
+            painter.Paint(this, Image.Draw(width, height), width, height, viewport, damage);
+            ShapesPainted += painter.ShapesPainted - painted;
             Renders++;
             LastDamage = damage;
-            Image.SetFrame(_pixels, width, height, width * 4, damage);
+            Image.Drawn(width, height, damage);
         }
 
         /// <summary>The device px the last drawing painted again: the whole drawing, or the bounds a change touched (SV5).</summary>
         public PixelRect LastDamage { get; private set; }
 
         /// <summary>How many shapes the scene's drawings covered: a change repaints only those its damage meets (SV5).</summary>
-        public int ShapesPainted => _painter?.ShapesPainted ?? 0;
+        public int ShapesPainted { get; private set; }
 
         /// <summary>The viewport's normalised diagonal in user units (SVG 2 §8.9), which a percentage stroke width refers to.</summary>
         internal float Diagonal

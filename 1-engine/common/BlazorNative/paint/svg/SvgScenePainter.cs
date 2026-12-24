@@ -140,7 +140,22 @@ namespace BlazorNative.Images
                 if (!ReferenceEquals(into, target))
                     Composite(into, target, alpha);
             }
+            Forget();
+        }
+
+        /// <summary>
+        /// Lets go of what the paint drew and drew into: the painter outlives its scenes, and through one it would keep the
+        /// scene's document (a browser's left page).
+        /// </summary>
+        private void Forget()
+        {
+            _scene = null;
+            _open.Clear();
+            _coverTo = null;
             _sink.Canvas = null;
+            (_gradient.Canvas, _gradient.Gradient) = (null, null);
+            (_pattern.Canvas, _pattern.Tile) = (null, null);
+            (_image.Canvas, _image.Picture) = (null, null);
         }
 
         /// <summary>A text's runs, each in its own element's fill and stroke, the text's opacity folded into them.</summary>

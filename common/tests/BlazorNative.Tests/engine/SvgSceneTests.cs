@@ -166,6 +166,42 @@ public class SvgSceneTests
     }
 
     /// <summary>
+    /// A store's scenes are drawn by one painter (Memory-Plan.md ME14), which keeps none of them: a browser's chrome draws
+    /// every page's, and would keep the last page's document.
+    /// </summary>
+    [Fact]
+    public void AStoresPainterKeepsNoSceneItDrew()
+    {
+        var host = new ImageStore();
+        WeakReference left = DrawnThrough(host);
+        host.ForgetAdoptedExcept([]);
+        for (int i = 0; i < 3 && left.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(left.IsAlive);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference DrawnThrough(ImageStore host)
+        {
+            const string Everything = """
+                <html><body><svg id="chart" width="40" height="40"><defs>
+                <linearGradient id="g"><stop offset="0" stop-color="#ff0000"></stop><stop offset="1" stop-color="#0000ff"></stop></linearGradient>
+                <pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#00ff00"></rect></pattern></defs>
+                <g opacity="0.5"><rect width="20" height="20" fill="url(#g)"></rect></g><rect y="20" width="20" height="20" fill="url(#p)"></rect></svg></body></html>
+                """;
+            (_, DocumentView view) = MarkupPage.Load(Everything, v => v.Layout.Images = new ImageStore());
+            Element svg = Tree.ById(view.Document, "chart");
+            int id = host.Adopt(view.Layout.Images, view.Layout.BoxFor(svg).ImageId);
+            host.SizedFor(id, 40, 40);
+            SvgScene scene = SvgScene.Find(svg)!;
+            Assert.Equal(1, scene.Renders);
+            return new WeakReference(scene);
+        }
+    }
+
+    /// <summary>
     /// SV5: a change repaints what it touches: one rect moved repaints the union of where it was and where it is, the
     /// shapes there alone, and the drawing then equals one made from scratch.
     /// </summary>

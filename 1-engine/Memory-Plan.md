@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME13. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME13 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME14. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME14 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -88,6 +88,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME11 | A recycled box that becomes text or an inline drops the side objects its new kind does not use (ME6's leftover). Expected: −1.2 MiB on Wikipedia | engine | XS | ME6 |
 | ME12 | Images nothing shows any more are released: pixels, the renderer's textures and the port's encoded bytes, after a grace period. Expected: nothing on a page at rest; about 3.8 MiB an 800×600 image (CPU and GPU) on a page that changes its images, which kept every one | engine | S | ME1 |
 | ME13 | `@font-face` files loaded when text first needs them, `unicode-range` and `font-display` kept as CSS Fonts 4 has them, and let go with the document. Expected: −3 to −3.5 MiB on YouTube; −5.4 MiB after a session of five sites | text, engine | M | ME1 |
+| ME14 | Inline SVG: one painter's scratch for a store's scenes, the drawing kept once on the CPU, and one staging buffer a frame slot for every live image. Expected: −2 MiB on GitHub, staging included | engine | S | ME1 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -484,3 +485,37 @@ The four pages at 40 s are unchanged (Images 10.9 MiB on Wikipedia, 29.5 on GitH
 YouTube −3.1 MiB, as expected; its home page after 25 s is drawn byte for byte as before. GitHub's faces are WOFF2 only, which the engine does not read. jsfiddle's other 1.1 MiB is what its advertisement had loaded. What a session keeps of the pages it left was not measured again: the test shows a face collected with its document.
 
 **Gates:** UiReferenceCheck (135 of 135, `91-unicode-range` new), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,500 of 3,501, failing Tech-Debt S129's stalled-viewer test. Alone, at a load average of 25–28, it failed 6 of 16 runs here and 5 of 16 at ME9's commit, alternated, so this did not bring it.
+
+### ME14: inline SVG's scratch, pixels and staging (2026-12-24)
+
+**What changed:**
+- **One painter** (`SvgScenePainter`) for all the scenes an `ImageStore` draws, where each had its own edge, layer and mask buffers; a scene's own path rasteriser, for hit tests, is made when it is first pointed at. It lets go of the scene after each drawing: the store that draws is the topmost, a browser's chrome, and would keep the last page's document through it.
+- **Pixels once.** A scene draws into its `LiveImage`'s buffer (`LiveImage.Draw`, `Drawn`) instead of one of its own copied there. Scenes are drawn and uploaded on the same thread, so nothing reads a half-drawn frame.
+- **Staging shared** (`UiRenderer.LiveStaging`): a frame slot's uploads of live images go one after another into the slot's buffers, where each image had a buffer of at least 64 KiB for each slot it uploaded in. The buffers go once they are more than four times what the slot's last 8 to 16 frames took.
+- **Not done:** a canvas still keeps its bitmap and the frame presented from it. The two are not the same picture: a script draws on while the renderer reads the last frame, and other producers set frames from their own threads, so one buffer needs a swap in `LiveImage`'s contract. No canvas page was measured.
+
+**Tests.** `SvgSceneTests.AStoresPainterKeepsNoSceneItDrew` (a scene with a gradient, a pattern and a group's layer, drawn through a host's store, is collected once left); `LiveImageTests.ManySvgsShareTheirStaging` (41 svgs draw right through at most 1.05 MiB of staging, which held 2.6 MiB of 64 KiB buffers for the 40 icons before, and fall to 192 KiB or less once only small ones change).
+
+**Measured.** The browser at 40 s, as for ME10:
+
+| Page | Images before | after | Engine before | after |
+|---|---|---|---|---|
+| github.com | 29.5 | 28.1 | 55.3 | 53.9 |
+| youtube.com | 4.9 | 4.5 | 39.4 | 39.2 |
+| jsfiddle.net | 1.4 | 0.8 | 15.1 | 14.5 |
+| Wikipedia, World War II | 10.9 | 10.9 | 47.7 | 47.7 |
+
+GitHub's GPU memory in system RAM (GTT, amdgpu's counters at 35 s, two runs each, alternated) falls from 5.0 and 5.2 MiB to 3.9 and 3.7. Together 2.5–2.9 MiB there, for its 77 inline svgs.
+
+**Time, ME9's build against ME14's** (pagebench, alternated, load average about 28): a relayout of Wikipedia's copy 57.5–70.6 ms against 58.1–64.3, a layout change on the spike page 6.8–7.5 against 6.4–7.4 ms, on 10,000 rows 12.2–13.4 against 12.3–13.3 ms; within noise. No allocation per frame was added (the allocation tests).
+
+**ME10–ME14 together,** at 40 s, engine MiB:
+
+| Page | ME9 | ME14 |
+|---|---|---|
+| Wikipedia, World War II | 48.9 | 47.7 |
+| github.com | 57.6 | 53.9 |
+| youtube.com | 44.8 | 39.2 |
+| jsfiddle.net | 16.7 | 14.5 |
+
+**Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,501 of 3,503, failing S126's and S129's known tests. Alone, alternated with ME9's commit under the same load, S126's class failed 2 of 12 runs against 1 of 12, and S129's 7 of 17 against 5 of 18.

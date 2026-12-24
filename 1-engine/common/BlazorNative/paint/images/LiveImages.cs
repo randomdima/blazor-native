@@ -297,6 +297,38 @@ namespace BlazorNative.Images
         }
 
         /// <summary>
+        /// For a producer on the renderer's own thread (an inline svg's scene): the buffer of <paramref name="width"/> ×
+        /// <paramref name="height"/> packed rows it draws its next frame into, holding the frame before where that was of this
+        /// size; then <see cref="Drawn"/>. It keeps no pixels of its own (Memory-Plan.md ME14).
+        /// </summary>
+        internal byte[] Draw(int width, int height)
+        {
+            lock (_lock)
+            {
+                int bytes = width * height * BytesPerPixel;
+                if (_pixels.Length < bytes)
+                    _pixels = new byte[bytes];
+                return _pixels;
+            }
+        }
+
+        /// <summary>The frame drawn into <see cref="Draw"/>'s buffer is shown; only <paramref name="changed"/> differs from the one before, unless the size does.</summary>
+        internal void Drawn(int width, int height, PixelRect changed)
+        {
+            lock (_lock)
+            {
+                if (width != _width || height != _height)
+                {
+                    (_width, _height) = (width, height);
+                    Volatile.Write(ref _size, (long)width << 32 | (uint)height);
+                    changed = new PixelRect(0, 0, width, height);
+                }
+                _changed = Union(_changed, changed);
+                Volatile.Write(ref _version, _version + 1);
+            }
+        }
+
+        /// <summary>
         /// From any thread: <paramref name="frame"/>, an image on the GPU, is shown from the first frame the page draws once
         /// its fence signalled, sampled in place. The image is the engine's until <see cref="Released"/> gives it back. A GPU
         /// frame given before and not yet taken by a renderer is released now; to an image no longer registered,
