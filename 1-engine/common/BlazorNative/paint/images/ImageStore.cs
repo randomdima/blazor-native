@@ -220,6 +220,7 @@ namespace BlazorNative.Images
         private void Release(int id)
         {
             _images[id] = Released;
+            _redecodable.Remove(id);
             _releases++;
             (_released ??= new List<int>()).Add(id);
         }
@@ -401,8 +402,8 @@ namespace BlazorNative.Images
             return marked;
         }
 
-        /// <summary>Images begun since the load and not yet placed (<see cref="TakeArrived"/>).</summary>
-        public int Pending => _loading.Count + (_backgroundLoads?.Count ?? 0);
+        /// <summary>Images begun since the load, or being decoded again, and not yet placed (<see cref="TakeArrived"/>).</summary>
+        public int Pending => _loading.Count + (_backgroundLoads?.Count ?? 0) + _decodingAgain.Count;
 
         /// <summary>
         /// On the UI thread, before an update: places the images begun since the load whose decoding ended, each element
@@ -410,7 +411,7 @@ namespace BlazorNative.Images
         /// </summary>
         public bool TakeArrived()
         {
-            bool placed = false;
+            bool placed = _decodingAgain.Count > 0 && TakePixels();
             for (int i = _loading.Count - 1; i >= 0; i--)
             {
                 (Element element, string source, Task<DecodedImage> decoding) = _loading[i];
@@ -418,7 +419,10 @@ namespace BlazorNative.Images
                     continue;
                 _loading.RemoveAt(i);
                 if (_decoding.TryGetValue(source, out Task<DecodedImage> shared) && shared == decoding)
+                {
                     _decoding.Remove(source);
+                    _arrivals.Remove(source);
+                }
                 if (!_sourceOf.TryGetValue(element, out string current) || current != source)
                     continue;                                       // its src changed meanwhile: that load places it
                 if (decoding.IsCompletedSuccessfully)
@@ -474,7 +478,7 @@ namespace BlazorNative.Images
             else
             {
                 if (!_decoding.TryGetValue(source, out Task<DecodedImage> decoding))
-                    _decoding[source] = decoding = Start(source, _location, _resources);
+                    _decoding[source] = decoding = Start(source, _location, _resources, _arrivals[source] = new Arrival());
                 _ids[element] = Loading;
                 _loading.Add((element, source, decoding));
             }
@@ -483,20 +487,21 @@ namespace BlazorNative.Images
         /// <summary>
         /// Loads and decodes <paramref name="source"/> on the thread pool: through <see cref="IResourcePort.FetchAsync"/>
         /// over an asynchronous port, else <see cref="IResourcePort.Load"/>; <see cref="Arrived"/> is called when it ends.
+        /// An image whose <paramref name="arrival"/> is far from the viewport by then is not decoded yet.
         /// </summary>
-        private Task<DecodedImage> Start(string source, string location, IResourcePort resources)
+        private Task<DecodedImage> Start(string source, string location, IResourcePort resources, Arrival arrival = null)
         {
             Task<DecodedImage> decoding = resources.Asynchronous && !DataUrl.Is(source)
-                ? FetchAsync(source, location, resources)
-                : Task.Run(() => Load(source, location, resources));
+                ? FetchAsync(source, location, resources, arrival)
+                : Task.Run(() => DecodeKeeping(BytesOf(source, location, resources), arrival is { Far: true }));
             decoding.ContinueWith(static (_, store) => ((ImageStore)store).Arrived?.Invoke(), this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return decoding;
         }
 
-        private static async Task<DecodedImage> FetchAsync(string url, string location, IResourcePort resources)
+        private static async Task<DecodedImage> FetchAsync(string url, string location, IResourcePort resources, Arrival arrival)
         {
             ResourceResponse response = await resources.FetchAsync(url, location, ResourceDestination.Image, CancellationToken.None).ConfigureAwait(false);
-            return await Task.Run(() => Decode(response.Body)).ConfigureAwait(false);
+            return await Task.Run(() => DecodeKeeping(response.Body, arrival is { Far: true })).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -560,13 +565,16 @@ namespace BlazorNative.Images
                 id = _images.Count;
                 _images.Add(image);
                 _bySource[source] = id;
+                if (image.Encoded != null)
+                    _redecodable.Add(id, new Redecodable { NearAt = Clock() });
             }
             return id;
         }
 
         /// <summary>
-        /// Loads and decodes every <c>img</c> of <paramref name="document"/> on the thread pool; the task completes when all
-        /// are done, each image's problem reported in <paramref name="diagnostics"/>. The store and the diagnostics are
+        /// Loads and decodes every <c>img</c> of <paramref name="document"/> on the thread pool (with
+        /// <paramref name="follow"/>, reads its size: the first view decodes those near it, and waits); the task completes
+        /// when all are done, each image's problem reported in <paramref name="diagnostics"/>. The store and the diagnostics are
         /// not to be read until it has (U1 waits for it before the first layout).
         /// </summary>
         /// <param name="follow">Whether images met later load too, through <paramref name="resources"/> (the class's remarks).</param>
@@ -597,7 +605,7 @@ namespace BlazorNative.Images
                 }
             }
             if (follow)
-                (_resources, _location, _diagnostics) = (resources, location, diagnostics);
+                (_resources, _location, _diagnostics, _waitsForPixels) = (resources, location, diagnostics, true);
 
             void Collect(Element element)
             {
@@ -607,7 +615,7 @@ namespace BlazorNative.Images
                     if (!string.IsNullOrEmpty(source) && !LiveImages.IsLive(source))
                     {
                         if (!sources.TryGetValue(source, out Task<DecodedImage> decoding))
-                            sources[source] = decoding = Task.Run(() => Load(source, location, resources));
+                            sources[source] = decoding = Task.Run(() => follow ? DecodeKeeping(BytesOf(source, location, resources), sizeOnly: true) : Load(source, location, resources));
                         pending.Add((element, source, decoding));
                     }
                     Collect(element.FirstElementChild);
@@ -649,7 +657,7 @@ namespace BlazorNative.Images
                     (_backgroundLoads ??= new List<((string, string), string, Task<DecodedImage>)>()).Add(((url, baseLocation), source, Start(url, location, resources)));
                     return _backgrounds[(url, baseLocation)] = Loading;
                 }
-                DecodedImage image = known ? null : Load(url, location, resources);
+                DecodedImage image = known ? null : Following ? DecodeKeeping(BytesOf(url, location, resources), sizeOnly: false) : Load(url, location, resources);
                 foreach (string skipped in image?.Vector?.Skipped ?? [])
                     diagnostics?.Warn(new SourceLocation(location ?? "(document)", 0, 0), $"image {Shorten(url)}: SVG {skipped} not drawn (outside the engine's subset)");
                 id = known ? _bySource[source] : Add(source, image);
@@ -706,7 +714,10 @@ namespace BlazorNative.Images
 
         /// <summary>The image at <paramref name="url"/>: a <c>data:</c> URL's own bytes, anything else through the resource port.</summary>
         public static DecodedImage Load(string url, string documentLocation, IResourcePort resources)
-            => Decode(DataUrl.Is(url) ? DataUrl.Decode(url, out _) : resources.Load(url, documentLocation));
+            => Decode(BytesOf(url, documentLocation, resources));
+
+        private static byte[] BytesOf(string url, string documentLocation, IResourcePort resources)
+            => DataUrl.Is(url) ? DataUrl.Decode(url, out _) : resources.Load(url, documentLocation);
 
         /// <summary>Rasters of one vector image kept at most; past them a new size is drawn from the nearest one, scaled.</summary>
         public const int MaxRastersPerImage = 8;

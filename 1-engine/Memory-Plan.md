@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME14. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME14 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME15. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME15 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
 
 ## 1. Problem
 
@@ -89,6 +89,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME12 | Images nothing shows any more are released: pixels, the renderer's textures and the port's encoded bytes, after a grace period. Expected: nothing on a page at rest; about 3.8 MiB an 800×600 image (CPU and GPU) on a page that changes its images, which kept every one | engine | S | ME1 |
 | ME13 | `@font-face` files loaded when text first needs them, `unicode-range` and `font-display` kept as CSS Fonts 4 has them, and let go with the document. Expected: −3 to −3.5 MiB on YouTube; −5.4 MiB after a session of five sites | text, engine | M | ME1 |
 | ME14 | Inline SVG: one painter's scratch for a store's scenes, the drawing kept once on the CPU, and one staging buffer a frame slot for every live image. Expected: −2 MiB on GitHub, staging included | engine | S | ME1 |
+| ME15 | ME5 as decided (§8): an image has pixels, on the CPU and the GPU, only near the viewport; far from it, its size and its encoded bytes. Expected (counted in dumps): −20.8 MiB on GitHub, −8.6 on Wikipedia | engine | M | ME12 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -124,7 +125,7 @@ ME2 to ME9 are independent of one another once ME1 is in. Order by measured retu
 ## 8. Open decisions (to implementation)
 
 - ME2: ConserveMemory's level against a heap hard limit, or only collections when a document closes; where the policy lives (the Sdk's props, `UiHost`, an API the browser calls on navigation).
-- ME5: whether dropped pixels are recovered from the image store's encoded bytes or fetched again through the port (and the browser's cache); whether images far below the viewport are decoded at all before they near it (option D).
+- ME5, **decided** (user, 2026-12-24): the compressed bytes are kept and decoded lazily. An image far below the viewport is not decoded until it nears it; the pixels and textures of one long off screen are dropped and decoded again from the kept bytes, never fetched again. Built as ME15. What ME5 also planned, dropping the pixels of a shown image once they are on the GPU, was not part of the decision and is left (Tech-Debt S137).
 - ME6: which fields are rare enough to move, decided from a count over the reference pages; side object per box or a table keyed by box index.
 - ME7: whether the shared cache lives in the text port (process-wide) or the document (bounded with it).
 - ME8: whether declaration blocks are shared across sheets; whether rules whose rightmost compound cannot match the document's atoms are compiled lazily (option D).
@@ -519,3 +520,42 @@ GitHub's GPU memory in system RAM (GTT, amdgpu's counters at 35 s, two runs each
 | jsfiddle.net | 16.7 | 14.5 |
 
 **Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,501 of 3,503, failing S126's and S129's known tests. Alone, alternated with ME9's commit under the same load, S126's class failed 2 of 12 runs against 1 of 12, and S129's 7 of 17 against 5 of 18.
+
+### ME15: images decoded near the viewport only (2026-12-24)
+
+**The rule** (`paint/images/ImageStore.Pixels.cs`, `paint/display/Painter.Near.cs`):
+- **Near** is within 1,600 CSS px of what the viewport shows, or two viewport heights where that is more, on every side; inside a scroller, that far from what the scroller shows. At 800 px high, images are decoded down to y = 2,400. Scrolling at 2,400 px/s leaves 0.6 s to decode, off the UI thread as before.
+- An image **arriving** while its element is far has its size read from its headers (`ImageHeader`) and is laid out at it, not decoded. One that arrives before the first layout is decoded, as nothing knows yet where it goes.
+- An image far away for **10 s** loses its pixels and its texture. Its encoded bytes stay, the array `FetchedResources` holds, and it is decoded again as it nears. Nothing is fetched or loaded again.
+- **Always decoded:** images of at most 32 KiB of pixels (90 × 90), so icons never flicker; everything inside a transform, which may move it into view without a layout; whatever the last paint drew. Backgrounds go only while the document holds more than 4 MiB of them, ME12's budget.
+- **A jump past the margin** (a fragment link, the End key) draws the page at once and the image when it is decoded, a frame or more later. A `display: none` image shown after 10 s does the same.
+- **An app's first frame is whole,** as it was: the images near it are waited for once, the others are not decoded.
+- An image whose headers are sound and whose data is not is found broken as it nears, and becomes a broken image then.
+
+The boxes near the viewport are walked after a paint, ten times a second at most, using the ink the painter culls with: 0.04 ms (median; 95th percentile 0.10) on Wikipedia's 33,000 boxes, where a paint is 0.13. A store that does not follow its document (`DocumentLoader.Load`: htmlview, the reference pages) decodes everything, as before.
+
+**Tests.** `ImagePixelsTests` (on lavapipe): an image far below is laid out and not decoded, is decoded before it is in view and drawn in the frame that shows it; one long off screen loses its pixels and texture and is there again on the way back, loaded once in all; a jump, an arrival far away, late broken data, a scroller, a transform and icons, a large background, and a frame's image drawn by its host's renderer. `ImageDecoderTests.HeadersGiveTheDecodedSize` compares the headers' size with the decoder's for every test image.
+
+**Measured.** The browser at 40 s (at `653e4d2`, built against ME14's engine and this one, packed as their own versions; one run each, load average 25–37):
+
+| Page | Images before | after | Engine before | after |
+|---|---|---|---|---|
+| Wikipedia, World War II | 10.9 | 2.4 | 47.7 | 39.2 |
+| github.com | 28.1 | 5.7 | 53.9 | 31.5 |
+| youtube.com | 4.5 | 4.5 | 38.9 | 38.9 |
+| jsfiddle.net | 0.8 | 0.8 | 14.5 | 14.5 |
+
+**Scrolled through** (60,000 px down from 20 s, at 2,400 px/s; dumps at 48 and 65 s, amdgpu's counters every 3 s; MiB):
+
+| Page | Images before | after | VRAM most, before | after | VRAM at the end, before | after |
+|---|---|---|---|---|---|---|
+| Wikipedia, World War II | 11.0 | 1.6 | 30.6 | 26.6 | 30.6 | 19.7 |
+| github.com | 29.0 | 4.4 | 44.6 | 44.6 | 44.6 | 21.0 |
+
+GitHub's images are all met within the 10 s one stays, so its most is unchanged. Frame times while scrolling are within the runs' noise (GitHub's median 21.1 and 28.4 ms in the first 5 s, 4.3 and 3.3 after; Wikipedia's 10.1 and 9.0, 7.5 and 10.4), measured under other builds. Wikipedia scrolled 24,000 px down, left there 12 s and scrolled 15,000 px back up ends in the same frame, byte for byte, its map decoded again on the way. RSS moves by less than the pages' own variation, as before: the freed heap is the GC's to return.
+
+**Left** (Tech-Debt S137): a shown image's pixels are held on the CPU and the GPU both; a frame or a tab not shown keeps what it had decoded; an SVG image's rasters stay.
+
+**For consumers.** A store's `DecodedImage.Rgba` may be empty while its size is known; `ImageStore.Decode` still gives pixels. No public member was removed or changed its signature.
+
+**Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,512 of 3,513, failing Tech-Debt S129's stalled-viewer test (load average 33).

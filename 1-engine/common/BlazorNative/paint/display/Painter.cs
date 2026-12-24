@@ -116,6 +116,7 @@ namespace BlazorNative.Paint
         {
             _list = list;
             list.Clear();
+            layout.Images?.BeginPaint();
             list.Fonts.Add(layout.Text);
             _textHits.Clear();
             _transformSources.Clear();
@@ -1513,7 +1514,7 @@ namespace BlazorNative.Paint
             float naturalWidth = LayoutUnits.ToPixels(box.IntrinsicWidth), naturalHeight = LayoutUnits.ToPixels(box.IntrinsicHeight);
             if (fit == CssKeywords.Fill || naturalWidth <= 0 || naturalHeight <= 0)
             {
-                _list.DrawImage(content, box.ImageId);
+                DrawImage(content, box.ImageId);
                 return;
             }
             float contain = Math.Min(content.Width / naturalWidth, content.Height / naturalHeight);
@@ -1532,9 +1533,15 @@ namespace BlazorNative.Paint
             bool clips = image.X < content.X || image.Y < content.Y || image.Right > content.Right || image.Bottom > content.Bottom;
             if (clips)
                 _list.PushClip(content, default);
-            _list.DrawImage(image, box.ImageId);
+            DrawImage(image, box.ImageId);
             if (clips)
                 _list.PopClip();
+        }
+
+        private void DrawImage(PixelRect rect, int id)
+        {
+            layout.Images?.Drawn(id);
+            _list.DrawImage(rect, id);
         }
 
         /// <summary>
@@ -1890,6 +1897,7 @@ namespace BlazorNative.Paint
             bool clipped = !paintRadii.IsZero;
             if (clipped)
                 _list.PushClip(paint, paintRadii);
+            layout.Images.Drawn(id);
             _list.DrawTiles(cover, new ImageTiling(id, x, y, width, height, stepX, stepY, tint));
             if (clipped)
                 _list.PopClip();

@@ -148,9 +148,10 @@ namespace BlazorNative.Images
             }
         }
 
+        /// <summary>What an image holds: its pixels, the bytes it can be decoded from again, its rasters.</summary>
         private long Bytes(int id)
         {
-            long bytes = _images[id].Rgba.Length;
+            long bytes = _images[id].Rgba.Length + (_images[id].Encoded?.Length ?? 0);
             if (_rastersOf.TryGetValue(id, out List<int> rasters))
             {
                 foreach (int raster in rasters)
@@ -159,7 +160,8 @@ namespace BlazorNative.Images
             return bytes;
         }
 
-        private void FindUsed(LayoutBox root)
+        /// <summary>The images in use, into <c>_used</c>, the backgrounds among the others into <c>_backgroundIds</c>; the backgrounds' bytes.</summary>
+        private long FindUsed(LayoutBox root)
         {
             _used.Clear();
             _backgroundIds.Clear();
@@ -168,9 +170,9 @@ namespace BlazorNative.Images
                 if (id >= 0 && !_used.Contains(id) && element.IsConnected && _sourceOf[element] == element.GetAttribute(KnownAtoms.Src))
                     _used.Add(id);
             }
-            if (_backgrounds == null)
-                return;
             long bytes = 0;
+            if (_backgrounds == null)
+                return bytes;
             foreach (int id in _backgrounds.Values)
             {
                 if (id >= 0 && !_used.Contains(id) && _backgroundIds.Add(id))
@@ -178,6 +180,7 @@ namespace BlazorNative.Images
             }
             if (bytes > MaxUnusedBackgroundBytes && root != null)
                 FindBackgrounds(root);
+            return bytes;
         }
 
         private void FindBackgrounds(LayoutBox box)

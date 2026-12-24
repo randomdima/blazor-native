@@ -42,6 +42,26 @@ public class ImageDecoderTests
         }
     }
 
+    /// <summary>An image not decoded yet is laid out at the size its headers give (Memory-Plan.md ME15): the size it decodes to.</summary>
+    [Fact]
+    public void HeadersGiveTheDecodedSize()
+    {
+        int read = 0;
+        foreach (string file in Directory.GetFiles(Repository.ReferencePages()).Where(f => Path.GetExtension(f) is ".jpg" or ".webp" or ".gif" or ".png"))
+        {
+            byte[] bytes = File.ReadAllBytes(file);
+            if (!ImageHeader.TryRead(bytes, out int width, out int height))
+            {
+                Assert.True(width == 0 || Path.GetFileName(file).StartsWith("truncated", StringComparison.Ordinal), file);
+                continue;
+            }
+            DecodedImage image = ImageStore.Decode(bytes);
+            Assert.True((image.Width, image.Height) == (width, height), $"{Path.GetFileName(file)}: {width}x{height} in its headers, {image.Width}x{image.Height} decoded");
+            read++;
+        }
+        Assert.True(read >= 30, $"{read} files' headers read");
+    }
+
     /// <summary>A progressive file cut short shows its scans so far over the whole image (Chromium smooths blocks whose bits are missing: Tech-Debt E48).</summary>
     [Fact]
     public void AProgressiveJpegCutShortDecodesWhole()

@@ -1064,7 +1064,7 @@ namespace BlazorNative.Vulkan
         /// </summary>
         private void UploadImages()
         {
-            if (_images != null && _images.TakeReleased(_releasedImages))
+            if (_images != null && (_images.TakeReleased(_releasedImages) | TakeDropped()))
                 RetireReleased();
             List<int> missing = null;
             _liveDrawn.Clear();
@@ -1519,10 +1519,28 @@ namespace BlazorNative.Vulkan
         /// </summary>
         public void FreeReleased()
         {
-            if (_images == null || !_images.TakeReleased(_releasedImages))
+            if (_images == null || !(_images.TakeReleased(_releasedImages) | TakeDropped()))
                 return;
             RetireReleased();
             ReleaseRetired();
+        }
+
+        private int _pixelsDropped;
+
+        /// <summary>The images on the GPU whose pixels a store dropped since the last look, added to <c>_releasedImages</c>; whether any were.</summary>
+        private bool TakeDropped()
+        {
+            int dropped = Images.ImageStore.PixelsDropped;
+            if (dropped == _pixelsDropped)
+                return false;
+            _pixelsDropped = dropped;
+            int before = _releasedImages.Count;
+            foreach (int id in _textures.Keys)
+            {
+                if (_images[id] is { Live: null, Rgba.Length: 0 })
+                    _releasedImages.Add(id);
+            }
+            return _releasedImages.Count > before;
         }
 
         /// <summary>The textures of images the store released (<see cref="Images.ImageStore.TakeReleased"/>); a live one is <see cref="RetireLive"/>'s.</summary>

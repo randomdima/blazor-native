@@ -280,6 +280,7 @@ namespace BlazorNative
                 change = _changedBetween;
             _changedBetween = ViewChange.None;
             layout.Images?.ReleaseUnused(layout.Root, changed: change != ViewChange.None);
+            layout.Images?.FollowViewport(_painter, layout.Root, painted: change != ViewChange.None, (int)Math.Max(ImageStore.AheadPixels * layout.DeviceScale, 2 * height));
             FramesMilliseconds = ComposeMilliseconds = 0;
             if (List.Frames.Count > 0 || Frames.Count > 0 || Frames.Composing)      // composing alone: a frame closed and removed while shown (Tech-Debt S151)
             {

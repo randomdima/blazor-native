@@ -10,13 +10,18 @@ namespace BlazorNative.Images
     /// A vector image (<see cref="Vector"/> set) has no pixels: its size is its natural size in CSS px, and it is drawn
     /// through a raster of it at the size it is painted (<see cref="ImageStore.SizedFor"/>). A live image (<see cref="Live"/>
     /// set) has none either: its size is its frame's in device px as of the page's last update, its pixels the renderer's
-    /// to read (<see cref="LiveImage.Read"/>).
+    /// to read (<see cref="LiveImage.Read"/>). A raster far from the viewport of the document that shows it has its size and
+    /// no pixels until it nears it (<see cref="ImageStore.AheadPixels"/>, Memory-Plan.md ME15).
     /// </remarks>
     public sealed class DecodedImage(int width, int height, byte[] rgba)
     {
         public int Width { get; internal set; } = width;
         public int Height { get; internal set; } = height;
-        public byte[] Rgba { get; } = rgba;
+        public byte[] Rgba { get; internal set; } = rgba;
+
+        /// <summary>The bytes its pixels can be decoded from again; null where they are kept.</summary>
+        internal byte[] Encoded { get; set; }
+
         public SvgDocument Vector { get; init; }
         public LiveImage Live { get; init; }
 
