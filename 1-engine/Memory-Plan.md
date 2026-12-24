@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME11. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME11 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME12. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME12 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -86,6 +86,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME9 | Transients off the large object heap: the CSS tokenizer's and parser's buffers pooled or chunked, the 132 MB parse of YouTube's sheet halved at least; the same check for the HTML parser and image decoders. Measured as allocated bytes and as the committed heap after load | engine | M | ME1 |
 | ME10 | The rule index lets go of what it was built from: the maps and lists `RuleBuckets` and `StyleInvalidation` fill are dropped once their arrays by atom are made. Expected (counted in dumps): −2.3 MiB on YouTube, −1.5 on GitHub | engine | XS | ME1 |
 | ME11 | A recycled box that becomes text or an inline drops the side objects its new kind does not use (ME6's leftover). Expected: −1.2 MiB on Wikipedia | engine | XS | ME6 |
+| ME12 | Images nothing shows any more are released: pixels, the renderer's textures and the port's encoded bytes, after a grace period. Expected: nothing on a page at rest; about 3.8 MiB an 800×600 image (CPU and GPU) on a page that changes its images, which kept every one | engine | S | ME1 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -429,3 +430,30 @@ Expected 2.3 MiB on YouTube and 1.5 on GitHub; measured 2.3 and 3.0 (GitHub's 26
 On Wikipedia `BoxWork`s fall from 7,536 to 2,090 (1,354 → 375 KiB) and `BoxRare`s from 3,671 to 2,114 (344 → 198 KiB). GitHub's engine total moved by what its page had loaded (its rule sets), not by boxes. Layout allocates nothing more where a tree keeps its shape (the allocation tests); boxes that change kind allocate a side object when they become blocks again. Layout time was not measured.
 
 **Gates:** UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`; `Test` passed all but Tech-Debt S129's stalled-viewer test, at a load average of 25; alone it passed two of three runs at 19.
+
+### ME12: images nothing shows are released (2026-12-24)
+
+**The leak.** `ImageStore` kept every image it decoded for the document's life: an `img` given another `src`, an element removed or a background no longer used left its pixels in the store and its texture on the GPU ("images stay until the renderer goes", `UiRenderer.UploadImages`). Unbounded on a carousel, a feed or a long-lived app.
+
+**The rule** (`paint/images/ImageStore.Release.cs`):
+- An image is **used** while an `img` in the document names it, laid out or not, or a box has it as a background or mask, in view or not. Skipping or dropping what is merely off screen is ME5's question and is not touched.
+- An unused image is kept **30 s**, so a carousel's next round finds it decoded; past **32 MiB** of unused pixels the longest unused go after 2 s. Up to **4 MiB** of unused backgrounds stay, the smallest: a hovered button's icon would be missing for a frame at each hover.
+- Releasing drops the pixels, the vector image's rasters, the texture and the encoded response (`IResourcePort.Forget`, new, a no-op by default; `FetchedResources` forgets images only). Shown again, the image is loaded again under a new id; ids are never reused.
+- The store looks after an update, once a second at most and only when something changed or an unused image is due. Backgrounds are looked for in the box tree only when more than 4 MiB of them are held. Only a store that follows its document releases; one loaded once could not load again.
+- A frame's store releases into its host's (`DocumentFrames.Update`) though the host composes nothing anew. `UiHost` calls `UiRenderer.FreeReleased` each pass, so a page that draws no further frame gives its textures back too.
+
+**Tests** (`ImageReleaseTests`, on lavapipe): the review's page, one `img` shown 60 images of 800×600, ends with one image and one texture, each image drawn right on the way, and the first loads again when shown again; an image swapped back within the grace is not loaded twice; a hidden `img` keeps its image and a removed one does not; a background off screen stays, one no box has goes past the budget and an icon stays; a frame's unused image leaves its host's store.
+
+**Measured.** The review's page in the browser (`.tmp/ram-review/swap`, 60 PNGs, four a second, headless on RADV), ME11's engine and this one:
+
+| | Before | After |
+|---|---|---|
+| Images subsystem at 30 s | 110.1 MiB | 33.0 MiB |
+| Images subsystem at 60 s | 110.1 MiB | 1.9 MiB (the image shown) |
+| VRAM (sampled each 5 s), most and at 60 s | 151.0, 151.0 MiB | 65.6, 21.8 MiB |
+
+The four pages at 40 s are unchanged (Images 10.9 MiB on Wikipedia, 29.5 on GitHub, 4.9 on YouTube; jsfiddle 1.6 or 2.4 by run, before and after), as expected: they show what they load. A session's left documents were already released whole.
+
+**Not covered:** S141's instance buffers do not shrink by this; a canvas's and a live image's buffers live as long as their producers.
+
+**Gates:** `Test` (3,479), UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`.

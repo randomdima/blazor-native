@@ -1058,7 +1058,7 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// Uploads the images the list draws that are not on the GPU yet, and waits: once per image, as it is first
-        /// shown (U1's pages are static; images stay until the renderer goes). Live images are noted instead, uploaded by
+        /// shown; it stays until the store releases it (<see cref="FreeReleased"/>). Live images are noted instead, uploaded by
         /// each frame recorded whose source has a newer frame (<see cref="UploadLive"/>); those no longer drawn and no
         /// longer registered are retired.
         /// </summary>
@@ -1077,7 +1077,7 @@ namespace BlazorNative.Vulkan
                     if (!_liveDrawn.Contains(batch.Texture))
                         _liveDrawn.Add(batch.Texture);
                 }
-                else if (!_textures.ContainsKey(batch.Texture) && !(missing?.Contains(batch.Texture) ?? false))
+                else if (_images[batch.Texture].Rgba.Length > 0 && !_textures.ContainsKey(batch.Texture) && !(missing?.Contains(batch.Texture) ?? false))
                     (missing ??= new List<int>()).Add(batch.Texture);
             }
             if (_live.Count > _liveDrawn.Count)
@@ -1222,8 +1222,8 @@ namespace BlazorNative.Vulkan
         internal int GpuFramesTaken { get; private set; }
         internal int GpuFramesReleased { get; private set; }
 
-        /// <summary>Whether it holds GPU frames it no longer shows, waiting for the frames that read them to finish.</summary>
-        internal bool HoldsGpuFrames => _held.Count > 0;
+        /// <summary>Whether it holds GPU frames or textures it no longer shows, waiting for the frames that read them to finish.</summary>
+        internal bool WaitsForGpu => _held.Count > 0 || _retired.Count > 0;
 
         /// <summary>The device the renderer draws with: GPU frames it samples (<see cref="Images.LiveGpuFrame"/>) are its handles'.</summary>
         public UiDevice Device { get; }
@@ -1296,6 +1296,7 @@ namespace BlazorNative.Vulkan
             if (frame <= _finished)
                 return;
             _finished = frame;
+            ReleaseRetired();
             ReleaseHeld();
         }
 
@@ -1445,6 +1446,21 @@ namespace BlazorNative.Vulkan
 
         private readonly List<int> _releasedImages = new List<int>();
 
+        /// <summary>The images on the GPU, those retired and not yet freed included (for tests).</summary>
+        internal int TextureCount => _textures.Count + _retired.Count;
+
+        /// <summary>
+        /// Frees the textures of images the store released since the last instances were built, at once where the GPU finished
+        /// the frames that drew them: a host calls it each pass, for a page that draws no further frame.
+        /// </summary>
+        public void FreeReleased()
+        {
+            if (_images == null || !_images.TakeReleased(_releasedImages))
+                return;
+            RetireReleased();
+            ReleaseRetired();
+        }
+
         /// <summary>The textures of images the store released (<see cref="Images.ImageStore.TakeReleased"/>); a live one is <see cref="RetireLive"/>'s.</summary>
         private void RetireReleased()
         {
@@ -1463,13 +1479,13 @@ namespace BlazorNative.Vulkan
                 _retired.Add((image, set, staging, _frame));
         }
 
-        /// <summary>Frees what was retired a full round of slots ago: every frame that could read it has finished.</summary>
+        /// <summary>Frees what was retired and no unfinished frame can read: the frames up to its last known finished, or a full round of slots ago.</summary>
         private void ReleaseRetired()
         {
             for (int i = _retired.Count - 1; i >= 0; i--)
             {
                 (GpuImage image, VkDescriptorSet set, GpuBuffer[] staging, int frame) = _retired[i];
-                if (_frame - frame < Slots)
+                if (frame > Math.Max(_finished, _frame - Slots))
                     continue;
                 image?.Dispose();
                 foreach (GpuBuffer buffer in staging ?? [])

@@ -50,7 +50,7 @@ namespace BlazorNative
 {
     /// <summary>
     /// One document's resources over an asynchronous port (Browser-Requirements.md WR11, WR12): each location fetched
-    /// once through <see cref="IResourcePort.FetchAsync"/> and kept, so the engine's synchronous readers (its sheets, its
+    /// once through <see cref="IResourcePort.FetchAsync"/> and kept (an image's until <see cref="Forget"/>), so the engine's synchronous readers (its sheets, its
     /// fonts) take what arrived and never wait: a <see cref="Load"/> of what has not arrived begins its fetch and throws
     /// <see cref="ResourcePendingException"/>, and its arrival is a new <see cref="Version"/>, which the document's sheets
     /// follow (<see cref="DocumentSheets"/>) and <see cref="Arrived"/> tells the host.
@@ -81,6 +81,7 @@ namespace BlazorNative
         {
             public Task<ResourceResponse> Task;
             public int Version;             // 0 until it ended
+            public ResourceDestination Destination;
         }
 
         public FetchedResources(IResourcePort inner) => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
@@ -137,6 +138,17 @@ namespace BlazorNative
                 return Task.FromResult(new ResourceResponse(url, DataUrl.Decode(url, out _)));
             Task<ResourceResponse> task = Begin(url, documentLocation, Locate(url, documentLocation), destination);
             return cancellation.CanBeCanceled ? task.WaitAsync(cancellation) : task;
+        }
+
+        /// <summary>Lets go of an image's response; a sheet's or a font's, read again by the document's sheets, stays.</summary>
+        public void Forget(string url, string documentLocation)
+        {
+            string location = Locate(url, documentLocation);
+            lock (_lock)
+            {
+                if (_fetches.TryGetValue(location, out Fetch fetch) && fetch.Destination == ResourceDestination.Image && fetch.Task.IsCompletedSuccessfully)
+                    _fetches.Remove(location);
+            }
         }
 
         /// <summary>Completes once no fetch is on its way (at once when none is); a fetch begun meanwhile is waited for too.</summary>
@@ -232,7 +244,7 @@ namespace BlazorNative
             {
                 if (_fetches.TryGetValue(location, out fetch))
                     return fetch.Task;
-                fetch = new Fetch();
+                fetch = new Fetch { Destination = destination };
                 _fetches.Add(location, fetch);
                 _pending++;
                 // Begun on the pool: the caller (a layout, a paint on the UI thread) goes on at once whatever the port does first.

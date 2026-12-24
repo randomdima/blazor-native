@@ -332,12 +332,12 @@ namespace BlazorNative.Vulkan
 
         /// <summary>
         /// Tells the renderer which of its frames the GPU finished, without waiting, so the GPU frames of live images they
-        /// read are released (Mirror-Plan.md N8). A host's loop calls it each pass while
-        /// <see cref="UiRenderer.LiveImagesWaiting"/>; nothing is asked of the GPU while the renderer holds no GPU frame.
+        /// read are released (Mirror-Plan.md N8) and retired textures freed. A host's loop calls it each pass; nothing is asked
+        /// of the GPU while the renderer holds neither.
         /// </summary>
         public void CollectFinished()
         {
-            if (!_renderer.HoldsGpuFrames)
+            if (!_renderer.WaitsForGpu)
                 return;
             try
             {

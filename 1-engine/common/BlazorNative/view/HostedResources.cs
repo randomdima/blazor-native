@@ -93,5 +93,7 @@ namespace BlazorNative
         }
 
         public string Locate(string url, string documentLocation) => _inner.Locate(url, documentLocation);
+
+        public void Forget(string url, string documentLocation) => _inner.Forget(url, documentLocation);
     }
 }

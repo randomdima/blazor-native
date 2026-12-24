@@ -377,6 +377,8 @@ public sealed class BlazorNativeViews : IDisposable
 
         public string Locate(string url, string documentLocation) => PortFor(url, documentLocation).Locate(url, documentLocation);
 
+        public void Forget(string url, string documentLocation) => PortFor(url, documentLocation).Forget(url, documentLocation);
+
         public int Version => host.Version;
 
         public int VersionOf(string location) => PortFor(location, null).VersionOf(location);

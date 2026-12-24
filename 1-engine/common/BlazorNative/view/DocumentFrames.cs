@@ -249,6 +249,8 @@ namespace BlazorNative
                 RewriteTransforms();
                 return Larger(host, ViewChange.Transformed);
             }
+            if (_host.Layout.Images is { SourcesReleased: true } images)
+                ForgetLeftImages(images);               // a frame's store released what no list shows (ImageStore.ReleaseUnused)
             return host;
         }
 

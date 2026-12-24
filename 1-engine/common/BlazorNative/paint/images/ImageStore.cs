@@ -40,6 +40,11 @@ namespace BlazorNative.Images
         /// <param name="destination">What the engine wants it for: a port may order its requests by it (WR14).</param>
         Task<ResourceResponse> FetchAsync(string url, string documentLocation, ResourceDestination destination, CancellationToken cancellation)
             => Task.Run(() => new ResourceResponse(Locate(url, documentLocation), Load(url, documentLocation)), cancellation);
+
+        /// <summary>The document shows the image at <paramref name="url"/> no more: a port that kept its bytes may let them go. Shown again, it is asked for again.</summary>
+        void Forget(string url, string documentLocation)
+        {
+        }
     }
 
     /// <summary>file: URLs and plain paths, relative to the document's directory.</summary>
@@ -65,9 +70,10 @@ namespace BlazorNative.Images
     /// <remarks>
     /// Loaded with <c>follow</c>, the store follows the document (Hosting-Model-Plan.md HM3, Tech-Debt E16): an <c>img</c>
     /// layout asks for that it has not seen, or whose <c>src</c> changed, is loaded through the same port, and
-    /// <see cref="TakeArrived"/> places it once decoded. Ids only grow, so the renderer's textures stay valid.
+    /// <see cref="TakeArrived"/> places it once decoded; one nothing shows any more is released after a while
+    /// (<see cref="ReleaseUnused"/>). Ids only grow, so the renderer's textures stay valid.
     /// </remarks>
-    public sealed class ImageStore
+    public sealed partial class ImageStore
     {
         /// <summary>An element's id while its image is decoded.</summary>
         private const int Loading = -2;
@@ -186,20 +192,8 @@ namespace BlazorNative.Images
             {
                 _adopted.Remove(key, out int own);
                 Release(own);
-                if (_rastersOf.Remove(own, out List<int> rasters))
-                {
-                    foreach (int raster in rasters)
-                        Release(raster);
-                }
             }
-            List<(int, int, int)> sizes = null;
-            foreach (((int Image, int, int) key, int _) in _rasters)
-            {
-                if (_images[key.Image] == Released)
-                    (sizes ??= new List<(int, int, int)>()).Add(key);
-            }
-            foreach ((int, int, int) key in sizes ?? [])
-                _rasters.Remove(key);
+            ForgetReleasedRasters();
         }
 
         private void NoteSourcesSwept(HashSet<ImageStore> kept)
@@ -230,7 +224,7 @@ namespace BlazorNative.Images
             (_released ??= new List<int>()).Add(id);
         }
 
-        /// <summary>For the renderer: moves the ids released since the last call (a gone canvas, an adoption forgotten) into <paramref name="ids"/>, whose textures it frees.</summary>
+        /// <summary>For the renderer: moves the ids released since the last call (a gone canvas, an adoption forgotten, an image unused for a while) into <paramref name="ids"/>, whose textures it frees.</summary>
         public bool TakeReleased(List<int> ids)
         {
             if (_released is not { Count: > 0 } released)

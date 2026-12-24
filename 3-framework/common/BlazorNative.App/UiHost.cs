@@ -473,6 +473,7 @@ public static class UiHost
                     changed |= page.Render(renderer, width, height);
                 ReportDiagnostics();
                 changed |= renderer.Settle();
+                renderer.FreeReleased();                                // images unused for a while, in a page that draws nothing more
                 if (!changed && !frameChanged)
                 {
                     pointer.OldestInput = 0;                            // input that changed nothing is shown by no frame
