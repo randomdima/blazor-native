@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME16. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME16 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
+Stages ME1–ME17. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME17 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
 
 ## 1. Problem
 
@@ -91,8 +91,9 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME14 | Inline SVG: one painter's scratch for a store's scenes, the drawing kept once on the CPU, and one staging buffer a frame slot for every live image. Expected: −2 MiB on GitHub, staging included | engine | S | ME1 |
 | ME15 | ME5 as decided (§8): an image has pixels, on the CPU and the GPU, only near the viewport; far from it, its size and its encoded bytes. Expected (counted in dumps): −20.8 MiB on GitHub, −8.6 on Wikipedia | engine | M | ME12 |
 | ME16 | A style sheet's response bytes go once it is parsed; a later reader takes the parsed sheet. Expected (counted in dumps): −4.3 MiB on YouTube, −2.6 on GitHub | engine | S | ME8 |
+| ME17 | The software Vulkan driver is not loaded where a GPU's is there; it stays the fallback, and what a test or a user asks for. Expected (the review's figure): −26 MB of RSS on this desktop | platforms, framework | S | — |
 
-ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
+ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): atoms for repeated attribute values; lazy boxes and rules.
 
 ## 6. Risks
 
@@ -130,7 +131,7 @@ ME2 to ME9 are independent of one another once ME1 is in. Order by measured retu
 - ME6: which fields are rare enough to move, decided from a count over the reference pages; side object per box or a table keyed by box index.
 - ME7: whether the shared cache lives in the text port (process-wide) or the document (bounded with it).
 - ME8: whether declaration blocks are shared across sheets; whether rules whose rightmost compound cannot match the document's atoms are compiled lazily (option D). **Decided** (user, 2026-12-24): not now. It would compile rules from the sheets' bytes, and ME16 drops those after the parse instead: 4.3 MiB on YouTube and 2.6 on GitHub for little work, against an estimated 9–12 and 5–7 for a large and risky one (the second review's count: 92% of both sites' rules match nothing at 40 s). Taking it up later means keeping the text again.
-- Not loading the lavapipe driver beside a hardware device (26 MB of RSS on this desktop). The loader's driver selection could do it, but the test suite runs on lavapipe on purpose; desktop-only, so it waits for the user's call.
+- The lavapipe driver beside a hardware device, **decided** (user, 2026-12-24): not loaded when a real GPU is present, kept as the fallback and for the tests. Built as ME17, which found that it costs 2.6 MiB here, not 26.
 - Interning repeated attribute values (Wikipedia's `mw:WikiLink` 3,428 times): small, 1–2 MB, taken only if ME1 shows it larger elsewhere.
 
 ## 9. Results
@@ -569,7 +570,7 @@ GitHub's images are all met within the 10 s one stays, so its most is unchanged.
 - **A link's `media` changed** (`media="print" onload="this.media='all'"`, a common way to load a sheet late), **a second link** with another `media`, **an import two sheets share:** the parsed sheet, while the document or another reader holds it (`TryGetParsed`). Under another `media` it is copied with its rules' conditions moved (`CssStyleSheet.Under`), selectors and declarations shared. These parsed the text again before.
 - **A sheet linked again after it left the document,** once collected: fetched again, through the browser's HTTP cache. It arrives as a new sheet does, and sheets still linked are not read again (`VersionOf` stays what it was). An uncacheable response may differ, as in a browser.
 - **A frame's document** naming a sheet of its host's port: its own names, so it is fetched again.
-- **A viewport or preference change, ME8's sharing, diagnostics:** nothing; they read the parsed sheet. The browser's `document.styleSheets` and adopted sheets keep text of their own, and neither it nor os.net reads this port's sheets back. There is no view-source or developer tool on it.
+- **A viewport or preference change, ME8's sharing, diagnostics:** nothing; they read the parsed sheet. The browser's constructed sheets keep text of their own, it gives scripts no `cssRules`, and neither it nor os.net reads this port's sheets back. There is no view-source or developer tool on it.
 
 **Tests** (`AsyncResourceTests`): the bytes of a sheet, its import and a print sheet are gone after the first view; the print sheet's `media` changed twice, a nested `@media` of its own, and a second link take the parsed sheet, each location asked for once. A sheet unlinked, collected and linked again is fetched again with its import, both arrive, and the sheet that stayed is the same object.
 
@@ -587,3 +588,35 @@ The "Images" subsystem, where the tool files a response, falls by 4.3 MiB on You
 **For consumers:** no public member was removed or changed its signature.
 
 **Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,514 of 3,515, failing Tech-Debt S129's stalled-viewer test (load average 33).
+
+### ME17: lavapipe left out where there is a GPU (2026-12-24)
+
+**Where it was loaded:** by the Vulkan loader, in `vkCreateInstance`: it opens every driver whose manifest is installed to list its devices, and keeps those that have one. `Gpu` then picks RADV's, and lavapipe stays mapped for the process's life.
+
+**What changed** (`2-platforms/common/BlazorNative.Platform/SoftwareVulkan.cs`, called by `UiHost.WithDevice`): on Linux the device is made with `VK_LOADER_DRIVERS_DISABLE=*lvp*` in the process's environment, which is taken out again at once, so no child process has it. When that gives no device that draws, it is made again with every driver. Everything else is as it was: a device asked for by name (the tests' and benches' `llvmpipe`), and an environment that chooses drivers itself (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `VK_LOADER_DRIVERS_SELECT` and the like). os.net, Windows and Android are not touched. The loader's variable is the only switch it offers short of loading drivers ourselves; .NET's own `SetEnvironmentVariable` does not reach it on Unix, hence `setenv`.
+
+**Tests.** `SoftwareVulkanTests`: the variable is there while the device is made and gone after, a failure tries every driver, a name goes past it.
+
+**Measured** (headless on the RX 9070 XT, the browser on about:blank at 9 s, ME16's build and this one alternated three times; MiB):
+
+| | Before | After |
+|---|---|---|
+| RSS | 131.4–131.9 | 128.7–129.3 |
+| Private dirty | 42.1–42.2 | 41.5–41.8 |
+| `libvulkan_lvp` mapped | yes | no |
+| `libLLVM` mapped | yes | yes |
+
+**The 26 MB expected was mostly not lavapipe's.** `libLLVM` (24 MB of RSS, shared file pages) is a library Fedora's RADV itself links, so it is loaded for the GPU's own driver and stays. The review saw both libraries and put them down to lavapipe. Where a GPU's driver does not link LLVM the whole amount should go; none is here to measure. Nothing in this process can unload it.
+
+**The fallback was run:** with `/dev/dri` hidden from htmlview (`bwrap --tmpfs /dev/dri`) it draws on llvmpipe and the startup check says so, as before. The device's time at startup does not move beyond noise (43–47 ms before, 47–65 after, some 5 of them the JIT's for the new code).
+
+**Gates:** `Test` (3,518, all passed), UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`.
+
+**ME15–ME17 together,** at 40 s, engine MiB:
+
+| Page | ME14 | ME17 |
+|---|---|---|
+| Wikipedia, World War II | 47.7 | 38.9 |
+| github.com | 53.9 | 29.0 |
+| youtube.com | 38.9 | 34.7 |
+| jsfiddle.net | 14.5 | 14.2 |

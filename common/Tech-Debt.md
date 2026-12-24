@@ -1,6 +1,6 @@
 # Blazor Native — Tech debt
 
-Open defects, cleanups and simplifications. Each item says where the problem is, what is wrong, the intended fix, its size (S/M/L) and the phase that closes it: a stage of a plan ([README.md](../README.md), Layout: U1, U3, U4, X0–X5, P23–P28, HM0–HM9, N1–N10, WM1–WM6, WE1–WE4, ME1–ME16), **Later**, or **Any** (independent; take it whenever convenient).
+Open defects, cleanups and simplifications. Each item says where the problem is, what is wrong, the intended fix, its size (S/M/L) and the phase that closes it: a stage of a plan ([README.md](../README.md), Layout: U1, U3, U4, X0–X5, P23–P28, HM0–HM9, N1–N10, WM1–WM6, WE1–WE4, ME1–ME17), **Later**, or **Any** (independent; take it whenever convenient).
 
 Remove an item when it is fixed: git history keeps the record. IDs are stable and kept from os.net's register, where these items started (its 4-apps and 3-system layers); a reference such as `Tech-Debt S51` finds its row here. Rows stay in ID order within each table.
 

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace BlazorNative.Platform;
 
-/// <summary>The libc calls the Linux platforms (Wayland, X11) make: their waits, a keymap's memory, a wake-up eventfd, the clipboard's pipes.</summary>
+/// <summary>The libc calls the Linux platforms (Wayland, X11) make: their waits, a keymap's memory, a wake-up eventfd, the clipboard's pipes; and the environment the Vulkan loader reads.</summary>
 internal static unsafe partial class Libc
 {
     public const short PollIn = 1;
@@ -44,6 +44,12 @@ internal static unsafe partial class Libc
 
     [LibraryImport("libc", EntryPoint = "close")]
     public static partial int Close(int fd);
+
+    [LibraryImport("libc", EntryPoint = "setenv", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int SetEnv(string name, string value, int overwrite);
+
+    [LibraryImport("libc", EntryPoint = "unsetenv", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int UnsetEnv(string name);
 
     [LibraryImport("libc", EntryPoint = "free")]
     public static partial void Free(void* pointer);

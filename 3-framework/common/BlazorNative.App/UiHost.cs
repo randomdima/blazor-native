@@ -330,7 +330,8 @@ public static class UiHost
         {
             try
             {
-                using UiDevice gpu = UiDevice.Create(app, platform?.Surface, device, pipelineStore: platform?.PipelineStore);
+                using UiDevice gpu = SoftwareVulkan.Avoid(device, () => UiDevice.Create(app, platform?.Surface, device, pipelineStore: platform?.PipelineStore),
+                    e => e is VulkanException { DeviceLost: false });
                 if (gpu.PipelineCacheReport is { } cache)
                     Console.WriteLine($"{app}: {cache}");
                 UiStartup.Mark("device");
