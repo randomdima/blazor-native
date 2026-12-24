@@ -148,10 +148,11 @@ namespace BlazorNative.Style
     {
         private static readonly RuleEntry[] None = [];
 
-        private readonly Dictionary<int, List<RuleEntry>> _ids = new Dictionary<int, List<RuleEntry>>();
-        private readonly Dictionary<int, List<RuleEntry>> _classes = new Dictionary<int, List<RuleEntry>>();
-        private readonly Dictionary<int, List<RuleEntry>> _tags = new Dictionary<int, List<RuleEntry>>();
-        private readonly List<RuleEntry> _universal = new List<RuleEntry>();
+        // What Add fills; null once Complete made the arrays of it (Memory-Plan.md ME10).
+        private Dictionary<int, List<RuleEntry>> _ids = new Dictionary<int, List<RuleEntry>>();
+        private Dictionary<int, List<RuleEntry>> _classes = new Dictionary<int, List<RuleEntry>>();
+        private Dictionary<int, List<RuleEntry>> _tags = new Dictionary<int, List<RuleEntry>>();
+        private List<RuleEntry> _universal = new List<RuleEntry>();
         private RuleEntry[][] _byId = [], _byClass = [], _byTag = [];
 
         public RuleEntry[] Universal { get; private set; } = None;
@@ -179,6 +180,7 @@ namespace BlazorNative.Style
             }
         }
 
+        /// <summary>Freezes the buckets into arrays by atom; nothing is added after.</summary>
         public void Complete()
         {
             _byId = ToArray(_ids);
@@ -186,6 +188,7 @@ namespace BlazorNative.Style
             _byTag = ToArray(_tags);
             Universal = _universal.ToArray();
             IsEmpty = _ids.Count == 0 && _classes.Count == 0 && _tags.Count == 0 && _universal.Count == 0;
+            (_ids, _classes, _tags, _universal) = (null, null, null, null);
         }
 
         public RuleEntry[] ById(int atom) => Bucket(_byId, atom);

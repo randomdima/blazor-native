@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using BlazorNative.Css;
 using BlazorNative.Dom;
@@ -1213,6 +1214,25 @@ public class InvalidationTests
                 return AssertEqualsFullRestyle(document, engine, "a change");
             }
         }
+    }
+
+    /// <summary>The rule index keeps its arrays by atom only, not the maps and lists they were made from (Memory-Plan.md ME10).</summary>
+    [Fact]
+    public void ARuleSetKeepsNoneOfItsBuildScratch()
+    {
+        var atoms = new AtomTable();
+        CssStyleSheet sheet = CssStyleSheet.Parse("#i { color: red } .c + .d { color: red } p[data-x] { color: red } * { color: red }", "test.css", CssOrigin.Author, atoms, new Diagnostics());
+        var rules = new RuleSet([sheet], 400, 300, default);
+        Assert.Single(rules.Elements.ById(atoms.Intern("i")));
+        Assert.Single(rules.Elements.ByClass(atoms.Intern("d")));
+        Assert.Single(rules.Elements.ByTag(KnownAtoms.P));
+        Assert.Single(rules.Elements.Universal);
+        foreach (string scratch in new[] { "_ids", "_classes", "_tags", "_universal" })
+            Assert.Null(Field(rules.Elements, scratch));
+        foreach (string scratch in new[] { "_ids", "_classes", "_attributes" })
+            Assert.Null(Field(rules.Invalidation, scratch));
+
+        static object Field(object of, string name) => of.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(of);
     }
 
     private static IEnumerable<Element> Children(Element parent)

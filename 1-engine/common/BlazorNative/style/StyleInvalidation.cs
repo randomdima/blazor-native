@@ -54,7 +54,8 @@ namespace BlazorNative.Style
         /// <summary>The siblings in <see cref="Scope"/> (the next or every later one) that can match <see cref="Target"/>.</summary>
         private readonly record struct SiblingReached(Invalidation Scope, SiblingTarget Target);
 
-        private readonly Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> _classes = new(), _ids = new(), _attributes = new();
+        // What Add fills; null once Complete made the arrays of it (Memory-Plan.md ME10).
+        private Dictionary<int, (Invalidation Scope, List<SiblingReached> Targets)> _classes = new(), _ids = new(), _attributes = new();
         private NameReach[] _byClass = [], _byId = [], _byAttribute = [];
         private readonly List<SiblingReached[]> _targetsReached = new List<SiblingReached[]>();
         private bool _testsStyle;                   // a selector tests the style attribute: its change may change what matches
@@ -98,13 +99,14 @@ namespace BlazorNative.Style
             return new SiblingTarget(selector, end, Self: subject && end == 0);
         }
 
-        /// <summary>Freezes the index into arrays by atom.</summary>
+        /// <summary>Freezes the index into arrays by atom; nothing is added after.</summary>
         public void Complete()
         {
             _byClass = ToArray(_classes);
             _byId = ToArray(_ids);
             _byAttribute = ToArray(_attributes);
             _testsStyle = _attributes.ContainsKey(KnownAtoms.Style);
+            (_classes, _ids, _attributes) = (null, null, null);
         }
 
         /// <summary>Whom a change on an element that compound <paramref name="compound"/> tests reaches: the subject's elements, relative to it.</summary>

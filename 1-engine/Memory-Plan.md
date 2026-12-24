@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME9. Results go in §9. **Status (2026-12-23):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME9 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME10. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME10 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -84,6 +84,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME7 | Text cached once: one shaping cache and one break cache for port and layout together, keyed so a hit and an insert copy no text where the run is a whole text node; bounded as `TextCache` is. Expected: −3 to −5 MB on Wikipedia | engine | S | ME1 |
 | ME8 | Style data compact: a smaller declaration record; one selector representation in a flat array per rule rather than nested arrays; identical declaration blocks and unresolved texts shared within a sheet; `RuleEntry` slimmed. Expected: −8 to −12 MB on GitHub and YouTube | engine | M | ME1 |
 | ME9 | Transients off the large object heap: the CSS tokenizer's and parser's buffers pooled or chunked, the 132 MB parse of YouTube's sheet halved at least; the same check for the HTML parser and image decoders. Measured as allocated bytes and as the committed heap after load | engine | M | ME1 |
+| ME10 | The rule index lets go of what it was built from: the maps and lists `RuleBuckets` and `StyleInvalidation` fill are dropped once their arrays by atom are made. Expected (counted in dumps): −2.3 MiB on YouTube, −1.5 on GitHub | engine | XS | ME1 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -381,3 +382,30 @@ Expected −8 to −12 MB on GitHub and YouTube: GitHub −16.3 MiB, YouTube −
 Expected: the 132 MB parse halved at least; measured 61.3 MiB, 49% of the 125.9 measured before ME8. The committed heap at 40 s moved within run-to-run noise (GitHub 701 → 682 MiB, YouTube 893 → 886): what these pages leave committed is the browser's JavaScript heap.
 
 **Time,** ME8's build and this one alternated at a load average of 17–22, so wide: parsing YouTube's sheet 276–357 ms against 295–393; GitHub's large sheet 58.9 against 55.6 ms; parse-bench's article 22.4–25.4 ms against 25.0–26.7, its text 9.6–10.9 against 8.5 ms. html5lib-tests at their baseline (tokenizer 7,032 of 7,032, tree construction 1,788 of 1,792, chunked 1,596 of 1,600). Rendering unchanged: UiReferenceCheck, Templates with `TemplatesRun`, and the 101 pages htmlview draws identical byte for byte to ME8's. `BlazorNative.Tests` passed (3,471); a second run failed S126's producer-thread test, recorded there, and Tech-Debt S129's stalled-viewer test failed under load at ME8's commit as often as with this change.
+
+### The second review (2026-12-24)
+
+The browser at `653e4d2` on ME9's engine, dumps at 40 s, one run a page: leads counted object by object, which became ME10 and the stages after it. What it corrects above:
+- "Images" on YouTube is not images: 4.3 MiB of it is style sheets' response bytes, which `FetchedResources` keeps and the tool files under `ResourceResponse`'s namespace. Of S137's 2.9 MB of encoded responses on GitHub, 2.6 are style sheets too. ME5 as written covers only the images.
+- ME6's 1,983 boxes with a `BoxWork` were the static copy's; in the browser, where boxes change role between layouts, 7,536 have one.
+
+Waiting on the user: ME5 (25 MiB of pixels on GitHub, 10 on Wikipedia), and whether rules no element can match are compiled lazily (option D: 92% of YouTube's and GitHub's rules, 13.0 and 7.2 MiB) or the sheets' bytes dropped after the parse (4.3 and 2.6 MiB): the first needs the bytes the second drops.
+
+### ME10: the rule index keeps no build scratch (2026-12-24)
+
+**What changed** (`style/RuleSet.cs`, `style/StyleInvalidation.cs`): the dictionaries and lists the buckets and the invalidation index are filled through are dropped by `Complete()`, which makes the arrays by atom read afterwards. Nothing adds after it (`RuleSet`'s constructor and `StyleEngine.MarkFlipped` are the only builders).
+
+**Test.** `InvalidationTests.ARuleSetKeepsNoneOfItsBuildScratch`.
+
+**Measured.** The browser at 40 s, ME9's engine and this one, packed as their own versions, one run each at a load average of 19–24 (bytes do not depend on it; what arrived by 40 s does):
+
+| Page | Style before | after | Engine before | after |
+|---|---|---|---|---|
+| Wikipedia, World War II | 4.0 | 3.8 | 48.9 | 48.8 |
+| github.com | 8.9 | 5.9 | 57.6 | 54.7 |
+| youtube.com | 8.4 | 6.1 | 44.8 | 42.5 |
+| jsfiddle.net | 2.7 | 2.3 | 16.7 | 15.4 |
+
+Expected 2.3 MiB on YouTube and 1.5 on GitHub; measured 2.3 and 3.0 (GitHub's 26 shadow roots have a rule set each, their scratch not in the estimate). jsfiddle's other 0.9 MiB is its images, not this change. A rule set is built as before and only forgets sooner, so no time was measured.
+
+**Gates:** `Test` (3,472), UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`.
