@@ -60,6 +60,9 @@ namespace BlazorNative.Css
         /// <summary>The <c>@media</c> this one is nested in, which must match too; null at the top.</summary>
         public CssMedia Outer { get; }
 
+        /// <summary>The same queries nested in <paramref name="outer"/> instead.</summary>
+        internal CssMedia Within(CssMedia outer) => outer == Outer ? this : new CssMedia(_queries, outer);
+
         /// <summary>Whether a viewport of this size in CSS pixels matches with the default preferences.</summary>
         public bool Matches(float width, float height) => Matches(width, height, default);
 

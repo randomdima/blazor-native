@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME15. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME15 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
+Stages ME1–ME16. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME16 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
 
 ## 1. Problem
 
@@ -90,6 +90,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME13 | `@font-face` files loaded when text first needs them, `unicode-range` and `font-display` kept as CSS Fonts 4 has them, and let go with the document. Expected: −3 to −3.5 MiB on YouTube; −5.4 MiB after a session of five sites | text, engine | M | ME1 |
 | ME14 | Inline SVG: one painter's scratch for a store's scenes, the drawing kept once on the CPU, and one staging buffer a frame slot for every live image. Expected: −2 MiB on GitHub, staging included | engine | S | ME1 |
 | ME15 | ME5 as decided (§8): an image has pixels, on the CPU and the GPU, only near the viewport; far from it, its size and its encoded bytes. Expected (counted in dumps): −20.8 MiB on GitHub, −8.6 on Wikipedia | engine | M | ME12 |
+| ME16 | A style sheet's response bytes go once it is parsed; a later reader takes the parsed sheet. Expected (counted in dumps): −4.3 MiB on YouTube, −2.6 on GitHub | engine | S | ME8 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -128,7 +129,7 @@ ME2 to ME9 are independent of one another once ME1 is in. Order by measured retu
 - ME5, **decided** (user, 2026-12-24): the compressed bytes are kept and decoded lazily. An image far below the viewport is not decoded until it nears it; the pixels and textures of one long off screen are dropped and decoded again from the kept bytes, never fetched again. Built as ME15. What ME5 also planned, dropping the pixels of a shown image once they are on the GPU, was not part of the decision and is left (Tech-Debt S137).
 - ME6: which fields are rare enough to move, decided from a count over the reference pages; side object per box or a table keyed by box index.
 - ME7: whether the shared cache lives in the text port (process-wide) or the document (bounded with it).
-- ME8: whether declaration blocks are shared across sheets; whether rules whose rightmost compound cannot match the document's atoms are compiled lazily (option D).
+- ME8: whether declaration blocks are shared across sheets; whether rules whose rightmost compound cannot match the document's atoms are compiled lazily (option D). **Decided** (user, 2026-12-24): not now. It would compile rules from the sheets' bytes, and ME16 drops those after the parse instead: 4.3 MiB on YouTube and 2.6 on GitHub for little work, against an estimated 9–12 and 5–7 for a large and risky one (the second review's count: 92% of both sites' rules match nothing at 40 s). Taking it up later means keeping the text again.
 - Not loading the lavapipe driver beside a hardware device (26 MB of RSS on this desktop). The loader's driver selection could do it, but the test suite runs on lavapipe on purpose; desktop-only, so it waits for the user's call.
 - Interning repeated attribute values (Wikipedia's `mw:WikiLink` 3,428 times): small, 1–2 MB, taken only if ME1 shows it larger elsewhere.
 
@@ -394,7 +395,7 @@ The browser at `653e4d2` on ME9's engine, dumps at 40 s, one run a page: leads c
 - "Images" on YouTube is not images: 4.3 MiB of it is style sheets' response bytes, which `FetchedResources` keeps and the tool files under `ResourceResponse`'s namespace. Of S137's 2.9 MB of encoded responses on GitHub, 2.6 are style sheets too. ME5 as written covers only the images.
 - ME6's 1,983 boxes with a `BoxWork` were the static copy's; in the browser, where boxes change role between layouts, 7,536 have one.
 
-Waiting on the user: ME5 (25 MiB of pixels on GitHub, 10 on Wikipedia), and whether rules no element can match are compiled lazily (option D: 92% of YouTube's and GitHub's rules, 13.0 and 7.2 MiB) or the sheets' bytes dropped after the parse (4.3 and 2.6 MiB): the first needs the bytes the second drops.
+Left to the user, who decided on 2026-12-24 (§8): ME5 (25 MiB of pixels on GitHub, 10 on Wikipedia), and whether rules no element can match are compiled lazily (option D: 92% of YouTube's and GitHub's rules, 13.0 and 7.2 MiB) or the sheets' bytes dropped after the parse (4.3 and 2.6 MiB): the first needs the bytes the second drops.
 
 ### ME10: the rule index keeps no build scratch (2026-12-24)
 
@@ -559,3 +560,30 @@ GitHub's images are all met within the 10 s one stays, so its most is unchanged.
 **For consumers.** A store's `DecodedImage.Rgba` may be empty while its size is known; `ImageStore.Decode` still gives pixels. No public member was removed or changed its signature.
 
 **Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,512 of 3,513, failing Tech-Debt S129's stalled-viewer test (load average 33).
+
+### ME16: style sheets' bytes dropped after the parse (2026-12-24)
+
+**What changed** (`view/FetchedResources.cs`, `DocumentSheets.cs`, `DocumentLoader.cs`, `css/CssStyleSheet.cs`): a document's port kept every sheet's response for the document's life. Now, once every sheet the document names is read, the bytes of the linked and the imported ones go. Not before: a sheet still on its way may import one already read.
+
+**Who could still need them,** and what each gets:
+- **A link's `media` changed** (`media="print" onload="this.media='all'"`, a common way to load a sheet late), **a second link** with another `media`, **an import two sheets share:** the parsed sheet, while the document or another reader holds it (`TryGetParsed`). Under another `media` it is copied with its rules' conditions moved (`CssStyleSheet.Under`), selectors and declarations shared. These parsed the text again before.
+- **A sheet linked again after it left the document,** once collected: fetched again, through the browser's HTTP cache. It arrives as a new sheet does, and sheets still linked are not read again (`VersionOf` stays what it was). An uncacheable response may differ, as in a browser.
+- **A frame's document** naming a sheet of its host's port: its own names, so it is fetched again.
+- **A viewport or preference change, ME8's sharing, diagnostics:** nothing; they read the parsed sheet. The browser's `document.styleSheets` and adopted sheets keep text of their own, and neither it nor os.net reads this port's sheets back. There is no view-source or developer tool on it.
+
+**Tests** (`AsyncResourceTests`): the bytes of a sheet, its import and a print sheet are gone after the first view; the print sheet's `media` changed twice, a nested `@media` of its own, and a second link take the parsed sheet, each location asked for once. A sheet unlinked, collected and linked again is fetched again with its import, both arrive, and the sheet that stayed is the same object.
+
+**Measured.** The browser at 40 s, as for ME15:
+
+| Page | Engine before | after |
+|---|---|---|
+| youtube.com | 38.9 | 34.8 |
+| github.com | 31.5 | 28.3 |
+| jsfiddle.net | 14.5 | 14.3 |
+| Wikipedia, World War II | 39.2 | 38.9 |
+
+The "Images" subsystem, where the tool files a response, falls by 4.3 MiB on YouTube, 2.6 on GitHub and 0.2 on the other two; the rest of GitHub's change is its rule sets, which vary by run. `CssStyleSheet` grew by two references. No time was measured: nothing was added to a load, and a changed `media` parses less.
+
+**For consumers:** no public member was removed or changed its signature.
+
+**Gates:** UiReferenceCheck (135 of 135), Html5Lib, Templates with `TemplatesRun`; `Test` passed 3,514 of 3,515, failing Tech-Debt S129's stalled-viewer test (load average 33).

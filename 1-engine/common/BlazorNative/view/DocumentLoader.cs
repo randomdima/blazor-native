@@ -190,6 +190,11 @@ namespace BlazorNative
                 AddSheet(prepared, resources, atoms, diagnostics, sheets, depth, pending);
                 return;
             }
+            if (resources is FetchedResources kept && !DataUrl.Is(href) && kept.TryGetParsed(resources.Locate(href, location), atoms, out CssStyleSheet parsed))
+            {
+                AddSheet(parsed.Under(media), resources, atoms, diagnostics, sheets, depth, pending);
+                return;
+            }
             if (Text(resources, href, location, diagnostics, pending) is not { } text)
                 return;
             string at = resources.Locate(href, location);

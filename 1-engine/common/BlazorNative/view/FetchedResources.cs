@@ -50,7 +50,8 @@ namespace BlazorNative
 {
     /// <summary>
     /// One document's resources over an asynchronous port (Browser-Requirements.md WR11, WR12): each location fetched
-    /// once through <see cref="IResourcePort.FetchAsync"/> and kept (an image's until <see cref="Forget"/>), so the engine's synchronous readers (its sheets, its
+    /// once through <see cref="IResourcePort.FetchAsync"/> and kept (an image's until <see cref="Forget"/>, a sheet's until
+    /// it is parsed, <see cref="DropSheet"/>), so the engine's synchronous readers (its sheets, its
     /// fonts) take what arrived and never wait: a <see cref="Load"/> of what has not arrived begins its fetch and throws
     /// <see cref="ResourcePendingException"/>, and its arrival is a new <see cref="Version"/>, which the document's sheets
     /// follow (<see cref="DocumentSheets"/>) and <see cref="Arrived"/> tells the host.
@@ -82,6 +83,8 @@ namespace BlazorNative
             public Task<ResourceResponse> Task;
             public int Version;             // 0 until it ended
             public ResourceDestination Destination;
+            public bool Dropped;            // a parsed sheet's bytes are gone: read again, it is fetched again
+            public WeakReference<CssStyleSheet> Parsed;
         }
 
         public FetchedResources(IResourcePort inner) => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
@@ -146,9 +149,33 @@ namespace BlazorNative
             string location = Locate(url, documentLocation);
             lock (_lock)
             {
-                if (_fetches.TryGetValue(location, out Fetch fetch) && fetch.Destination == ResourceDestination.Image && fetch.Task.IsCompletedSuccessfully)
+                if (_fetches.TryGetValue(location, out Fetch fetch) && fetch.Destination == ResourceDestination.Image && fetch.Task is { IsCompletedSuccessfully: true })
                     _fetches.Remove(location);
             }
+        }
+
+        /// <summary>
+        /// Lets go of a style sheet's bytes once <paramref name="sheet"/> is parsed from them (Memory-Plan.md ME16). While that
+        /// sheet lives, another reader takes it (<see cref="TryGetParsed"/>); after it, a read fetches the location again, as
+        /// a new one, and <see cref="VersionOf"/> stays what it was: its content did not change.
+        /// </summary>
+        internal void DropSheet(string location, CssStyleSheet sheet)
+        {
+            lock (_lock)
+            {
+                if (!_fetches.TryGetValue(location, out Fetch fetch) || fetch.Dropped || fetch.Destination != ResourceDestination.Style || !fetch.Task.IsCompletedSuccessfully)
+                    return;
+                fetch.Task = null;
+                (fetch.Dropped, fetch.Parsed) = (true, new WeakReference<CssStyleSheet>(sheet));
+            }
+        }
+
+        /// <summary>The sheet parsed from the bytes dropped at <paramref name="location"/>, while something still holds it; not one of another document's atoms.</summary>
+        internal bool TryGetParsed(string location, AtomTable atoms, out CssStyleSheet sheet)
+        {
+            sheet = null;
+            lock (_lock)
+                return _fetches.TryGetValue(location, out Fetch fetch) && fetch.Dropped && fetch.Parsed.TryGetTarget(out sheet) && sheet.Atoms == atoms;
         }
 
         /// <summary>Completes once no fetch is on its way (at once when none is); a fetch begun meanwhile is waited for too.</summary>
@@ -234,20 +261,25 @@ namespace BlazorNative
         private Task<ResourceResponse> Begin(string url, string documentLocation, string location, ResourceDestination destination)
         {
             Fetch fetch;
+            Task<ResourceResponse> task;
             lock (_lock)
             {
                 if (_fetches.TryGetValue(location, out fetch))
-                    return fetch.Task;
-                fetch = new Fetch { Destination = destination };
-                _fetches.Add(location, fetch);
+                {
+                    if (!fetch.Dropped)
+                        return fetch.Task;
+                    (fetch.Dropped, fetch.Parsed) = (false, null);
+                }
+                else
+                    _fetches.Add(location, fetch = new Fetch { Destination = destination });
                 _pending++;
                 // Begun on the pool: the caller (a layout, a paint on the UI thread) goes on at once whatever the port does first.
-                fetch.Task = Task.Run(() => _inner.FetchAsync(url, documentLocation, destination, _cancel.Token));
+                fetch.Task = task = Task.Run(() => _inner.FetchAsync(url, documentLocation, destination, _cancel.Token));
             }
             // Counted as ended once the task has: a reader woken by it finds the task completed.
-            fetch.Task.ContinueWith(static (_, state) => ((Ended)state).Run(), new Ended(this, fetch), CancellationToken.None,
+            task.ContinueWith(static (_, state) => ((Ended)state).Run(), new Ended(this, fetch), CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            return fetch.Task;
+            return task;
         }
 
         private sealed class Ended(FetchedResources owner, Fetch fetch)
@@ -257,7 +289,9 @@ namespace BlazorNative
                 TaskCompletionSource settled = null;
                 lock (owner._lock)
                 {
-                    fetch.Version = Interlocked.Increment(ref owner._arrivals);
+                    int arrival = Interlocked.Increment(ref owner._arrivals);
+                    if (fetch.Version == 0)
+                        fetch.Version = arrival;
                     if (--owner._pending == 0)
                         (settled, owner._settled) = (owner._settled, null);
                 }

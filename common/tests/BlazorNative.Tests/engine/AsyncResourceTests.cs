@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using BlazorNative.Css;
 using BlazorNative.Dom;
 using BlazorNative.Html;
 using BlazorNative.Images;
@@ -236,6 +237,115 @@ public class AsyncResourceTests
         Assert.Equal(0x070809FFu, p.Style!.BackgroundColor.Rgba);
         Assert.Equal([Base + "a.css", Base + "late.css", Base + "print.css"], port.Asked);
         Assert.Single(Messages(diagnostics), m => m.Contains("colour"));
+    }
+
+    private static int BytesHeld(FetchedResources fetched, string file)
+    {
+        var fetches = (System.Collections.IDictionary)typeof(FetchedResources).GetField("_fetches", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(fetched)!;
+        object fetch = fetches[Base + file]!;
+        return ((Task<ResourceResponse>)fetch.GetType().GetField("Task")!.GetValue(fetch)!)?.Result.Body.Length ?? 0;
+    }
+
+    private static Element Link(Document document, string id, string href, string media = null)
+    {
+        Element link = document.CreateElement("link");
+        link.SetAttribute("id", id);
+        link.SetAttribute("rel", "stylesheet");
+        link.SetAttribute("href", href);
+        if (media != null)
+            link.SetAttribute("media", media);
+        return link;
+    }
+
+    /// <summary>
+    /// A sheet's bytes go once every sheet is parsed (Memory-Plan.md ME16), imports' too, and nothing asks for them again: a
+    /// link's <c>media</c> changed, a second link and a new size take the sheet parsed.
+    /// </summary>
+    [Fact]
+    public async Task AParsedSheetsBytesGoAndItsSheetServesLaterReaders()
+    {
+        var port = new GatedPort(new()
+        {
+            [Base + "a.css"] = "@import 'base.css'; p { color: rgb(1, 2, 3); }",
+            [Base + "base.css"] = "p { background-color: rgb(7, 8, 9); }",
+            [Base + "print.css"] = "p { color: rgb(4, 5, 6); } @media (min-width: 500px) { @media (min-height: 100px) { p { color: rgb(5, 5, 5); } } } @layer { p { color: red; } }",
+        });
+        port.Immediate.UnionWith([Base + "a.css", Base + "base.css", Base + "print.css"]);
+        var fetched = new FetchedResources(port);
+        DocumentView view = (await DocumentLoader.LoadAsync(Base + "page.html",
+            "<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"a.css\" /><link id=\"print\" rel=\"stylesheet\" href=\"print.css\" media=\"print\" /></head><body><p id=\"p\">text</p></body></html>",
+            TextPorts.Vendored, fetched, new Diagnostics()).WaitAsync(TimeSpan.FromSeconds(10)))!;
+        view.Update(400, 300);
+        Element p = view.Document.GetElementById("p")!;
+        Assert.Equal((0x010203FFu, 0x070809FFu), (p.Style!.Color.Rgba, p.Style.BackgroundColor.Rgba));
+        Assert.All(["a.css", "base.css", "print.css"], file => Assert.Equal(0, BytesHeld(fetched, file)));
+
+        CssStyleRule[] before = view.Sheets!.List[^1].Rules;
+        view.Document.GetElementById("print")!.SetAttribute("media", "all");
+        view.Update(400, 300);
+        Assert.Equal(0x040506FFu, p.Style!.Color.Rgba);
+        Assert.Same(before[0].Selectors, view.Sheets.List[^1].Rules[0].Selectors);
+        view.Update(600, 300);
+        Assert.Equal(0x050505FFu, p.Style!.Color.Rgba);     // its own @media, nested in the link's
+        view.Document.GetElementById("print")!.SetAttribute("media", "(max-width: 550px)");
+        view.Update(600, 300);
+        Assert.Equal(0x010203FFu, p.Style!.Color.Rgba);
+
+        view.Document.DocumentElement!.FirstElementChild!.AppendChild(Link(view.Document, "again", "print.css"));
+        view.Update(600, 300);
+        Assert.Equal(0x050505FFu, p.Style!.Color.Rgba);
+        Assert.Equal([Base + "a.css", Base + "base.css", Base + "print.css"], port.Asked.Order());
+    }
+
+    /// <summary>
+    /// A sheet whose bytes and rules are both gone is fetched again when linked again, its imports with it, whatever arrives
+    /// in between; the sheets still linked stay as they were.
+    /// </summary>
+    [Fact]
+    public async Task ASheetLinkedAgainAfterItWentIsFetchedAgain()
+    {
+        var port = new GatedPort(new()
+        {
+            [Base + "stays.css"] = "p { background-color: rgb(7, 8, 9); }",
+            [Base + "a.css"] = "@import 'base.css'; p { color: rgb(1, 2, 3); }",
+            [Base + "base.css"] = "p { border-top: 3px solid; }",
+        });
+        port.Immediate.UnionWith([Base + "stays.css", Base + "a.css", Base + "base.css"]);
+        var fetched = new FetchedResources(port);
+        DocumentView view = (await DocumentLoader.LoadAsync(Base + "page.html",
+            "<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"stays.css\" /><link id=\"a\" rel=\"stylesheet\" href=\"a.css\" /></head><body><p id=\"p\">text</p></body></html>",
+            TextPorts.Vendored, fetched, new Diagnostics()).WaitAsync(TimeSpan.FromSeconds(10)))!;
+        view.Update(400, 300);
+        CssStyleSheet stays = view.Sheets!.List[1];
+        Unlink(view);
+        for (int i = 0; i < 10 && Parsed(fetched, view.Document); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(Parsed(fetched, view.Document));
+
+        view.Document.DocumentElement!.FirstElementChild!.AppendChild(Link(view.Document, "b", "a.css"));
+        Element p = view.Document.GetElementById("p")!;
+        await Until(() => { view.Update(400, 300); return p.Style!.Color.Rgba == 0x010203FFu && p.Style.BorderTopWidth.Number == 3; });
+        await fetched.WhenSettled();
+        view.Update(400, 300);
+        Assert.Same(stays, view.Sheets.List[1]);
+        Assert.Equal(0, BytesHeld(fetched, "a.css"));
+        Assert.Equal(0, BytesHeld(fetched, "base.css"));
+        Assert.Equal([Base + "a.css", Base + "a.css", Base + "base.css", Base + "base.css", Base + "stays.css"], port.Asked.Order());
+
+        // Their own methods: a debug-compiled caller's locals would hold the sheet.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static bool Parsed(FetchedResources fetched, Document document) => fetched.TryGetParsed(Base + "a.css", document.Atoms, out _);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void Unlink(DocumentView view)
+        {
+            Element a = view.Document.GetElementById("a")!;
+            ((Element)a.Parent!).RemoveChild(a);
+            view.Update(400, 300);
+        }
     }
 
     private const string Icons = "\uf015\uf007\uf015";

@@ -102,9 +102,10 @@ namespace BlazorNative.Css
     public sealed class CssStyleSheet
     {
         private CssStyleSheet(string source, CssOrigin origin, CssStyleRule[] rules, Keyframes[] keyframes, CssMedia[] media, CssFontFace[] fontFaces, string location,
-            string[] imports, bool usesViewportUnits = false, string[] layers = null)
+            string[] imports, bool usesViewportUnits, string[] layers, AtomTable atoms, CssMedia sheetMedia)
         {
-            Layers = layers ?? [];
+            (Atoms, _sheetMedia) = (atoms, sheetMedia);
+            Layers = layers;
             UsesViewportUnits = usesViewportUnits;
             Source = source;
             Origin = origin;
@@ -309,7 +310,40 @@ namespace BlazorNative.Css
                 media.Add(sheetMedia);
             Add(syntax.Rules, sheetMedia);
             return new CssStyleSheet(source, origin, rules.ToArray(), keyframes.ToArray(), media.ToArray(), fontFaces.ToArray(), location, imports.ToArray(),
-                syntax.HasViewportUnits(), layers.ToArray());
+                syntax.HasViewportUnits(), layers.ToArray(), atoms, sheetMedia);
+        }
+
+        private readonly CssMedia _sheetMedia;
+
+        /// <summary>The table its names are atoms of: its document's.</summary>
+        internal AtomTable Atoms { get; }
+
+        /// <summary>
+        /// The sheet as <see cref="Parse"/> makes it with <paramref name="sheetMedia"/>, its selectors and declarations shared:
+        /// a link's <c>media</c> changed (<c>media="print" onload="this.media='all'"</c>) reads no text again.
+        /// </summary>
+        internal CssStyleSheet Under(CssMedia sheetMedia)
+        {
+            if (sheetMedia == _sheetMedia)
+                return this;
+            var moved = new Dictionary<CssMedia, CssMedia>();
+            CssMedia[] nested = Array.FindAll(Media, m => m != _sheetMedia);
+            // An anonymous layer is this sheet's alone (Layers), its copy's another.
+            string tag = "\u0001" + System.Threading.Interlocked.Increment(ref s_sheets).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-";
+            return new CssStyleSheet(Source, Origin,
+                Array.ConvertAll(Rules, r => new CssStyleRule(r.Selectors, r.Declarations, r.Order, r.Location, Move(r.Media), r.Layer)),
+                Array.ConvertAll(Keyframes, k => new Keyframes(k.Name, k.Frames, Move(k.Media))),
+                [.. sheetMedia != null ? [sheetMedia] : Array.Empty<CssMedia>(), .. Array.ConvertAll(nested, Move)],
+                FontFaces, Location, Imports, UsesViewportUnits, Array.ConvertAll(Layers, l => l.Replace("\u0001", tag, StringComparison.Ordinal)), Atoms, sheetMedia);
+
+            CssMedia Move(CssMedia media)
+            {
+                if (media == _sheetMedia || media == null)
+                    return sheetMedia;
+                if (!moved.TryGetValue(media, out CssMedia now))
+                    moved.Add(media, now = media.Within(Move(media.Outer)));
+                return now;
+            }
         }
 
         private static int s_sheets;

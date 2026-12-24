@@ -181,6 +181,24 @@ namespace BlazorNative
                 _sheets.Add(sheet);
                 List.AddRange(sheet.Sheets);
             }
+            DropBytes();
+        }
+
+        /// <summary>
+        /// The linked and imported sheets' bytes are let go once every sheet is read (Memory-Plan.md ME16): while one is on
+        /// its way, its arrival reads its element's sheets again, those it shares with others too.
+        /// </summary>
+        private void DropBytes()
+        {
+            if (Resources is not FetchedResources fetched || _sheets.Exists(s => s.Pending.Length > 0))
+                return;
+            foreach (ElementSheet sheet in _sheets)
+            {
+                // A style element's own sheet, the last of its, is located at the document, whose bytes are not a sheet's.
+                int fetchedSheets = sheet.Element.Tag == KnownAtoms.Style ? sheet.Sheets.Length - 1 : sheet.Sheets.Length;
+                for (int i = 0; i < fetchedSheets; i++)
+                    fetched.DropSheet(sheet.Sheets[i].Location, sheet.Sheets[i]);
+            }
         }
     }
 }
