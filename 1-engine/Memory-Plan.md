@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME17. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME17 done (§9), ME15 in ME5's place; ME2 waits on the user's decision (§8).
+Stages ME1–ME17. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME17 done (§9), ME15 in ME5's place; ME2 is the browser's and os.net's, not this plan's (§8).
 
 ## 1. Problem
 
@@ -36,11 +36,11 @@ What the engine does not hold, and the review checked: no document survives a na
 
 - The engine holds what a shown document needs, once, and gives back what it no longer reads.
 - A document's memory follows what the page shows, not what its parsers met on the way.
-- The host returns freed memory to the system after a document goes.
+- What a document held is let go when it goes. Giving the freed heap back to the system is the app's (§8, ME2).
 
 Success criteria (measured as in §9, same pages, same build of the browser apart from the engine):
 - The engine-owned live heap falls by at least a third on each of GitHub (76 MB), Wikipedia (76 MB) and YouTube (70 MB).
-- RSS at the end of §9's five-site session falls from 2,672 MB to under 1,200 MB. The part of this that is the browser's (realms alive at a collection, JIT code) is reported apart, not counted against the engine.
+- RSS at the end of §9's five-site session falls from 2,672 MB to under 1,200 MB. Since the GC policy became the browser's (§8, ME2) this is its criterion, not this plan's.
 - Nothing is lost:
   - UiReferenceCheck, Templates and `BlazorNative.Tests` pass;
   - frame time and the cost of a restyle or relayout do not regress beyond noise (pagebench, pointerbench, the Perf target);
@@ -55,7 +55,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | C. Redesign for density: a struct-of-arrays box tree and DOM, styles and selectors as flat tables, an arena per document | Largest possible saving; very cache-friendly | A rewrite of layout and style, against the measured share: the engine is a minority of the heap on script-heavy pages; months of risk for what B gets most of |
 | D. Lazy work: decode only images near the viewport, build boxes only for what is shown, compile only rules whose key is in the document | Saves on long pages and big sheets | Each changes behaviour and timing (layout of the unseen, script-observable geometry); worth it only after B, page by page |
 
-**Recommendation: B, with A's host part as its first stage.** The review shows the waste is in specific places: kept-after-use buffers, triple-stored fragments, per-declaration copies, transients. A pays off at once for the RSS that users see, and it is independent of the rest. C is not justified by the measured share. D's image half is folded into ME5, where it is cheap (decode on first paint, which the engine already nearly does); the rest of D stays an open decision (§8) until B's results are in.
+**Recommendation: B, with A's host part as its first stage** (A went to the browser and os.net, §8)**.** The review shows the waste is in specific places: kept-after-use buffers, triple-stored fragments, per-declaration copies, transients. A pays off at once for the RSS that users see, and it is independent of the rest. C is not justified by the measured share. D's image half is folded into ME5, where it is cheap (decode on first paint, which the engine already nearly does); the rest of D stays an open decision (§8) until B's results are in.
 
 ## 4. Design constraints
 
@@ -65,8 +65,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
   - What is dropped after use (pixels, encoded bytes, parser input) must be recoverable when it is needed again: a canvas `drawImage`, a device loss, `document.write` after the load.
   - Recovery may be slow, but it must be correct, and it must not happen per frame.
 - **No runtime is special.**
-  - GC policy belongs to the app host (`UiHost`, `BlazorNative.Sdk`) and the app (the browser), never to an engine type.
-  - Whatever is set must work on os.net's NativeAOT runtime as well as CoreCLR.
+  - GC policy belongs to the app (the browser) and the system it runs on (os.net), never to an engine type, `UiHost` or `BlazorNative.Sdk` (user, 2026-12-24; §8).
 - **The browser drives what lives.** What the browser keeps alive (`PageScripting`'s parser, realms awaiting collection, its HTTP cache) is its to fix. The engine offers what it needs to let go: a parser that releases its buffers, resources whose bytes can be dropped. A need found there goes to the browser's Browser-Plan §4.2 and Tech-Debt, not into a workaround here.
 - **Bounded caches.** Every cache the engine keeps across documents has a bound and a stated policy (as `TextCache` and the glyph atlas do). Diagnostics are a cache too.
 - **Portable IL only;** it runs on os.net.
@@ -76,7 +75,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | Stage | What | Layer | Size | Depends |
 |---|---|---|---|---|
 | ME1 | Measurement as a tool: a host-side heap walk that reports engine-owned bytes by subsystem and type for a page (headless), and a memory column for the reference pages and UiDemo's scenarios, so each stage has a before and after. Closes S61's "split not measured" | tools | S | — |
-| ME2 | The host gives memory back: a GC policy for UI apps in `BlazorNative.Sdk` (ConserveMemory or equivalent, measured), and a compacting full collection, large object heap included, when a document is closed and the loop is idle (`DocumentFrames.Close`, the browser's navigation). Measured on §9's session; the browser told what stays its own (S140) | framework | S | ME1 |
+| ME2 | **Not here** (user, 2026-12-24; §8): the browser's app owns the GC policy. Was: a policy for UI apps in `BlazorNative.Sdk` and a compacting collection once a document is closed | — | — | — |
 | ME3 | Diagnostics bounded: one entry per distinct message and source, with a count; a cap per document; messages formatted when read, not when found (S139). Expected: −7 to −8 MB on YouTube | engine | S | ME1 |
 | ME4 | The HTML parser lets go: consumed input dropped while parsing where no insertion point needs it, and every buffer released at end of input. The browser then drops its parser reference (its item) (S138). Expected: −2 to −6.6 MB a document | engine | S | ME1 |
 | ME5 | Images held once: RGBA dropped once on the GPU and decoded again from the encoded bytes on demand (canvas, SVG picture, device loss); encoded bytes held by the image store, not as a second copy beside the port's; decode on first paint, not on arrival (S137). Expected: −25 MB on GitHub, −10 MB on Wikipedia | engine | M | ME1 |
@@ -93,7 +92,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME16 | A style sheet's response bytes go once it is parsed; a later reader takes the parsed sheet. Expected (counted in dumps): −4.3 MiB on YouTube, −2.6 on GitHub | engine | S | ME8 |
 | ME17 | The software Vulkan driver is not loaded where a GPU's is there; it stays the fallback, and what a test or a user asks for. Expected (the review's figure): −26 MB of RSS on this desktop | platforms, framework | S | — |
 
-ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): atoms for repeated attribute values; lazy boxes and rules.
+ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): atoms for repeated attribute values; lazy boxes and rules.
 
 ## 6. Risks
 
@@ -122,11 +121,11 @@ ME2 to ME9 are independent of one another once ME1 is in. Order by measured retu
   - the HTML parser's speed is unchanged (`parse-bench.cs`).
 - **Caches are bounded:** a page with 100,000 distinct unsupported declarations holds at most the cap; a long text-heavy page shapes each run once.
 - **No regression:** UiReferenceCheck, Templates with `TemplatesRun`, `Html5Lib`, `BlazorNative.Tests`; frame and change costs within noise.
-- **On target:** os.net's device runs the browser on the same sites before and after ME2 and ME5. Those stages depend most on the runtime's GC and on an APU's shared memory.
+- **On target:** os.net's device runs the browser on the same sites before and after ME15, which depends most on an APU's shared memory.
 
 ## 8. Open decisions (to implementation)
 
-- ME2: ConserveMemory's level against a heap hard limit, or only collections when a document closes; where the policy lives (the Sdk's props, `UiHost`, an API the browser calls on navigation).
+- ME2, **decided** (user, 2026-12-24): GC policy is the app's. The browser owns its own, not the Blazor Native host or its Sdk, and os.net gets a GC configuration of its own; nothing here sets one or forces a collection. The browser already collects after a page is left (its `LeftPageCollector`, its Memory-Plan ME1). The one GC setting here stays: `Sdk.props` sets `ServerGarbageCollection` to false, because the web SDKs an app is built with default to a server's collector; it is read before the app's project file, whose own value wins.
 - ME5, **decided** (user, 2026-12-24): the compressed bytes are kept and decoded lazily. An image far below the viewport is not decoded until it nears it; the pixels and textures of one long off screen are dropped and decoded again from the kept bytes, never fetched again. Built as ME15. What ME5 also planned, dropping the pixels of a shown image once they are on the GPU, was not part of the decision and is left (Tech-Debt S137).
 - ME6: which fields are rare enough to move, decided from a count over the reference pages; side object per box or a table keyed by box index.
 - ME7: whether the shared cache lives in the text port (process-wide) or the document (bounded with it).
