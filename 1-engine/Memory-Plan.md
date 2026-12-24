@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME10. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME10 done (§9); ME2 and ME5 wait on the user's decisions (§8).
+Stages ME1–ME11. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME11 done (§9); ME2 and ME5 wait on the user's decisions (§8).
 
 ## 1. Problem
 
@@ -85,6 +85,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME8 | Style data compact: a smaller declaration record; one selector representation in a flat array per rule rather than nested arrays; identical declaration blocks and unresolved texts shared within a sheet; `RuleEntry` slimmed. Expected: −8 to −12 MB on GitHub and YouTube | engine | M | ME1 |
 | ME9 | Transients off the large object heap: the CSS tokenizer's and parser's buffers pooled or chunked, the 132 MB parse of YouTube's sheet halved at least; the same check for the HTML parser and image decoders. Measured as allocated bytes and as the committed heap after load | engine | M | ME1 |
 | ME10 | The rule index lets go of what it was built from: the maps and lists `RuleBuckets` and `StyleInvalidation` fill are dropped once their arrays by atom are made. Expected (counted in dumps): −2.3 MiB on YouTube, −1.5 on GitHub | engine | XS | ME1 |
+| ME11 | A recycled box that becomes text or an inline drops the side objects its new kind does not use (ME6's leftover). Expected: −1.2 MiB on Wikipedia | engine | XS | ME6 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME2, ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): not loading lavapipe beside a hardware device; atoms for repeated attribute values; lazy boxes and rules.
 
@@ -409,3 +410,22 @@ Waiting on the user: ME5 (25 MiB of pixels on GitHub, 10 on Wikipedia), and whet
 Expected 2.3 MiB on YouTube and 1.5 on GitHub; measured 2.3 and 3.0 (GitHub's 26 shadow roots have a rule set each, their scratch not in the estimate). jsfiddle's other 0.9 MiB is its images, not this change. A rule set is built as before and only forgets sooner, so no time was measured.
 
 **Gates:** `Test` (3,472), UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`.
+
+### ME11: recycled boxes drop unused side objects (2026-12-24)
+
+**What changed** (`layout/LayoutBox.cs`, `Reset`): a box made as a text or inline box that was another kind before drops its `BoxWork`, and as a text box its `BoxRare` too. A box made as the same kind again keeps what it has: an inline that turns atomic (an image) has a `BoxWork`, a control's text a `BoxRare` (its white-space), and dropping those at every layout allocated them again at every layout. The first version did, and `SelectTests.AnOpenListIsLaidOutPaintedAndHoveredWithoutAllocating` found 96 B a layout.
+
+**Tests.** `BoxRecyclingTests.ARecycledBoxDropsTheSideObjectsItsNewKindNeverUses`; `ResetLeavesEveryFieldAsANewBoxHasIt` runs for a block too, whose side objects are reset rather than dropped.
+
+**Measured.** The browser at 40 s, as for ME10:
+
+| Page | Layout before | after | Engine before | after |
+|---|---|---|---|---|
+| Wikipedia, World War II | 15.5 | 14.4 | 48.8 | 47.7 |
+| github.com | 1.7 | 1.6 | 54.7 | 55.3 |
+| youtube.com | 0.5 | 0.4 | 42.5 | 42.4 |
+| jsfiddle.net | 0.8 | 0.8 | 15.4 | 15.4 |
+
+On Wikipedia `BoxWork`s fall from 7,536 to 2,090 (1,354 → 375 KiB) and `BoxRare`s from 3,671 to 2,114 (344 → 198 KiB). GitHub's engine total moved by what its page had loaded (its rule sets), not by boxes. Layout allocates nothing more where a tree keeps its shape (the allocation tests); boxes that change kind allocate a side object when they become blocks again. Layout time was not measured.
+
+**Gates:** UiReferenceCheck (134 of 134), Html5Lib, Templates with `TemplatesRun`; `Test` passed all but Tech-Debt S129's stalled-viewer test, at a load average of 25; alone it passed two of three runs at 19.

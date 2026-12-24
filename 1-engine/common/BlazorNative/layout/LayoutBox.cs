@@ -120,7 +120,8 @@ namespace BlazorNative.Layout
     /// <summary>
     /// What only some boxes have (Memory-Plan.md ME6): a relatively positioned box's offsets, a sticky box's offset, a
     /// replaced box's image and sizes, a control's white-space, a table part's index and grid, a split inline, ellipses and a
-    /// transform's entry. Made on the first write of a value other than its default and kept by a recycled box.
+    /// transform's entry. Made on the first write of a value other than its default and kept by a recycled box until it
+    /// becomes a text box, few of which have one (Memory-Plan.md ME11).
     /// </summary>
     internal sealed class BoxRare
     {
@@ -149,7 +150,7 @@ namespace BlazorNative.Layout
     /// <summary>
     /// What a box's own layout leaves for the next look at it (Memory-Plan.md ME6): its memo, the margins collapsing through
     /// its edges, its content's block size and an out-of-flow box's static position. Made for boxes laid out or measured as
-    /// blocks, never for text or inline boxes, and kept by a recycled box.
+    /// blocks, never for text or inline boxes that stay such, and kept by a recycled box until it becomes one (Memory-Plan.md ME11).
     /// </summary>
     internal sealed class BoxWork
     {
@@ -215,6 +216,13 @@ namespace BlazorNative.Layout
             PaintFlags = 0;
             InkLeft = InkTop = InkRight = InkBottom = 0;
             TablePart = TablePart.None;
+            if (kind != _rentedKind && kind is (BoxKind.Text or BoxKind.Inline))
+            {
+                _work = null;
+                if (kind == BoxKind.Text)
+                    _rare = null;
+            }
+            _rentedKind = kind;
             _rare?.Reset();
             _work?.Reset();
         }
@@ -281,6 +289,10 @@ namespace BlazorNative.Layout
 
         private BoxRare _rare;
         private BoxWork _work;
+
+        // The kind the box was last made as: a box made as the same one again keeps its side objects, so an inline that turns
+        // atomic (an image) or a control's text allocates none at each layout.
+        private BoxKind _rentedKind;
 
         private BoxRare Rare => _rare ??= new BoxRare();
         private BoxWork Work => _work ??= new BoxWork();

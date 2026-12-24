@@ -21,18 +21,20 @@ public class BoxRecyclingTests
     /// Every field of a box, whatever its value (each set away from a new box's, every lazy list made and filled), is as a
     /// new box's after <see cref="LayoutBox.Reset"/>. Fields are found by reflection, so a field added and not reset fails here.
     /// </summary>
-    [Fact]
-    public void ResetLeavesEveryFieldAsANewBoxHasIt()
+    [Theory]
+    [InlineData(BoxKind.Text)]
+    [InlineData(BoxKind.Block)]
+    public void ResetLeavesEveryFieldAsANewBoxHasIt(BoxKind kind)
     {
         (Document document, _) = MarkupPage.Load(Markup);
         Element element = document.DocumentElement!;
         TextNode text = document.CreateText("x");
-        var fresh = new LayoutBox(BoxKind.Text, element, element.Style, text);
+        var fresh = new LayoutBox(kind, element, element.Style, text);
         var recycled = new LayoutBox(BoxKind.Block, null, null);
         recycled.Poison();
         foreach (BoxField field in BoxTreeDump.Fields)
             SetAway(recycled, field, field.Get(fresh));
-        recycled.Reset(BoxKind.Text, element, element.Style, text);
+        recycled.Reset(kind, element, element.Style, text);
         foreach (BoxField field in BoxTreeDump.Fields)
         {
             object expected = field.Get(fresh), actual = field.Get(recycled);
@@ -160,6 +162,25 @@ public class BoxRecyclingTests
         {
             foreach (string side in new[] { "_rare", "_work", "_children" })
                 Assert.Null(typeof(LayoutBox).GetField(side, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text));
+        }
+    }
+
+    /// <summary>
+    /// A box that was a block and is now a text or inline box drops the block's work, and a text box the rare fields too
+    /// (Memory-Plan.md ME11): in a browser boxes change roles between layouts.
+    /// </summary>
+    [Fact]
+    public void ARecycledBoxDropsTheSideObjectsItsNewKindNeverUses()
+    {
+        foreach ((BoxKind kind, bool rare, bool work) in new[] { (BoxKind.Block, true, true), (BoxKind.Inline, true, false), (BoxKind.Text, false, false) })
+        {
+            var box = new LayoutBox(BoxKind.Block, null, null);
+            box.Poison();
+            box.Reset(kind, null, null, null);
+            Assert.Equal(rare, Side("_rare") != null);
+            Assert.Equal(work, Side("_work") != null);
+
+            object Side(string name) => typeof(LayoutBox).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(box);
         }
     }
 
