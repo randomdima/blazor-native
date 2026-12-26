@@ -121,7 +121,7 @@ namespace BlazorNative.Vulkan
 
     /// <summary>
     /// A frame's time on the GPU (Performance-Plan.md P12), in milliseconds: from its first command to the render pass
-    /// cleared (with any atlas upload before it), and from there to the last draw done.
+    /// cleared (with any upload of masks and images before it), and from there to the last draw done.
     /// </summary>
     public readonly record struct GpuFrameTime(double Clear, double Draws)
     {
@@ -549,7 +549,7 @@ namespace BlazorNative.Vulkan
             GlyphsLeftOut = _glyphs.LeftOut - leftOut;
             (_builtGeneration, _pageChanged, _frameChanged) = (generation, false, false);
             (_builtList, _builtPainted, _builtTransformsRewritten) = (_list, _list?.Painted ?? 0, _list?.TransformsRewritten ?? 0);
-            UploadImages();
+            FindImages();
             Version++;
 
             static void Truncate<T>(List<T> list, int count) => list.RemoveRange(count, list.Count - count);
@@ -1057,16 +1057,15 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>
-        /// Uploads the images the list draws that are not on the GPU yet, and waits: once per image, as it is first
-        /// shown; it stays until the store releases it (<see cref="FreeReleased"/>). Live images are noted instead, uploaded by
-        /// each frame recorded whose source has a newer frame (<see cref="UploadLive"/>); those no longer drawn and no
-        /// longer registered are retired.
+        /// Notes the images the batches draw that are not on the GPU yet, for the next frame recorded to upload
+        /// (<see cref="UploadImages"/>), and the live images, uploaded by each frame recorded whose source has a newer frame
+        /// (<see cref="UploadLive"/>); live ones no longer drawn and no longer registered are retired.
         /// </summary>
-        private void UploadImages()
+        private void FindImages()
         {
             if (_images != null && (_images.TakeReleased(_releasedImages) | TakeDropped()))
                 RetireReleased();
-            List<int> missing = null;
+            _missingImages.Clear();
             _liveDrawn.Clear();
             foreach (Batch batch in _batches)
             {
@@ -1077,27 +1076,63 @@ namespace BlazorNative.Vulkan
                     if (!_liveDrawn.Contains(batch.Texture))
                         _liveDrawn.Add(batch.Texture);
                 }
-                else if (_images[batch.Texture].Rgba.Length > 0 && !_textures.ContainsKey(batch.Texture) && !(missing?.Contains(batch.Texture) ?? false))
-                    (missing ??= new List<int>()).Add(batch.Texture);
+                else if (_images[batch.Texture].Rgba.Length > 0 && !_textures.ContainsKey(batch.Texture) && !_missingImages.Contains(batch.Texture))
+                    _missingImages.Add(batch.Texture);
             }
             if (_live.Count > _liveDrawn.Count)
                 RetireLive();
-            if (missing == null)
-                return;
+        }
+
+        private const ulong MaxSharedStaging = 256 * 1024;
+
+        // Images the batches draw that no frame has uploaded yet (ids), and staging too large to keep, with the frame that copies from it.
+        private readonly List<int> _missingImages = new List<int>();
+        private readonly List<(GpuBuffer Buffer, int Frame)> _retiredStaging = new List<(GpuBuffer, int)>();
+
+        /// <summary>Images uploaded since the renderer was made: what tests count.</summary>
+        internal int ImageUploads { get; private set; }
+
+        /// <summary>Large uploads' staging not yet freed (for tests).</summary>
+        internal int RetiredStagingCount => _retiredStaging.Count;
+
+        /// <summary>
+        /// Records, before the frame's render pass, the upload of the images it is the first to draw: once per image, which
+        /// stays until the store releases it (<see cref="FreeReleased"/>). Their pixels are read only now, so an image released
+        /// or dropped since the instances were built is left out, as one without pixels is.
+        /// </summary>
+        /// <remarks>
+        /// Small uploads share the slot's staging with the live images'. A larger one's is its own, freed once the GPU finished
+        /// the frame: a page's first images would otherwise stay in the slot of a page that draws no more.
+        /// </remarks>
+        private void UploadImages(VkCommandBuffer commands, int slotIndex)
+        {
             ulong bytes = 0;
-            foreach (int id in missing)
+            foreach (int id in _missingImages)
                 bytes += (ulong)_images[id].Rgba.Length;
-            using GpuBuffer staging = _gpu.CreateBuffer(bytes, hostVisible: true, VkBufferUsageFlags.TransferSrc);
-            using CommandRecorder recorder = _gpu.CreateRecorder();
-            recorder.Begin();
+            if (bytes == 0)
+            {
+                _missingImages.Clear();
+                return;
+            }
+            GpuBuffer staging;
             ulong offset = 0;
-            foreach (int id in missing)
+            if (bytes <= MaxSharedStaging)
+                staging = _liveStaging[slotIndex].Take(_gpu, bytes, out offset);
+            else
+            {
+                staging = _gpu.CreateBuffer(bytes, hostVisible: true, VkBufferUsageFlags.TransferSrc);
+                _retiredStaging.Add((staging, _frame));
+            }
+            foreach (int id in _missingImages)
             {
                 Images.DecodedImage decoded = _images[id];
+                if (decoded.Rgba.Length == 0)
+                    continue;
                 var image = new GpuImage(_gpu, new VkExtent2D(decoded.Width, decoded.Height), VkFormat.R8G8B8A8Unorm,
                     VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst, VkImageAspectFlags.Color);
+                _textures[id] = (image, TextureSet(image));
                 Premultiply(decoded.Rgba, new Span<byte>(staging.Mapped + offset, decoded.Rgba.Length));
-                Barriers.Image(_gpu, recorder.Buffer, image.Image, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal,
+                Barriers.Image(_gpu, commands, image.Image, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal,
                     VkPipelineStageFlags2.None, VkAccessFlags2.None, VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite);
                 var region = new VkBufferImageCopy
                 {
@@ -1105,14 +1140,13 @@ namespace BlazorNative.Vulkan
                     imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
                     imageExtent = new VkExtent3D(decoded.Width, decoded.Height, 1),
                 };
-                _gpu.Api.vkCmdCopyBufferToImage(recorder.Buffer, staging.Buffer, image.Image, VkImageLayout.TransferDstOptimal, 1, &region);
-                Barriers.Image(_gpu, recorder.Buffer, image.Image, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal,
+                _gpu.Api.vkCmdCopyBufferToImage(commands, staging.Buffer, image.Image, VkImageLayout.TransferDstOptimal, 1, &region);
+                Barriers.Image(_gpu, commands, image.Image, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal,
                     VkPipelineStageFlags2.Copy, VkAccessFlags2.TransferWrite, VkPipelineStageFlags2.FragmentShader, VkAccessFlags2.ShaderSampledRead);
                 offset += (ulong)decoded.Rgba.Length;
-                _textures[id] = (image, TextureSet(image));
+                ImageUploads++;
             }
-            recorder.End();
-            recorder.SubmitAndWait();
+            _missingImages.Clear();
         }
 
         /// <summary>A straight RGBA colour (0xRRGGBBAA) premultiplied, rounded as <see cref="Premultiply"/> rounds texels.</summary>
@@ -1199,9 +1233,9 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>
-        /// A frame slot's staging for every live image it uploads, one after another in shared buffers (Memory-Plan.md ME14):
-        /// a buffer an image and slot held 64 KiB for each of a page's icons. They go once they are more than four times
-        /// what the slot's last frames took, as the instance lists do.
+        /// A frame slot's staging for every live image it uploads, and small static ones, one after another in shared
+        /// buffers (Memory-Plan.md ME14): a buffer an image and slot held 64 KiB for each of a page's icons. They go once
+        /// they are more than four times what the slot's last frames took, as the instance lists do.
         /// </summary>
         private sealed class LiveStaging
         {
@@ -1283,8 +1317,8 @@ namespace BlazorNative.Vulkan
         internal int GpuFramesTaken { get; private set; }
         internal int GpuFramesReleased { get; private set; }
 
-        /// <summary>Whether it holds GPU frames or textures it no longer shows, waiting for the frames that read them to finish.</summary>
-        internal bool WaitsForGpu => _held.Count > 0 || _retired.Count > 0;
+        /// <summary>Whether it holds GPU frames or textures it no longer shows, or staging, waiting for the frames that read them to finish.</summary>
+        internal bool WaitsForGpu => _held.Count > 0 || _retired.Count > 0 || _retiredStaging.Count > 0;
 
         /// <summary>The device the renderer draws with: GPU frames it samples (<see cref="Images.LiveGpuFrame"/>) are its handles'.</summary>
         public UiDevice Device { get; }
@@ -1315,16 +1349,16 @@ namespace BlazorNative.Vulkan
         }
 
         /// <summary>
-        /// Whether the renderer waits on the GPU for live images: a GPU frame whose fence has not signalled, or one it took
-        /// that waits for the frames that read it to finish before it is released. A host's loop then looks again within a
-        /// display interval (<see cref="LiveImagesChanged"/>, <see cref="UiScreen.CollectFinished"/>), though nothing else
-        /// changed.
+        /// Whether the renderer waits on the GPU for images: a live image's GPU frame whose fence has not signalled, or one it
+        /// took that waits for the frames that read it to finish before it is released, or a large upload's staging. A host's
+        /// loop then looks again within a display interval (<see cref="LiveImagesChanged"/>,
+        /// <see cref="UiScreen.CollectFinished"/>), though nothing else changed.
         /// </summary>
         public bool LiveImagesWaiting
         {
             get
             {
-                if (_held.Count > 0)
+                if (_held.Count > 0 || _retiredStaging.Count > 0)
                     return true;
                 foreach (int id in _liveDrawn)
                 {
@@ -1368,9 +1402,6 @@ namespace BlazorNative.Vulkan
         /// </summary>
         private void UploadLive(VkCommandBuffer commands, int slotIndex)
         {
-            ReleaseRetired();
-            ReleaseHeld();
-            _liveStaging[slotIndex].Begin();
             if (_liveDrawn.Count == 0)
                 return;
             LiveTarget target = _liveTarget ??= new LiveTarget(this);
@@ -1574,6 +1605,13 @@ namespace BlazorNative.Vulkan
                     _spareSets.Push(set);
                 _retired.RemoveAt(i);
             }
+            for (int i = _retiredStaging.Count - 1; i >= 0; i--)
+            {
+                if (_retiredStaging[i].Frame > Math.Max(_finished, _frame - Slots))
+                    continue;
+                _retiredStaging[i].Buffer.Dispose();
+                _retiredStaging.RemoveAt(i);
+            }
         }
 
         /// <summary>Every live texture and what was retired, freed at once, and every GPU frame taken released: the device is idle.</summary>
@@ -1590,6 +1628,10 @@ namespace BlazorNative.Vulkan
             ReleaseHeld();
             foreach ((GpuImage image, VkDescriptorSet _, int _) in _retired)
                 image?.Dispose();
+            foreach ((GpuBuffer staging, int _) in _retiredStaging)
+                staging.Dispose();
+            _retiredStaging.Clear();
+            _missingImages.Clear();
             _live.Clear();
             _liveDrawn.Clear();
             _retired.Clear();
@@ -1682,8 +1724,8 @@ namespace BlazorNative.Vulkan
         internal VkRenderPass RenderPass => _renderPass;
 
         /// <summary>
-        /// Records the frame into <paramref name="image"/> (from UNDEFINED, left as a colour attachment): atlas uploads, then the
-        /// batches. <paramref name="framebuffer"/> is the target's on <paramref name="view"/> for <see cref="RenderPass"/>, if any.
+        /// Records the frame into <paramref name="image"/> (from UNDEFINED, left as a colour attachment): uploads of
+        /// masks and images, then the batches. <paramref name="framebuffer"/> is the target's on <paramref name="view"/> for <see cref="RenderPass"/>, if any.
         /// Returns the frame's number, which its presenter gives <see cref="Finished"/> once the GPU finished it.
         /// </summary>
         /// <remarks>Its slot's frame before it, <see cref="Slots"/> frames back, has finished: presenters keep fewer in flight.</remarks>
@@ -1705,6 +1747,10 @@ namespace BlazorNative.Vulkan
             CollectionsMarshal.AsSpan(_stops).CopyTo(slot.Stops.As<StopInstance>());
             CollectionsMarshal.AsSpan(_glyphInstances).CopyTo(slot.Glyphs.As<GlyphInstance>());
             UploadAtlas(commands, slot);
+            ReleaseRetired();
+            ReleaseHeld();
+            _liveStaging[slotIndex].Begin();
+            UploadImages(commands, slotIndex);
             UploadLive(commands, slotIndex);
 
             Barriers.Image(_gpu, commands, image, VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal,
@@ -1758,7 +1804,7 @@ namespace BlazorNative.Vulkan
                     _gpu.Api.vkCmdPushConstants(commands, _layout, VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 16, frame);
                 }
                 if (batch.Kind == Kind.Image && !_textures.ContainsKey(batch.Texture))
-                    continue;                                   // a live image whose first GPU frame's fence has not signalled
+                    continue;                                   // without its pixels, or a live image whose first GPU frame's fence has not signalled
                 VkPipeline pipeline = Pipeline(batch.Kind, batch.Tests, batch.Kinds);
                 if (pipeline != bound)
                 {

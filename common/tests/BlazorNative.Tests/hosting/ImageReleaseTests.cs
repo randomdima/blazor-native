@@ -162,13 +162,16 @@ public sealed class ImageReleaseTests
         var port = new Pngs { Pages = { ["frame.html"] = """<!DOCTYPE html><html><body><img id="a" src="80x60/0.png"></body></html>""" } };
         UiPage page = Page(port, """<iframe id="f" src="frame.html" width="90" height="70"></iframe>""");
         using var renderer = new UiRenderer(device, page.Glyphs, page.Images);
+        using var target = new UiOffscreen(device, 100, 50);
         Show(page, renderer);
+        target.Render(renderer);
         DocumentView nested = page.View.Frames.ViewOf(page.Document.GetElementById("f")!)!;
         nested.Layout.Images!.Clock = () => _now;
         nested.Layout.Images.Follow(nested.Document, "frame.html", port, new Diagnostics());
         Assert.Equal(1, Held(page.Images));
         nested.Document.GetElementById("a")!.SetAttribute(KnownAtoms.Src, "80x60/1.png");
         Show(page, renderer);
+        target.Render(renderer);
         Assert.Equal(2, Held(page.Images));
         Idle(page, renderer);
         Assert.Equal(1, Held(page.Images));

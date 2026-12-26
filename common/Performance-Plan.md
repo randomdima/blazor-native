@@ -1,8 +1,8 @@
 # Blazor Native — Performance plan
 
-How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found, and a third, P17–P22, for styles that change on every pointer move (§1.3), and a fourth, P23–P28, for the size of the fragment shaders on small GPUs (§1.4).
+How the engine is brought back within its own performance rules (Design.md §1, §3.2, §3.3) and then made cheaper where the measurements say it matters: per frame first, then per change, then per load. Stages P0–P8, then a second round, P9–P16, from what P0–P8 left (§1.2) and what the second round found, and a third, P17–P22, for styles that change on every pointer move (§1.3), a fourth, P23–P28, for the size of the fragment shaders on small GPUs (§1.4), and P29 alone, for the UI thread's waits on the GPU (§1.5).
 
-**Status (2026-12-05): fourth round open** (P23–P28, Tech-Debt S124). The first three rounds are done (P0–P22, §9; P13 measured and not needed, P22 dropped), and after them Tech-Debt S56, S58, S60, S64, S80 and W23 were taken the same way (§9, their results). What is left from them is in Tech-Debt: S50 (damage-limited redraw), S51 (layout by dirty subtree), S56, S60, S80, S82 and W23.
+**Status (2026-12-26): fourth round open** (P23–P28, Tech-Debt S124; P28 is left); P29 is done. The first three rounds are done (P0–P22, §9; P13 measured and not needed, P22 dropped), and after them Tech-Debt S56, S58, S60, S64, S80 and W23 were taken the same way (§9, their results). What is left from them is in Tech-Debt: S50 (damage-limited redraw), S51 (layout by dirty subtree), S56, S60, S80, S82 and W23.
 
 ## 1. Starting point
 
@@ -142,6 +142,10 @@ Unfolded, as shipped, the module is 3,960 instructions in 612 blocks, with 146 d
 - **No pipeline cache.** `GraphicsPipelines` creates pipelines with `VkPipelineCache.Null`. P9 found no need on RADV (2–5 ms, Mesa keeps its own shader cache) or lavapipe (12–16 ms). On the PowerVR, compiling costs seconds at every launch.
 
 Two prototypes measured in `.tmp/shx/`, not yet checked against the references: one `borderPattern` call per `sidePaint`, with its arguments selected first (border 2,521 → 1,424), and one `ellipse` per `roundedBox` (fill 362 → 275, shadow 820 → 643). Together, all kinds 3,433 → 1,957 and 555 → 327 blocks. The `roundedBox` prototype picked the corner by the box's quadrant, which is wrong when one corner's radius exceeds half the box (radii of 80 and 20 on a 100 px side are valid CSS). The real change keeps today's first-corner-that-contains-p test and calls `ellipse` once.
+
+### 1.5 The browser's profile: the UI thread waits for each new image
+
+A profile of Speedometer 3.1 in the browser (2026-12-26, headless, RADV) found 1,602 of the UI thread's 41,643 busy samples (3.8%) in `UiRenderer.UploadImages`, nearly all of them waiting: each build of instances with an image not yet on the GPU made a staging buffer, a command pool and a fence, submitted the copy by itself and waited for it, 333 times in 983 frames, about 5 ms each. 1,490 of the samples were in the TodoMVC suites, whose items' icons are images. The canvas's and the inline SVGs' uploads were already recorded in the frame's own commands and waited for nothing.
 
 ## 2. Goal and success criteria
 
@@ -322,6 +326,11 @@ Each stage ends with the `Test` target green, its results in §9, Tech-Debt upda
   - The rectangle clip of an untransformed quad applied in the vertex shader (the quad shrunk to its clip) instead of `discard` per pixel. This also rasterizes less area.
   - Opaque boxes (opaque colour, opacity 1, no corners or rounded clip in the way) drawn without blending.
   - Whether opaque boxes also get a depth value per instance, so a tile-based GPU's hidden-surface removal shades only what is seen, is decided by the measurements. It changes the draw order and overlaps with S50's "fills wholly covered by a later opaque one".
+- **P29. New images are uploaded by the frame that draws them** (§1.5).
+  - The copy is recorded in the frame's command buffer before its render pass, as the atlas's and the live images' are: the build of instances submits nothing and waits for nothing.
+  - What the copy reads lives until the frame's fence says the GPU finished it, and an idle page keeps no large staging.
+  - An image released or dropped between the build and the frame (Memory-Plan ME12, ME15), a build no frame follows (a hidden window), another document and a lost device leave nothing stale.
+  - Gate: the uploads' tests on both Vulkan paths and under the validation layer; Speedometer's TodoMVC suites in the browser, alternated.
 
 **Later, outside this plan's stages:** damage-limited redraw and layers (S50), unless P12 asks for them; S43's typed cascade; sibling style sharing to skip matching (measured in P0, decided after P3); hit testing's per-region matrix inverse.
 
@@ -1351,3 +1360,24 @@ P21 shared style attributes by text, P19 evaluated var() inside math functions w
 - **Measured** in the browser, headless: the reduced page's timers run 1–5 ms after the frame in every case (`none:3 none:0 page:5 frame:1 …`); Speedometer's ES5 TodoMVC suite went from 455–465 ms an iteration to 198–255 ms and its Vue suite from 464 to 73–76 ms.
 - **Proof:** `PacingTests.QueuedWorkRunsWhileTheDisplayHasNotTakenTheLastFrame` (no queued work ran before); the suspended-window tests now count the queued work of hidden passes only.
 - **Gate:** `Test` 3,125 of 3,125; `Templates -p:TemplatesRun=true` 3 of 3; UiDemo headless drew its first frame in 577 ms and ran its five seconds. A consumer that set `UiPage.WhileSuspended` sets `WithoutFrame`; nothing here or in the browser did, and os.net's apps do not.
+
+**P29 result (done, 2026-12-26).** A new image is copied to the GPU by the first frame that draws it, and the UI thread waits for no upload.
+
+- **How.** `UiRenderer.FindImages` notes, after each build of instances, the images the batches draw that have no texture. `Record` makes their textures and records barrier, copy and barrier before the render pass (`UploadImages`), so the same submission's draws sample them; the pixels are premultiplied straight into the staging.
+- **Staging.** A frame's new images of up to 256 KiB in all share the slot's staging with the live images' (Memory-Plan ME14), so an icon costs no buffer, pool or fence. More than that gets a buffer of its own, freed once the frame's fence signalled (`Finished`), as retired textures are: in the slot it would stay for as long as the page draws nothing more. While one waits, `LiveImagesWaiting` has the host look again within a display interval, so an idle page frees it too.
+- **What comes between a build and its frame.** The pixels are read when the frame is recorded. An image the store released, or whose pixels it dropped, has none by then and is left out, as one without pixels is at the build. A build no frame follows uploads nothing: a hidden window's images reach the GPU only when it is drawn. `SetImages` and a new device start from no textures and no noted images, and the next build notes all it draws.
+- **Failures.** A failed upload (no memory) now fails inside the present, which reports it as `VulkanException`, where it left the build as an internal exception.
+- **Measured** in the browser (headless, RADV on a Radeon RX 9070 XT, both engines at 71857d3 apart from this change, alternated, one run at a time; the machine shared, load average 6–16):
+
+  | Speedometer 3.1 | Before | After |
+  |---|---|---|
+  | Four TodoMVC suites (JavaScript-ES5, React-Complex-DOM, Vue, jQuery), 10 iterations, 5 runs each | 5.61 (5.28–5.97) | 6.65 (6.30–6.93), +19% |
+  | — an iteration's time over the last five of ten | 686 ms (646–733) | 575 ms (535–627) |
+  | All suites, 2 runs each | 8.60 (8.56, 8.63) | 9.93 (9.66, 10.2), +15% |
+  | UI-thread samples in `UploadImages`, the four suites under EventPipe for 50 s, one run each | 445 of 13,384 busy (3.3%), 410 of them waiting | 10 of 12,612, none waiting |
+
+  The score gains more than the samples freed (3.3%), which the profile alone does not explain; that the waits fell inside the short timed steps is likely, not measured.
+- **The other waits on the frame's path** (counted in the same profile): the wait for the frame before (`OffscreenPresenter.WaitForFrame`; a swapchain's slot fence) is the pace of frames in flight, not an upload's. `vkDeviceWaitIdle` when the glyph atlas grows a layer count (`UploadAtlas`), when a document replaces another (`SetImages`) and when the swapchain is made anew are rare and did not show in the profile: Tech-Debt S193.
+- **Proof:** `ImageUploadTests` (9, lavapipe): on Vulkan 1.3's and 1.1's paths the build of four new images makes no submission and no wait, and their frame one of each, showing all four (the build made one of each before); 24 frames through a swapchain, two in flight, each the first to show another image, show their own; a large upload's staging is gone once its frame finished; builds never drawn upload nothing; pixels dropped before the frame leave out that image alone; another document's images. They and the image and live-image tests are clean under the Khronos validation layer with synchronization validation. `ImageReleaseTests.AFramesUnusedImageLeavesItsHostsStoreToo` counted textures of builds it never drew; it draws them now.
+- **Gate:** `Test` 3,527 of 3,527 (`LiveImageTests.AProducerThreadSetsFramesWhileTheUiThreadRenders` failed once in a later run of the image tests alone, Tech-Debt S126, and passed in the next); `UiReferenceCheck` 135 of 135 pages match; `Templates -p:TemplatesRun=true` 3 of 3. The browser against these packages: `Sites` passes; `Test` 507 of 509 and 508 of 509, the failures two its register knows as intermittent, passing three runs alone: `ViewTests.APageShowsInTheContentFrameOfAViewAndALinkInItNavigatesAndBackReturns` (its Tech-Debt B6; it failed the same way in a whole run on the engine without this change) and `CodeCacheTests.ModuleRunsTheSameFromItsImage` (J29, once).
+- **For a consumer:** no public member changed. os.net's device records the same copy for canvases and inline SVG today; this path has never run there (Tech-Debt S192).
