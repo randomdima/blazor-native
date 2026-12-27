@@ -225,7 +225,7 @@ namespace BlazorNative.Images
             (_released ??= new List<int>()).Add(id);
         }
 
-        /// <summary>For the renderer: moves the ids released since the last call (a gone canvas, an adoption forgotten, an image unused for a while) into <paramref name="ids"/>, whose textures it frees.</summary>
+        /// <summary>For the renderer: moves the ids released since the last call (a gone canvas or inline svg, a live image unregistered, an adoption forgotten, an image unused for a while) into <paramref name="ids"/>, whose textures it frees.</summary>
         public bool TakeReleased(List<int> ids)
         {
             if (_released is not { Count: > 0 } released)
@@ -348,10 +348,8 @@ namespace BlazorNative.Images
             }
             foreach (SvgScene scene in gone ?? [])
             {
-                int id = _sceneIds[scene];
-                _images[id] = new DecodedImage(0, 0, []);
-                _releases++;
-                _sceneIds.Remove(scene);
+                _sceneIds.Remove(scene, out int id);
+                Release(id);
             }
         }
 
@@ -377,7 +375,10 @@ namespace BlazorNative.Images
                         (gone ??= new List<LiveImage>()).Add(live);
                 }
                 foreach (LiveImage live in gone ?? [])
-                    _liveIds.Remove(live);
+                {
+                    _liveIds.Remove(live, out int id);
+                    Release(id);
+                }
                 _liveElements.RemoveWhere(e => !e.IsConnected);
                 foreach (Element element in _liveElements)
                     element.MarkDirty(NodeFlags.LayoutDirty | NodeFlags.PaintDirty);

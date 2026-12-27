@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME17. Results go in §9. **Status (2026-12-24):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME17 done (§9), ME15 in ME5's place; ME2 is the browser's and os.net's, not this plan's (§8).
+Stages ME1–ME18. Results go in §9. **Status (2026-12-26):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME18 done (§9), ME15 in ME5's place; ME2 is the browser's and os.net's, not this plan's (§8).
 
 ## 1. Problem
 
@@ -91,6 +91,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME15 | ME5 as decided (§8): an image has pixels, on the CPU and the GPU, only near the viewport; far from it, its size and its encoded bytes. Expected (counted in dumps): −20.8 MiB on GitHub, −8.6 on Wikipedia | engine | M | ME12 |
 | ME16 | A style sheet's response bytes go once it is parsed; a later reader takes the parsed sheet. Expected (counted in dumps): −4.3 MiB on YouTube, −2.6 on GitHub | engine | S | ME8 |
 | ME17 | The software Vulkan driver is not loaded where a GPU's is there; it stays the fallback, and what a test or a user asks for. Expected (the review's figure): −26 MB of RSS on this desktop | platforms, framework | S | — |
+| ME18 | The textures of inline svgs, canvases and unregistered live images go with them, and the frames' images with the last frame. From the browser's second profile (`blazor-native-browser`'s `docs/Memory-Plan.md`, its ME19 and §10, at `4eb3580`). Expected: −141 MiB managed and about −185 of video memory at Speedometer 3.1's end | engine | XS | ME12 |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): atoms for repeated attribute values; lazy boxes and rules.
 
@@ -619,3 +620,37 @@ The "Images" subsystem, where the tool files a response, falls by 4.3 MiB on You
 | github.com | 53.9 | 29.0 |
 | youtube.com | 38.9 | 34.7 |
 | jsfiddle.net | 14.5 | 14.2 |
+
+### ME18: gone drawings' textures (2026-12-26)
+
+The browser's second profile (its `docs/Memory-Plan.md` §10) counted, at the end of a Speedometer 3.1 run, 5,633 live images the renderer still held though their store had released their ids: 5,587 inline svgs and 46 canvases.
+
+**Why.** The renderer retired a live image's texture only once its source said it was not `Registered`, and only the `bn-live:` registry ever says so. An svg's scene and a canvas have none, so their textures, and through them the scene's or canvas's pixels, stayed until the document was replaced. A gone svg's id was not even reported released: `ForgetScenes` emptied it without telling the renderer.
+
+**What changed:**
+- **Released is released** (`ImageStore`, `UiRenderer.RetireReleased`): an svg no longer in the document and a `bn-live:` image unregistered release their ids as a canvas and an unused image do, and the renderer retires what it has under a released id, live or not. Its texture and descriptor set go once no frame in flight reads them, a GPU frame once its last read finished. The separate rule for live images (`RetireLive`) is gone, and with it a walk of every live texture at each build.
+- **Between the build and the frame** a live image may be released, as a static one may (P29): the frame then leaves it out, and the host's looks for changed or waiting live images pass it by.
+- **A page that draws no further frame** frees what its last build retired: `FreeReleased` returned early when nothing new was released.
+- **The last frame's images** (`DocumentFrames`): the host's store forgot what it had adopted only while composing, so when a page's last `iframe` went, that document's images stayed until another frame came. It forgets them now whether it composes or not.
+
+**With the stages before it.** ME12's grace period is not for drawings: a scene laid out again is drawn again from its elements, a canvas presents its bitmap, each under a new id. ME15 leaves live images alone. A tab or window not shown is not updated, so its drawings stay as its images do (Tech-Debt S137), and those that come and go before a frame is drawn get no texture. After a lost device the new renderer uploads what is shown.
+
+**Tests.** `LiveImageReleaseTests`, on lavapipe: 24 svgs and 24 canvases shown one after another hold at most four textures and none at the end; the same with frames in flight through a swapchain; a gone svg's pixels are collected; a frame's drawings leave its host's renderer, and all of them with the frame; drawings never drawn, one released between the build and the frame, a renderer made anew, and an unregistered live image. Nine of its ten cases fail without the change. Clean under the Khronos validation layer with synchronization validation.
+
+**Measured.** Speedometer 3.1's default run in the browser (`4eb3580`), headless on the RX 9070 XT, the two engines alternated twice; MiB at the end of the run:
+
+| | ME17's engine and P29 | ME18 |
+|---|---|---|
+| RSS | 1,024 and 1,004 | 751 and 787 |
+| RSS, mean of the run | 629 and 627 | 566 and 576 |
+| Video memory (`drm-memory-vram`) | 201 and 201 | 21 |
+| Live managed (one dump each) | 211 | 68 |
+| GC committed (the same dumps) | 464 | 228 |
+| Live textures the renderer holds | 5,640 | the page's own |
+| Score | 10.2 and 9.66 (±2.0, ±1.8) | 10.2 and 10.4 (±2.0) |
+
+The score does not move beyond its spread. Never run on os.net's device (Tech-Debt S194).
+
+**For consumers:** no public member was removed or changed its signature.
+
+**Gates:** `Test` (3,537, all passed; a first run at a load average of 9 failed Tech-Debt S129's stalled-viewer test alone), UiReferenceCheck (135 of 135), Templates with `TemplatesRun`; the browser's `Test` (512) and `Sites` against these packages.

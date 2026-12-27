@@ -211,6 +211,7 @@ namespace BlazorNative
             if (list.Frames.Count == 0 && !_composing)
             {
                 _shown.Clear();
+                ForgetLeftImages();
                 return host;
             }
             bool changed = false, composing = false;
@@ -238,7 +239,10 @@ namespace BlazorNative
             if (composing != _composing)
                 (_composing, changed) = (composing, true);
             if (!_composing)
+            {
+                ForgetLeftImages();                     // the last frame went: nothing composes again
                 return changed ? Larger(host, ViewChange.Repainted) : host;
+            }
             if (changed || Repainted())
             {
                 Compose();
@@ -249,8 +253,7 @@ namespace BlazorNative
                 RewriteTransforms();
                 return Larger(host, ViewChange.Transformed);
             }
-            if (_host.Layout.Images is { SourcesReleased: true } images)
-                ForgetLeftImages(images);               // a frame's store released what no list shows (ImageStore.ReleaseUnused)
+            ForgetLeftImages();                         // a frame's store released what no list shows (ImageStore.ReleaseUnused)
             return host;
         }
 
@@ -373,8 +376,7 @@ namespace BlazorNative
             long start = Stopwatch.GetTimestamp();
             DisplayList host = _host.List, target = _composed;
             ImageStore images = _host.Layout.Images ??= new ImageStore();
-            if (_viewsChanged || images.SourcesReleased)
-                ForgetLeftImages(images);
+            ForgetLeftImages();
             target.Clear();
             (target.Width, target.Height) = (host.Width, host.Height);
             target.Borders.AddRange(host.Borders);
@@ -420,10 +422,12 @@ namespace BlazorNative
         /// <summary>
         /// Has the host's store forget the images it adopted from documents no frame holds any more (left, removed or
         /// closed), and those a frame's store released (its own frames' left, its svgs and canvases gone); a frame hidden
-        /// but kept keeps its document's.
+        /// but kept keeps its document's. Nothing is done while no frame's view changed and none released any.
         /// </summary>
-        private void ForgetLeftImages(ImageStore images)
+        private void ForgetLeftImages()
         {
+            if (_host.Layout.Images is not { } images || !(_viewsChanged || images.SourcesReleased))
+                return;
             _viewsChanged = false;
             foreach (Frame frame in _frames.Values)
             {

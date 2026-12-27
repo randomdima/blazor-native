@@ -1059,7 +1059,7 @@ namespace BlazorNative.Vulkan
         /// <summary>
         /// Notes the images the batches draw that are not on the GPU yet, for the next frame recorded to upload
         /// (<see cref="UploadImages"/>), and the live images, uploaded by each frame recorded whose source has a newer frame
-        /// (<see cref="UploadLive"/>); live ones no longer drawn and no longer registered are retired.
+        /// (<see cref="UploadLive"/>).
         /// </summary>
         private void FindImages()
         {
@@ -1079,8 +1079,6 @@ namespace BlazorNative.Vulkan
                 else if (_images[batch.Texture].Rgba.Length > 0 && !_textures.ContainsKey(batch.Texture) && !_missingImages.Contains(batch.Texture))
                     _missingImages.Add(batch.Texture);
             }
-            if (_live.Count > _liveDrawn.Count)
-                RetireLive();
         }
 
         private const ulong MaxSharedStaging = 256 * 1024;
@@ -1333,7 +1331,8 @@ namespace BlazorNative.Vulkan
             {
                 foreach (int id in _liveDrawn)
                 {
-                    Images.LiveImage source = _images[id].Live;
+                    if (_images[id].Live is not { } source)
+                        continue;                               // released since the batches were built
                     _live.TryGetValue(id, out LiveTexture texture);
                     int pending = source.PendingGpuFrame(out Images.LiveGpuFrame frame);
                     if (pending != 0)
@@ -1362,7 +1361,7 @@ namespace BlazorNative.Vulkan
                     return true;
                 foreach (int id in _liveDrawn)
                 {
-                    if (_images[id].Live.PendingGpuFrame(out _) != 0)
+                    if (_images[id].Live is { } source && source.PendingGpuFrame(out _) != 0)
                         return true;
                 }
                 return false;
@@ -1408,8 +1407,10 @@ namespace BlazorNative.Vulkan
             target.Staging = _liveStaging[slotIndex];
             foreach (int id in _liveDrawn)
             {
+                if (_images[id].Live is not { } source)
+                    continue;                                   // released since the batches were built
                 if (!_live.TryGetValue(id, out LiveTexture texture))
-                    _live[id] = texture = new LiveTexture(_images[id].Live);
+                    _live[id] = texture = new LiveTexture(source);
                 if (!TakeGpuFrame(commands, id, texture) && !texture.Source.OnGpu)
                     UploadRows(commands, id, texture, target);
                 if (texture.OnGpu)
@@ -1519,41 +1520,20 @@ namespace BlazorNative.Vulkan
             _held.RemoveRange(kept, _held.Count - kept);
         }
 
-        /// <summary>Retires the textures of live images no longer drawn and no longer registered.</summary>
-        private void RetireLive()
-        {
-            List<int> gone = null;
-            foreach ((int id, LiveTexture texture) in _live)
-            {
-                if (!texture.Source.Registered && !_liveDrawn.Contains(id))
-                    (gone ??= new List<int>()).Add(id);
-            }
-            foreach (int id in gone ?? [])
-            {
-                LiveTexture texture = _live[id];
-                if (texture.OnGpu)
-                    Hold(texture);
-                Retire(texture.Image, texture.Set);
-                _live.Remove(id);
-                _textures.Remove(id);
-            }
-        }
-
         private readonly List<int> _releasedImages = new List<int>();
 
         /// <summary>The images on the GPU, those retired and not yet freed included (for tests).</summary>
         internal int TextureCount => _textures.Count + _retired.Count;
 
         /// <summary>
-        /// Frees the textures of images the store released since the last instances were built, at once where the GPU finished
+        /// Frees the textures of images the store released, at once where the GPU finished
         /// the frames that drew them: a host calls it each pass, for a page that draws no further frame.
         /// </summary>
         public void FreeReleased()
         {
-            if (_images == null || !(_images.TakeReleased(_releasedImages) | TakeDropped()))
-                return;
-            RetireReleased();
-            ReleaseRetired();
+            if (_images != null && (_images.TakeReleased(_releasedImages) | TakeDropped()))
+                RetireReleased();
+            ReleaseRetired();                                   // those the last build retired too
         }
 
         private int _pixelsDropped;
@@ -1574,12 +1554,22 @@ namespace BlazorNative.Vulkan
             return _releasedImages.Count > before;
         }
 
-        /// <summary>The textures of images the store released (<see cref="Images.ImageStore.TakeReleased"/>); a live one is <see cref="RetireLive"/>'s.</summary>
+        /// <summary>The textures of images the store released (<see cref="Images.ImageStore.TakeReleased"/>), live ones with the source they hold (Memory-Plan.md ME18).</summary>
         private void RetireReleased()
         {
             foreach (int id in _releasedImages)
             {
-                if (!_live.ContainsKey(id) && _textures.Remove(id, out (GpuImage Image, VkDescriptorSet Set) texture))
+                bool drawn = _textures.Remove(id, out (GpuImage Image, VkDescriptorSet Set) texture);
+                if (_live.Remove(id, out LiveTexture live))
+                {
+                    _liveDrawn.Remove(id);
+                    if (live.OnGpu)
+                    {
+                        Hold(live);                             // its set goes with the frame's view
+                        continue;
+                    }
+                }
+                if (drawn)
                     Retire(texture.Image, texture.Set);
             }
             _releasedImages.Clear();
