@@ -124,6 +124,7 @@ namespace BlazorNative.Layout
             long built = measured ? GC.GetAllocatedBytesForCurrentThread() : 0;
             Positioned.Begin();
             Flex.Begin();
+            GridItems.Begin();
             Inline.Begin();
             Block.Layout(Root, ViewportWidth, ViewportHeight);
             Positioned.LayoutDeferred();

@@ -1,6 +1,6 @@
 # Memory-Plan — what the engine keeps, and how to keep less
 
-Stages ME1–ME18. Results go in §9. **Status (2026-12-26):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME18 done (§9), ME15 in ME5's place; ME2 is the browser's and os.net's, not this plan's (§8).
+Stages ME1–ME19. Results go in §9. **Status (2026-12-27):** review done, its measurements in §9; the image store's adoption chains no longer keep frames' documents; ME1, ME3, ME4 and ME6–ME19 done (§9), ME15 in ME5's place; ME2 is the browser's and os.net's, not this plan's (§8).
 
 ## 1. Problem
 
@@ -92,6 +92,7 @@ Success criteria (measured as in §9, same pages, same build of the browser apar
 | ME16 | A style sheet's response bytes go once it is parsed; a later reader takes the parsed sheet. Expected (counted in dumps): −4.3 MiB on YouTube, −2.6 on GitHub | engine | S | ME8 |
 | ME17 | The software Vulkan driver is not loaded where a GPU's is there; it stays the fallback, and what a test or a user asks for. Expected (the review's figure): −26 MB of RSS on this desktop | platforms, framework | S | — |
 | ME18 | The textures of inline svgs, canvases and unregistered live images go with them, and the frames' images with the last frame. From the browser's second profile (`blazor-native-browser`'s `docs/Memory-Plan.md`, its ME19 and §10, at `4eb3580`). Expected: −141 MiB managed and about −185 of video memory at Speedometer 3.1's end | engine | XS | ME12 |
+| ME19 | An update of a page nobody touches allocates nothing of the engine's: grid layout works on scratch kept across passes, and what else an idle page's allocation ticks name goes. The engine's half of the browser's ME21 (`blazor-native-browser`'s `docs/Memory-Plan.md`, §10). Expected: a slower regrowth on pages that keep laying out | engine | S | — |
 
 ME2 to ME9 are independent of one another once ME1 is in. Order by measured return: ME5, ME3, ME4, then ME6, ME8, ME7, ME9. Not staged (§8): atoms for repeated attribute values; lazy boxes and rules.
 
@@ -654,3 +655,40 @@ The score does not move beyond its spread. Never run on os.net's device (Tech-De
 **For consumers:** no public member was removed or changed its signature.
 
 **Gates:** `Test` (3,537, all passed; a first run at a load average of 9 failed Tech-Debt S129's stalled-viewer test alone), UiReferenceCheck (135 of 135), Templates with `TemplatesRun`; the browser's `Test` (512) and `Sites` against these packages.
+
+### ME19: an update that finds nothing to do allocates nothing (2026-12-27)
+
+The browser's second profile (its `docs/Memory-Plan.md` §10) saw YouTube and jsfiddle allocate 5 to 10 MiB/s with nobody touching them, which regrows what a collection gave back. Most of that is the pages' script and the browser's bindings, its own ME21; this stage takes the engine's part.
+
+**Found** with allocation ticks (`GCAllocationTick`, one for each 100 KiB a heap allocates) over 20 s of a settled page, by the engine's method nearest the allocation:
+- **`GridLayout`** made its lists of tracks, items, sizes and placement anew for each grid and each time one was measured. It is what the profile saw on jsfiddle while an advertisement kept laying it out; none of this stage's runs of jsfiddle met that state, so it is measured on a page of its own below.
+- **`DocumentSheets.ElementsChanged`,** at every update, joined the texts of each `style` element that has none or several, to compare them with what was read: 0.16 to 0.21 MiB/s on YouTube.
+- **`ImageStore.ForgetScenes`,** at every update, made an empty list: `foreach (… in gone ?? [])` makes a `List` where `gone` is one. The mirror's guest did the same at each pass.
+- **`CssTokens`** went from 64 tokens to a chunk of 2,048 (80 KB) at the 65th, so a style attribute of that many, set by a script, left 82 KB each time: jsfiddle's editor blinks its cursor that way, 0.27 of its 0.41 MiB/s.
+
+**What changed:**
+- **`GridLayout`** works on a `Scratch`, one for each depth of grids in grids, kept across passes: tracks and items are structs in its lists, and the closures and sets of track sizing are gone. A pass that used less than a quarter of what a list holds gives the rest back at the next pass's start (ME6's rule), and nothing in it holds a box, an element or a style between containers. The columns of a grid measured for its min-content and max-content widths are placed once, not twice.
+- **A `style` element's texts** are compared with the text read piece by piece, without being joined; one without text is the empty string.
+- **The two loops** test for null.
+- **The first chunk of tokens** starts at 16 and doubles.
+- **The box tree builder's lists** are emptied after a build: a list for a depth the next tree does not reach held the boxes of the last, and a removed part of the document through them. A test here found it; inline layout's workers hold some the same way (Tech-Debt S195).
+
+**Geometry.** 3,000 generated pages of grids in grids (every sizing function, spans, areas, negative lines, dense and column flow, alignments, out-of-flow items) give the same boxes as before, all but 12: in those, a grid has more than 16 items that span tracks, and equal spans were taken in the order an unstable sort left them. They are taken in document order now, and with the old code's sort made stable all 3,000 are equal.
+
+**Tests.** `GridLayoutTests`: ten passes over a page of grids in grids allocate 0 bytes, the scratch holds nothing between passes, and after a grid of 800 items is removed it has room for 64 at most. `FrameTests.AnUpdateThatFindsNothingChangedAllocatesNothing`: 100 updates of a page with an svg, an empty `style` and one of two texts allocate 0 bytes, and a text changed, added or removed there is still seen.
+
+**Measured.** The browser (`4eb3580`), headless, ME18's engine and this one; MiB/s over 20 s:
+
+| Page | Engine before | after | All before | after |
+|---|---|---|---|---|
+| youtube.com (45 s) | 0.28, 0.29 | 0.00, 0.00 | 5.63, 5.66 | 5.34, 5.39 |
+| jsfiddle.net (40 s; before is ME17's engine and P29) | 0.28, 0.29, 0.29 | 0.10, 0.07 | 0.41, 0.39, 0.42 | 0.19, 0.21 |
+| 60 grids in a grid, a bar beside them resized by script each frame | 37.07 | 0.35 | 37.14 | 0.41 |
+
+The last page's 96 collections in 20 s became 3. What the engine still allocates on the last two is the parse of the `style` a script sets, a parser and its tokens each time.
+
+**What is left** on YouTube is script's and the bindings'. RSS was not compared: a slower climb is lost in what two loads of these pages differ by, and the browser's own half is the larger one.
+
+**For consumers:** no public member was removed or changed its signature. The path is managed code only, so os.net's device has nothing of its own to check.
+
+**Gates:** `Test` (3,540, all passed; a run before it, at a load average of 10, failed Tech-Debt S129's stalled-viewer test alone), UiReferenceCheck (135 of 135), Templates with `TemplatesRun`; the browser's `Sites` against these packages. The browser's `Test` failed one of its 512 in each of three whole runs, tests its register knows as intermittent: B6's twice (`Closed` expected, `Ended` found), W20's timer order once; both passed five runs alone. B6's is not this change's: with both engines run at once on the same two cores it failed 9 of 40 runs with the engine before ME18 and 6 of 40 with this one.

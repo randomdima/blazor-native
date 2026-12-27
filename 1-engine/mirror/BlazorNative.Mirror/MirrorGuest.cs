@@ -349,7 +349,9 @@ namespace BlazorNative.Mirror
                 if (mirror.Closed)
                     (closed ??= new List<int>()).Add(frame);
             }
-            foreach (int frame in closed ?? [])
+            if (closed == null)
+                return handled;
+            foreach (int frame in closed)
             {
                 if (_frames.Remove(frame, out MirrorGuest mirror))
                     mirror.Dispose();

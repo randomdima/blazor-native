@@ -204,8 +204,11 @@ namespace BlazorNative.Images
                 if (!kept.Contains(store))
                     (left ??= new List<ImageStore>()).Add(store);
             }
-            foreach (ImageStore store in left ?? [])
-                _adoptedFrom.Remove(store);
+            if (left != null)
+            {
+                foreach (ImageStore store in left)
+                    _adoptedFrom.Remove(store);
+            }
             foreach (ImageStore store in kept)
             {
                 if (_adoptedFrom.ContainsKey(store))
@@ -346,7 +349,9 @@ namespace BlazorNative.Images
                 if (!scene.Root.IsConnected)
                     (gone ??= new List<SvgScene>()).Add(scene);
             }
-            foreach (SvgScene scene in gone ?? [])
+            if (gone == null)
+                return;
+            foreach (SvgScene scene in gone)
             {
                 _sceneIds.Remove(scene, out int id);
                 Release(id);
@@ -374,10 +379,13 @@ namespace BlazorNative.Images
                     if (!live.Registered)
                         (gone ??= new List<LiveImage>()).Add(live);
                 }
-                foreach (LiveImage live in gone ?? [])
+                if (gone != null)
                 {
-                    _liveIds.Remove(live, out int id);
-                    Release(id);
+                    foreach (LiveImage live in gone)
+                    {
+                        _liveIds.Remove(live, out int id);
+                        Release(id);
+                    }
                 }
                 _liveElements.RemoveWhere(e => !e.IsConnected);
                 foreach (Element element in _liveElements)

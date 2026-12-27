@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using BlazorNative.Css;
 using BlazorNative.Style;
 
@@ -10,6 +11,10 @@ namespace BlazorNative.Layout
     /// their lines or auto-placed (§8.5), tracks sized by §12's algorithm (intrinsic contributions, maximised, flexible
     /// tracks expanded, auto tracks stretched), then each item laid out in its area and aligned in it.
     /// </summary>
+    /// <remarks>
+    /// A pass allocates nothing once warm (Memory-Plan.md ME19): what a container's layout works on is a <see cref="Scratch"/>,
+    /// one per depth of grids in grids, kept across passes.
+    /// </remarks>
     internal sealed class GridLayout(LayoutEngine engine)
     {
         private const int Infinite = int.MaxValue;
@@ -17,28 +22,122 @@ namespace BlazorNative.Layout
         /// <summary>A track's sizing function (§7.2): its minimum and maximum, a length-percentage, a keyword or a flex factor (a number).</summary>
         private readonly record struct TrackSize(CssValue Min, CssValue Max, int FitContent = -1);
 
-        private sealed class Track
+        private struct Track(TrackSize size)
         {
-            public TrackSize Size;
+            public readonly TrackSize Size = size;
             public int Base, Limit;
             public float Flex;
-            public bool Collapsed;
+            public bool Collapsed, Inflexible;
             public int Position;
         }
 
-        private sealed class GridItem
+        /// <summary>Lines along one axis: track indices, the end exclusive; not definite while an item waits to be auto-placed.</summary>
+        private readonly record struct Lines(int Start, int End, bool Definite)
         {
-            public LayoutBox Box;
-            public int Row, RowEnd, Column, ColumnEnd;      // track indices, end exclusive
-            public int MinWidth, MaxWidth, Height;          // outer contributions
+            public int Span => End - Start;
+
+            /// <summary>The same tracks counted from <paramref name="low"/>.</summary>
+            public Lines From(int low) => new Lines(Start - low, End - low, Definite);
         }
+
+        private struct GridItem(LayoutBox box)
+        {
+            public readonly LayoutBox Box = box;
+            public Lines Rows, Columns;
+            public int MinWidth, MaxWidth, Height;          // outer contributions
+
+            public readonly Lines Along(bool columns) => columns ? Columns : Rows;
+            public readonly int Min(bool columns) => columns ? MinWidth : Height;
+            public readonly int Max(bool columns, bool minContent) => !columns ? Height : minContent ? MinWidth : MaxWidth;
+        }
+
+        private readonly record struct Area(int Row, int RowEnd, int Column, int ColumnEnd);
+
+        /// <summary>What one container's layout works on.</summary>
+        private sealed class Scratch
+        {
+            private const int Kept = 64;
+
+            public readonly List<GridItem> Items = new List<GridItem>();
+            public readonly List<Track> Columns = new List<Track>(), Rows = new List<Track>();
+            public readonly List<TrackSize> ExplicitColumns = new List<TrackSize>(), ExplicitRows = new List<TrackSize>(), Auto = new List<TrackSize>();
+            public readonly Dictionary<int, Area> Areas = new Dictionary<int, Area>();
+            public readonly HashSet<(int Line, int Major)> Occupied = new HashSet<(int, int)>();
+            public readonly Dictionary<int, int> LineCursors = new Dictionary<int, int>();
+            public readonly List<long> Spanning = new List<long>();     // span above item index, so sorting them is stable
+
+            private int _mostItems, _mostTracks, _mostOccupied;         // since the last Trim
+
+            /// <summary>Empties it, so that it holds no box and no style's value between passes.</summary>
+            public void Clear()
+            {
+                _mostItems = Math.Max(_mostItems, Items.Count);
+                _mostTracks = Math.Max(_mostTracks, Math.Max(Columns.Count, Rows.Count));
+                _mostOccupied = Math.Max(_mostOccupied, Occupied.Count);
+                Items.Clear();
+                Columns.Clear();
+                Rows.Clear();
+                ExplicitColumns.Clear();
+                ExplicitRows.Clear();
+                Auto.Clear();
+                Areas.Clear();
+                Occupied.Clear();
+                LineCursors.Clear();
+                Spanning.Clear();
+            }
+
+            /// <summary>Gives back what is more than four times what the last pass used, as boxes do (Memory-Plan.md ME6).</summary>
+            public void Trim()
+            {
+                Trim(Items, _mostItems);
+                Trim(Spanning, _mostItems);
+                Trim(Columns, _mostTracks);
+                Trim(Rows, _mostTracks);
+                Trim(ExplicitColumns, _mostTracks);
+                Trim(ExplicitRows, _mostTracks);
+                Trim(Auto, _mostTracks);
+                if (Occupied.Capacity > 4 * _mostOccupied + Kept)
+                    Occupied.TrimExcess(2 * _mostOccupied);
+                if (LineCursors.Capacity > 4 * _mostTracks + Kept)
+                    LineCursors.TrimExcess(2 * _mostTracks);
+                (_mostItems, _mostTracks, _mostOccupied) = (0, 0, 0);
+            }
+
+            private static void Trim<T>(List<T> list, int most)
+            {
+                if (list.Capacity > 4 * most + Kept)
+                    list.Capacity = 2 * most;
+            }
+        }
+
+        // One per depth: laying out or measuring an item reaches the grids inside it while its container's is in use.
+        private readonly List<Scratch> _scratch = new List<Scratch>();
+        private int _depth;
+
+        /// <summary>At a pass's start: whatever an exception left in use is given back, and what the last pass did not need trimmed.</summary>
+        public void Begin()
+        {
+            while (_depth > 0)
+                Return();
+            foreach (Scratch scratch in _scratch)
+                scratch.Trim();
+        }
+
+        private Scratch Rent()
+        {
+            if (_depth == _scratch.Count)
+                _scratch.Add(new Scratch());
+            return _scratch[_depth++];
+        }
+
+        private void Return() => _scratch[--_depth].Clear();
 
         /// <summary>Lays out <paramref name="container"/>'s items in a content box <paramref name="contentWidth"/> wide (and <paramref name="definiteHeight"/> high, or -1); returns the content height.</summary>
         public int Layout(LayoutBox container, int contentWidth, int definiteHeight)
         {
             ComputedStyle style = container.Style;
             int columnGap = Gap(style.ColumnGap, contentWidth), rowGap = Gap(style.RowGap, definiteHeight);
-            var items = new List<GridItem>();
+            Scratch scratch = Rent();
             foreach (LayoutBox child in container.Children)
             {
                 if (PositionedLayout.IsOutOfFlow(child))
@@ -48,41 +147,44 @@ namespace BlazorNative.Layout
                     engine.Positioned.Defer(child);
                     continue;
                 }
-                items.Add(new GridItem { Box = child });
+                scratch.Items.Add(new GridItem(child));
             }
-            (List<Track> columns, List<Track> rows) = Place(container, items, contentWidth, definiteHeight, columnGap, rowGap);
+            Place(container, scratch, contentWidth, definiteHeight, columnGap, rowGap);
+            Span<GridItem> items = CollectionsMarshal.AsSpan(scratch.Items);
+            Span<Track> columns = CollectionsMarshal.AsSpan(scratch.Columns), rows = CollectionsMarshal.AsSpan(scratch.Rows);
 
-            foreach (GridItem item in items)
+            foreach (ref GridItem item in items)
                 (item.MinWidth, item.MaxWidth) = engine.Block.OuterIntrinsicWidths(item.Box);
-            SizeTracks(columns, items, contentWidth, columnGap, columnsAxis: true, minContent: false, style.JustifyContent.Keyword);
+            SizeTracks(columns, items, scratch.Spanning, contentWidth, columnGap, columnsAxis: true, minContent: false, style.JustifyContent.Keyword);
             Positions(columns, columnGap, contentWidth, style.JustifyContent.Keyword);
 
             // Rows: each item's height laid out at the width its columns give it.
-            foreach (GridItem item in items)
+            foreach (ref GridItem item in items)
             {
-                int areaWidth = Span(columns, item.Column, item.ColumnEnd, columnGap);
+                int areaWidth = SizeOf(columns, item.Columns);
                 int width = ItemWidth(item.Box, areaWidth, style);
                 engine.Block.LayoutAt(item.Box, width, -1, areaWidth, -1, sizing: true);
                 item.Height = item.Box.MarginTop + item.Box.Height + item.Box.MarginBottom;
             }
-            SizeTracks(rows, items, definiteHeight, rowGap, columnsAxis: false, minContent: false, style.AlignContent.Keyword);
+            SizeTracks(rows, items, scratch.Spanning, definiteHeight, rowGap, columnsAxis: false, minContent: false, style.AlignContent.Keyword);
             int height = Total(rows, rowGap);
             Positions(rows, rowGap, definiteHeight >= 0 ? definiteHeight : height, style.AlignContent.Keyword);
 
             container.FirstBaseline = container.LastBaseline = -1;
-            foreach (GridItem item in items)
+            foreach (ref GridItem item in items)
             {
                 LayoutBox box = item.Box;
-                int areaWidth = Span(columns, item.Column, item.ColumnEnd, columnGap);
-                int areaHeight = Span(rows, item.Row, item.RowEnd, rowGap);
+                int areaWidth = SizeOf(columns, item.Columns);
+                int areaHeight = SizeOf(rows, item.Rows);
                 int width = ItemWidth(box, areaWidth, style);
                 int forced = Stretches(box, style, vertical: true) ? Math.Max(0, areaHeight - box.MarginTop - box.MarginBottom) : -1;
                 engine.Block.LayoutAt(box, width, forced, areaWidth, areaHeight);
-                box.X = container.ContentLeft + columns[item.Column].Position + Offset(box, style, areaWidth, vertical: false);
-                box.Y = container.ContentTop + rows[item.Row].Position + Offset(box, style, areaHeight, vertical: true);
-                if (container.FirstBaseline < 0 && item.Row == 0 && box.FirstBaseline >= 0)
+                box.X = container.ContentLeft + columns[item.Columns.Start].Position + Offset(box, style, areaWidth, vertical: false);
+                box.Y = container.ContentTop + rows[item.Rows.Start].Position + Offset(box, style, areaHeight, vertical: true);
+                if (container.FirstBaseline < 0 && item.Rows.Start == 0 && box.FirstBaseline >= 0)
                     container.FirstBaseline = container.LastBaseline = box.Y + box.FirstBaseline;
             }
+            Return();
             return height;
         }
 
@@ -91,68 +193,70 @@ namespace BlazorNative.Layout
         {
             ComputedStyle style = container.Style;
             int columnGap = Gap(style.ColumnGap, -1);
-            var items = new List<GridItem>();
+            Scratch scratch = Rent();
             foreach (LayoutBox child in container.Children)
             {
                 if (!PositionedLayout.IsOutOfFlow(child))
-                    items.Add(new GridItem { Box = child });
+                    scratch.Items.Add(new GridItem(child));
             }
-            foreach (GridItem item in items)
+            Place(container, scratch, -1, -1, columnGap, 0);
+            Span<GridItem> items = CollectionsMarshal.AsSpan(scratch.Items);
+            Span<Track> columns = CollectionsMarshal.AsSpan(scratch.Columns);
+            foreach (ref GridItem item in items)
                 (item.MinWidth, item.MaxWidth) = engine.Block.OuterIntrinsicWidths(item.Box);
-            (List<Track> columns, _) = Place(container, items, -1, -1, columnGap, 0);
-            SizeTracks(columns, items, -1, columnGap, columnsAxis: true, minContent: true, CssKeywords.Normal);
+            SizeTracks(columns, items, scratch.Spanning, -1, columnGap, columnsAxis: true, minContent: true, CssKeywords.Normal);
             int min = Total(columns, columnGap);
-            (columns, _) = Place(container, items, -1, -1, columnGap, 0);
-            SizeTracks(columns, items, -1, columnGap, columnsAxis: true, minContent: false, CssKeywords.Normal);
-            return (min, Total(columns, columnGap));
+            SizeTracks(columns, items, scratch.Spanning, -1, columnGap, columnsAxis: true, minContent: false, CssKeywords.Normal);
+            int max = Total(columns, columnGap);
+            Return();
+            return (min, max);
         }
 
         private static int Gap(CompactValue gap, int basis) => BlockLayout.Resolve(gap, basis) ?? 0;
 
         // ---- the explicit grid and placement (§7, §8) ----
 
-        /// <summary>Places the items and returns the tracks of the implicit grid, explicit ones first in each axis (after any implicit ones before line 1).</summary>
-        private (List<Track> Columns, List<Track> Rows) Place(LayoutBox container, List<GridItem> items, int width, int height, int columnGap, int rowGap)
+        /// <summary>Places the scratch's items and makes the tracks of the implicit grid, explicit ones first in each axis (after any implicit ones before line 1).</summary>
+        private static void Place(LayoutBox container, Scratch scratch, int width, int height, int columnGap, int rowGap)
         {
             ComputedStyle style = container.Style;
-            var areas = Areas(style.GridTemplateAreas, out int areaRows, out int areaColumns);
-            List<TrackSize> explicitColumns = Expand(style.GridTemplateColumns, width, columnGap, out int autoFitColumns, out int repeatColumnsAt);
-            List<TrackSize> explicitRows = Expand(style.GridTemplateRows, height, rowGap, out int autoFitRows, out int repeatRowsAt);
-            int columnCount = Math.Max(explicitColumns.Count, areaColumns), rowCount = Math.Max(explicitRows.Count, areaRows);
+            FindAreas(style.GridTemplateAreas, scratch.Areas, out int areaRows, out int areaColumns);
+            Expand(style.GridTemplateColumns, width, columnGap, scratch.ExplicitColumns, out int autoFitColumns, out int repeatColumnsAt);
+            Expand(style.GridTemplateRows, height, rowGap, scratch.ExplicitRows, out int autoFitRows, out int repeatRowsAt);
+            int columnCount = Math.Max(scratch.ExplicitColumns.Count, areaColumns), rowCount = Math.Max(scratch.ExplicitRows.Count, areaRows);
+            Span<GridItem> items = CollectionsMarshal.AsSpan(scratch.Items);
 
             // Lines resolved to track indices relative to the explicit grid; negative indices are implicit tracks before it.
-            var columnsOf = new (int Start, int End, bool Definite)[items.Count];
-            var rowsOf = new (int Start, int End, bool Definite)[items.Count];
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                LayoutBox box = items[i].Box;
+                LayoutBox box = item.Box;
                 bool element = box.Element != null;
-                columnsOf[i] = Lines(element ? box.Style.GridColumnStart : default, element ? box.Style.GridColumnEnd : default, columnCount, areas, columns: true);
-                rowsOf[i] = Lines(element ? box.Style.GridRowStart : default, element ? box.Style.GridRowEnd : default, rowCount, areas, columns: false);
+                item.Columns = LinesOf(element ? box.Style.GridColumnStart : default, element ? box.Style.GridColumnEnd : default, columnCount, scratch.Areas, columns: true);
+                item.Rows = LinesOf(element ? box.Style.GridRowStart : default, element ? box.Style.GridRowEnd : default, rowCount, scratch.Areas, columns: false);
             }
             int lowColumn = 0, lowRow = 0, highColumn = columnCount, highRow = rowCount;
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                if (columnsOf[i].Definite)
-                    (lowColumn, highColumn) = (Math.Min(lowColumn, columnsOf[i].Start), Math.Max(highColumn, columnsOf[i].End));
+                if (item.Columns.Definite)
+                    (lowColumn, highColumn) = (Math.Min(lowColumn, item.Columns.Start), Math.Max(highColumn, item.Columns.End));
                 else
-                    highColumn = Math.Max(highColumn, columnsOf[i].End - columnsOf[i].Start);
-                if (rowsOf[i].Definite)
-                    (lowRow, highRow) = (Math.Min(lowRow, rowsOf[i].Start), Math.Max(highRow, rowsOf[i].End));
+                    highColumn = Math.Max(highColumn, item.Columns.Span);
+                if (item.Rows.Definite)
+                    (lowRow, highRow) = (Math.Min(lowRow, item.Rows.Start), Math.Max(highRow, item.Rows.End));
                 else
-                    highRow = Math.Max(highRow, rowsOf[i].End - rowsOf[i].Start);
+                    highRow = Math.Max(highRow, item.Rows.Span);
             }
 
             bool columnFlow = style.GridAutoFlow.Keyword == CssKeywords.Column
                               || style.GridAutoFlow.Data is ValueList { Items: [{ Keyword: CssKeywords.Column }, ..] };
-            bool dense = style.GridAutoFlow.Data is ValueList flow && Array.Exists(flow.Items, v => v.IsKeyword(CssKeywords.Dense));
+            bool dense = style.GridAutoFlow.Data is ValueList flow && Array.Exists(flow.Items, static v => v.IsKeyword(CssKeywords.Dense));
             // Work in the flow's axes: "major" is the axis the cursor moves along within a line (columns for row flow).
-            var occupied = new HashSet<(int Line, int Major)>();
+            HashSet<(int Line, int Major)> occupied = scratch.Occupied;
             int majorLow = columnFlow ? lowRow : lowColumn, majorHigh = columnFlow ? highRow : highColumn;
-            void Occupy(int line, int lineEnd, int major, int majorEnd)
+            void Occupy(Lines line, Lines major)
             {
-                for (int l = line; l < lineEnd; l++)
-                    for (int m = major; m < majorEnd; m++)
+                for (int l = line.Start; l < line.End; l++)
+                    for (int m = major.Start; m < major.End; m++)
                         occupied.Add((l, m));
             }
             bool Free(int line, int lineEnd, int major, int majorEnd)
@@ -163,47 +267,47 @@ namespace BlazorNative.Layout
                             return false;
                 return true;
             }
-            ref (int Start, int End, bool Definite) MajorOf(int i) => ref columnFlow ? ref rowsOf[i] : ref columnsOf[i];
-            ref (int Start, int End, bool Definite) LineOf(int i) => ref columnFlow ? ref columnsOf[i] : ref rowsOf[i];
+            static ref Lines MajorOf(ref GridItem item, bool columnFlow) => ref columnFlow ? ref item.Rows : ref item.Columns;
+            static ref Lines LineOf(ref GridItem item, bool columnFlow) => ref columnFlow ? ref item.Columns : ref item.Rows;
 
             // §8.5 step 1: items with both positions definite; step 2: those locked to a line.
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                if (MajorOf(i).Definite && LineOf(i).Definite)
-                    Occupy(LineOf(i).Start, LineOf(i).End, MajorOf(i).Start, MajorOf(i).End);
+                if (item.Rows.Definite && item.Columns.Definite)
+                    Occupy(LineOf(ref item, columnFlow), MajorOf(ref item, columnFlow));
             }
-            var lineCursors = new Dictionary<int, int>();
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                if (MajorOf(i).Definite || !LineOf(i).Definite)
+                ref Lines major = ref MajorOf(ref item, columnFlow);
+                Lines line = LineOf(ref item, columnFlow);
+                if (major.Definite || !line.Definite)
                     continue;
-                int span = MajorOf(i).End - MajorOf(i).Start;
-                int line = LineOf(i).Start, lineEnd = LineOf(i).End;
-                int major = dense ? majorLow : lineCursors.GetValueOrDefault(line, majorLow);
-                while (!Free(line, lineEnd, major, major + span))
-                    major++;
-                MajorOf(i) = (major, major + span, true);
-                majorHigh = Math.Max(majorHigh, major + span);
-                Occupy(line, lineEnd, major, major + span);
-                lineCursors[line] = major + span;
+                int span = major.Span;
+                int at = dense ? majorLow : scratch.LineCursors.GetValueOrDefault(line.Start, majorLow);
+                while (!Free(line.Start, line.End, at, at + span))
+                    at++;
+                major = new Lines(at, at + span, true);
+                majorHigh = Math.Max(majorHigh, at + span);
+                Occupy(line, major);
+                scratch.LineCursors[line.Start] = at + span;
             }
             // Steps 3 and 4: the rest by the cursor, wrapping at the implicit grid's end in the major axis.
             int cursorLine = columnFlow ? lowColumn : lowRow, cursorMajor = majorLow;
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                if (LineOf(i).Definite)
+                ref Lines major = ref MajorOf(ref item, columnFlow);
+                ref Lines line = ref LineOf(ref item, columnFlow);
+                if (line.Definite)
                     continue;
-                int lineSpan = LineOf(i).End - LineOf(i).Start, majorSpan = MajorOf(i).End - MajorOf(i).Start;
+                int lineSpan = line.Span, majorSpan = major.Span;
                 if (dense)
                     (cursorLine, cursorMajor) = (columnFlow ? lowColumn : lowRow, majorLow);
-                if (MajorOf(i).Definite)
+                if (major.Definite)
                 {
-                    int major = MajorOf(i).Start;
-                    if (!dense && major < cursorMajor)
+                    if (!dense && major.Start < cursorMajor)
                         cursorLine++;
-                    while (!Free(cursorLine, cursorLine + lineSpan, major, major + majorSpan))
+                    while (!Free(cursorLine, cursorLine + lineSpan, major.Start, major.Start + majorSpan))
                         cursorLine++;
-                    cursorMajor = major;
                 }
                 else
                 {
@@ -219,73 +323,69 @@ namespace BlazorNative.Layout
                             break;
                         cursorMajor++;
                     }
-                    MajorOf(i) = (cursorMajor, cursorMajor + majorSpan, true);
+                    major = new Lines(cursorMajor, cursorMajor + majorSpan, true);
                 }
-                LineOf(i) = (cursorLine, cursorLine + lineSpan, true);
-                Occupy(cursorLine, cursorLine + lineSpan, MajorOf(i).Start, MajorOf(i).End);
-                cursorMajor = MajorOf(i).End;
+                line = new Lines(cursorLine, cursorLine + lineSpan, true);
+                Occupy(line, major);
+                cursorMajor = major.End;
             }
-            for (int i = 0; i < items.Count; i++)
+            foreach (ref GridItem item in items)
             {
-                (lowColumn, highColumn) = (Math.Min(lowColumn, columnsOf[i].Start), Math.Max(highColumn, columnsOf[i].End));
-                (lowRow, highRow) = (Math.Min(lowRow, rowsOf[i].Start), Math.Max(highRow, rowsOf[i].End));
+                (lowColumn, highColumn) = (Math.Min(lowColumn, item.Columns.Start), Math.Max(highColumn, item.Columns.End));
+                (lowRow, highRow) = (Math.Min(lowRow, item.Rows.Start), Math.Max(highRow, item.Rows.End));
             }
-            var columnTracks = Tracks(explicitColumns, style.GridAutoColumns, lowColumn, highColumn);
-            var rowTracks = Tracks(explicitRows, style.GridAutoRows, lowRow, highRow);
-            for (int i = 0; i < items.Count; i++)
-            {
-                GridItem item = items[i];
-                (item.Column, item.ColumnEnd) = (columnsOf[i].Start - lowColumn, columnsOf[i].End - lowColumn);
-                (item.Row, item.RowEnd) = (rowsOf[i].Start - lowRow, rowsOf[i].End - lowRow);
-            }
-            Collapse(columnTracks, items, autoFitColumns, repeatColumnsAt - lowColumn, columns: true);
-            Collapse(rowTracks, items, autoFitRows, repeatRowsAt - lowRow, columns: false);
-            return (columnTracks, rowTracks);
+            foreach (ref GridItem item in items)
+                (item.Columns, item.Rows) = (item.Columns.From(lowColumn), item.Rows.From(lowRow));
+            MakeTracks(scratch.Columns, scratch.ExplicitColumns, style.GridAutoColumns, scratch.Auto, lowColumn, highColumn);
+            MakeTracks(scratch.Rows, scratch.ExplicitRows, style.GridAutoRows, scratch.Auto, lowRow, highRow);
+            Collapse(CollectionsMarshal.AsSpan(scratch.Columns), items, autoFitColumns, repeatColumnsAt - lowColumn, columns: true);
+            Collapse(CollectionsMarshal.AsSpan(scratch.Rows), items, autoFitRows, repeatRowsAt - lowRow, columns: false);
         }
 
         /// <summary>auto-fit's repeated tracks that no item is in collapse (§7.2.3.2): no size, no gutters.</summary>
-        private static void Collapse(List<Track> tracks, List<GridItem> items, int count, int at, bool columns)
+        private static void Collapse(Span<Track> tracks, ReadOnlySpan<GridItem> items, int count, int at, bool columns)
         {
-            for (int t = at; t < at + count && t < tracks.Count; t++)
+            for (int t = Math.Max(at, 0); t < at + count && t < tracks.Length; t++)
             {
-                if (t < 0)
-                    continue;
-                bool used = items.Exists(i => columns ? i.Column <= t && t < i.ColumnEnd : i.Row <= t && t < i.RowEnd);
+                bool used = false;
+                foreach (ref readonly GridItem item in items)
+                {
+                    Lines lines = item.Along(columns);
+                    used |= lines.Start <= t && t < lines.End;
+                }
                 tracks[t].Collapsed = !used;
             }
         }
 
         /// <summary>The implicit grid's tracks from <paramref name="low"/> to <paramref name="high"/>: the explicit ones where they are, grid-auto-* cycling elsewhere (§7.6).</summary>
-        private static List<Track> Tracks(List<TrackSize> explicitTracks, CssValue auto, int low, int high)
+        private static void MakeTracks(List<Track> tracks, List<TrackSize> explicitTracks, CssValue auto, List<TrackSize> autoSizes, int low, int high)
         {
-            List<TrackSize> autoSizes = Expand(auto, -1, 0, out _, out _);
+            Expand(auto, -1, 0, autoSizes, out _, out _);
             if (autoSizes.Count == 0)
                 autoSizes.Add(new TrackSize(CssValue.FromKeyword(CssKeywords.Auto), CssValue.FromKeyword(CssKeywords.Auto)));
-            var tracks = new List<Track>(high - low);
             for (int i = low; i < high; i++)
             {
                 TrackSize size = i >= 0 && i < explicitTracks.Count ? explicitTracks[i]
                     : i >= explicitTracks.Count ? autoSizes[(i - explicitTracks.Count) % autoSizes.Count]
                     : autoSizes[((i % autoSizes.Count) + autoSizes.Count) % autoSizes.Count];
-                tracks.Add(new Track { Size = size });
+                tracks.Add(new Track(size));
             }
-            return tracks;
         }
 
         /// <summary>
-        /// A track list's sizes, repeat()s expanded: auto-fill and auto-fit repeat as often as fits <paramref name="available"/>
+        /// A track list's sizes into <paramref name="sizes"/>, repeat()s expanded: auto-fill and auto-fit repeat as often as fits <paramref name="available"/>
         /// (once when indefinite, §7.2.3.2); <paramref name="autoFit"/> counts auto-fit's repeated tracks, from <paramref name="repeatAt"/>.
         /// </summary>
-        private static List<TrackSize> Expand(CssValue list, int available, int gap, out int autoFit, out int repeatAt)
+        private static void Expand(CssValue list, int available, int gap, List<TrackSize> sizes, out int autoFit, out int repeatAt)
         {
             autoFit = 0;
             repeatAt = 0;
-            var sizes = new List<TrackSize>();
+            sizes.Clear();
             if (list.Data is not ValueList { Items: var items })
             {
                 if (list.Kind != CssValueKind.Keyword || list.Keyword != CssKeywords.None)
                     sizes.Add(SizeOf(list));
-                return sizes;
+                return;
             }
             int fixedTotal = 0;
             CssValue autoRepeat = default;
@@ -326,7 +426,6 @@ namespace BlazorNative.Layout
                     for (int a = 2; a < arguments.Length; a++)
                         sizes.Add(SizeOf(arguments[a]));
             }
-            return sizes;
         }
 
         /// <summary>A track's size where it is fixed, for counting auto repetitions: its maximum if fixed, else its minimum if fixed, else 0.</summary>
@@ -354,13 +453,12 @@ namespace BlazorNative.Layout
             return value.Kind == CssValueKind.Number ? new TrackSize(auto, value) : new TrackSize(value, value);
         }
 
-        /// <summary>grid-template-areas' named areas as track rectangles (§7.3), and the grid it makes.</summary>
-        private static Dictionary<int, (int Row, int RowEnd, int Column, int ColumnEnd)> Areas(CssValue value, out int rows, out int columns)
+        /// <summary>grid-template-areas' named areas as track rectangles (§7.3) into <paramref name="areas"/>, and the grid it makes.</summary>
+        private static void FindAreas(CssValue value, Dictionary<int, Area> areas, out int rows, out int columns)
         {
             rows = columns = 0;
-            var areas = new Dictionary<int, (int, int, int, int)>();
             if (value.Data is not ValueList { Items: var items } || items.Length < 2)
-                return areas;
+                return;
             columns = (int)items[0].Number;
             rows = (items.Length - 1) / columns;
             for (int cell = 1; cell < items.Length; cell++)
@@ -369,19 +467,17 @@ namespace BlazorNative.Layout
                 if (name == CssKeywords.None)
                     continue;
                 int row = (cell - 1) / columns, column = (cell - 1) % columns;
-                areas[name] = areas.TryGetValue(name, out var area)
-                    ? (Math.Min(area.Item1, row), Math.Max(area.Item2, row + 1), Math.Min(area.Item3, column), Math.Max(area.Item4, column + 1))
-                    : (row, row + 1, column, column + 1);
+                areas[name] = areas.TryGetValue(name, out Area area)
+                    ? new Area(Math.Min(area.Row, row), Math.Max(area.RowEnd, row + 1), Math.Min(area.Column, column), Math.Max(area.ColumnEnd, column + 1))
+                    : new Area(row, row + 1, column, column + 1);
             }
-            return areas;
         }
 
         /// <summary>
         /// An item's start and end lines in one axis as track indices of the explicit grid (§8.3): integers count from either
         /// edge, a name is an area's (or its -start or -end line), span reaches from the other line; definite when either line is.
         /// </summary>
-        private static (int Start, int End, bool Definite) Lines(CssValue start, CssValue end, int count,
-            Dictionary<int, (int Row, int RowEnd, int Column, int ColumnEnd)> areas, bool columns)
+        private static Lines LinesOf(CssValue start, CssValue end, int count, Dictionary<int, Area> areas, bool columns)
         {
             int? s = Line(start, count, areas, columns, isEnd: false, out int startSpan);
             int? e = Line(end, count, areas, columns, isEnd: true, out int endSpan);
@@ -391,16 +487,16 @@ namespace BlazorNative.Layout
                     (s, e) = (e, s);
                 if (e == s)
                     e = s + 1;
-                return (s.Value, e.Value, true);
+                return new Lines(s.Value, e.Value, true);
             }
             if (s != null)
-                return (s.Value, s.Value + Math.Max(1, endSpan), true);
+                return new Lines(s.Value, s.Value + Math.Max(1, endSpan), true);
             if (e != null)
-                return (e.Value - Math.Max(1, startSpan), e.Value, true);
-            return (0, Math.Max(1, startSpan), false);
+                return new Lines(e.Value - Math.Max(1, startSpan), e.Value, true);
+            return new Lines(0, Math.Max(1, startSpan), false);
         }
 
-        private static int? Line(CssValue value, int count, Dictionary<int, (int Row, int RowEnd, int Column, int ColumnEnd)> areas, bool columns, bool isEnd, out int span)
+        private static int? Line(CssValue value, int count, Dictionary<int, Area> areas, bool columns, bool isEnd, out int span)
         {
             span = 0;
             if (IsFunction(value, CssKeywords.Span, out CssValue[] items))
@@ -416,11 +512,8 @@ namespace BlazorNative.Layout
             if (value.Kind == CssValueKind.Keyword && value.Keyword != CssKeywords.Auto && value.Keyword != 0)
             {
                 // An area's name, or its line by the -start and -end names the area makes (§7.3.2).
-                foreach ((int name, var area) in areas)
-                {
-                    if (name == value.Keyword)
-                        return columns ? (isEnd ? area.ColumnEnd : area.Column) : (isEnd ? area.RowEnd : area.Row);
-                }
+                if (areas.TryGetValue(value.Keyword, out Area area))
+                    return columns ? (isEnd ? area.ColumnEnd : area.Column) : (isEnd ? area.RowEnd : area.Row);
             }
             return null;
         }
@@ -432,61 +525,56 @@ namespace BlazorNative.Layout
         /// contributions (single-span items, then spanning items spread over their intrinsic tracks), maximised, flexible
         /// tracks expanded, and auto tracks stretched under normal or stretch content distribution.
         /// </summary>
-        private static void SizeTracks(List<Track> tracks, List<GridItem> items, int available, int gap, bool columnsAxis, bool minContent, int distribution)
+        private static void SizeTracks(Span<Track> tracks, ReadOnlySpan<GridItem> items, List<long> spanning, int available, int gap, bool columnsAxis, bool minContent, int distribution)
         {
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
             {
                 TrackSize size = track.Size;
                 track.Flex = size.Max.Kind == CssValueKind.Number ? size.Max.Number : 0;
                 track.Base = track.Collapsed ? 0 : IsIntrinsic(size.Min, available) ? 0 : BlockLayout.Resolve(size.Min, available) ?? 0;
                 track.Limit = track.Collapsed ? 0 : track.Flex > 0 ? track.Base : IsIntrinsic(size.Max, available) ? Infinite : Math.Max(track.Base, BlockLayout.Resolve(size.Max, available) ?? 0);
             }
-            int Min(GridItem i) => columnsAxis ? i.MinWidth : i.Height;
-            int Max(GridItem i) => columnsAxis ? (minContent ? i.MinWidth : i.MaxWidth) : i.Height;
-            (int Start, int End) SpanOf(GridItem i) => columnsAxis ? (i.Column, i.ColumnEnd) : (i.Row, i.RowEnd);
-            bool CrossesFlex(GridItem i)
-            {
-                (int s, int e) = SpanOf(i);
-                for (int t = s; t < e; t++)
-                    if (tracks[t].Flex > 0)
-                        return true;
-                return false;
-            }
-
             // §12.5: single-span items first, then spanning items by increasing span.
-            var spanning = new List<GridItem>();
-            foreach (GridItem item in items)
+            spanning.Clear();
+            for (int i = 0; i < items.Length; i++)
             {
-                (int s, int e) = SpanOf(item);
-                if (e - s != 1)
+                ref readonly GridItem item = ref items[i];
+                Lines lines = item.Along(columnsAxis);
+                if (lines.Span != 1)
                 {
-                    spanning.Add(item);
+                    spanning.Add((long)lines.Span << 32 | (uint)i);
                     continue;
                 }
-                Track track = tracks[s];
+                ref Track track = ref tracks[lines.Start];
                 if (track.Collapsed)
                     continue;
                 TrackSize size = track.Size;
                 if (IsIntrinsic(size.Min, available))
-                    track.Base = Math.Max(track.Base, size.Min.IsKeyword(CssKeywords.MaxContent) ? Max(item) : Min(item));
+                    track.Base = Math.Max(track.Base, size.Min.IsKeyword(CssKeywords.MaxContent) ? item.Max(columnsAxis, minContent) : item.Min(columnsAxis));
                 if (track.Flex == 0 && IsIntrinsic(size.Max, available))
                 {
-                    int contribution = size.Max.IsKeyword(CssKeywords.MinContent) ? Min(item) : Max(item);
+                    int contribution = size.Max.IsKeyword(CssKeywords.MinContent) ? item.Min(columnsAxis) : item.Max(columnsAxis, minContent);
                     if (size.FitContent >= 0)
                         contribution = Math.Min(contribution, Math.Max(size.FitContent, track.Base));
                     track.Limit = track.Limit == Infinite ? contribution : Math.Max(track.Limit, contribution);
                 }
             }
-            spanning.Sort((a, b) => (SpanOf(a).End - SpanOf(a).Start).CompareTo(SpanOf(b).End - SpanOf(b).Start));
-            foreach (GridItem item in spanning)
+            CollectionsMarshal.AsSpan(spanning).Sort();
+            foreach (long entry in spanning)
             {
-                if (CrossesFlex(item))
+                ref readonly GridItem item = ref items[(int)(uint)entry];
+                Lines lines = item.Along(columnsAxis);
+                Span<Track> spanned = tracks[lines.Start..lines.End];
+                if (CrossesFlex(spanned))
                     continue;
-                (int s, int e) = SpanOf(item);
-                Spread(tracks, s, e, Min(item) - Sum(tracks, s, e, t => t.Base) - gap * (e - s - 1), t => IsIntrinsic(t.Size.Min, available), toBase: true);
-                Spread(tracks, s, e, Max(item) - Sum(tracks, s, e, t => t.Limit == Infinite ? t.Base : t.Limit) - gap * (e - s - 1), t => t.Flex == 0 && IsIntrinsic(t.Size.Max, available), toBase: false);
+                int gutters = gap * (lines.Span - 1), bases = SumBase(spanned);
+                Spread(spanned, item.Min(columnsAxis) - bases - gutters, available, toBase: true);
+                int limits = 0;
+                foreach (ref Track track in spanned)
+                    limits += track.Limit == Infinite ? track.Base : track.Limit;
+                Spread(spanned, item.Max(columnsAxis, minContent) - limits - gutters, available, toBase: false);
             }
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
             {
                 if (track.Limit == Infinite)
                     track.Limit = track.Base;
@@ -502,13 +590,13 @@ namespace BlazorNative.Layout
             }
             else
             {
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                     track.Base = Math.Max(track.Base, track.Limit);
             }
 
             // §12.7: flexible tracks.
             float flexSum = 0;
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
                 flexSum += track.Flex;
             if (flexSum > 0)
             {
@@ -518,32 +606,33 @@ namespace BlazorNative.Layout
                 else
                 {
                     frSize = 0;
-                    foreach (Track track in tracks)
+                    foreach (ref Track track in tracks)
                     {
                         if (track.Flex > 0)
                             frSize = Math.Max(frSize, track.Flex > 1 ? track.Base / track.Flex : track.Base);
                     }
-                    foreach (GridItem item in items)
+                    foreach (ref readonly GridItem item in items)
                     {
-                        if (!CrossesFlex(item))
+                        Lines lines = item.Along(columnsAxis);
+                        Span<Track> spanned = tracks[lines.Start..lines.End];
+                        if (!CrossesFlex(spanned))
                             continue;
-                        (int s, int e) = SpanOf(item);
                         float flex = 0;
-                        int fixedPart = gap * (e - s - 1);
-                        for (int t = s; t < e; t++)
+                        int fixedPart = gap * (lines.Span - 1);
+                        foreach (ref Track track in spanned)
                         {
-                            if (tracks[t].Flex > 0)
-                                flex += tracks[t].Flex;
+                            if (track.Flex > 0)
+                                flex += track.Flex;
                             else
-                                fixedPart += tracks[t].Base;
+                                fixedPart += track.Base;
                         }
-                        frSize = Math.Max(frSize, (Max(item) - fixedPart) / Math.Max(1, flex));
+                        frSize = Math.Max(frSize, (item.Max(columnsAxis, minContent) - fixedPart) / Math.Max(1, flex));
                     }
                 }
                 // Each flexible track's share as the difference of rounded running totals: the units lost to rounding go to the later tracks, as Chromium's do.
                 double running = 0;
                 int given = 0;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                 {
                     if (track.Flex <= 0 || track.Collapsed || track.Base > frSize * track.Flex)
                         continue;
@@ -559,13 +648,13 @@ namespace BlazorNative.Layout
             {
                 int free = available - gaps - SumBase(tracks);
                 int autos = 0;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                     autos += track.Size.Max.IsKeyword(CssKeywords.Auto) && !track.Collapsed ? 1 : 0;
                 if (free > 0 && autos > 0)
                 {
                     // The units left over go to the last tracks, as Chromium's distribution leaves them.
                     int share = free / autos, rest = free - share * autos, seen = 0;
-                    foreach (Track track in tracks)
+                    foreach (ref Track track in tracks)
                     {
                         if (!track.Size.Max.IsKeyword(CssKeywords.Auto) || track.Collapsed)
                             continue;
@@ -579,46 +668,50 @@ namespace BlazorNative.Layout
         private static bool IsIntrinsic(CssValue size, int available)
             => size.Kind == CssValueKind.Keyword || (size.Kind is CssValueKind.Percentage or CssValueKind.Sum && available < 0);
 
-        private static int Sum(List<Track> tracks, int start, int end, Func<Track, int> of)
+        private static bool CrossesFlex(Span<Track> tracks)
         {
-            int sum = 0;
-            for (int t = start; t < end; t++)
-                sum += of(tracks[t]);
-            return sum;
+            foreach (ref Track track in tracks)
+            {
+                if (track.Flex > 0)
+                    return true;
+            }
+            return false;
         }
 
-        private static int SumBase(List<Track> tracks)
+        private static int SumBase(Span<Track> tracks)
         {
             int sum = 0;
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
                 sum += track.Base;
             return sum;
         }
 
         /// <summary>The gutters between tracks that are not collapsed.</summary>
-        private static int Gaps(List<Track> tracks, int gap)
+        private static int Gaps(Span<Track> tracks, int gap)
         {
             int count = 0;
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
                 count += track.Collapsed ? 0 : 1;
             return gap * Math.Max(0, count - 1);
         }
 
-        /// <summary>Spreads <paramref name="extra"/> equally over the spanned tracks <paramref name="eligible"/> chooses (§12.5.1, without its finer phases).</summary>
-        private static void Spread(List<Track> tracks, int start, int end, int extra, Func<Track, bool> eligible, bool toBase)
+        /// <summary>
+        /// Spreads <paramref name="extra"/> equally over the spanned tracks whose minimum (<paramref name="toBase"/>) or
+        /// inflexible maximum is intrinsic, into their bases or their limits (§12.5.1, without its finer phases).
+        /// </summary>
+        private static void Spread(Span<Track> tracks, int extra, int available, bool toBase)
         {
             if (extra <= 0)
                 return;
             int count = 0;
-            for (int t = start; t < end; t++)
-                count += eligible(tracks[t]) && !tracks[t].Collapsed ? 1 : 0;
+            foreach (ref Track track in tracks)
+                count += Takes(track) ? 1 : 0;
             if (count == 0)
                 return;
             int share = extra / count, rest = extra - share * count, seen = 0;
-            for (int t = start; t < end; t++)
+            foreach (ref Track track in tracks)
             {
-                Track track = tracks[t];
-                if (!eligible(track) || track.Collapsed)
+                if (!Takes(track))
                     continue;
                 int add = share + (seen++ >= count - rest ? 1 : 0);
                 if (toBase)
@@ -626,21 +719,24 @@ namespace BlazorNative.Layout
                 else
                     track.Limit = (track.Limit == Infinite ? track.Base : track.Limit) + add;
             }
+
+            bool Takes(in Track track)
+                => !track.Collapsed && (toBase ? IsIntrinsic(track.Size.Min, available) : track.Flex == 0 && IsIntrinsic(track.Size.Max, available));
         }
 
         /// <summary>Grows the tracks' bases equally towards their limits until <paramref name="free"/> is used (§12.6).</summary>
-        private static void GrowToLimits(List<Track> tracks, int free)
+        private static void GrowToLimits(Span<Track> tracks, int free)
         {
             while (free > 0)
             {
                 int growing = 0;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                     growing += track.Limit > track.Base ? 1 : 0;
                 if (growing == 0)
                     return;
                 // Equal shares, the units left over to the last tracks; those that reach their limits stop, and the rest goes round again.
                 int share = free / growing, rest = free - share * growing, seen = 0, before = free;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                 {
                     if (track.Limit <= track.Base)
                         continue;
@@ -654,27 +750,28 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>The size of 1fr in <paramref name="space"/> (§12.7.1): tracks whose base exceeds their share are taken as inflexible, until none does.</summary>
-        private static float FindFrSize(List<Track> tracks, int space)
+        private static float FindFrSize(Span<Track> tracks, int space)
         {
-            var inflexible = new HashSet<Track>();
+            foreach (ref Track track in tracks)
+                track.Inflexible = false;
             while (true)
             {
                 int left = space;
                 float flex = 0;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                 {
-                    if (track.Flex > 0 && !inflexible.Contains(track) && !track.Collapsed)
+                    if (track.Flex > 0 && !track.Inflexible && !track.Collapsed)
                         flex += track.Flex;
                     else
                         left -= track.Base;
                 }
                 float fr = Math.Max(0, left) / Math.Max(1f, flex);
                 bool changed = false;
-                foreach (Track track in tracks)
+                foreach (ref Track track in tracks)
                 {
-                    if (track.Flex > 0 && !inflexible.Contains(track) && track.Base > fr * track.Flex)
+                    if (track.Flex > 0 && !track.Inflexible && track.Base > fr * track.Flex)
                     {
-                        inflexible.Add(track);
+                        track.Inflexible = true;
                         changed = true;
                     }
                 }
@@ -684,11 +781,11 @@ namespace BlazorNative.Layout
         }
 
         /// <summary>Each track's offset from the content edge, the content distributed by justify-content or align-content (§10.5).</summary>
-        private static void Positions(List<Track> tracks, int gap, int size, int distribution)
+        private static void Positions(Span<Track> tracks, int gap, int size, int distribution)
         {
             int total = Total(tracks, gap), free = size >= 0 ? size - total : 0;
             int count = 0;
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
                 count += track.Collapsed ? 0 : 1;
             (int start, double between) = free <= 0 && distribution is not (CssKeywords.Center or CssKeywords.End or CssKeywords.FlexEnd or CssKeywords.Right) ? (0, 0) : distribution switch
             {
@@ -701,7 +798,7 @@ namespace BlazorNative.Layout
             };
             double at = start;
             bool first = true;
-            foreach (Track track in tracks)
+            foreach (ref Track track in tracks)
             {
                 if (track.Collapsed)
                 {
@@ -716,15 +813,15 @@ namespace BlazorNative.Layout
             }
         }
 
-        private static int Total(List<Track> tracks, int gap) => SumBase(tracks) + Gaps(tracks, gap);
+        private static int Total(Span<Track> tracks, int gap) => SumBase(tracks) + Gaps(tracks, gap);
 
-        /// <summary>The size of the tracks from <paramref name="start"/> to <paramref name="end"/> with the gutters between them: a grid area's.</summary>
-        private static int Span(List<Track> tracks, int start, int end, int gap)
+        /// <summary>The size of the tracks between <paramref name="lines"/> with the gutters between them: a grid area's.</summary>
+        private static int SizeOf(ReadOnlySpan<Track> tracks, Lines lines)
         {
-            if (end <= start)
+            if (lines.End <= lines.Start)
                 return 0;
-            int last = end - 1;
-            return tracks[last].Position + tracks[last].Base - tracks[start].Position;
+            ref readonly Track last = ref tracks[lines.End - 1];
+            return last.Position + last.Base - tracks[lines.Start].Position;
         }
 
         // ---- items in their areas (§11) ----

@@ -68,7 +68,8 @@ namespace BlazorNative.Css
     /// <summary>
     /// A text's tokens, in chunks of 2,048 (80 KB) so that none lands on the large object heap (Memory-Plan.md ME9): one
     /// array for YouTube's 3.86 M-character sheet was 24 MB, its growth another 36, garbage after the parse that only a
-    /// full collection takes. Indexed as an array; tokens are only appended.
+    /// full collection takes. The first chunk starts small and doubles, for a style attribute's few tokens. Indexed as an
+    /// array; tokens are only appended.
     /// </summary>
     public sealed class CssTokens
     {
@@ -102,9 +103,9 @@ namespace BlazorNative.Css
             int chunk = Length >> Shift;
             if (chunk == _chunks.Length)
                 System.Array.Resize(ref _chunks, 2 * _chunks.Length);
-            CssToken[] items = _chunks[chunk] ??= new CssToken[Length == 0 ? 64 : ChunkLength];
+            CssToken[] items = _chunks[chunk] ??= new CssToken[Length == 0 ? 16 : ChunkLength];
             if ((Length & Mask) == items.Length)
-                System.Array.Resize(ref _chunks[chunk], ChunkLength);
+                System.Array.Resize(ref _chunks[chunk], 2 * items.Length);
             _chunks[chunk][Length & Mask] = token;
             Length++;
         }

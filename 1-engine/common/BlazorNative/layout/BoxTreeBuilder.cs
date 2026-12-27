@@ -70,6 +70,9 @@ namespace BlazorNative.Layout
             for (int i = _rented; i < Math.Min(_described, _pool.Count); i++)
                 _pool[i].Reset(BoxKind.Block, null, null, null);
             _described = _rented;
+            // The lists too: a trimmed box is reset no more, and a depth not reached again would hold it.
+            foreach (List<LayoutBox> children in _children)
+                children.Clear();
             for (int i = _gridsRented; i < _grids.Count; i++)
                 _grids[i].Release();
             return box;

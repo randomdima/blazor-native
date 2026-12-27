@@ -209,6 +209,42 @@ public class FrameTests(ITestOutputHelper output)
         Assert.Equal(5, view.FrameList.Commands.Count(c => c.Kind == DisplayCommandKind.Rect && c.Color == 0xFDF6E3FFu));
     }
 
+    /// <summary>
+    /// An update of a page whose scripts only looked at it (Memory-Plan.md ME19): an inline svg and style elements without
+    /// text or with several texts, whose key and drawings were gathered anew each time. A text changed there is still seen.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThatFindsNothingChangedAllocatesNothing()
+    {
+        const string Body = """<svg width="10" height="10"><rect width="10" height="10"></rect></svg><style></style><style id="texts">p { width: 10px }</style><p id="p">x</p>""";
+        DocumentView view = DocumentLoader.Load("host.html", Host(Body), TextPorts.Vendored, new MemoryResources([]), new Diagnostics());
+        Document document = view.Document;
+        view.Update(400, 300);
+        Element texts = document.GetElementById("texts")!, p = document.GetElementById("p")!;
+        TextNode last = document.CreateText("p { width: 20px }");
+        texts.AppendChild(last);
+        int Width()
+        {
+            view.Update(400, 300);
+            return view.Layout.BoxOf(p).Width / LayoutUnits.PerPixel;
+        }
+        Assert.Equal(20, Width());
+        view.Update(400, 300);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            view.Update(400, 300);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        last.Data = "p { width: 30px }";
+        Assert.Equal(30, Width());
+        texts.AppendChild(document.CreateText("p { width: 40px }"));
+        Assert.Equal(40, Width());
+        texts.RemoveChild(texts.LastChild!);
+        Assert.Equal(30, Width());
+        texts.RemoveChild(last);
+        Assert.Equal(10, Width());
+    }
+
     [Fact]
     public void ASourceChangeLoadsAnotherDocumentAndAFragmentScrollsToItsTarget()
     {

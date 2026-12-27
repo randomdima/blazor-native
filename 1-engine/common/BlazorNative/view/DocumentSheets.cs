@@ -95,12 +95,37 @@ namespace BlazorNative
             return true;
         }
 
+        private static bool GivesSheet(Element element)
+            => element.Tag == KnownAtoms.Style || SheetKey(element) != null;
+
         /// <summary>A sheet element's key, its text or its URL; null for an element that gives no sheet.</summary>
         private static string SheetKey(Element element)
         {
             if (element.Tag == KnownAtoms.Style)
-                return element.FirstChild is TextNode { NextSibling: null } only ? only.Data : element.TextContent;
+                return element.FirstChild switch
+                {
+                    null => string.Empty,
+                    TextNode { NextSibling: null } only => only.Data,
+                    _ => element.TextContent,
+                };
             return element.Tag == KnownAtoms.Link && element.GetAttribute(KnownAtoms.Rel) == "stylesheet" ? element.GetAttribute(KnownAtoms.Href) : null;
+        }
+
+        /// <summary>Whether <see cref="SheetKey"/> would give <paramref name="key"/>, read without joining a style element's texts: every update asks.</summary>
+        private static bool HasKey(Element element, string key)
+        {
+            if (element.Tag != KnownAtoms.Style || element.FirstChild is not TextNode { NextSibling: not null })
+                return SheetKey(element) == key;
+            ReadOnlySpan<char> rest = key;
+            for (Node child = element.FirstChild; child != null; child = child.NextSibling)
+            {
+                if (child is not TextNode text)
+                    return SheetKey(element) == key;
+                if (!rest.StartsWith(text.Data, StringComparison.Ordinal))
+                    return false;
+                rest = rest[text.Data.Length..];
+            }
+            return rest.IsEmpty;
         }
 
         private static bool SameSheet(ElementSheet sheet, Element element, string key, string media)
@@ -114,11 +139,14 @@ namespace BlazorNative
             int seen = 0;
             foreach (Element element in Elements())
             {
-                if (SheetKey(element) is not { } key)
-                    continue;
-                if (seen >= _sheets.Count || _sheets[seen].Element != element || _sheets[seen].Key != key || _sheets[seen].Media != MediaOf(element))
+                if (seen < _sheets.Count && _sheets[seen].Element == element && HasKey(element, _sheets[seen].Key))
+                {
+                    if (_sheets[seen].Media != MediaOf(element))
+                        return true;
+                    seen++;
+                }
+                else if (GivesSheet(element))
                     return true;
-                seen++;
             }
             return seen != _sheets.Count;
         }
